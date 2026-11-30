@@ -13,9 +13,11 @@
 ; ══════════════════════════════════════════════════════════════
 
 #define MyAppVersion "1.6.6"
+#define MyAppIdRaw "A1B2C3D4-9F23-4C11-8ABC-1234567890AB"
+#define MyArchLabel "64-bit"
 
 [Setup]
-AppId={{A1B2C3D4-9F23-4C11-8ABC-1234567890AB}
+AppId={{{#MyAppIdRaw}}
 AppName=GMWF
 AppVersion={#MyAppVersion}
 AppVerName=GMWF Management System v{#MyAppVersion}
@@ -324,102 +326,11 @@ begin
 end;
 
 // ══════════════════════════════════════════════════════════════
-// PAGE CHANGE — step indicator, tasks init, and auto-finish
+// PAGE CHANGE — update design system layout and steps
 // ══════════════════════════════════════════════════════════════
 procedure CurPageChanged(CurPageID: Integer);
-var
-  SidebarW, ContentW: Integer;
 begin
-  if GSidebarPanel <> nil then
-  begin
-    SidebarW := GSidebarPanel.Width;
-    ContentW := WizardForm.ClientWidth - SidebarW;
-
-    WizardForm.OuterNotebook.SetBounds(SidebarW, 0, ContentW, GBottomSep.Top);
-    WizardForm.MainPanel.SetBounds(SidebarW, 0, ContentW, ScaleY(74));
-    WizardForm.InnerNotebook.SetBounds(0, ScaleY(74), ContentW, WizardForm.OuterNotebook.Height - ScaleY(74));
-    WizardForm.PageNameLabel.Width := ContentW - ScaleX(48);
-    WizardForm.PageDescriptionLabel.Width := ContentW - ScaleX(48);
-  end;
-
-  if CurPageID = wpWelcome then
-    WizardForm.BackButton.Visible := False;
-
-  if CurPageID = wpFinished then
-    WizardForm.NextButton.Caption := 'Finish'
-  else
-    WizardForm.NextButton.Caption := 'Next →';
-
-  // Responsive button alignment
-  WizardForm.CancelButton.Left := WizardForm.ClientWidth - WizardForm.CancelButton.Width - ScaleX(24);
-  WizardForm.NextButton.Left := WizardForm.CancelButton.Left - WizardForm.NextButton.Width - ScaleX(10);
-  WizardForm.BackButton.Left := WizardForm.NextButton.Left - WizardForm.BackButton.Width - ScaleX(8);
-
-  // Dynamically update sidebar stepper and framing
-  UpdateGMWFSidebar(CurPageID);
-  ApplyGMWFTheme(GIsDarkMode);
-
-  // Clear, non-overflowing page header descriptions
-  case CurPageID of
-    wpWelcome:
-    begin
-      WizardForm.PageNameLabel.Caption := 'Welcome';
-      WizardForm.PageDescriptionLabel.Caption := 'Install GMWF Management System on your computer.';
-    end;
-    wpLicense:
-    begin
-      WizardForm.PageNameLabel.Caption := 'License Agreement';
-      WizardForm.PageDescriptionLabel.Caption := 'Review and accept the license terms before proceeding.';
-    end;
-    wpSelectDir:
-    begin
-      WizardForm.PageNameLabel.Caption := 'Destination Location';
-      WizardForm.PageDescriptionLabel.Caption := 'Choose the folder where GMWF will be installed.';
-    end;
-    wpSelectTasks:
-    begin
-      WizardForm.PageNameLabel.Caption := 'Additional Tasks';
-      WizardForm.PageDescriptionLabel.Caption := 'Select shortcuts and desktop configurations.';
-    end;
-    wpReady:
-    begin
-      WizardForm.PageNameLabel.Caption := 'Ready to Install';
-      WizardForm.PageDescriptionLabel.Caption := 'Setup is ready to begin installing GMWF on your computer.';
-    end;
-    wpInstalling:
-    begin
-      WizardForm.PageNameLabel.Caption := 'Installing';
-      WizardForm.PageDescriptionLabel.Caption := 'Please wait while Setup installs GMWF on your computer.';
-      StartProgressTimer();
-    end;
-    wpFinished:
-    begin
-      StopProgressTimer();
-      WizardForm.PageNameLabel.Caption := 'Complete';
-      WizardForm.PageDescriptionLabel.Caption := 'GMWF Management System has been successfully installed.';
-    end;
-  end;
-
-  // Ensure navigation buttons are always visible on every step
-  WizardForm.BackButton.BringToFront;
-  WizardForm.NextButton.BringToFront;
-  WizardForm.CancelButton.BringToFront;
-
-  if (CurPageID = wpSelectTasks) and (not GTasksInitialized) then
-  begin
-    WizardSelectTasks('desktopicon');
-    WizardSelectTasks('startupicon');
-    WizardSelectTasks('runasadmin');
-    WizardSelectTasks('serverautostart');
-    GTasksInitialized := True;
-  end;
-
-  // Installation complete: launch app reliably and close setup
-  if CurPageID = wpFinished then
-  begin
-    LaunchGMWFApplication();
-    WizardForm.NextButton.OnClick(WizardForm.NextButton);
-  end;
+  UpdateGMWFPage(CurPageID);
 end;
 
 // ══════════════════════════════════════════════════════════════
@@ -435,6 +346,12 @@ begin
     KillProcessByName('pythonw.exe');
     Sleep(1000);
     DeleteHiveLockFiles();
+  end;
+
+  if CurStep = ssPostInstall then
+  begin
+    if GShouldLaunchOnFinish() then
+      LaunchGMWFApplication();
   end;
 end;
 
