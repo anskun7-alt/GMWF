@@ -2272,6 +2272,8 @@ class FinanceLocalStorage {
     merged['updatedAt'] = now;
     merged['syncStatus'] = 'pending';
     merged['pendingSync'] = true;
+    // A changed record is not uploaded yet, even if the old copy was.
+    merged['synced'] = false;
     merged['markedBy'] = performedBy;
     merged['markedAt'] ??= now;
 

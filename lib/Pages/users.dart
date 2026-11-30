@@ -7,7 +7,8 @@
 // panel's action bar or the page actions; all permission checks are unchanged.
 //
 // Patient mode (module 'patients_list') and guardian mode keep their own list
-// layout below (_buildLegacyScreen): they are not part of the Users redesign.
+// layout (build() → _buildList): they are not part of the Users redesign.
+// The staff view itself is _buildStaffErp / _staffPanel.
 
 import 'package:gmwf/services/cloud/cloud_db.dart';
 import 'package:flutter/material.dart';
@@ -255,6 +256,11 @@ class _UsersScreenState extends State<UsersScreen>
         const SizedBox(height: 16),
         Text('Loading branches…', style: TextStyle(color: t.textSecondary, fontSize: 14)),
       ]));
+    }
+
+    // Staff users: Office ERP frame. Patients and guardians keep the list below.
+    if (!widget.isPatientMode && !widget.isGuardianMode) {
+      return _buildStaffErp(context, t);
     }
 
     final isWrapped = GlobalModuleWrapper.isWrapped(context);
@@ -3833,6 +3839,708 @@ class _UsersScreenState extends State<UsersScreen>
         );
       }
     }
+  }
+
+  // ── Staff users on the Office ERP frame (2026-11-30) ─────────────────────
+  //
+  // Page actions · group tabs with counts · stat strip · toolbar (search,
+  // branch, role) · sortable table · the selected user in a right-hand panel
+  // (bottom sheet on narrow screens). Every action of the old card is in the
+  // panel; permission checks are the same calls as before.
+
+  String? _selectedUserKey;
+
+  static const List<(String, String, IconData)> _staffGroupDefs = [
+    ('all', 'All', GIcons.users),
+    ('online', 'Online', GIcons.network),
+    ('office', 'Office', GIcons.office),
+    ('kitchen', 'Dasterkhwaan', GIcons.kitchen),
+    ('dispensary', 'Dispensary', GIcons.dispensary),
+    ('madrassa_faculty', 'Madrassa staff', GIcons.madrassa),
+    ('madrassa_guardian', 'Madrassa guardians', GIcons.guardian),
+    ('school_faculty', 'School staff', GIcons.teacher),
+    ('school_guardian', 'School guardians', GIcons.guardian),
+    ('revoked', 'Revoked & offboarded', GIcons.noAccess),
+    ('requests', 'Restore requests', GIcons.inbox),
+  ];
+
+  static const Map<String, String> _departmentLabels = {
+    'office': 'Office',
+    'kitchen': 'Dasterkhwaan',
+    'dispensary': 'Dispensary',
+    'madrassa_faculty': 'Madrassa staff',
+    'madrassa_guardian': 'Madrassa guardian',
+    'school_faculty': 'School staff',
+    'school_guardian': 'School guardian',
+  };
+
+  String _userKey(Map<String, dynamic> u) =>
+      (u['uid'] ?? u['id'] ?? u['docId'] ?? u['localId'] ?? u['username'] ?? u['email'] ?? '').toString();
+
+  bool _isPendingRestore(Map<String, dynamic> u) =>
+      (u['restoreRequestStatus'] ?? '').toString().toLowerCase().trim() == 'pending' || u['restoreRequested'] == true;
+
+  bool _isGuardianRoleUser(Map<String, dynamic> u) {
+    final r = (u['role'] as String? ?? '').toLowerCase();
+    return r == 'madrassa parent' || r == 'madrassa guardian';
+  }
+
+  bool _isKashifUser(Map<String, dynamic> u) =>
+      u['uid'] == 'e5I5hQJQNpe08MuKmOc937dcMR43' ||
+      u['email']?.toString().toLowerCase().trim() == 'kashif@khi.com' ||
+      u['username']?.toString().toLowerCase().trim() == 'kashif';
+
+  bool _isCorrupted(Map<String, dynamic> u) =>
+      (u['status'] ?? u['accountStatus'] ?? '').toString().toLowerCase().trim() == 'corrupted' || u['isCorruptedOrOrphanAuth'] == true;
+
+  /// Users of [branchId] plus offboarded HR employees, before search/role filters.
+  List<Map<String, dynamic>> _staffBaseList(Box box, String branchId) {
+    var list = _canonicalUsers(box);
+    if (!OfficeErp.isAllBranches(branchId)) {
+      list = list.where((u) => _userInBranch(u, branchId)).toList();
+    }
+    final revoked = list.where(_isOffboardedOrArchived).toList();
+    list.addAll(_offboardedEmployeeRecords(branchId, revoked));
+    return list;
+  }
+
+  Map<String, List<Map<String, dynamic>>> _groupStaff(List<Map<String, dynamic>> list) {
+    final groups = {for (final g in _staffGroupDefs) g.$1: <Map<String, dynamic>>[]};
+    for (final u in list) {
+      groups['all']!.add(u);
+      if (_isOffboardedOrArchived(u)) {
+        groups['revoked']!.add(u);
+        if (_isPendingRestore(u)) groups['requests']!.add(u);
+        continue;
+      }
+      if (_isUserOnline(u)) groups['online']!.add(u);
+      groups[_departmentOf(u)]?.add(u);
+    }
+    return groups;
+  }
+
+  Widget _buildStaffErp(BuildContext context, RoleThemeData t) {
+    final c = context.comfort;
+    final branchIdx = _tabController!.index.clamp(0, _branches.length - 1);
+    final branchId = _branches[branchIdx]['id'] as String;
+    final standalone = !GlobalModuleWrapper.isWrapped(context) && !HomeModuleHost.isModuleRoot(context) && Navigator.canPop(context);
+
+    return ValueListenableBuilder<Box>(
+      valueListenable: DebouncedBoxListenable.shared(Hive.box('local_users')), // batched: one rebuild per sync burst
+      builder: (context, box, _) {
+        if (!_syncedBranches.contains('users_$branchId')) {
+          _syncedBranches.add('users_$branchId');
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _syncUsersForBranch(branchId);
+          });
+        }
+
+        final base = _staffBaseList(box, branchId);
+        final roles = <String>{
+          for (final u in base)
+            if ((u['role'] ?? '').toString().trim().isNotEmpty) (u['role'] ?? '').toString().trim().toLowerCase(),
+        }.toList()
+          ..sort();
+        final roleFilter = (_roleFilter != null && roles.contains(_roleFilter)) ? _roleFilter : null;
+
+        final filtered = base.where((u) {
+          if (roleFilter != null && (u['role'] ?? '').toString().trim().toLowerCase() != roleFilter) return false;
+          if (_searchQuery.isEmpty) return true;
+          final hay = [u['name'], u['username'], u['email'], u['phone'], u['role'], u['cnic']]
+              .map((v) => (v ?? '').toString().toLowerCase())
+              .join(' ');
+          return hay.contains(_searchQuery);
+        }).toList()
+          ..sort((a, b) {
+            final ca = (a['role'] ?? '').toString().toLowerCase().trim() == 'chairman';
+            final cb = (b['role'] ?? '').toString().toLowerCase().trim() == 'chairman';
+            if (ca != cb) return ca ? -1 : 1;
+            return resolveUserDisplayName(a, fallback: '').toLowerCase().compareTo(resolveUserDisplayName(b, fallback: '').toLowerCase());
+          });
+
+        final groups = _groupStaff(filtered);
+        final tabDefs = _staffGroupDefs.where((g) {
+          const always = {'all', 'online', 'office', 'kitchen', 'dispensary', 'revoked'};
+          return always.contains(g.$1) || groups[g.$1]!.isNotEmpty || g.$1 == _selectedCategoryFilter;
+        }).toList();
+        var tabIdx = tabDefs.indexWhere((g) => g.$1 == _selectedCategoryFilter);
+        if (tabIdx < 0) tabIdx = 0;
+        final rows = groups[tabDefs[tabIdx].$1]!;
+
+        final selected = _selectedUserKey == null ? null : groups['all']!.where((u) => _userKey(u) == _selectedUserKey).firstOrNull;
+        final wide = OfficeErp.wide(context);
+
+        final pending = groups['requests']!.length;
+        final revokedCount = groups['revoked']!.length;
+        final stats = OfficeErpStatStrip([
+          OfficeErpStat(label: 'Users', value: '${groups['all']!.length}', icon: GIcons.users, onTap: () => setState(() => _selectedCategoryFilter = 'all')),
+          OfficeErpStat(label: 'Online now', value: '${groups['online']!.length}', icon: GIcons.network, color: c.success, onTap: () => setState(() => _selectedCategoryFilter = 'online')),
+          OfficeErpStat(label: 'Active', value: '${groups['all']!.length - revokedCount}', icon: GIcons.checkCircle, color: c.info),
+          OfficeErpStat(label: 'Revoked & offboarded', value: '$revokedCount', icon: GIcons.noAccess, color: c.danger, onTap: () => setState(() => _selectedCategoryFilter = 'revoked')),
+          OfficeErpStat(
+            label: 'Restore requests',
+            value: '$pending',
+            caption: pending > 0 ? 'need approval' : null,
+            icon: GIcons.inbox,
+            color: pending > 0 ? c.warning : c.textMuted,
+            onTap: pending > 0 ? () => setState(() => _selectedCategoryFilter = 'requests') : null,
+          ),
+        ]);
+
+        final toolbar = OfficeErpToolbar(
+          search: _searchCtrl,
+          searchHint: 'Search name, username, email, phone, CNIC',
+          onSearch: (v) => setState(() => _searchQuery = v.trim().toLowerCase()),
+          filters: [
+            if (_branches.length > 1)
+              OfficeErpFilter<int>(
+                label: 'Branch',
+                value: branchIdx,
+                width: 180,
+                options: {for (final (i, b) in _branches.indexed) i: (b['name'] ?? b['id']).toString()},
+                onChanged: (i) => setState(() {
+                  _tabController!.index = i;
+                  _selectedUserKey = null;
+                }),
+              ),
+            OfficeErpFilter<String>(
+              label: 'Role',
+              value: roleFilter ?? '',
+              width: 180,
+              options: {'': 'All roles', for (final r in roles) r: _titleCase(r)},
+              onChanged: (r) => setState(() => _roleFilter = r.isEmpty ? null : r),
+            ),
+          ],
+        );
+
+        final table = OfficeErpTable<Map<String, dynamic>>(
+          rows: rows,
+          rowKey: _userKey,
+          selectedKey: selected == null ? null : _userKey(selected),
+          minWidth: 760,
+          pageSizes: const [50, 100, 200],
+          rowColor: (u) => _isPendingRestore(u) ? c.warningBg : null,
+          onRowTap: (u) {
+            if (wide) {
+              setState(() => _selectedUserKey = _userKey(u) == _selectedUserKey ? null : _userKey(u));
+            } else {
+              OfficeErp.showDetail(context, (sheetCtx) => _staffPanel(u, branchId, t, onClose: () => Navigator.pop(sheetCtx)));
+            }
+          },
+          empty: AppEmptyState(
+            icon: GIcons.searchOff,
+            title: 'No users here',
+            subtitle: _searchQuery.isNotEmpty || roleFilter != null ? 'Try a different search or role.' : null,
+            compact: true,
+          ),
+          columns: [
+            OfficeErpColumn(
+              label: 'Name',
+              flex: 4,
+              sortValue: (u) => resolveUserDisplayName(u, fallback: '').toLowerCase(),
+              cell: (u) {
+                final username = (u['username'] ?? '').toString().trim();
+                return OfficeErpCell.primary(context, resolveUserDisplayName(u, fallback: 'Unknown'),
+                    sub: username.isEmpty ? null : '@$username', leading: _erpAvatar(u, 28, t));
+              },
+            ),
+            OfficeErpColumn(
+              label: 'Role',
+              flex: 2,
+              sortValue: (u) => (u['role'] ?? '').toString().toLowerCase(),
+              cell: (u) => OfficeErpCell.text(context, _titleCase((u['role'] ?? '').toString())),
+            ),
+            OfficeErpColumn(
+              label: 'Department',
+              flex: 2,
+              hideBelow: 900,
+              sortValue: (u) => _departmentLabels[_departmentOf(u)] ?? '',
+              cell: (u) => OfficeErpCell.text(context, _departmentLabels[_departmentOf(u)] ?? ''),
+            ),
+            OfficeErpColumn(
+              label: 'Branch',
+              flex: 2,
+              hideBelow: 820,
+              sortValue: (u) => _branchLabel(u, branchId).toLowerCase(),
+              cell: (u) => OfficeErpCell.text(context, _branchLabel(u, branchId)),
+            ),
+            OfficeErpColumn(
+              label: 'Phone',
+              flex: 2,
+              hideBelow: 1050,
+              cell: (u) => OfficeErpCell.mono(context, _clean(u['phone'])),
+            ),
+            OfficeErpColumn(
+              label: 'PIN',
+              width: 64,
+              hideBelow: 1200,
+              cell: (u) => OfficeErpCell.mono(context, _clean(u['zkPin'] ?? u['biometricId'] ?? u['pin'])),
+            ),
+            OfficeErpColumn(
+              label: 'Status',
+              flex: 2,
+              sortValue: (u) => _statusOf(u).$1,
+              cell: (u) {
+                final s = _statusOf(u);
+                return OfficeErpChip(s.$1, color: s.$2);
+              },
+            ),
+          ],
+        );
+
+        final body = OfficeErpCard(
+          toolbar: toolbar,
+          child: table,
+        );
+
+        return OfficeErpPage(
+          title: 'User Management',
+          subtitle: 'Accounts, access and devices',
+          icon: GIcons.users,
+          breadcrumbs: const ['Administration'],
+          actions: [
+            if (standalone)
+              OutlinedButton.icon(onPressed: () => Navigator.maybePop(context), icon: const Icon(GIcons.back, size: 16), label: const Text('Back')),
+            IconButton(tooltip: 'Refresh', onPressed: () => _refreshData(branchId), icon: const Icon(GIcons.refresh)),
+            if (_isChairmanActor())
+              OutlinedButton.icon(
+                onPressed: () => _openAccessControlMatrixSheet(context, t),
+                icon: const Icon(GIcons.shield, size: 16),
+                label: const Text('Access matrix'),
+              ),
+            PopupMenuButton<String>(
+              tooltip: 'Maintenance',
+              icon: const Icon(GIcons.maintenance),
+              onSelected: (v) {
+                if (v == 'cloud') _pushUsersToCloud();
+                if (v == 'repair') _repairLocalAccounts();
+                if (v == 'kashif') _triggerHealKashif();
+              },
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'cloud', child: ListTile(dense: true, leading: Icon(GIcons.upload), title: Text('Restore users to cloud'))),
+                PopupMenuItem(value: 'repair', child: ListTile(dense: true, leading: Icon(GIcons.maintenance), title: Text('Repair local accounts'))),
+                PopupMenuItem(value: 'kashif', child: ListTile(dense: true, leading: Icon(GIcons.sync), title: Text('Heal Kashif account'))),
+              ],
+            ),
+            FilledButton.icon(
+              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const Register())),
+              icon: const Icon(GIcons.memberAdd, size: 16),
+              label: const Text('Register user'),
+            ),
+          ],
+          tabs: OfficeErpTabs(
+            labels: [for (final g in tabDefs) g.$2],
+            icons: [for (final g in tabDefs) g.$3],
+            counts: [for (final g in tabDefs) groups[g.$1]!.length],
+            selected: tabIdx,
+            onChanged: (i) => setState(() {
+              _selectedCategoryFilter = tabDefs[i].$1;
+              _selectedUserKey = null;
+            }),
+          ),
+          stats: stats,
+          child: OfficeErpMasterDetail(
+            master: body,
+            detail: (wide && selected != null)
+                ? _staffPanel(selected, branchId, t, onClose: () => setState(() => _selectedUserKey = null))
+                : null,
+          ),
+        );
+      },
+    );
+  }
+
+  String _clean(Object? v) {
+    final s = (v ?? '').toString().trim();
+    return (s == 'N/A' || s == 'null') ? '' : s;
+  }
+
+  String _titleCase(String s) => s
+      .trim()
+      .split(RegExp(r'\s+'))
+      .where((w) => w.isNotEmpty)
+      .map((w) => w.length <= 3 && w == w.toLowerCase() && (w == 'hq' || w == 'ceo') ? w.toUpperCase() : '${w[0].toUpperCase()}${w.substring(1)}')
+      .join(' ');
+
+  String _branchLabel(Map<String, dynamic> u, String branchId) {
+    final b = (u['branchName'] ?? u['branchId'] ?? u['branch'] ?? '').toString().trim();
+    if (b.isEmpty || b == 'all' || b == 'global') return 'All branches';
+    final match = _branches.where((x) => (x['id'] as String).toLowerCase() == b.toLowerCase()).firstOrNull;
+    return (match?['name'] ?? b).toString();
+  }
+
+  /// Status label + tone for a user row.
+  (String, Color) _statusOf(Map<String, dynamic> u) {
+    final c = context.comfort;
+    if (_isPendingRestore(u)) return ('Restore requested', c.warning);
+    if (u['isEmployeeRecord'] == true) return ('Offboarded employee', c.danger);
+    if (_isOffboardedOrArchived(u)) {
+      final s = (u['status'] ?? u['accountStatus'] ?? '').toString().toLowerCase().trim();
+      final known = s.isNotEmpty && s != 'active' && s != 'inactive';
+      return (known ? _titleCase(s.replaceAll('_', ' ')) : 'Revoked', c.danger);
+    }
+    if (_isCorrupted(u)) return ('Needs repair', c.danger);
+    if (_isUserOnline(u)) return ('Online', c.success);
+    return ('Active', c.info);
+  }
+
+  Widget _erpAvatar(Map<String, dynamic> u, double size, RoleThemeData t) {
+    final c = context.comfort;
+    final name = resolveUserDisplayName(u, fallback: '?');
+    final pic = (u['profilePictureUrl'] as String?)?.trim() ?? '';
+    final role = (u['role'] ?? '').toString().toLowerCase().trim();
+    ImageProvider? image;
+    if (pic.isNotEmpty) {
+      final px = (size * MediaQuery.devicePixelRatioOf(context)).round();
+      final bytes = ImageUploadService.decodeBase64ToBytes(pic);
+      if (bytes != null) {
+        image = ResizeImage(MemoryImage(bytes), width: px);
+      } else if (pic.startsWith('http://') || pic.startsWith('https://')) {
+        image = ResizeImage(NetworkImage(pic), width: px);
+      }
+    }
+    final initials = name.trim().isEmpty
+        ? '?'
+        : name.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).map((w) => w[0]).take(2).join().toUpperCase();
+    final online = _isUserOnline(u);
+    return GestureDetector(
+      onTap: () => _showEnlargedPhotoDialog(context, name, pic.isEmpty ? null : pic, (u['role'] ?? 'USER').toString(), t),
+      child: SizedBox(
+        width: size,
+        height: size,
+        child: Stack(clipBehavior: Clip.none, children: [
+          CircleAvatar(
+            radius: size / 2,
+            backgroundColor: role == 'chairman' ? c.accentSoft : c.brandSoft,
+            backgroundImage: image,
+            child: image != null
+                ? null
+                : (role == 'chairman'
+                    ? Icon(GIcons.crown, size: size * 0.5, color: c.accentStrong)
+                    : (role == 'server'
+                        ? Icon(GIcons.server, size: size * 0.5, color: c.brand)
+                        : Text(initials, style: GText.caption(c.brand).copyWith(fontWeight: FontWeight.w700, fontSize: size * 0.36)))),
+          ),
+          if (online)
+            PositionedDirectional(
+              end: -1,
+              bottom: -1,
+              child: Container(
+                width: size * 0.32,
+                height: size * 0.32,
+                decoration: BoxDecoration(color: c.success, shape: BoxShape.circle, border: Border.all(color: c.surface, width: 1.5)),
+              ),
+            ),
+        ]),
+      ),
+    );
+  }
+
+  Widget _staffPanel(Map<String, dynamic> u, String branchId, RoleThemeData t, {VoidCallback? onClose}) {
+    final c = context.comfort;
+    final itemId = (u['uid'] ?? u['id'] ?? u['docId'] ?? u['patientId'] ?? '').toString();
+    final name = resolveUserDisplayName(u, fallback: 'Unknown');
+    final username = (u['username'] ?? '').toString().trim();
+    final status = _statusOf(u);
+    final pendingRestore = _isPendingRestore(u);
+    final revoked = _isOffboardedOrArchived(u);
+    final guardianRole = _isGuardianRoleUser(u);
+    final canManage = _canManageUserAccess(u);
+    final online = _isUserOnline(u);
+
+    final Map<String, dynamic>? devInfo = (u['lastDeviceInfo'] is Map)
+        ? Map<String, dynamic>.from(u['lastDeviceInfo'] as Map)
+        : ((u['deviceInfo'] is Map) ? Map<String, dynamic>.from(u['deviceInfo'] as Map) : null);
+
+    final actions = <Widget>[
+      if (canManage) ...[
+        FilledButton.icon(
+          onPressed: () => _openDetail(itemId, branchId),
+          icon: const Icon(GIcons.edit, size: 16),
+          label: const Text('Edit profile'),
+        ),
+        if (pendingRestore) ...[
+          FilledButton.icon(
+            style: FilledButton.styleFrom(backgroundColor: c.success),
+            onPressed: () => _allowUserAccess(u, branchId, t),
+            icon: const Icon(GIcons.checkCircle, size: 16),
+            label: const Text('Allow access'),
+          ),
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(foregroundColor: c.danger),
+            onPressed: () => _rejectUserAccess(u, branchId, t),
+            icon: const Icon(GIcons.cancel, size: 16),
+            label: const Text('Reject'),
+          ),
+        ] else if (guardianRole)
+          OutlinedButton.icon(
+            onPressed: () => _showGuardianStatusDialog(u, branchId, t),
+            icon: const Icon(GIcons.student, size: 16),
+            label: const Text('Update status'),
+          )
+        else
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(foregroundColor: revoked ? c.success : c.danger),
+            onPressed: () => _showQuickRevokeDialog(u, branchId, t),
+            icon: Icon(revoked ? GIcons.checkCircle : GIcons.lock, size: 16),
+            label: Text(revoked ? 'Restore access' : 'Revoke access'),
+          ),
+        if (_isKashifUser(u) || _isCorrupted(u))
+          OutlinedButton.icon(
+            onPressed: () => _isKashifUser(u) ? _triggerHealKashif() : _healSingleAccount(u),
+            icon: const Icon(GIcons.maintenance, size: 16),
+            label: const Text('Repair account'),
+          ),
+        PopupMenuButton<String>(
+          tooltip: 'More actions',
+          icon: const Icon(GIcons.more),
+          onSelected: (v) {
+            if (v == 'sync') _healSingleAccount(u);
+            if (v == 'medical') {
+              StaffPatientLinkService.openStaffMedicalHistory(
+                context,
+                name: name,
+                cnic: u['cnic']?.toString(),
+                branchId: branchId,
+                role: u['role']?.toString(),
+              );
+            }
+            if (v == 'delete') _showQuickDeleteUserDialog(u, branchId, t);
+          },
+          itemBuilder: (_) => [
+            const PopupMenuItem(value: 'sync', child: ListTile(dense: true, leading: Icon(GIcons.upload), title: Text('Sync to cloud'))),
+            if (!guardianRole)
+              const PopupMenuItem(value: 'medical', child: ListTile(dense: true, leading: Icon(GIcons.vitals), title: Text('Medical history'))),
+            const PopupMenuDivider(),
+            PopupMenuItem(
+              value: 'delete',
+              child: ListTile(dense: true, leading: Icon(GIcons.delete, color: c.danger), title: Text('Delete account', style: TextStyle(color: c.danger))),
+            ),
+          ],
+        ),
+      ] else
+        OutlinedButton.icon(
+          onPressed: () => _openDetail(itemId, branchId),
+          icon: const Icon(GIcons.profile, size: 16),
+          label: const Text('View profile'),
+        ),
+    ];
+
+    final restoreReason = (u['restoreRequestReason'] ?? '').toString().trim();
+    return OfficeErpDetailPanel(
+      title: name,
+      subtitle: username.isEmpty ? null : '@$username',
+      leading: _erpAvatar(u, 48, t),
+      onClose: onClose,
+      chips: [
+        OfficeErpChip(status.$1, color: status.$2),
+        if ((u['role'] ?? '').toString().trim().isNotEmpty) OfficeErpChip(_titleCase(u['role'].toString()), color: c.brand),
+        if (_departmentLabels[_departmentOf(u)] != null) OfficeErpChip(_departmentLabels[_departmentOf(u)]!),
+      ],
+      actions: actions,
+      children: [
+        if (pendingRestore)
+          Padding(
+            padding: const EdgeInsets.only(top: Gsp.sp3),
+            child: Container(
+              padding: const EdgeInsets.all(Gsp.sp3),
+              decoration: BoxDecoration(color: c.warningBg, borderRadius: OfficeErp.radius, border: Border.all(color: c.warning.withValues(alpha: 0.4))),
+              child: Text(
+                'Asked for access to be restored${restoreReason.isEmpty ? '' : ': "$restoreReason"'}. Needs HQ approval.',
+                style: GText.body2(c.textPrimary),
+              ),
+            ),
+          ),
+        OfficeErpFacts(title: 'Account', facts: [
+          ('Username', username),
+          ('Email', _clean(u['email'])),
+          ('Role', _titleCase((u['role'] ?? '').toString())),
+          ('Department', _departmentLabels[_departmentOf(u)] ?? ''),
+          ('Branch', _branchLabel(u, branchId)),
+        ]),
+        OfficeErpFacts(title: 'Contact & ID', facts: [
+          ('Phone', _clean(u['phone'])),
+          ('CNIC', _clean(u['cnic'])),
+          ('Biometric PIN', _clean(u['zkPin'] ?? u['biometricId'] ?? u['pin'])),
+        ]),
+        OfficeErpFacts(
+          title: 'Device',
+          facts: [('Online now', online ? 'Yes' : 'No')],
+          trailing: devInfo == null ? null : DeviceBadgeWidget(deviceInfo: devInfo, compact: true),
+        ),
+      ],
+    );
+  }
+
+  // ── List helpers (restored 2026-11-30: the a8970eb refactor called these
+  //    but never added them; logic is the same as the old inline code) ──
+
+  /// One card per real user: records sharing a uid, email or username are
+  /// merged, keeping the richer non-empty fields. Deleted users never show.
+  List<Map<String, dynamic>> _canonicalUsers(Box box) {
+    final List<Map<String, dynamic>> canonicalUsers = [];
+    final Map<String, int> uidIndex = {};
+    final Map<String, int> emailIndex = {};
+    final Map<String, int> usernameIndex = {};
+
+    for (final val in box.values) {
+      if (val is! Map) continue;
+      final Map<String, dynamic> u = Map<String, dynamic>.from(val);
+      final uid = (u['uid'] ?? u['id'] ?? u['patientId'] ?? '').toString().trim();
+      final status = (u['status'] ?? u['accountStatus'] ?? '').toString().toLowerCase().trim();
+      final isDeleted = u['isDeleted'] == true || status == 'deleted' || status == 'purged';
+      if (isDeleted) continue; // NEVER SHOW DELETED USERS
+
+      final email = (u['email'] ?? '').toString().trim().toLowerCase();
+      final username = (u['usernameLower'] ?? u['username'] ?? '').toString().trim().toLowerCase();
+
+      int? existingIdx;
+      if (uid.isNotEmpty && uidIndex.containsKey(uid)) {
+        existingIdx = uidIndex[uid];
+      } else if (email.isNotEmpty && emailIndex.containsKey(email)) {
+        existingIdx = emailIndex[email];
+      } else if (username.isNotEmpty && usernameIndex.containsKey(username)) {
+        existingIdx = usernameIndex[username];
+      }
+
+      if (existingIdx != null) {
+        final existing = canonicalUsers[existingIdx];
+        final merged = <String, dynamic>{...existing};
+        u.forEach((k, v) {
+          if (v != null && v.toString().trim().isNotEmpty && v != 'null') {
+            final exVal = merged[k];
+            if (exVal == null || exVal.toString().trim().isEmpty || exVal == 'null' || exVal == 'unknown' || exVal == 'staff') {
+              merged[k] = v;
+            }
+          }
+        });
+        canonicalUsers[existingIdx] = merged;
+        if (uid.isNotEmpty) uidIndex[uid] = existingIdx;
+        if (email.isNotEmpty) emailIndex[email] = existingIdx;
+        if (username.isNotEmpty) usernameIndex[username] = existingIdx;
+      } else {
+        final newIdx = canonicalUsers.length;
+        canonicalUsers.add(u);
+        if (uid.isNotEmpty) uidIndex[uid] = newIdx;
+        if (email.isNotEmpty) emailIndex[email] = newIdx;
+        if (username.isNotEmpty) usernameIndex[username] = newIdx;
+      }
+    }
+    return canonicalUsers;
+  }
+
+  /// Whether [item] belongs in the [branchId] view. System and executive
+  /// roles, and users with no branch, show in every branch.
+  bool _userInBranch(Map<String, dynamic> item, String branchId) {
+    final targetBranch = branchId.trim().toLowerCase();
+    final uBranch = (item['branchId'] ?? item['branch'] ?? '').toString().trim().toLowerCase();
+    final uBranchName = (item['branchName'] ?? '').toString().trim().toLowerCase();
+    final uRole = (item['role'] ?? '').toString().trim().toLowerCase();
+
+    final isGlobalRole = uRole == 'chairman' ||
+        uRole == 'global admin' ||
+        uRole == 'admin' ||
+        uRole == 'ceo' ||
+        uRole == 'global accounts' ||
+        uRole == 'hq manager';
+
+    if (isGlobalRole || uBranch.isEmpty || uBranch == 'all' || uBranch == 'global') {
+      return true;
+    }
+    return uBranch == targetBranch || uBranchName == targetBranch || uBranch.contains(targetBranch) || targetBranch.contains(uBranch);
+  }
+
+  String _departmentOf(Map<String, dynamic> u) {
+    final role = (u['role'] as String? ?? '').toLowerCase().trim();
+    final dept = (u['department'] as String? ?? '').toLowerCase().trim();
+
+    if (role.contains('school') || dept.contains('school')) {
+      if (role.contains('guardian') || role.contains('parent')) {
+        return 'school_guardian';
+      }
+      return 'school_faculty';
+    }
+    if (role == 'madrassa parent' || role == 'madrassa guardian' || role.contains('madrassa')) {
+      if (role.contains('guardian') || role.contains('parent')) {
+        return 'madrassa_guardian';
+      }
+      return 'madrassa_faculty';
+    }
+    if (role.contains('doc') || role.contains('dis') || role.contains('rec') || role.contains('nurse') || role.contains('sup') || role.contains('supervisor') || dept.contains('dispensary') || dept.contains('health')) {
+      return 'dispensary';
+    }
+    if (role.contains('kitchen') || role.contains('cook') || role.contains('food') || role.contains('token') || role.contains('daster') || dept.contains('kitchen') || dept.contains('daster')) {
+      return 'kitchen';
+    }
+    return 'office';
+  }
+
+  bool _isOffboardedOrArchived(Map<String, dynamic> item) {
+    final status = (item['status'] ?? item['accountStatus'] ?? item['studentStatus'] ?? 'active').toString().toLowerCase().trim();
+    final isPendingRestore = (item['restoreRequestStatus'] ?? '').toString().toLowerCase().trim() == 'pending' ||
+        item['restoreRequested'] == true;
+    return status == 'inactive' ||
+        status == 'suspended' ||
+        status == 'terminated' ||
+        status == 'resigned' ||
+        status == 'retired' ||
+        status == 'offboarded' ||
+        status == 'revoked' ||
+        status == 'archived' ||
+        status == 'hifz_completed' ||
+        status == 'hifz completed' ||
+        status == 'left' ||
+        status == 'dropped' ||
+        status == 'dropped_out' ||
+        item['isActive'] == false ||
+        item['isRevoked'] == true ||
+        item['accessRevoked'] == true ||
+        isPendingRestore;
+  }
+
+  /// Offboarded HR employees (local_employees) not already in [existing],
+  /// so the HQ Manager sees both in User Management.
+  List<Map<String, dynamic>> _offboardedEmployeeRecords(String branchId, List<Map<String, dynamic>> existing) {
+    final out = <Map<String, dynamic>>[];
+    try {
+      if (!Hive.isBoxOpen(LocalStorageService.employeesBox)) return out;
+      final empBox = Hive.box(LocalStorageService.employeesBox);
+      for (final val in empBox.values) {
+        if (val is! Map) continue;
+        final emp = Map<String, dynamic>.from(val);
+        final empBranch = (emp['branchId'] ?? '').toString().trim().toLowerCase();
+        if (branchId != 'all' && branchId != 'global' && empBranch.isNotEmpty && empBranch != branchId.trim().toLowerCase()) {
+          continue;
+        }
+        final isActive = emp['isActive'] as bool? ?? true;
+        final empStatus = (emp['status'] ?? emp['employeeStatus'] ?? '').toString().trim().toLowerCase();
+        final isEmpOffboarded = !isActive ||
+            empStatus == 'inactive' ||
+            empStatus == 'offboarded' ||
+            empStatus == 'terminated' ||
+            empStatus == 'resigned' ||
+            empStatus == 'left' ||
+            empStatus.contains('offboard');
+        if (!isEmpOffboarded) continue;
+
+        final empId = emp['localId'] ?? emp['id'] ?? '';
+        final cleanCnic = (emp['cnic'] ?? '').toString().replaceAll(RegExp(r'\D'), '');
+        bool matches(Map<String, dynamic> r) {
+          final rEmpId = (r['linkedEmployeeId'] ?? '').toString();
+          final rCnic = (r['cnic'] ?? '').toString().replaceAll(RegExp(r'\D'), '');
+          return (empId.toString().isNotEmpty && rEmpId == empId.toString()) ||
+              (cleanCnic.isNotEmpty && rCnic == cleanCnic);
+        }
+        if (existing.any(matches) || out.any(matches)) continue;
+
+        final empItem = Map<String, dynamic>.from(emp);
+        empItem['isEmployeeRecord'] = true;
+        empItem['status'] = 'offboarded';
+        empItem['role'] = emp['designation'] ?? emp['role'] ?? 'Employee';
+        out.add(empItem);
+      }
+    } catch (_) {}
+    return out;
   }
 
   Widget _emptyState(RoleThemeData t, IconData icon, String title, String subtitle, {bool isError = false}) {

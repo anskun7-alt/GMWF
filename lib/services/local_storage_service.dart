@@ -3148,7 +3148,11 @@ class LocalStorageService {
             final aBox = Hive.box(attendanceBox);
             final localKey = item['localKey'] ?? key;
             final local = aBox.get(localKey) ?? (entityId.isNotEmpty ? aBox.get(entityId) : null);
-            if (local is Map && (local['syncStatus'] == 'synced' || local['synced'] == true)) {
+            // isAttendanceUploaded treats syncStatus 'pending' as not uploaded. A bare
+            // `synced == true` check dropped every edit of a day that had been
+            // uploaded or downloaded before (the flag carried over), so edits never
+            // reached the cloud (fixed 2026-11-30).
+            if (local is Map && isAttendanceUploaded(local)) {
               keysToDelete.add(key);
               continue;
             }
