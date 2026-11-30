@@ -768,6 +768,43 @@ class FinanceLocalStorage {
 
   /// Comprehensively merges two attendance records, picking earliest check-in, latest check-out,
   /// merging shifts across multiple sessions/facilities, combining notes, and ensuring presence is preserved.
+  /// Fields [mergeAttendanceRecordMaps] decides between two copies of a day.
+  static const _attendanceMergedFields = [
+    'status', 'leaveType', 'manualOverride',
+    'checkInTime', 'arrivalTime', 'checkIn', 'checkOutTime', 'departureTime', 'checkOut',
+    'lastPunchTime', 'checkInTimestamp', 'checkOutTimestamp', 'shifts', 'shiftSessions', 'note', 'notes',
+  ];
+
+  /// A day downloaded from the cloud combined with this PC's copy.
+  ///
+  /// When the local copy holds a change that is not uploaded yet ([localPending]), the local
+  /// status, leave and note win and every other local field is kept; punch times from both are
+  /// still combined (earliest in, latest out), so a punch another PC uploaded is not lost.
+  /// Before 2026-11-30 the cloud's older status always won here, so an unsent edit such as
+  /// present → absent was silently undone on the next download and then uploaded in its old form.
+  @visibleForTesting
+  static Map<String, dynamic>? mergeDownloadedAttendance(Map<String, dynamic>? local, Map<String, dynamic> cloud, bool localPending) =>
+      _mergeDownloadedAttendance(local, cloud, localPending);
+
+  static Map<String, dynamic>? _mergeDownloadedAttendance(Map<String, dynamic>? local, Map<String, dynamic> cloud, bool localPending) {
+    if (local == null || !localPending) return mergeAttendanceRecordMaps(local, cloud);
+    // A change made on another PC after this one's still wins (last edit wins).
+    final localAt = DateTime.tryParse((local['updatedAt'] ?? '').toString());
+    final cloudAt = DateTime.tryParse((cloud['updatedAt'] ?? '').toString());
+    final cloudNewer = localAt != null && cloudAt != null && cloudAt.toUtc().isAfter(localAt.toUtc());
+    final m = cloudNewer
+        ? mergeAttendanceRecordMaps(local, cloud)! // cloud is the later edit
+        : mergeAttendanceRecordMaps(cloud, local)!; // second argument (local) wins
+    final out = <String, dynamic>{...cloud, ...local};
+    for (final k in _attendanceMergedFields) {
+      if (m.containsKey(k)) out[k] = m[k];
+    }
+    out['syncStatus'] = 'pending';
+    out['pendingSync'] = true;
+    out['synced'] = false;
+    return out;
+  }
+
   static Map<String, dynamic>? mergeAttendanceRecordMaps(Map<String, dynamic>? recA, Map<String, dynamic>? recB) {
     if (recA == null && recB == null) return null;
     if (recA == null) return Map<String, dynamic>.from(recB!);
@@ -4427,7 +4464,7 @@ class FinanceLocalStorage {
 
         final existingLocal = localRecord is Map ? Map<String, dynamic>.from(localRecord) : null;
         final existingUpdate = updates[rKey] is Map ? Map<String, dynamic>.from(updates[rKey] as Map) : null;
-        final merged = mergeAttendanceRecordMaps(existingUpdate, mergeAttendanceRecordMaps(existingLocal, record));
+        final merged = mergeAttendanceRecordMaps(existingUpdate, _mergeDownloadedAttendance(existingLocal, record, isPending));
         final sanitized = _sanitize(merged ?? record);
         // A record that came from the cloud (and has no local punches waiting) IS uploaded:
         // say so fully. With only syncStatus set, the attendance sweeps took it for unsynced

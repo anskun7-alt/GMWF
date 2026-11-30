@@ -41,6 +41,7 @@ import 'package:gmwf/services/auto_update_service.dart';
 import 'package:gmwf/services/stock/stock_ledger.dart';
 import 'package:gmwf/services/stock/stock_repair.dart';
 import 'package:gmwf/services/patient_repair.dart';
+import 'package:gmwf/services/token_sync_repair.dart';
 import 'package:gmwf/services/stock/stock_sync.dart';
 import 'package:gmwf/services/donation_box_storage.dart';
 import 'package:gmwf/realtime/connection_manager.dart';
@@ -307,6 +308,8 @@ class SyncService {
     // One-time patient repair on this PC (names / ages / lost siblings), see patient_repair.dart.
     if (!suppressUploadsForTests) {
       unawaited(PatientRepair.runIfNeeded(branchId: branchId));
+      // One-time: tokens marked "synced" without an upload get uploaded again (token_sync_repair.dart).
+      unawaited(TokenSyncRepair.runIfNeeded());
     }
 
     // Old-format stock changes still queued from before the stock book (none are created now).
@@ -947,6 +950,10 @@ class SyncService {
   /// this transient map is never persisted to Hive and expires automatically so failed uploads
   /// or server restarts always re-send local records.
   final Map<String, DateTime> _lanPushAttemptedAt = {};
+
+  /// Old (> 48 h) tokens with no upload proof pushed to the LAN server per pass, so a desk
+  /// holding a backlog never floods the link in one go.
+  static const int _maxOldLanPushesPerPass = 100;
   bool _lanPushResetHooked = false;
 
   /// Pushes any local tokens, prescriptions, and dispenses created while offline directly to the LAN server upon reconnection
@@ -971,7 +978,8 @@ class SyncService {
       final entriesBox = Hive.box(LocalStorageService.entriesBox);
       int pushed = 0;
       int processed = 0;
-      for (final key in entriesBox.keys) {
+      int oldPushed = 0;
+      for (final key in entriesBox.keys.toList()) {
         processed++;
         if (processed % 25 == 0) {
           await Future.delayed(const Duration(milliseconds: 1));
@@ -983,12 +991,15 @@ class SyncService {
         final rawCreated = data['createdAt'] ?? data['time'] ?? data['timestamp'] ?? data['date'];
         final dt = rawCreated != null ? DateTime.tryParse(rawCreated.toString()) : null;
         final isOld = dt != null && DateTime.now().difference(dt).inHours > 48;
-        if (isOld && data['pendingSync'] != true) {
-          if (data['syncStatus'] != 'synced' || data['synced'] != true) {
-            data['syncStatus'] = 'synced';
-            data['synced'] = true;
-            await entriesBox.put(key, data);
-          }
+        // Old tokens: never marked "synced" here any more (that hid tokens that never reached
+        // the cloud, fixed 2026-11-30). One that is already handled is skipped; one with no
+        // proof is pushed to the LAN server once (lanPushedAt), a limited number per pass.
+        final oldPush = isOld && data['pendingSync'] != true;
+        if (oldPush &&
+            (LocalStorageService.hasCloudUploadProof(data) ||
+                LocalStorageService.isOlderThanUploadProofWindow(dt) ||
+                (data['lanPushedAt'] ?? '').toString().isNotEmpty ||
+                data['lanPushSig'] != null)) {
           continue;
         }
 
@@ -999,6 +1010,14 @@ class SyncService {
 
         if (!entryUnsynced && !prescUnsynced && !dispenseUnsynced) continue;
         if (LocalStorageService.isStressTestRecord(data, key)) continue;
+
+        if (oldPush) {
+          if (oldPushed >= _maxOldLanPushesPerPass) continue;
+          oldPushed++;
+          // The LAN server ACKs and uploads it; the outbox keeps it until the ACK.
+          data['lanPushedAt'] = DateTime.now().toIso8601String();
+          await entriesBox.put(key, data);
+        }
 
         // "Unsynced" means "not yet in Firestore", not "the LAN server lacks it".
         // `lanPushSig` in Hive is ONLY stamped on records that arrived from the LAN server
@@ -3104,7 +3123,12 @@ class SyncService {
             data['serial'] = serial;
             
             final queueType = resolveQueueType(action['queueType']?.toString() ?? Hive.box(LocalStorageService.entriesBox).get('$branchId-$serial')?['queueType']?.toString(), branchId: branchId);
-            final dateKey   = action['dateKey']?.toString() ?? Hive.box(LocalStorageService.entriesBox).get('$branchId-$serial')?['dateKey']?.toString() ?? LocalStorageService.getTodayDateKey();
+            // The token's own day: from the action, the local token, then the serial. "Today"
+            // only as the last resort (it filed edits of older tokens under today's date).
+            final serialDay = CampSessionService.getDateKeyFromSerial(serial);
+            final dateKey   = action['dateKey']?.toString() ??
+                Hive.box(LocalStorageService.entriesBox).get('$branchId-$serial')?['dateKey']?.toString() ??
+                (serialDay.isNotEmpty ? serialDay : LocalStorageService.getTodayDateKey());
             final campDocKey = CampSessionService.getCampDateDocId(
               branchId: branchId,
               dateKey: dateKey,
@@ -3166,11 +3190,11 @@ class SyncService {
                 final canonicalKey = '$normBranch-$serial';
                 final existing = eBox.get(canonicalKey) ?? eBox.get('$branchId-$rawSerial') ?? eBox.get(serial);
                 if (existing is Map) {
+                  // Only the prescription part is proven uploaded here. Marking the whole token
+                  // synced (with cloudSyncedAt) made the queue clean-up drop the token's own
+                  // still-queued save_entry, so its full record never reached the cloud.
                   final upd = Map<String, dynamic>.from(existing);
-                  upd['pendingSync'] = false;
-                  upd['synced'] = true;
-                  upd['syncStatus'] = 'synced';
-                  upd['cloudSyncedAt'] = DateTime.now().toIso8601String();
+                  upd['prescriptionSynced'] = true;
                   await eBox.put(canonicalKey, upd);
                 }
               }

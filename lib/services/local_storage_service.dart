@@ -3162,7 +3162,13 @@ class LocalStorageService {
           if (type == 'save_prescription' && entityId.isNotEmpty && Hive.isBoxOpen(prescriptionsBox)) {
             final prBox = Hive.box(prescriptionsBox);
             final local = prBox.get('$branchId-$entityId') ?? prBox.get(entityId);
-            if (local is Map && (local['syncStatus'] == 'synced' || local['synced'] == true)) {
+            // Only when nothing on the local copy is waiting: a bare `synced == true` (left
+            // over from an earlier upload) also dropped later edits, same as attendance did.
+            if (local is Map &&
+                local['pendingSync'] != true &&
+                local['syncStatus'] != 'pending' &&
+                local['synced'] != false &&
+                (local['syncStatus'] == 'synced' || local['synced'] == true)) {
               keysToDelete.add(key);
               continue;
             }
@@ -3414,6 +3420,22 @@ class LocalStorageService {
   /// so already-uploaded records were queued again on every sweep: the "flood".
   ///  • a new punch sets syncStatus 'pending' → not uploaded;
   ///  • uploaded, downloaded or server-marked records carry syncStatus 'synced' → uploaded.
+  /// Days within which a token / prescription is only "synced" with proof of a real upload.
+  /// The proof fields (`cloudSyncedAt` from SyncService, `syncedAt` from the LAN server's
+  /// uploader) exist since October 2026; older records are trusted as before.
+  static const int uploadProofWindowDays = 60;
+
+  /// True when this record carries proof that Firestore accepted it: `cloudSyncedAt`
+  /// (SyncService upload) or `syncedAt` (LAN server upload). The bare `synced` flag is not
+  /// proof: heal steps and downloads set it too.
+  static bool hasCloudUploadProof(Map rec) {
+    bool has(String f) => (rec[f] ?? '').toString().trim().isNotEmpty;
+    return has('cloudSyncedAt') || has('syncedAt');
+  }
+
+  static bool isOlderThanUploadProofWindow(DateTime? at) =>
+      at != null && DateTime.now().difference(at).inDays > uploadProofWindowDays;
+
   static bool isAttendanceUploaded(Map rec) {
     final status = rec['syncStatus']?.toString();
     if (status == 'pending') return false;
@@ -9000,7 +9022,11 @@ class LocalStorageService {
               (map['dispenseStatus'] ?? '').toString().toLowerCase() == 'dispensed';
           final bool isThisMonth = isCurrentMonth(map['dateKey']) || isCurrentMonth(rawCreated) || isCurrentMonth(serial);
 
-          if (!isThisMonth && (isOld || isCompleted) && map['pendingSync'] != true) {
+          // Only with proof of a real upload, or for really old tokens (before the proof
+          // fields existed). Marking every old/completed token "synced" by age alone made the
+          // sweeps skip tokens that never reached the cloud (fixed 2026-11-30).
+          if (!isThisMonth && (isOld || isCompleted) && map['pendingSync'] != true &&
+              (hasCloudUploadProof(map) || isOlderThanUploadProofWindow(dt))) {
             if (map['syncStatus'] != 'synced') {
               map['syncStatus'] = 'synced';
               changed = true;
@@ -9077,7 +9103,9 @@ class LocalStorageService {
           final rawCreated = map['createdAt'] ?? map['time'] ?? map['timestamp'] ?? map['date'];
           final dt = rawCreated != null ? _toDateTime(rawCreated) : null;
           final isOld = dt != null && now.difference(dt).inHours > 48;
-          if (isOld && map['syncStatus'] != 'synced') {
+          // Same rule as tokens: not "synced" by age alone inside the proof window.
+          if (isOld && map['syncStatus'] != 'synced' && map['pendingSync'] != true &&
+              (hasCloudUploadProof(map) || isOlderThanUploadProofWindow(dt))) {
             map['syncStatus'] = 'synced';
             map['synced'] = true;
             changed = true;
