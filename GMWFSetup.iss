@@ -124,20 +124,24 @@ Source: "Installer\gmwf.ico"; \
 Name: "{group}\GMWF";          Filename: "{app}\gmwf.exe"; WorkingDir: "{app}"; IconFilename: "{app}\gmwf.ico"
 ; Desktop shortcut
 Name: "{commondesktop}\GMWF";  Filename: "{app}\gmwf.exe"; WorkingDir: "{app}"; IconFilename: "{app}\gmwf.ico"; Tasks: desktopicon
-; Startup folder shortcut — only created if startupicon task is selected
+; Startup folder shortcuts — launch automatically when Windows starts
 Name: "{commonstartup}\GMWF";  Filename: "{app}\gmwf.exe"; WorkingDir: "{app}"; IconFilename: "{app}\gmwf.ico"; Tasks: startupicon
+Name: "{userstartup}\GMWF";    Filename: "{app}\gmwf.exe"; WorkingDir: "{app}"; IconFilename: "{app}\gmwf.ico"; Tasks: startupicon
 
 [Tasks]
 ; All options checked ON by default
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Shortcuts:"
 Name: "startupicon"; Description: "Launch GMWF automatically when Windows starts"; GroupDescription: "Startup:"; Flags: checkablealone
 Name: "runasadmin"; Description: "Always run GMWF as administrator (Required for Biometrics & Local Server)"; GroupDescription: "Privileges:"; Flags: checkablealone
-Name: "serverautostart"; Description: "Register GMWF as a Windows Task Scheduler service (High Privilege Server Mode)"; GroupDescription: "Advanced:"; Flags: checkablealone
 
 [Registry]
 ; Configure Windows AppCompatFlags so GMWF always launches with administrator privileges
 Root: HKLM; Subkey: "SOFTWARE\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers"; ValueType: string; ValueName: "{app}\gmwf.exe"; ValueData: "~ RUNASADMIN"; Tasks: runasadmin; Flags: uninsdeletevalue
 Root: HKCU; Subkey: "SOFTWARE\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers"; ValueType: string; ValueName: "{app}\gmwf.exe"; ValueData: "~ RUNASADMIN"; Tasks: runasadmin; Flags: uninsdeletevalue
+
+; Run at Windows Startup (Native Registry fallback)
+Root: HKLM; Subkey: "SOFTWARE\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "GMWF"; ValueData: """{app}\gmwf.exe"""; Tasks: startupicon; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "SOFTWARE\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "GMWF"; ValueData: """{app}\gmwf.exe"""; Tasks: startupicon; Flags: uninsdeletevalue
 
 [Run]
 ; 1. Trust GMWF Digital Certificate
@@ -153,10 +157,11 @@ Filename: "{tmp}\vc_redist.x64.exe"; \
     StatusMsg: "Installing Microsoft Visual C++ Runtime..."; \
     Flags: waituntilterminated
 
-; 3. Task Scheduler (only if selected)
-Filename: "{cmd}"; \
-  Parameters: "/c schtasks /Create /TN ""GMWF Server"" /TR ""{app}\gmwf.exe"" /SC ONLOGON /RL HIGHEST /F"; \
-  Tasks: serverautostart; \
+; 3. Configure robust automatic launch at Windows startup (Task Scheduler + Registry + Startup folder)
+Filename: "powershell.exe"; \
+  Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\scripts\setup_autostart.ps1"" -AppDir ""{app}"""; \
+  Tasks: startupicon; \
+  StatusMsg: "Configuring automatic launch at Windows startup..."; \
   Flags: runhidden waituntilterminated
 
 ; ── Permanent Inbound & Outbound Windows Firewall Rules ──────
@@ -189,10 +194,10 @@ Filename: "{cmd}"; \
     Flags: runhidden waituntilterminated; \
     RunOnceId: "KillGMWF"
 
-Filename: "{cmd}"; \
-    Parameters: "/c schtasks /Delete /TN ""GMWF Server"" /F"; \
+Filename: "powershell.exe"; \
+    Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\scripts\remove_autostart.ps1"" -AppDir ""{app}"""; \
     Flags: runhidden waituntilterminated; \
-    RunOnceId: "RemoveGMWFServerTask"
+    RunOnceId: "RemoveGMWFAutoStart"
 
 Filename: "{cmd}"; \
     Parameters: "/c netsh advfirewall firewall delete rule name=""GMWF Application (Inbound)"" & netsh advfirewall firewall delete rule name=""GMWF Application (Outbound)"" & netsh advfirewall firewall delete rule name=""GMWF Python Service (Inbound)"" & netsh advfirewall firewall delete rule name=""GMWF Python Service (Outbound)"" & netsh advfirewall firewall delete rule name=""GMWF LAN Sync and ADMS (TCP-In)"" & netsh advfirewall firewall delete rule name=""GMWF LAN Sync and ADMS (TCP-Out)"" & netsh advfirewall firewall delete rule name=""GMWF UDP Discovery and Biometrics (UDP-In)"" & netsh advfirewall firewall delete rule name=""GMWF UDP Discovery and Biometrics (UDP-Out)"""; \
@@ -204,6 +209,7 @@ Type: filesandordirs; Name: "{app}\logs"
 Type: filesandordirs; Name: "{app}\*.log"
 Type: filesandordirs; Name: "{app}\python"
 Type: files; Name: "{commonstartup}\GMWF.lnk"
+Type: files; Name: "{userstartup}\GMWF.lnk"
 
 ; ── Hive data in AppData ─────────────────────────────────────
 ; IMPORTANT: Commented out intentionally. Uncommenting will DELETE
@@ -322,7 +328,6 @@ begin
   WizardSelectTasks('desktopicon');
   WizardSelectTasks('startupicon');
   WizardSelectTasks('runasadmin');
-  WizardSelectTasks('serverautostart');
 end;
 
 // ══════════════════════════════════════════════════════════════
