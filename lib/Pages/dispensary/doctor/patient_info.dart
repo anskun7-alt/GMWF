@@ -23,11 +23,28 @@ class VitalEvaluation {
   final VitalStatus status;
   final Color color;
 
+  /// True when the reading is out of range on the LOW side (e.g. BP 90/50).
+  /// Screens must show "LOW" for these, never "HIGH".
+  final bool isLow;
+
   const VitalEvaluation({
     required this.displayValue,
     required this.status,
     required this.color,
+    this.isLow = false,
   });
+
+  /// Short tag for the vital card: HIGH / LOW / WATCH, or null when normal.
+  String? get statusTag {
+    switch (status) {
+      case VitalStatus.critical:
+        return isLow ? 'LOW' : 'HIGH';
+      case VitalStatus.warning:
+        return isLow ? 'LOW' : 'WATCH';
+      default:
+        return null;
+    }
+  }
 }
 
 class PatientInfo extends StatelessWidget {
@@ -107,6 +124,8 @@ class PatientInfo extends StatelessWidget {
         displayValue: s,
         status: VitalStatus.critical,
         color: isDark ? SoftPalette.red350 : SoftPalette.red500, // Vivid Red
+        // A high reading wins if one number is high and the other low.
+        isLow: isCritLow && !isCritHigh,
       );
     } else if (isWarnHigh) {
       return VitalEvaluation(
@@ -176,6 +195,7 @@ class PatientInfo extends StatelessWidget {
         displayValue: displayVal,
         status: VitalStatus.critical,
         color: isDark ? SoftPalette.red350 : SoftPalette.red500, // Vivid Red
+        isLow: isCelsius ? val < 35.0 : val < 95.0,
       );
     } else if (isWarning) {
       return VitalEvaluation(
@@ -226,6 +246,7 @@ class PatientInfo extends StatelessWidget {
         displayValue: displayVal,
         status: VitalStatus.critical,
         color: isDark ? SoftPalette.red350 : SoftPalette.red500, // Vivid Red
+        isLow: val < 70,
       );
     } else if (val >= 141 && val < 200) {
       return VitalEvaluation(
@@ -294,12 +315,14 @@ class PatientInfo extends StatelessWidget {
         displayValue: displayVal,
         status: VitalStatus.critical,
         color: isDark ? SoftPalette.red350 : SoftPalette.red500, // Red (Severe low)
+        isLow: true,
       );
     } else if (val < 45) {
       return VitalEvaluation(
         displayValue: displayVal,
         status: VitalStatus.warning,
         color: isDark ? SoftPalette.amber200 : SoftPalette.orange400, // Amber / Yellow (Low)
+        isLow: true,
       );
     } else {
       return VitalEvaluation(
@@ -348,7 +371,7 @@ class PatientInfo extends StatelessWidget {
           ? SoftPalette.red400.withValues(alpha: 0.45)
           : SoftPalette.red200;
       valueColor = isDark ? SoftPalette.red300 : SoftPalette.red600;
-      statusTag = 'HIGH';
+      statusTag = eval.statusTag;
       tagColor = isDark ? SoftPalette.red300 : SoftPalette.red600;
     } else if (isWarn) {
       bgColor = isDark
@@ -358,7 +381,7 @@ class PatientInfo extends StatelessWidget {
           ? SoftPalette.amber400.withValues(alpha: 0.45)
           : SoftPalette.amber200;
       valueColor = isDark ? SoftPalette.amber300 : SoftPalette.amber500;
-      statusTag = 'WATCH';
+      statusTag = eval.statusTag;
       tagColor = isDark ? SoftPalette.amber300 : SoftPalette.amber500;
     } else if (eval.status == VitalStatus.normal) {
       final Color accent = label == 'Sugar'

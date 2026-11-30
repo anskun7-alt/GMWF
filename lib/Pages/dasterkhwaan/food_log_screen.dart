@@ -1,6 +1,7 @@
 import 'package:gmwf/utils/debounced_box_listenable.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf/design/tokens/soft_palette.dart';
+import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' show GEmptyIllustration, GEmptyIllustrationKind;
 import 'package:gmwf/design/components/app_toast.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -440,7 +441,7 @@ class _DasterkhwaanFoodLogScreenState extends State<DasterkhwaanFoodLogScreen> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.transparent,
+      showDragHandle: true,
       builder: (ctx) => _AddFoodLogSheet(
         branchId: widget.branchId,
         userName: widget.userName,
@@ -589,19 +590,13 @@ class _AddFoodLogSheetState extends State<_AddFoodLogSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bg = isDark ? SoftPalette.slate800 : SoftPalette.gray50;
-    final textPrimary = isDark ? SoftPalette.gray50 : SoftPalette.slate900;
+    final c = context.comfort;
 
-    return Container(
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-      ),
+    return Padding(
       padding: EdgeInsets.only(
         left: 20,
         right: 20,
-        top: 16,
+        top: 0,
         bottom: MediaQuery.of(context).viewInsets.bottom + 24,
       ),
       child: SingleChildScrollView(
@@ -609,36 +604,25 @@ class _AddFoodLogSheetState extends State<_AddFoodLogSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Center(
-              child: Container(
-                width: 44,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: isDark ? SoftPalette.gray50A24 : SoftPalette.gray150,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-            ),
-            const SizedBox(height: 16),
-            Text('Log Dasterkhwaan Food', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: textPrimary)),
+            Text('Log Dasterkhwaan Food', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: c.textPrimary)),
             const SizedBox(height: 4),
-            Text('Record food prepared by cook or received from outside restaurant.', style: TextStyle(fontSize: 12, color: isDark ? SoftPalette.gray50A60 : SoftPalette.gray500)),
+            Text('Record food prepared by cook or received from outside restaurant.', style: TextStyle(fontSize: 12, color: c.textSecondary)),
             const SizedBox(height: 16),
 
             // Source Selector Tabs
             Container(
               padding: const EdgeInsets.all(4),
               decoration: BoxDecoration(
-                color: isDark ? SoftPalette.slate900 : SoftPalette.slate100,
+                color: c.surfaceSunken,
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Row(
                 children: [
                   Expanded(
-                    child: _sourceTab(0, '🔥 Cooked In-House', SoftPalette.red400, isDark),
+                    child: _sourceTab(0, 'Cooked In-House', Icons.local_fire_department_rounded),
                   ),
                   Expanded(
-                    child: _sourceTab(1, '🏨 Hotel / Outside', SoftPalette.indigo500, isDark),
+                    child: _sourceTab(1, 'Hotel / Outside', Icons.storefront_rounded),
                   ),
                 ],
               ),
@@ -648,10 +632,9 @@ class _AddFoodLogSheetState extends State<_AddFoodLogSheet> {
             // Meal Type Dropdown
             DropdownButtonFormField<String>(
               initialValue: _mealType,
-              dropdownColor: bg,
-              decoration: _inputDeco('Meal Type', Icons.access_time_rounded, isDark),
+              decoration: _inputDeco('Meal Type', Icons.access_time_rounded),
               items: ['Lunch', 'Dinner', 'Iftar', 'Sehri', 'Special Meal']
-                  .map((t) => DropdownMenuItem(value: t, child: Text(t, style: TextStyle(color: textPrimary))))
+                  .map((t) => DropdownMenuItem(value: t, child: Text(t)))
                   .toList(),
               onChanged: (v) => setState(() => _mealType = v ?? 'Lunch'),
             ),
@@ -660,16 +643,14 @@ class _AddFoodLogSheetState extends State<_AddFoodLogSheet> {
             // Dish Name
             TextField(
               controller: _dishCtrl,
-              style: TextStyle(color: textPrimary),
-              decoration: _inputDeco('Dish / Food Name (e.g. Chicken Biryani)', Icons.restaurant_rounded, isDark),
+              decoration: _inputDeco('Dish / Food Name (e.g. Chicken Biryani)', Icons.restaurant_rounded),
             ),
             const SizedBox(height: 12),
 
             // Quantity
             TextField(
               controller: _qtyCtrl,
-              style: TextStyle(color: textPrimary),
-              decoration: _inputDeco('Quantity / Portions (e.g. 150 Plates, 2 Daigs)', Icons.scale_rounded, isDark),
+              decoration: _inputDeco('Quantity / Portions (e.g. 150 Plates, 2 Daigs)', Icons.scale_rounded),
             ),
             const SizedBox(height: 12),
 
@@ -677,14 +658,12 @@ class _AddFoodLogSheetState extends State<_AddFoodLogSheet> {
             if (_sourceType == 0) ...[
               TextField(
                 controller: _cookCtrl,
-                style: TextStyle(color: textPrimary),
-                decoration: _inputDeco('Cook / Chef Name', Icons.person_rounded, isDark),
+                decoration: _inputDeco('Cook / Chef Name', Icons.person_rounded),
               ),
             ] else ...[
               TextField(
                 controller: _vendorCtrl,
-                style: TextStyle(color: textPrimary),
-                decoration: _inputDeco('Hotel / Restaurant / Donor Name', Icons.storefront_rounded, isDark),
+                decoration: _inputDeco('Hotel / Restaurant / Donor Name', Icons.storefront_rounded),
               ),
               const SizedBox(height: 12),
               Row(
@@ -711,8 +690,7 @@ class _AddFoodLogSheetState extends State<_AddFoodLogSheet> {
                 TextField(
                   controller: _costCtrl,
                   keyboardType: TextInputType.number,
-                  style: TextStyle(color: textPrimary),
-                  decoration: _inputDeco('Total Bill Cost (PKR)', Icons.payments_outlined, isDark),
+                  decoration: _inputDeco('Total Bill Cost (PKR)', Icons.payments_outlined),
                 ),
               ],
             ],
@@ -720,25 +698,19 @@ class _AddFoodLogSheetState extends State<_AddFoodLogSheet> {
             const SizedBox(height: 12),
             TextField(
               controller: _remarksCtrl,
-              style: TextStyle(color: textPrimary),
               maxLines: 2,
-              decoration: _inputDeco('Remarks / Notes (Optional)', Icons.notes_rounded, isDark),
+              decoration: _inputDeco('Remarks / Notes (Optional)', Icons.notes_rounded),
             ),
             const SizedBox(height: 20),
 
             SizedBox(
               width: double.infinity,
               height: 48,
-              child: ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: _sourceType == 0 ? SoftPalette.red400 : SoftPalette.indigo500,
-                  foregroundColor: SoftPalette.gray50,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                ),
+              child: FilledButton(
                 onPressed: _isSaving ? null : _saveEntry,
                 child: _isSaving
-                    ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(color: SoftPalette.gray50, strokeWidth: 2))
-                    : const Text('Save Food Log', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+                    ? SizedBox(width: 20, height: 20, child: CircularProgressIndicator(color: c.onBrand, strokeWidth: 2))
+                    : const Text('Save Food Log'),
               ),
             ),
           ],
@@ -747,42 +719,45 @@ class _AddFoodLogSheetState extends State<_AddFoodLogSheet> {
     );
   }
 
-  Widget _sourceTab(int index, String label, Color color, bool isDark) {
+  Widget _sourceTab(int index, String label, IconData icon) {
+    final c = context.comfort;
     final active = _sourceType == index;
+    final fg = active ? c.onBrand : c.textSecondary;
     return GestureDetector(
       onTap: () => setState(() => _sourceType = index),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.symmetric(vertical: 10),
+        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
         decoration: BoxDecoration(
-          color: active ? (isDark ? color.withValues(alpha: 0.3) : color) : Colors.transparent,
+          color: active ? c.brand : Colors.transparent,
           borderRadius: BorderRadius.circular(10),
         ),
-        child: Center(
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: active ? FontWeight.w800 : FontWeight.w600,
-              color: active ? SoftPalette.gray50 : (isDark ? SoftPalette.gray50A60 : SoftPalette.gray550),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, size: 16, color: fg),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                label,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: active ? FontWeight.w700 : FontWeight.w600,
+                  color: fg,
+                ),
+              ),
             ),
-          ),
+          ],
         ),
       ),
     );
   }
 
-  InputDecoration _inputDeco(String label, IconData icon, bool isDark) {
+  InputDecoration _inputDeco(String label, IconData icon) {
     return InputDecoration(
       labelText: label,
-      labelStyle: TextStyle(fontSize: 13, color: isDark ? SoftPalette.gray50A60 : SoftPalette.gray500),
-      prefixIcon: Icon(icon, size: 18, color: isDark ? SoftPalette.gray50A60 : SoftPalette.gray500),
-      filled: true,
-      fillColor: isDark ? SoftPalette.slate900 : SoftPalette.gray50,
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: isDark ? SoftPalette.slate700 : SoftPalette.slate150)),
-      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: isDark ? SoftPalette.slate700 : SoftPalette.slate150)),
-      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: SoftPalette.teal500, width: 1.8)),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      prefixIcon: Icon(icon, size: 18),
     );
   }
 }

@@ -697,7 +697,21 @@ class _DoctorScreenState extends State<DoctorScreen>
             _selectedPatientData!['patientName'] = lpName;
           }
         }
-        if ((_selectedPatientData!['patientName'] == null || _selectedPatientData!['patientName'] == 'Unknown Patient') && pCnic.isNotEmpty) {
+        // A child's token carries the guardian's CNIC, so a CNIC lookup returns the FATHER.
+        // Never use it for a child: use the name in the child's id instead.
+        final isChildToken = _selectedPatientData!['isAdult'] == false ||
+            pId.contains('_child_') ||
+            (_selectedPatientData!['guardianCnic'] ?? '').toString().trim().isNotEmpty;
+        if (isChildToken &&
+            (_selectedPatientData!['patientName'] == null || _selectedPatientData!['patientName'] == 'Unknown Patient')) {
+          final fromId = LocalStorageService.resolveCanonicalPatientName({
+            'patientId': pId,
+            'isAdult': false,
+            'guardianCnic': _selectedPatientData!['guardianCnic'],
+          });
+          if (fromId.isNotEmpty) _selectedPatientData!['patientName'] = fromId;
+        }
+        if (!isChildToken && (_selectedPatientData!['patientName'] == null || _selectedPatientData!['patientName'] == 'Unknown Patient') && pCnic.isNotEmpty) {
           final lp = LocalStorageService.getLocalPatientByCnic(pCnic);
           final lpName = (lp?['name'] ?? lp?['patientName'] ?? lp?['fullName'])?.toString().trim();
           if (lpName != null && lpName.isNotEmpty && lpName.toLowerCase() != 'unknown' && lpName.toLowerCase() != 'unknown patient') {

@@ -5,6 +5,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:gmwf/design/tokens/soft_palette.dart';
+import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' show GEmptyIllustration, GEmptyIllustrationKind;
 import 'package:gmwf/design/components/app_toast.dart';
 import 'package:flutter/services.dart';
@@ -33,59 +34,51 @@ class DonorRegistryDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = RoleThemeScope.dataOf(context);
+    final c = context.comfort;
     return Dialog(
-      backgroundColor: Colors.transparent,
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-      child: Container(
-        width: 620,
+      clipBehavior: Clip.antiAlias,
+      child: ConstrainedBox(
         constraints: BoxConstraints(
+          maxWidth: 620,
           maxHeight: MediaQuery.of(context).size.height * 0.85,
         ),
-        decoration: BoxDecoration(
-          color: t.bg,
-          borderRadius: BorderRadius.circular(DS.r2xl),
-          border: Border.all(color: t.bgRule),
-          boxShadow: DS.shadowLg,
-        ),
-        clipBehavior: Clip.antiAlias,
         child: Column(
           children: [
             // ── Header ──────────────────────────────────────────────────────
             Container(
-              padding: const EdgeInsets.fromLTRB(24, 24, 16, 20),
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [DonDS.headerTop, DonDS.headerBot],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
+              padding: const EdgeInsets.fromLTRB(24, 20, 12, 16),
+              decoration: BoxDecoration(
+                border: Border(bottom: BorderSide(color: c.border)),
               ),
               child: Row(
                 children: [
                   Container(
-                    padding: const EdgeInsets.all(10),
+                    width: 32,
+                    height: 32,
+                    alignment: Alignment.center,
                     decoration: BoxDecoration(
-                      color: SoftPalette.gray50.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(DS.rMd),
+                      color: c.brand.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(8),
                     ),
-                    child: const Icon(Icons.group_rounded, color: DonDS.tealLight, size: 22),
+                    child: Icon(Icons.group_rounded, color: c.brand, size: 18),
                   ),
-                  const SizedBox(width: 14),
+                  const SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text('Donor Registry',
-                            style: DS.display(color: DonDS.onDark).copyWith(fontSize: 20)),
+                            style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: c.textPrimary)),
                         Text('All registered donors & their contribution history',
-                            style: DS.caption(color: DonDS.onDarkSub)),
+                            style: TextStyle(fontSize: 12, color: c.textSecondary)),
                       ],
                     ),
                   ),
                   IconButton(
                     onPressed: () => Navigator.pop(context),
-                    icon: const Icon(Icons.close_rounded, color: DonDS.onDarkSub),
+                    tooltip: 'Close',
+                    icon: Icon(Icons.close_rounded, color: c.textMuted),
                   ),
                 ],
               ),
@@ -245,7 +238,10 @@ class _DonorRegistryWidgetState extends ConsumerState<DonorRegistryWidget> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Add New Donor'),
-        content: Column(
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: SingleChildScrollView(
+            child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Full Name')),
@@ -295,10 +291,12 @@ class _DonorRegistryWidgetState extends ConsumerState<DonorRegistryWidget> {
               ],
             ),
           ],
+            ),
+          ),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          ElevatedButton(
+          FilledButton(
             onPressed: () {
               final name = nameCtrl.text.trim();
               final phone = phoneCtrl.text.trim();
@@ -727,31 +725,34 @@ class _HouseholdCardState extends State<_HouseholdCard> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setLocal) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(DS.rXl)),
           title: Row(
             children: [
               Container(
-                padding: const EdgeInsets.all(8),
+                width: 32,
+                height: 32,
+                alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: DonDS.teal.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(DS.rMd),
+                  color: ctx.comfort.brand.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(8),
                 ),
-                child: const Icon(Icons.person_add_alt_1_rounded, color: DonDS.teal, size: 20),
+                child: Icon(Icons.person_add_alt_1_rounded, color: ctx.comfort.brand, size: 18),
               ),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('Add Household Member', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
-                    Text('Adding to ${head.name}\'s household', style: const TextStyle(fontSize: 11, color: DS.ink500, fontWeight: FontWeight.w400)),
+                    const Text('Add Household Member'),
+                    Text('Adding to ${head.name}\'s household',
+                        style: TextStyle(fontSize: 12, color: ctx.comfort.textSecondary, fontWeight: FontWeight.w400)),
                   ],
                 ),
               ),
             ],
           ),
-          content: SizedBox(
-            width: 400,
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 400),
+            child: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -782,44 +783,29 @@ class _HouseholdCardState extends State<_HouseholdCard> {
                 if (createNew) ...[
                   TextField(
                     controller: nameCtrl,
-                    decoration: InputDecoration(
-                      labelText: 'Full Name',
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(DS.rMd)),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                    ),
+                    decoration: const InputDecoration(labelText: 'Full Name'),
                   ),
                   const SizedBox(height: 10),
                   TextField(
                     controller: phoneCtrl,
                     keyboardType: TextInputType.phone,
                     inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(11)],
-                    decoration: InputDecoration(
-                      labelText: 'Phone (optional)',
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(DS.rMd)),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                    ),
+                    decoration: const InputDecoration(labelText: 'Phone (optional)'),
                   ),
                   const SizedBox(height: 10),
                   TextField(
                     controller: placeCtrl,
-                    decoration: InputDecoration(
-                      labelText: 'Place / City (optional)',
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(DS.rMd)),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                    ),
+                    decoration: const InputDecoration(labelText: 'Place / City (optional)'),
                   ),
                 ] else ...[
                   if (unlinked.isEmpty)
-                    const Text('No unlinked donors available in this branch.',
-                        style: TextStyle(color: DS.ink500, fontSize: 13))
+                    Text('No unlinked donors available in this branch.',
+                        style: TextStyle(color: ctx.comfort.textSecondary, fontSize: 13))
                   else
                     DropdownButtonFormField<DonorRecord>(
                       initialValue: selectedExisting,
-                      decoration: InputDecoration(
-                        labelText: 'Select donor to link',
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(DS.rMd)),
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                      ),
+                      isExpanded: true,
+                      decoration: const InputDecoration(labelText: 'Select donor to link'),
                       items: unlinked.map((d) => DropdownMenuItem(
                         value: d,
                         child: Text('${d.name}  ${d.phone.isNotEmpty ? "(${d.phone})" : ""}',
@@ -830,11 +816,11 @@ class _HouseholdCardState extends State<_HouseholdCard> {
                 ],
               ],
             ),
+            ),
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: DonDS.teal, foregroundColor: SoftPalette.gray50),
+            FilledButton(
               onPressed: () {
                 if (createNew) {
                   final name = nameCtrl.text.trim();
@@ -885,16 +871,18 @@ class _HouseholdCardState extends State<_HouseholdCard> {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(DS.rXl)),
-        title: const Text('Remove from Household?', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-        content: Text(
-          '"${member.name}" will be removed from this household and become an independent donor. Their donation records will not be affected.',
-          style: const TextStyle(fontSize: 13, color: DS.ink700),
+        title: const Text('Remove from Household?'),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: Text(
+            '"${member.name}" will be removed from this household and become an independent donor. Their donation records will not be affected.',
+            style: TextStyle(fontSize: 13, color: ctx.comfort.textSecondary),
+          ),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: DS.crimson500, foregroundColor: SoftPalette.gray50),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: ctx.comfort.danger),
             onPressed: () {
               // Clear householdId to detach
               final detached = DonorRecord(
@@ -936,11 +924,15 @@ class _HouseholdCardState extends State<_HouseholdCard> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text('${d.name}\'s Accounts'),
-        content: Column(
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: SingleChildScrollView(
+            child: Column(
           mainAxisSize: MainAxisSize.min,
           children: d.accountNumbers.map((acc) => ListTile(
-            leading: const Icon(Icons.credit_card_rounded, color: DonDS.amber),
-            title: Text(acc, style: DS.body(color: RoleThemeScope.dataOf(ctx).textPrimary)),
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(Icons.credit_card_rounded, color: ctx.comfort.warning),
+            title: Text(acc, style: TextStyle(fontSize: 13.5, color: ctx.comfort.textPrimary)),
             trailing: IconButton(
               icon: const Icon(Icons.copy_rounded, size: 18),
               onPressed: () {
@@ -950,6 +942,8 @@ class _HouseholdCardState extends State<_HouseholdCard> {
               },
             ),
           )).toList(),
+            ),
+          ),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
@@ -972,31 +966,44 @@ class _HouseholdCardState extends State<_HouseholdCard> {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(DS.rXl)),
         title: Row(
           children: [
-            const Icon(Icons.warning_amber_rounded, color: DS.crimson500, size: 28),
+            Container(
+              width: 32,
+              height: 32,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: ctx.comfort.danger.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Icon(Icons.warning_amber_rounded, color: ctx.comfort.danger, size: 18),
+            ),
             const SizedBox(width: 12),
-            const Text('Delete Donor?', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+            const Expanded(child: Text('Delete Donor?')),
           ],
         ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Are you sure you want to delete "${donor.name}"?',
-                style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
-            const SizedBox(height: 12),
-            const Text(
-              'This action will remove the donor from the registry and Firestore. Existing donation records will remain but will be unlinked from this donor profile.',
-              style: TextStyle(fontSize: 13, color: DS.ink500),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Are you sure you want to delete "${donor.name}"?',
+                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: ctx.comfort.textPrimary)),
+                const SizedBox(height: 12),
+                Text(
+                  'This action will remove the donor from the registry and Firestore. Existing donation records will remain but will be unlinked from this donor profile.',
+                  style: TextStyle(fontSize: 13, color: ctx.comfort.textSecondary),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: DS.crimson500, foregroundColor: SoftPalette.gray50),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: ctx.comfort.danger),
             onPressed: () async {
               await DonationsLocalStorage.deleteDonor(donor.id, donor.branchId);
               Navigator.pop(ctx);
@@ -1190,8 +1197,10 @@ class _ToggleChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = selected ? DonDS.teal : DS.ink300;
-    final bg    = selected ? DonDS.teal.withValues(alpha: 0.08) : Colors.transparent;
+    final c = context.comfort;
+    final color = selected ? c.brand : c.border;
+    final bg    = selected ? c.brand.withValues(alpha: 0.10) : Colors.transparent;
+    final fg    = selected ? c.brand : c.textSecondary;
     return GestureDetector(
       onTap: onTap,
       child: AnimatedContainer(
@@ -1199,19 +1208,21 @@ class _ToggleChip extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         decoration: BoxDecoration(
           color: bg,
-          borderRadius: BorderRadius.circular(DS.rMd),
+          borderRadius: BorderRadius.circular(10),
           border: Border.all(color: color, width: selected ? 1.5 : 1),
         ),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(icon, size: 15, color: selected ? DonDS.teal : DS.ink500),
+            Icon(icon, size: 15, color: fg),
             const SizedBox(width: 6),
-            Text(label, style: TextStyle(
-              fontSize: 12,
-              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-              color: selected ? DonDS.teal : DS.ink500,
-            )),
+            Flexible(
+              child: Text(label, overflow: TextOverflow.ellipsis, style: TextStyle(
+                fontSize: 12,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                color: fg,
+              )),
+            ),
           ],
         ),
       ),
@@ -1250,7 +1261,10 @@ void showEditDonorDialog(BuildContext context, DonorRecord d) {
     context: context,
     builder: (ctx) => AlertDialog(
       title: const Text('Edit Donor'),
-      content: Column(
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 460),
+        child: SingleChildScrollView(
+          child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Full Name')),
@@ -1300,10 +1314,12 @@ void showEditDonorDialog(BuildContext context, DonorRecord d) {
             ],
           ),
         ],
+          ),
+        ),
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-        ElevatedButton(
+        FilledButton(
           onPressed: () async {
             if (nameCtrl.text.isEmpty) return;
             

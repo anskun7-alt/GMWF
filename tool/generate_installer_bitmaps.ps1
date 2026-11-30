@@ -1,93 +1,61 @@
+# Generates the setup wizard's logo bitmaps from the real GMWF logo.
+#
+#   powershell -ExecutionPolicy Bypass -File tool\generate_installer_bitmaps.ps1
+#
+# Output (Installer\):
+#   gmwf_logo_60.bmp .. gmwf_logo_120.bmp  sidebar logo, one per DPI step
+#                                          (100/125/150/175/200 %), drawn on the
+#                                          sidebar colour (emerald 900, #0C3B29).
+#   gmwf_wizard_small.bmp                  55x55 logo on white, used by the
+#                                          uninstaller's small header image.
+# Run it again only if the logo or the sidebar colour changes.
+
 Add-Type -AssemblyName System.Drawing
 
-$logoPath = "e:\GMWF\gmwf\assets\logo\gmwf-1.png"
+$root = Split-Path -Parent $PSScriptRoot
+$logoPath = Join-Path $root 'assets\logo\gmwf-1.png'
+$outDir = Join-Path $root 'Installer'
 $logo = [System.Drawing.Image]::FromFile($logoPath)
 
-# 1. Create Wizard Large BMP (240 x 400)
-$wLarge = 240
-$hLarge = 400
-$bmpLarge = New-Object System.Drawing.Bitmap($wLarge, $hLarge, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
-$gLarge = [System.Drawing.Graphics]::FromImage($bmpLarge)
-$gLarge.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
-$gLarge.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
-$gLarge.TextRenderingHint = [System.Drawing.Text.TextRenderingHint]::ClearTypeGridFit
+$sidebar = [System.Drawing.Color]::FromArgb(0x0C, 0x3B, 0x29)   # emerald 900
+$gold    = [System.Drawing.Color]::FromArgb(0xD4, 0xA8, 0x53)   # gold 400
+$white   = [System.Drawing.Color]::White
 
-# Draw Rich GMWF Emerald Green Gradient
-$rect = New-Object System.Drawing.Rectangle(0, 0, $wLarge, $hLarge)
-$topColor = [System.Drawing.Color]::FromArgb(0, 48, 38)
-$botColor = [System.Drawing.Color]::FromArgb(0, 88, 72)
-$brush = New-Object System.Drawing.Drawing2D.LinearGradientBrush($rect, $topColor, $botColor, [System.Drawing.Drawing2D.LinearGradientMode]::Vertical)
-$gLarge.FillRectangle($brush, $rect)
-
-# Draw subtle diagonal accent lines
-$pen = New-Object System.Drawing.Pen([System.Drawing.Color]::FromArgb(12, 255, 255, 255), 2)
-for ($i = -400; $i -lt 500; $i += 32) {
-    $gLarge.DrawLine($pen, 0, $i, $wLarge, $i + $wLarge)
+function New-Canvas([int]$size, [System.Drawing.Color]$bg) {
+    $bmp = New-Object System.Drawing.Bitmap($size, $size, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
+    $g = [System.Drawing.Graphics]::FromImage($bmp)
+    $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
+    $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+    $g.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
+    $g.CompositingQuality = [System.Drawing.Drawing2D.CompositingQuality]::HighQuality
+    $g.Clear($bg)
+    return @($bmp, $g)
 }
 
-# Draw Logo centered at top (size 115 x 115)
-$logoW = 115
-$logoH = 115
-$logoX = [int](($wLarge - $logoW) / 2)
-$logoY = 50
+function Draw-LogoFit($g, [single]$x, [single]$y, [single]$box) {
+    # Keep the logo's aspect ratio inside a square box.
+    $ratio = [Math]::Min($box / $logo.Width, $box / $logo.Height)
+    $w = $logo.Width * $ratio; $h = $logo.Height * $ratio
+    $g.DrawImage($logo, [single]($x + ($box - $w) / 2), [single]($y + ($box - $h) / 2), [single]$w, [single]$h)
+}
 
-# Draw soft glow behind logo
-$glowBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(35, 255, 255, 255))
-$gLarge.FillEllipse($glowBrush, $logoX - 12, $logoY - 12, $logoW + 24, $logoH + 24)
+# 1. Sidebar logo: white disc with a thin gold ring, logo inside.
+foreach ($size in 60, 75, 90, 105, 120) {
+    $c = New-Canvas $size $sidebar; $bmp = $c[0]; $g = $c[1]
+    $ring = [single]([Math]::Max(1.5, $size / 40.0))
+    $g.FillEllipse((New-Object System.Drawing.SolidBrush($gold)), [single]0.5, [single]0.5, [single]($size - 1), [single]($size - 1))
+    $g.FillEllipse((New-Object System.Drawing.SolidBrush($white)), [single](0.5 + $ring), [single](0.5 + $ring), [single]($size - 1 - 2 * $ring), [single]($size - 1 - 2 * $ring))
+    $pad = $size * 0.15
+    Draw-LogoFit $g $pad $pad ($size - 2 * $pad)
+    $bmp.Save((Join-Path $outDir "gmwf_logo_$size.bmp"), [System.Drawing.Imaging.ImageFormat]::Bmp)
+    $g.Dispose(); $bmp.Dispose()
+}
 
-$gLarge.DrawImage($logo, $logoX, $logoY, $logoW, $logoH)
+# 2. Small header image (uninstaller): logo on white.
+$c = New-Canvas 55 $white; $bmp = $c[0]; $g = $c[1]
+Draw-LogoFit $g 2 2 51
+$bmp.Save((Join-Path $outDir 'gmwf_wizard_small.bmp'), [System.Drawing.Imaging.ImageFormat]::Bmp)
+$g.Dispose(); $bmp.Dispose()
 
-# Draw Title Text
-$titleFont = New-Object System.Drawing.Font("Segoe UI", 19, [System.Drawing.FontStyle]::Bold)
-$titleBrush = [System.Drawing.Brushes]::White
-$sf = New-Object System.Drawing.StringFormat
-$sf.Alignment = [System.Drawing.StringAlignment]::Center
-
-$gLarge.DrawString("GMWF", $titleFont, $titleBrush, [float]($wLarge / 2), 185, $sf)
-
-# Draw Subtitle
-$subFont = New-Object System.Drawing.Font("Segoe UI", 9.5, [System.Drawing.FontStyle]::Regular)
-$subBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(210, 255, 255, 255))
-$gLarge.DrawString("Management Platform", $subFont, $subBrush, [float]($wLarge / 2), 224, $sf)
-
-# Draw Tagline
-$tagFont = New-Object System.Drawing.Font("Segoe UI", 8, [System.Drawing.FontStyle]::Italic)
-$tagBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(150, 255, 255, 255))
-$gLarge.DrawString("Healthcare & Community Welfare", $tagFont, $tagBrush, [float]($wLarge / 2), 248, $sf)
-
-# Draw Bottom decorative separator
-$sepPen = New-Object System.Drawing.Pen([System.Drawing.Color]::FromArgb(60, 255, 255, 255), 1)
-$gLarge.DrawLine($sepPen, 35, 355, $wLarge - 35, 355)
-
-$verFont = New-Object System.Drawing.Font("Segoe UI", 8, [System.Drawing.FontStyle]::Regular)
-$verBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(180, 255, 255, 255))
-$gLarge.DrawString("Production Edition", $verFont, $verBrush, [float]($wLarge / 2), 365, $sf)
-
-$bmpLarge.Save("e:\GMWF\gmwf\Installer\gmwf_wizard_large.bmp", [System.Drawing.Imaging.ImageFormat]::Bmp)
-$gLarge.Dispose()
-$bmpLarge.Dispose()
-
-# 2. Create Wizard Small BMP (64 x 64)
-$wSmall = 64
-$hSmall = 64
-$bmpSmall = New-Object System.Drawing.Bitmap($wSmall, $hSmall, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
-$gSmall = [System.Drawing.Graphics]::FromImage($bmpSmall)
-$gSmall.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
-$gSmall.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
-
-# Clean White Background matching Inno Setup header
-$gSmall.Clear([System.Drawing.Color]::White)
-
-# Draw GMWF Logo (size 56 x 56 centered)
-$sW = 56
-$sH = 56
-$sX = [int](($wSmall - $sW) / 2)
-$sY = [int](($hSmall - $sH) / 2)
-$gSmall.DrawImage($logo, $sX, $sY, $sW, $sH)
-
-$bmpSmall.Save("e:\GMWF\gmwf\Installer\gmwf_wizard_small.bmp", [System.Drawing.Imaging.ImageFormat]::Bmp)
-$gSmall.Dispose()
-$bmpSmall.Dispose()
 $logo.Dispose()
-
-Write-Output "GMWF Inno Setup BMPs generated successfully!"
+Write-Output "GMWF installer bitmaps written to $outDir"

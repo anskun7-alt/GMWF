@@ -1,8 +1,8 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
-import 'package:gmwf/design/tokens/soft_palette.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:intl/intl.dart';
+import 'package:gmwf_ui/gmwf_ui.dart' show GIcons;
 import '../models/madrassa_config.dart';
 import '../models/madrassa_fee_logic.dart';
 import '../widgets/madrassa_common_widgets.dart';
@@ -15,8 +15,8 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/madrassa_providers.dart';
 import '../utils/madrassa_local_storage.dart';
+import '../../../services/image_upload_service.dart';
 import '../../../services/local_storage_service.dart';
-import '../../../services/user_theme_service.dart';
 import '../../../services/sync_service.dart';
 import '../../../design/design_system.dart';
 
@@ -27,6 +27,30 @@ Map<String, dynamic>? _asStringMap(dynamic raw) {
   if (raw is Map<String, dynamic>) return raw;
   if (raw is Map) return Map<String, dynamic>.from(raw);
   return null;
+}
+
+/// The UI font has no Urdu letters: any Urdu text under [child] falls back to
+/// Noori Nastaliq instead of showing empty boxes (dialogs are new routes, so
+/// they are wrapped too).
+Widget _urduSafe(Widget child) => Builder(builder: (context) {
+      final theme = Theme.of(context);
+      return Theme(
+        data: theme.copyWith(textTheme: theme.textTheme.apply(fontFamilyFallback: const ['Noori'])),
+        child: DefaultTextStyle.merge(style: const TextStyle(fontFamilyFallback: ['Noori']), child: child),
+      );
+    });
+
+/// Payment state of one student for one month (same rules as before, kept in
+/// one place so the table, phone rows and stats agree).
+({bool isPaid, bool isPartial, double balanceDue, double amountPaid}) _payState(double due, Map<String, dynamic>? payment) {
+  final status = payment?['status']?.toString().toLowerCase();
+  final amountPaid = (payment?['amountPaid'] as num?)?.toDouble() ?? 0.0;
+  final discount = (payment?['discount'] as num?)?.toDouble() ?? 0.0;
+  final balanceDue = (payment?['balanceDue'] as num?)?.toDouble() ??
+      ((status == 'paid' || due <= 0) ? 0.0 : (due - amountPaid - discount).clamp(0.0, double.infinity));
+  final isPaid = status == 'paid' || (payment != null && balanceDue <= 0.0);
+  final isPartial = status == 'partial' || (payment != null && !isPaid && (amountPaid > 0.0 || discount > 0.0));
+  return (isPaid: isPaid, isPartial: isPartial, balanceDue: balanceDue, amountPaid: amountPaid);
 }
 
 class MonthlyReportView extends ConsumerStatefulWidget {
@@ -56,9 +80,14 @@ class _MonthlyReportViewState extends ConsumerState<MonthlyReportView> {
   final Map<String, Map<String, dynamic>> _feeCache = {};
 
   final ScrollController _verticalController = ScrollController();
+  final TextEditingController _searchCtrl = TextEditingController();
+  Widget? _publishedSlot;
 
-  static const double _kRowHeight = 56;
-  static const double _kHeaderHeight = 50;
+  static const double _kRowHeight = 50;
+  static const double _kHeaderHeight = MadrassaErp.headerHeight;
+  static const double _kNumW = 36;
+  static const double _kNameW = 230;
+  static const double _kRollW = 64;
 
   bool get _canManageDues {
     final r = (widget.role ?? '').toLowerCase().trim();
@@ -77,7 +106,12 @@ class _MonthlyReportViewState extends ConsumerState<MonthlyReportView> {
 
   @override
   void dispose() {
+    // Take our controls out of the hub bar (only if they are still ours).
+    if (_publishedSlot != null && identical(MadrassaHubSlot.toolbar.value, _publishedSlot)) {
+      MadrassaHubSlot.toolbar.value = null;
+    }
     _verticalController.dispose();
+    _searchCtrl.dispose();
     super.dispose();
   }
 
@@ -116,14 +150,24 @@ class _MonthlyReportViewState extends ConsumerState<MonthlyReportView> {
     MadrassaLocalStorage.downloadHolidays(_effectiveBranch);
   }
 
+  Widget _loading() => Scaffold(
+        backgroundColor: context.comfort.background,
+        body: Center(child: CircularProgressIndicator(color: context.comfort.brand)),
+      );
+
+  Widget _error(String text) => Scaffold(
+        backgroundColor: context.comfort.background,
+        body: Center(child: Text(text, style: GText.body2(context.comfort.danger))),
+      );
+
   @override
   Widget build(BuildContext context) {
     final configAsyncValue = ref.watch(madrassaConfigProvider(_effectiveBranch));
     final holidaysAsyncValue = ref.watch(madrassaHolidaysProvider(_effectiveBranch));
 
     return configAsyncValue.when(
-      loading: () => const Scaffold(body: Center(child: CircularProgressIndicator())),
-      error: (e, st) => Scaffold(body: Center(child: Text('Error loading config: $e'))),
+      loading: _loading,
+      error: (e, st) => _error('Error loading config: $e'),
       data: (config) {
         final now = DateTime.now();
         final currentYear = _selectedYear ?? now.year;
@@ -170,191 +214,403 @@ class _MonthlyReportViewState extends ConsumerState<MonthlyReportView> {
         final feePaymentsAsyncValue = ref.watch(madrassaFeePaymentsProvider((branchId: _effectiveBranch, year: currentYear, month: currentMonth)));
 
         return studentsAsyncValue.when(
-          loading: () => const Scaffold(body: Center(child: CircularProgressIndicator())),
-          error: (e, st) => Scaffold(body: Center(child: Text('Error loading students: $e'))),
+          loading: _loading,
+          error: (e, st) => _error('Error loading students: $e'),
           data: (students) {
-            final filteredStudents = students.where((s) {
+            // Listed students (no blank or deleted records), before the search.
+            final listedStudents = students.where((s) {
               final name = (s['name']?.toString() ?? '').trim();
               final isDeleted = s['isDeleted'] == true ||
                   s['deleted'] == true ||
                   s['status']?.toString().toLowerCase() == 'deleted';
-              if (name.isEmpty || isDeleted) return false;
+              return !(name.isEmpty || isDeleted);
+            }).toList();
+            final filteredStudents = listedStudents.where((s) {
               if (_searchQuery.isEmpty) return true;
+              final name = (s['name']?.toString() ?? '').trim();
               final roll = (s['rollNumber']?.toString() ?? '').toLowerCase();
               return name.toLowerCase().contains(_searchQuery) || roll.contains(_searchQuery);
             }).toList();
 
             return logsAsyncValue.when(
-              loading: () => const Scaffold(body: Center(child: CircularProgressIndicator())),
-              error: (e, st) => Scaffold(body: Center(child: Text('Error loading logs: $e'))),
+              loading: _loading,
+              error: (e, st) => _error('Error loading logs: $e'),
               data: (monthLogs) {
                 _feeCache.clear();
                 final payments = feePaymentsAsyncValue.value ?? {};
-
                 final c = context.comfort;
-                final isDark = Theme.of(context).brightness == Brightness.dark || UserThemeService.isDarkMode(widget.username);
 
                 return Scaffold(
-                  backgroundColor: c.surfaceSunken,
-                  body: LayoutBuilder(
+                  backgroundColor: c.background,
+                  body: _urduSafe(LayoutBuilder(
                     builder: (context, constraints) {
                       final bool showDetail = _userShowDetailOverride ?? (constraints.maxWidth >= 1100);
-                      final bool isMobile = constraints.maxWidth < GBreakpoint.mobile;
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          _buildHeader(context, displayConfig, students, monthLogs, currentYear, currentMonth, holidays, workingDays, showDetail, isDark),
+                      final bool narrow = MadrassaErp.narrow(context);
+                      final header = _buildHeader(context, displayConfig, students, monthLogs, currentYear, currentMonth, holidays, workingDays, showDetail, narrow);
+                      final stats = _buildStats(context, listedStudents, payments, displayConfig, monthLogs, workingDays, holidays);
+                      final search = _buildSearch(context, narrow);
+                      final notice = _buildNotice(context);
 
-                          // Warning Banner
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                              decoration: BoxDecoration(
-                                color: c.warning.withValues(alpha: 0.1),
-                                borderRadius: MadrassaErp.radius,
-                                border: Border.all(color: c.warning.withValues(alpha: 0.3)),
-                              ),
-                              child: Row(
-                                children: [
-                                  Icon(Icons.warning_amber_rounded, color: c.warning, size: 16),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      context.isUrdu
-                                          ? 'آرکائیو اور مکمل شدہ طلباء کو بلک ڈاؤن لوڈ سے خارج کر دیا گیا ہے۔ ان کی رپورٹس دستی طور پر ڈاؤن لوڈ کریں۔'
-                                          : 'Archived and Completed students are excluded from bulk downloads and must be downloaded manually.',
-                                      style: TextStyle(
-                                        color: c.warning,
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.bold,
-                                        fontFamilyFallback: const ['Noori'],
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
+                      if (narrow) {
+                        // Phone: one scrolling list; figures, search and the note scroll away.
+                        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                          header,
+                          Expanded(
+                            child: ListView.builder(
+                              padding: const EdgeInsets.only(bottom: Gsp.sp6),
+                              itemCount: filteredStudents.length + 1,
+                              itemBuilder: (context, i) {
+                                if (i == 0) {
+                                  return Padding(
+                                    padding: const EdgeInsets.fromLTRB(Gsp.sp3, Gsp.sp3, Gsp.sp3, Gsp.sp2),
+                                    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                                      stats,
+                                      const SizedBox(height: Gsp.sp2),
+                                      search,
+                                      const SizedBox(height: Gsp.sp2),
+                                      notice,
+                                      if (filteredStudents.isEmpty) ...[
+                                        const SizedBox(height: Gsp.sp3),
+                                        _buildEmptyState(context),
+                                      ],
+                                    ]),
+                                  );
+                                }
+                                final s = filteredStudents[i - 1];
+                                final sId = s['id']?.toString() ?? '';
+                                final fee = _getStudentFee(
+                                  studentId: sId,
+                                  studentSnap: s,
+                                  monthLogs: monthLogs,
+                                  config: displayConfig,
+                                  workingDays: workingDays,
+                                  holidays: holidays,
+                                );
+                                return _buildMobileStudentRow(
+                                  context,
+                                  s,
+                                  fee,
+                                  payments[sId],
+                                  displayConfig,
+                                  monthLogs,
+                                  holidays,
+                                  currentYear,
+                                  currentMonth,
+                                  first: i == 1,
+                                );
+                              },
                             ),
                           ),
+                        ]);
+                      }
 
-                          // Search Bar
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                            child: TextField(
-                              style: TextStyle(color: c.textPrimary),
-                              decoration: InputDecoration(
-                                hintText: context.isUrdu ? 'طالب علم تلاش کریں (نام یا رول نمبر)...' : 'Search student by name or roll number...',
-                                hintStyle: TextStyle(fontFamilyFallback: const ['Noori'], color: c.textMuted),
-                                prefixIcon: Icon(Icons.search, color: c.textMuted),
-                                filled: true,
-                                fillColor: c.surface,
-                                isDense: true,
-                                contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                                border: OutlineInputBorder(borderRadius: MadrassaErp.radius, borderSide: BorderSide(color: c.border)),
-                                enabledBorder: OutlineInputBorder(
-                                  borderRadius: MadrassaErp.radius,
-                                  borderSide: BorderSide(color: c.border),
+                      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                        header,
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(Gsp.sp5, Gsp.sp3, Gsp.sp5, Gsp.sp3),
+                          child: stats,
+                        ),
+                        Expanded(
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(Gsp.sp5, 0, Gsp.sp5, Gsp.sp5),
+                            child: Container(
+                              decoration: BoxDecoration(color: c.surface, borderRadius: MadrassaErp.radius, border: Border.all(color: c.border)),
+                              clipBehavior: Clip.antiAlias,
+                              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: Gsp.sp2),
+                                  child: Row(children: [
+                                    search,
+                                    const SizedBox(width: Gsp.sp4),
+                                    Expanded(child: notice),
+                                  ]),
                                 ),
-                                focusedBorder: OutlineInputBorder(
-                                  borderRadius: MadrassaErp.radius,
-                                  borderSide: BorderSide(color: c.brand, width: 2),
+                                Divider(height: 1, color: c.border),
+                                Expanded(
+                                  child: filteredStudents.isEmpty
+                                      ? Center(child: _buildEmptyState(context))
+                                      : _buildFrozenColumnTable(
+                                          context,
+                                          filteredStudents,
+                                          payments,
+                                          displayConfig,
+                                          monthLogs,
+                                          workingDays,
+                                          holidays,
+                                          currentYear,
+                                          currentMonth,
+                                          showDetail,
+                                        ),
                                 ),
-                              ),
-                                  onChanged: (val) {
-                                    setState(() {
-                                      _searchQuery = val.trim().toLowerCase();
-                                    });
-                                  },
-                                ),
-                              ),
-
-                              Expanded(
-                                child: isMobile
-                                    ? ListView.builder(
-                                        padding: const EdgeInsets.only(bottom: 24),
-                                        itemCount: filteredStudents.length,
-                                        itemBuilder: (context, i) {
-                                          final s = filteredStudents[i];
-                                          final sId = s['id']?.toString() ?? '';
-                                          final fee = _getStudentFee(
-                                            studentId: sId,
-                                            studentSnap: s,
-                                            monthLogs: monthLogs,
-                                            config: displayConfig,
-                                            workingDays: workingDays,
-                                            holidays: holidays,
-                                          );
-                                          final payment = payments[sId];
-                                          return _buildMobileStudentSummaryCard(
-                                            context,
-                                            s,
-                                            fee,
-                                            payment,
-                                            displayConfig,
-                                            monthLogs,
-                                            holidays,
-                                            currentYear,
-                                            currentMonth,
-                                            isDark,
-                                          );
-                                        },
-                                      )
-                                    : Padding(
-                                        padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
-                                        child: filteredStudents.isEmpty
-                                            ? _buildEmptyState(context, isDark)
-                                            : _buildFrozenColumnTable(
-                                                context,
-                                                filteredStudents,
-                                                payments,
-                                                displayConfig,
-                                                monthLogs,
-                                                workingDays,
-                                                holidays,
-                                                currentYear,
-                                                currentMonth,
-                                                showDetail,
-                                                isDark,
-                                              ),
-                                      ),
-                              ),
-                            ],
-                          );
-                        },
-                      ),
-                    );
-                  },
+                              ]),
+                            ),
+                          ),
+                        ),
+                      ]);
+                    },
+                  )),
                 );
+              },
+            );
           },
         );
       },
     );
   }
 
-  Widget _buildEmptyState(BuildContext context, bool isDark) {
-    final c = context.comfort;
-    final cardBg = c.surface;
-    final borderColor = c.border;
-    final textMuted = c.textMuted;
+  // ── Header (one slim row; desktop hub: in the hub's own top bar) ──────────
 
-    return Container(
-      decoration: BoxDecoration(
-        color: cardBg,
-        borderRadius: MadrassaErp.cardRadius,
-        border: Border.all(color: borderColor),
+  Widget _buildHeader(
+    BuildContext context,
+    MadrassaConfig displayConfig,
+    List<dynamic> students,
+    List<dynamic> logs,
+    int year,
+    int month,
+    List<DateTime> holidays,
+    int workingDays,
+    bool showDetail,
+    bool narrow,
+  ) {
+    final c = context.comfort;
+    final urdu = context.isUrdu;
+    final now = DateTime.now();
+    final isThisMonth = year == now.year && month == now.month;
+
+    final monthNav = Row(mainAxisSize: MainAxisSize.min, children: [
+      IconButton(
+        tooltip: urdu ? 'پچھلا مہینہ' : 'Previous month',
+        visualDensity: VisualDensity.compact,
+        icon: const Icon(GIcons.back, size: 18),
+        onPressed: () {
+          setState(() {
+            if (month == 1) {
+              _selectedYear = year - 1;
+              _selectedMonth = 12;
+            } else {
+              _selectedYear = year;
+              _selectedMonth = month - 1;
+            }
+          });
+        },
       ),
-      padding: const EdgeInsets.symmetric(vertical: 48),
-      alignment: Alignment.center,
+      Container(
+        height: 32,
+        padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(color: c.surface, borderRadius: MadrassaErp.radius, border: Border.all(color: c.border)),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(GIcons.calendar, size: 15, color: c.brand),
+          const SizedBox(width: 6),
+          Text(DateFormat('MMM yyyy').format(DateTime(year, month)), style: GText.label(c.textPrimary)),
+        ]),
+      ),
+      IconButton(
+        tooltip: urdu ? 'اگلا مہینہ' : 'Next month',
+        visualDensity: VisualDensity.compact,
+        icon: const Icon(GIcons.forward, size: 18),
+        onPressed: () {
+          setState(() {
+            if (month == 12) {
+              _selectedYear = year + 1;
+              _selectedMonth = 1;
+            } else {
+              _selectedYear = year;
+              _selectedMonth = month + 1;
+            }
+          });
+        },
+      ),
+      if (!isThisMonth && !narrow)
+        TextButton(
+          style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+          onPressed: () => setState(() {
+            _selectedYear = now.year;
+            _selectedMonth = now.month;
+          }),
+          child: Text(urdu ? 'یہ مہینہ' : 'This month'),
+        ),
+    ]);
+
+    final export = SizedBox(
+      height: 36,
+      child: ExportButton(
+        isSmall: narrow,
+        onPdf: () {
+          AppToast.showSnackBar(
+            context,
+            const SnackBar(content: Text('Preparing bulk PDF report...'), duration: Duration(seconds: 2)),
+          );
+          MadrassaReportHelper.exportMonthlyPdf(config: displayConfig, students: students, logs: logs, holidays: holidays);
+        },
+        onExcel: () {
+          AppToast.showSnackBar(
+            context,
+            const SnackBar(content: Text('Preparing bulk Excel report...'), duration: Duration(seconds: 2)),
+          );
+          MadrassaReportHelper.exportMonthlyExcel(config: displayConfig, students: students, logs: logs, holidays: holidays);
+        },
+      ),
+    );
+
+    final detailToggle = IconButton(
+      icon: Icon(showDetail ? Icons.unfold_less_rounded : Icons.unfold_more_rounded, color: c.brand, size: 20),
+      tooltip: showDetail ? (urdu ? 'مختصر کالم' : 'Compact view') : (urdu ? 'تفصیلی کالم' : 'Detailed view'),
+      onPressed: () {
+        setState(() {
+          _userShowDetailOverride = !showDetail;
+        });
+      },
+    );
+
+    final caption = [
+      DateFormat('MMMM yyyy').format(DateTime(year, month)),
+      urdu ? '$workingDays تعلیمی دن' : '$workingDays working days',
+      if (!displayConfig.enableFees) urdu ? 'فیس بند ہے' : 'Fees off',
+    ].join('  ·  ');
+
+    if (MadrassaHubSlot.available(context) && !narrow) {
+      final slot = _urduSafe(Row(children: [
+        monthNav,
+        const SizedBox(width: Gsp.sp3),
+        Flexible(child: Text(caption, maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.caption(c.textMuted))),
+        const Spacer(),
+        detailToggle,
+        const SizedBox(width: Gsp.sp1),
+        export,
+      ]));
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _publishedSlot = slot;
+          MadrassaHubSlot.toolbar.value = slot;
+        }
+      });
+      return const SizedBox.shrink();
+    }
+    return MadrassaErpControlBar(
+      leading: [monthNav],
+      caption: narrow ? null : caption,
+      trailing: [if (!narrow) detailToggle, export],
+    );
+  }
+
+  // ── Stats strip ───────────────────────────────────────────────────────────
+
+  Widget _buildStats(
+    BuildContext context,
+    List<dynamic> listed,
+    Map<String, Map<String, dynamic>> payments,
+    MadrassaConfig config,
+    List<dynamic> logs,
+    int workingDays,
+    List<DateTime> holidays,
+  ) {
+    final c = context.comfort;
+    final urdu = context.isUrdu;
+    int ptm = 0, paid = 0, partial = 0, unpaid = 0;
+    double outstanding = 0;
+    for (final s in listed) {
+      final sId = s['id']?.toString() ?? '';
+      final fee = _getStudentFee(studentId: sId, studentSnap: s, monthLogs: logs, config: config, workingDays: workingDays, holidays: holidays);
+      if (fee['ptm'] == true) ptm++;
+      if (!config.enableFees) continue;
+      final due = ((fee['amountDue'] as num?) ?? 0.0).toDouble();
+      final st = _payState(due, payments[sId]);
+      if (st.isPaid || due <= 0) {
+        paid++;
+      } else if (st.isPartial) {
+        partial++;
+        outstanding += st.balanceDue;
+      } else {
+        unpaid++;
+        outstanding += st.balanceDue;
+      }
+    }
+    final money = NumberFormat.decimalPattern('en');
+    return MadrassaErpStatStrip([
+      MadrassaErpStat(label: urdu ? 'طلبہ' : 'Students', value: '${listed.length}', icon: GIcons.student),
+      MadrassaErpStat(label: urdu ? 'تعلیمی دن' : 'Working days', value: '$workingDays', icon: GIcons.calendar, color: c.info),
+      MadrassaErpStat(
+        label: urdu ? 'پی ٹی ایم میں شریک' : 'PTM attended',
+        value: '$ptm',
+        caption: '/ ${listed.length}',
+        icon: GIcons.users,
+        color: c.brand,
+      ),
+      if (config.enableFees) ...[
+        MadrassaErpStat(label: urdu ? 'ادا شدہ' : 'Paid', value: '$paid', icon: GIcons.checkCircle, color: c.success),
+        MadrassaErpStat(label: urdu ? 'جزوی' : 'Partial', value: '$partial', icon: GIcons.partial, color: c.warning),
+        MadrassaErpStat(label: urdu ? 'غیر ادا شدہ' : 'Unpaid', value: '$unpaid', icon: GIcons.fees, color: c.danger),
+        MadrassaErpStat(
+          label: urdu ? 'باقی رقم' : 'Outstanding',
+          value: 'Rs ${money.format(outstanding.round())}',
+          icon: GIcons.money,
+          color: c.danger,
+        ),
+      ],
+    ]);
+  }
+
+  Widget _buildSearch(BuildContext context, bool narrow) {
+    final c = context.comfort;
+    return SizedBox(
+      height: 36,
+      width: narrow ? double.infinity : 300,
+      child: TextField(
+        controller: _searchCtrl,
+        style: GText.body2(c.textPrimary),
+        decoration: InputDecoration(
+          isDense: true,
+          hintText: context.isUrdu ? 'نام یا رول نمبر تلاش کریں' : 'Search name or roll no.',
+          hintStyle: GText.body2(c.textMuted).copyWith(fontFamilyFallback: const ['Noori']),
+          prefixIcon: Icon(GIcons.search, size: 18, color: c.textMuted),
+          prefixIconConstraints: const BoxConstraints(minWidth: 34),
+          contentPadding: const EdgeInsets.symmetric(horizontal: Gsp.sp2, vertical: 8),
+        ),
+        onChanged: (val) {
+          setState(() {
+            _searchQuery = val.trim().toLowerCase();
+          });
+        },
+      ),
+    );
+  }
+
+  /// One quiet line: archived / completed students are not in the bulk export.
+  Widget _buildNotice(BuildContext context) {
+    final c = context.comfort;
+    return Row(children: [
+      Icon(GIcons.info, size: 15, color: c.warning),
+      const SizedBox(width: 6),
+      Expanded(
+        child: Text(
+          context.isUrdu
+              ? 'آرکائیو اور مکمل شدہ طلباء کو بلک ڈاؤن لوڈ سے خارج کر دیا گیا ہے۔ ان کی رپورٹس دستی طور پر ڈاؤن لوڈ کریں۔'
+              : 'Archived and Completed students are excluded from bulk downloads and must be downloaded manually.',
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: GText.caption(c.textSecondary).copyWith(fontFamilyFallback: const ['Noori']),
+        ),
+      ),
+    ]);
+  }
+
+  Widget _buildEmptyState(BuildContext context) {
+    final c = context.comfort;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: Gsp.sp8),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.search_off_rounded, size: 36, color: c.textMuted),
-          const SizedBox(height: 10),
-          Text('No students match your search', style: TextStyle(color: textMuted, fontSize: 13)),
+          Icon(GIcons.searchOff, size: 32, color: c.textMuted),
+          const SizedBox(height: Gsp.sp2),
+          Text(context.isUrdu ? 'تلاش سے کوئی طالب علم نہیں ملا' : 'No students match your search', style: GText.body2(c.textMuted)),
         ],
       ),
     );
   }
+
+  // ── Desktop table (frozen # / name / roll, scrolling figures) ─────────────
 
   Widget _buildFrozenColumnTable(
     BuildContext context,
@@ -367,11 +623,8 @@ class _MonthlyReportViewState extends ConsumerState<MonthlyReportView> {
     int year,
     int month,
     bool showDetail,
-    bool isDark,
   ) {
     final c = context.comfort;
-    final cardBg = c.surface;
-    final borderColor = c.border;
 
     final rows = List.generate(filteredStudents.length, (i) {
       final s = filteredStudents[i];
@@ -389,77 +642,68 @@ class _MonthlyReportViewState extends ConsumerState<MonthlyReportView> {
       return (s: s, sId: sId, fee: fee, data: data, payment: payment);
     });
 
-    return Container(
-      decoration: BoxDecoration(
-        color: cardBg,
-        borderRadius: MadrassaErp.cardRadius,
-        border: Border.all(color: borderColor),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final double frozenWidth = 32.0 + 170.0 + 95.0; // 297.0
-          final double availableScrollableWidth = (constraints.maxWidth - frozenWidth).clamp(0.0, 9999.0);
-          final widths = _calculateColWidths(availableScrollableWidth, showDetail, config.enableFees);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        const double frozenWidth = _kNumW + _kNameW + _kRollW;
+        final double availableScrollableWidth = (constraints.maxWidth - frozenWidth - 1).clamp(0.0, 9999.0);
+        final widths = _calculateColWidths(availableScrollableWidth, showDetail, config.enableFees);
 
-          return SingleChildScrollView(
-            controller: _verticalController,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // ── Frozen panel ────────────────────────────────────────────
-                Container(
-                  decoration: BoxDecoration(
-                    border: Border(right: BorderSide(color: borderColor, width: 1)),
-                  ),
+        return SingleChildScrollView(
+          controller: _verticalController,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // ── Frozen panel ────────────────────────────────────────────
+              Container(
+                decoration: BoxDecoration(
+                  border: BorderDirectional(end: BorderSide(color: c.border)),
+                ),
+                child: Column(
+                  children: [
+                    _frozenHeaderRow(context),
+                    ...List.generate(rows.length, (i) => _frozenDataRow(context, i, rows[i].data)),
+                  ],
+                ),
+              ),
+              // ── Scrollable panel ────────────────────────────────────────
+              Expanded(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
                   child: Column(
                     children: [
-                      _frozenHeaderRow(context, isDark),
-                      ...List.generate(rows.length, (i) => _frozenDataRow(context, i, rows[i].data, isDark)),
+                      _scrollableHeaderRow(context, showDetail, config.enableFees, widths),
+                      ...List.generate(
+                        rows.length,
+                        (i) => _scrollableDataRow(
+                          context,
+                          i,
+                          rows[i].s,
+                          rows[i].fee,
+                          rows[i].data,
+                          rows[i].payment,
+                          config,
+                          logs,
+                          holidays,
+                          year,
+                          month,
+                          showDetail,
+                          config.enableFees,
+                          widths,
+                        ),
+                      ),
                     ],
                   ),
                 ),
-                // ── Scrollable panel ────────────────────────────────────────
-                Expanded(
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Column(
-                      children: [
-                        _scrollableHeaderRow(context, showDetail, config.enableFees, widths, isDark),
-                        ...List.generate(
-                          rows.length,
-                          (i) => _scrollableDataRow(
-                            context,
-                            i,
-                            rows[i].s,
-                            rows[i].fee,
-                            rows[i].data,
-                            rows[i].payment,
-                            config,
-                            logs,
-                            holidays,
-                            year,
-                            month,
-                            showDetail,
-                            config.enableFees,
-                            widths,
-                            isDark,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          );
-        },
-      ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 
   Map<String, double> _calculateColWidths(double availableScrollableWidth, bool showDetail, bool isFeeEnabled) {
-    final double baseDays = 95;
+    final double baseDays = 80;
     final double baseP = 50;
     final double baseL = 50;
     final double baseA = 50;
@@ -467,9 +711,9 @@ class _MonthlyReportViewState extends ConsumerState<MonthlyReportView> {
     final double baseUni = 50;
     final double baseUniRs = (showDetail && isFeeEnabled) ? 95 : 0;
     final double baseMsg = 65;
-    final double basePtm = 55;
+    final double basePtm = 60;
     final double baseSavings = isFeeEnabled ? 95 : 0;
-    final double baseActions = isFeeEnabled ? 180 : 70;
+    final double baseActions = isFeeEnabled ? 200 : 70;
 
     final double totalBase = baseDays + baseP + baseL + baseA + baseAtt + baseUni + baseUniRs + baseMsg + basePtm + baseSavings + baseActions;
 
@@ -493,71 +737,59 @@ class _MonthlyReportViewState extends ConsumerState<MonthlyReportView> {
     };
   }
 
-  Widget _frozenHeaderRow(BuildContext context, bool isDark) {
+  TextStyle _headStyle(BuildContext context, [Color? color]) {
     final c = context.comfort;
-    final headingBg = c.surfaceSunken;
-    final borderColor = c.border;
+    return GText.caption(color ?? c.textSecondary).copyWith(fontWeight: FontWeight.w700, fontFamilyFallback: const ['Noori']);
+  }
 
+  TextStyle _figStyle(Color color, {bool bold = true}) {
+    return (bold ? GText.body2Bold(color) : GText.body2(color)).copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
+  }
+
+  BoxDecoration _rowDecoration(BuildContext context, int index) {
+    final c = context.comfort;
+    return BoxDecoration(
+      color: index.isOdd ? Color.alphaBlend(c.surfaceSunken.withValues(alpha: 0.5), c.surface) : c.surface,
+      border: Border(bottom: BorderSide(color: c.border)),
+    );
+  }
+
+  Widget _frozenHeaderRow(BuildContext context) {
+    final c = context.comfort;
     return Container(
       height: _kHeaderHeight,
       decoration: BoxDecoration(
-        color: headingBg,
-        border: Border(bottom: BorderSide(color: borderColor, width: 1.5)),
+        color: c.surfaceSunken,
+        border: Border(bottom: BorderSide(color: c.border)),
       ),
       child: Row(
         children: [
-          _colCell(Text('#', style: context.urduStyle(style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: c.textPrimary))), 32.0, center: true),
-          _colCell(Text(context.l.studentName, style: context.urduStyle(style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: c.textPrimary))), 170.0),
-          _colCell(Text(context.l.rollNumber, style: context.urduStyle(style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: c.textPrimary))), 95.0),
+          _colCell(Text('#', style: _headStyle(context)), _kNumW, center: true),
+          _colCell(Text(context.l.studentName, style: _headStyle(context), maxLines: 1, overflow: TextOverflow.ellipsis), _kNameW),
+          _colCell(Text(context.l.rollNumber, style: _headStyle(context), maxLines: 1, overflow: TextOverflow.ellipsis), _kRollW),
         ],
       ),
     );
   }
 
-  Widget _frozenDataRow(BuildContext context, int index, Map<String, dynamic> data, bool isDark) {
+  Widget _frozenDataRow(BuildContext context, int index, Map<String, dynamic> data) {
     final c = context.comfort;
-    final borderColor = c.border;
-    final textPrimary = c.textPrimary;
-    final textMuted = c.textMuted;
-
     return Container(
       height: _kRowHeight,
-      decoration: BoxDecoration(
-        color: c.surface,
-        border: Border(bottom: BorderSide(color: borderColor, width: 0.75)),
-      ),
+      decoration: _rowDecoration(context, index),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          _colCell(Text('${index + 1}', style: TextStyle(color: textMuted, fontSize: 12)), 32.0, center: true),
+          _colCell(Text('${index + 1}', style: GText.caption(c.textMuted)), _kNumW, center: true),
           _colCell(
-            Text(
-              data['name'] ?? '',
-              style: TextStyle(fontWeight: FontWeight.w600, color: textPrimary, fontSize: 13, fontFamilyFallback: const ['Noori']),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-            170.0,
+            Row(children: [
+              _studentPhoto(context, data),
+              const SizedBox(width: Gsp.sp2 + 2),
+              Expanded(child: MadrassaUrduAwareText(data['name']?.toString() ?? '', color: c.textPrimary, size: 13.5)),
+            ]),
+            _kNameW,
           ),
-          _colCell(
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-              decoration: BoxDecoration(
-                color: c.surfaceSunken,
-                borderRadius: BorderRadius.circular(6),
-                border: Border.all(color: c.border),
-              ),
-              child: Text(
-                '${data['rollNumber'] ?? '?'}',
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 12,
-                  color: c.brand,
-                ),
-              ),
-            ),
-            95.0,
-          ),
+          _colCell(Text('${data['rollNumber'] ?? '?'}', style: _figStyle(c.brand)), _kRollW),
         ],
       ),
     );
@@ -568,134 +800,37 @@ class _MonthlyReportViewState extends ConsumerState<MonthlyReportView> {
     bool showDetail,
     bool isFeeEnabled,
     Map<String, double> widths,
-    bool isDark,
   ) {
     final c = context.comfort;
-    final headingBg = c.surfaceSunken;
-    final borderColor = c.border;
+    Widget head(String tip, String text, double w, [Color? color]) => _colCell(
+          Tooltip(message: tip, child: Text(text, style: _headStyle(context, color), maxLines: 1, overflow: TextOverflow.ellipsis)),
+          w,
+          center: true,
+        );
 
     return Container(
       height: _kHeaderHeight,
       decoration: BoxDecoration(
-        color: headingBg,
-        border: Border(bottom: BorderSide(color: borderColor, width: 1.5)),
+        color: c.surfaceSunken,
+        border: Border(bottom: BorderSide(color: c.border)),
       ),
       child: Row(
         children: [
-          _colCell(
-            Tooltip(
-              message: context.isUrdu ? 'ماہ کے کل تعلیمی دن' : 'Academic / Working Days',
-              child: Text(
-                context.l.workingDays,
-                style: context.urduStyle(style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: c.textPrimary)),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-            widths['days']!,
-            center: true,
-          ),
-          _colCell(
-            Tooltip(
-              message: context.isUrdu ? 'حاضر دن' : 'Present Days',
-              child: Text('P', style: context.urduStyle(style: TextStyle(fontWeight: FontWeight.w700, color: c.success, fontSize: 13))),
-            ),
-            widths['p']!,
-            center: true,
-          ),
-          _colCell(
-            Tooltip(
-              message: context.isUrdu ? 'رخصت کے دن' : 'Leave Days',
-              child: Text('L', style: context.urduStyle(style: TextStyle(fontWeight: FontWeight.w700, color: c.warning, fontSize: 13))),
-            ),
-            widths['l']!,
-            center: true,
-          ),
-          _colCell(
-            Tooltip(
-              message: context.isUrdu ? 'غیر حاضر دن' : 'Absent Days',
-              child: Text('A', style: context.urduStyle(style: TextStyle(fontWeight: FontWeight.w700, color: c.danger, fontSize: 13))),
-            ),
-            widths['a']!,
-            center: true,
-          ),
+          head(context.isUrdu ? 'ماہ کے کل تعلیمی دن' : 'Academic / Working Days', context.l.workingDays, widths['days']!),
+          head(context.isUrdu ? 'حاضر دن' : 'Present Days', 'P', widths['p']!, c.success),
+          head(context.isUrdu ? 'رخصت کے دن' : 'Leave Days', 'L', widths['l']!, c.warning),
+          head(context.isUrdu ? 'غیر حاضر دن' : 'Absent Days', 'A', widths['a']!, c.danger),
           if (showDetail && isFeeEnabled)
-            _colCell(
-              Tooltip(
-                message: context.isUrdu ? 'حاضری پر رعایت' : 'Attendance Savings',
-                child: Text(
-                  context.l.attSavingsShort,
-                  style: context.urduStyle(style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: c.textPrimary)),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              widths['att']!,
-              center: true,
-            ),
-          _colCell(
-            Tooltip(
-              message: context.isUrdu ? 'یونیفارم کے دن' : 'Uniform Days',
-              child: Text('U', style: context.urduStyle(style: TextStyle(fontWeight: FontWeight.w700, color: c.brand, fontSize: 13))),
-            ),
-            widths['uni']!,
-            center: true,
-          ),
+            head(context.isUrdu ? 'حاضری پر رعایت' : 'Attendance Savings', context.l.attSavingsShort, widths['att']!),
+          head(context.isUrdu ? 'یونیفارم کے دن' : 'Uniform Days', 'U', widths['uni']!, c.brand),
           if (showDetail && isFeeEnabled)
-            _colCell(
-              Tooltip(
-                message: context.isUrdu ? 'یونیفارم پر رعایت' : 'Uniform Savings',
-                child: Text(
-                  context.l.uniSavingsShort,
-                  style: context.urduStyle(style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: c.textPrimary)),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              widths['uniRs']!,
-              center: true,
-            ),
-          _colCell(
-            Tooltip(
-              message: context.isUrdu ? 'پیغامات / روزانہ رپورٹ' : 'Parent Messages / Hadith Followup',
-              child: Text(
-                context.l.msgShort,
-                style: context.urduStyle(style: TextStyle(fontWeight: FontWeight.w700, color: c.warning, fontSize: 13)),
-              ),
-            ),
-            widths['msg']!,
-            center: true,
-          ),
-          _colCell(
-            Tooltip(
-              message: context.isUrdu ? 'پی ٹی ایم میٹنگ (شریک / غیر حاضر)' : 'Parent-Teacher Meeting (Joined / Missed)',
-              child: Text('PTM', style: context.urduStyle(style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: c.textPrimary))),
-            ),
-            widths['ptm']!,
-            center: true,
-          ),
+            head(context.isUrdu ? 'یونیفارم پر رعایت' : 'Uniform Savings', context.l.uniSavingsShort, widths['uniRs']!),
+          head(context.isUrdu ? 'پیغامات / روزانہ رپورٹ' : 'Parent Messages / Hadith Followup', context.l.msgShort, widths['msg']!, c.warning),
+          head(context.isUrdu ? 'پی ٹی ایم میٹنگ (شریک / غیر حاضر)' : 'Parent-Teacher Meeting (Joined / Missed)', 'PTM', widths['ptm']!),
           if (isFeeEnabled)
-            _colCell(
-              Tooltip(
-                message: context.isUrdu ? 'کل رعایت (حاضری + یونیفارم + میسج + پی ٹی ایم)' : 'Total Monthly Fee Savings / Discount',
-                child: Text(
-                  context.l.totalSavings,
-                  style: context.urduStyle(style: TextStyle(fontWeight: FontWeight.bold, color: c.success, fontSize: 12.5)),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              widths['savings']!,
-              center: true,
-            ),
-          _colCell(
-            Text(
-              context.l.actions,
-              style: context.urduStyle(style: TextStyle(fontWeight: FontWeight.bold, color: c.brand, fontSize: 13)),
-            ),
-            widths['actions']!,
-            center: true,
-          ),
+            head(context.isUrdu ? 'کل رعایت (حاضری + یونیفارم + میسج + پی ٹی ایم)' : 'Total Monthly Fee Savings / Discount',
+                context.l.totalSavings, widths['savings']!, c.success),
+          _colCell(Text(context.l.actions, style: _headStyle(context)), widths['actions']!, center: true),
         ],
       ),
     );
@@ -716,41 +851,39 @@ class _MonthlyReportViewState extends ConsumerState<MonthlyReportView> {
     bool showDetail,
     bool isFeeEnabled,
     Map<String, double> widths,
-    bool isDark,
   ) {
     final c = context.comfort;
     final sId = s is DocumentSnapshot ? s.id : s['id'].toString();
     final due = ((fee['amountDue'] as num?) ?? 0.0).toDouble();
-    final borderColor = c.border;
-    final textPrimary = c.textPrimary;
+    final ptmJoined = fee['ptm'] == true;
 
     return Container(
       height: _kRowHeight,
-      decoration: BoxDecoration(
-        color: c.surface,
-        border: Border(bottom: BorderSide(color: borderColor, width: 0.75)),
-      ),
+      decoration: _rowDecoration(context, index),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          _colCell(Text('${fee['activeWorkingDays']}', style: TextStyle(fontSize: 12, color: textPrimary)), widths['days']!, center: true),
-          _colCell(Text('${fee['present']}', style: TextStyle(color: context.adapt(SoftPalette.green550), fontWeight: FontWeight.bold, fontSize: 12)), widths['p']!, center: true),
-          _colCell(Text('${fee['leave']}', style: TextStyle(color: context.adapt(SoftPalette.orange400), fontWeight: FontWeight.bold, fontSize: 12)), widths['l']!, center: true),
-          _colCell(Text('${fee['absent']}', style: TextStyle(color: context.adapt(SoftPalette.red500), fontWeight: FontWeight.bold, fontSize: 12)), widths['a']!, center: true),
+          _colCell(Text('${fee['activeWorkingDays']}', style: _figStyle(c.textPrimary, bold: false)), widths['days']!, center: true),
+          _colCell(Text('${fee['present']}', style: _figStyle(c.success)), widths['p']!, center: true),
+          _colCell(Text('${fee['leave']}', style: _figStyle(c.warning)), widths['l']!, center: true),
+          _colCell(Text('${fee['absent']}', style: _figStyle(c.danger)), widths['a']!, center: true),
           if (showDetail && isFeeEnabled)
-            _colCell(Text(((fee['attSavings'] as num?) ?? 0).toStringAsFixed(0), style: TextStyle(color: context.adapt(SoftPalette.green550), fontWeight: FontWeight.bold, fontSize: 12)), widths['att']!, center: true),
-          _colCell(Text('${fee['uniform']}', style: TextStyle(color: isDark ? SoftPalette.teal300 : SoftPalette.teal550, fontWeight: FontWeight.bold, fontSize: 12)), widths['uni']!, center: true),
+            _colCell(Text(((fee['attSavings'] as num?) ?? 0).toStringAsFixed(0), style: _figStyle(c.success)), widths['att']!, center: true),
+          _colCell(Text('${fee['uniform']}', style: _figStyle(c.brand)), widths['uni']!, center: true),
           if (showDetail && isFeeEnabled)
-            _colCell(Text(((fee['uniSavings'] as num?) ?? 0).toStringAsFixed(0), style: TextStyle(color: context.adapt(SoftPalette.green550), fontWeight: FontWeight.bold, fontSize: 12)), widths['uniRs']!, center: true),
-          _colCell(Text('${fee['message']}/${fee['activeWorkingDays']}', style: TextStyle(color: context.adapt(SoftPalette.orange400), fontWeight: FontWeight.bold, fontSize: 12)), widths['msg']!, center: true),
-          _colCell(_tag(
-            fee['ptm'] ? 'J' : 'M',
-            isDark ? (fee['ptm'] ? SoftPalette.emerald700 : SoftPalette.red700) : (fee['ptm'] ? SoftPalette.green100m : SoftPalette.pink100m),
-            isDark ? (fee['ptm'] ? SoftPalette.emerald200 : SoftPalette.red300) : (fee['ptm'] ? SoftPalette.green550 : SoftPalette.red500),
-          ), widths['ptm']!, center: true),
+            _colCell(Text(((fee['uniSavings'] as num?) ?? 0).toStringAsFixed(0), style: _figStyle(c.success)), widths['uniRs']!, center: true),
+          _colCell(Text('${fee['message']}/${fee['activeWorkingDays']}', style: _figStyle(c.warning)), widths['msg']!, center: true),
+          _colCell(
+            Tooltip(
+              message: ptmJoined ? (context.isUrdu ? 'شریک' : 'Joined') : (context.isUrdu ? 'غیر حاضر' : 'Missed'),
+              child: _pill(context, ptmJoined ? 'J' : 'M', ptmJoined ? c.success : c.danger),
+            ),
+            widths['ptm']!,
+            center: true,
+          ),
           if (isFeeEnabled)
             _colCell(
-              Text(((fee['totalSavings'] as num?) ?? 0).toStringAsFixed(0), style: TextStyle(color: context.adapt(SoftPalette.green550), fontWeight: FontWeight.bold, fontSize: 12)),
+              Text(((fee['totalSavings'] as num?) ?? 0).toStringAsFixed(0), style: _figStyle(c.success)),
               widths['savings']!,
               center: true,
             ),
@@ -760,34 +893,23 @@ class _MonthlyReportViewState extends ConsumerState<MonthlyReportView> {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 if (isFeeEnabled) ...[
-                  _buildDuesCell(
-                    context: context,
-                    studentId: sId,
-                    studentName: data['name']?.toString() ?? 'Student',
-                    rollNumber: data['rollNumber']?.toString() ?? '?',
-                    studentData: data,
-                    config: config,
-                    due: due,
-                    payment: payment,
-                    year: year,
-                    month: month,
-                    isDark: isDark,
+                  Flexible(
+                    child: _buildDuesCell(
+                      context: context,
+                      studentId: sId,
+                      studentName: data['name']?.toString() ?? 'Student',
+                      rollNumber: data['rollNumber']?.toString() ?? '?',
+                      studentData: data,
+                      config: config,
+                      due: due,
+                      payment: payment,
+                      year: year,
+                      month: month,
+                    ),
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 4),
                 ],
-                StudentExportMenu(
-                  onPdf: () {
-                    AppToast.showSnackBar(context, SnackBar(content: Text('Preparing report for ${data['name'] ?? 'student'}...')));
-                    MadrassaReportHelper.exportIndividualPdf(config: config, studentId: sId, studentData: data, logs: logs, holidays: holidays);
-                  },
-                  onExcel: () {
-                    AppToast.showSnackBar(context, SnackBar(content: Text('Preparing Excel report for ${data['name'] ?? 'student'}...')));
-                    MadrassaReportHelper.exportIndividualExcel(config: config, studentId: sId, studentData: data, logs: logs, holidays: holidays);
-                  },
-                  onWhatsApp: () {
-                    _sendMonthlyWhatsApp(s, fee, logs);
-                  },
-                ),
+                _studentMenu(context, s, fee, data, sId, config, logs, holidays),
               ],
             ),
             widths['actions']!,
@@ -795,6 +917,49 @@ class _MonthlyReportViewState extends ConsumerState<MonthlyReportView> {
           ),
         ],
       ),
+    );
+  }
+
+  Widget _studentMenu(
+    BuildContext context,
+    dynamic s,
+    Map<String, dynamic> fee,
+    Map<String, dynamic> data,
+    String sId,
+    MadrassaConfig config,
+    List<dynamic> logs,
+    List<DateTime> holidays,
+  ) {
+    return StudentExportMenu(
+      onPdf: () {
+        AppToast.showSnackBar(context, SnackBar(content: Text('Preparing report for ${data['name'] ?? 'student'}...')));
+        MadrassaReportHelper.exportIndividualPdf(config: config, studentId: sId, studentData: data, logs: logs, holidays: holidays);
+      },
+      onExcel: () {
+        AppToast.showSnackBar(context, SnackBar(content: Text('Preparing Excel report for ${data['name'] ?? 'student'}...')));
+        MadrassaReportHelper.exportIndividualExcel(config: config, studentId: sId, studentData: data, logs: logs, holidays: holidays);
+      },
+      onWhatsApp: () {
+        _sendMonthlyWhatsApp(s, fee, logs);
+      },
+    );
+  }
+
+  Widget _pill(BuildContext context, String text, Color tone, {IconData? icon}) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(color: tone.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(10)),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        if (icon != null) ...[Icon(icon, size: 12, color: tone), const SizedBox(width: 4)],
+        Flexible(
+          child: Text(
+            text,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: GText.caption(tone).copyWith(fontWeight: FontWeight.w700, fontFamilyFallback: const ['Noori']),
+          ),
+        ),
+      ]),
     );
   }
 
@@ -809,42 +974,32 @@ class _MonthlyReportViewState extends ConsumerState<MonthlyReportView> {
     required Map<String, dynamic>? payment,
     required int year,
     required int month,
-    required bool isDark,
+    bool compact = false,
   }) {
-    final status = payment?['status']?.toString().toLowerCase();
-    final amountPaid = (payment?['amountPaid'] as num?)?.toDouble() ?? 0.0;
-    final discount = (payment?['discount'] as num?)?.toDouble() ?? 0.0;
-    final balanceDue = (payment?['balanceDue'] as num?)?.toDouble() ??
-        ((status == 'paid' || due <= 0) ? 0.0 : (due - amountPaid - discount).clamp(0.0, double.infinity));
-    final isPaid = status == 'paid' || (payment != null && balanceDue <= 0.0);
-    final isPartial = status == 'partial' || (payment != null && !isPaid && (amountPaid > 0.0 || discount > 0.0));
+    final c = context.comfort;
+    final st = _payState(due, payment);
     final canManage = _canManageDues;
 
-    final Color bg;
-    final Color fg;
+    final Color tone;
     final String text;
     final IconData? icon;
 
-    if (isPaid) {
-      bg = isDark ? SoftPalette.emerald700 : SoftPalette.green100m;
-      fg = isDark ? SoftPalette.emerald200 : SoftPalette.green550;
-      text = 'PAID (Rs. ${amountPaid > 0 ? amountPaid.toInt() : due.toInt()})';
-      icon = Icons.check_circle_rounded;
-    } else if (isPartial) {
-      bg = isDark ? SoftPalette.orange800.withValues(alpha: 0.3) : SoftPalette.yellow150;
-      fg = isDark ? SoftPalette.amber200 : SoftPalette.orange400;
-      text = 'PARTIAL (Rem: Rs. ${balanceDue.toInt()})';
-      icon = Icons.pie_chart_outline_rounded;
+    if (st.isPaid) {
+      tone = c.success;
+      text = compact ? 'PAID' : 'PAID (Rs. ${st.amountPaid > 0 ? st.amountPaid.toInt() : due.toInt()})';
+      icon = GIcons.checkCircle;
+    } else if (st.isPartial) {
+      tone = c.warning;
+      text = compact ? 'Rem Rs. ${st.balanceDue.toInt()}' : 'PARTIAL (Rem: Rs. ${st.balanceDue.toInt()})';
+      icon = GIcons.partial;
     } else if (due <= 0) {
-      bg = isDark ? SoftPalette.emerald700 : SoftPalette.green100m;
-      fg = isDark ? SoftPalette.emerald200 : SoftPalette.green550;
+      tone = c.success;
       text = '0 (No Due)';
       icon = null;
     } else {
-      bg = isDark ? SoftPalette.red700 : SoftPalette.pink100m;
-      fg = isDark ? SoftPalette.red300 : SoftPalette.red500;
-      text = 'Rs. ${balanceDue.toInt()}';
-      icon = canManage ? Icons.edit_note_rounded : null;
+      tone = c.danger;
+      text = 'Rs. ${st.balanceDue.toInt()}';
+      icon = canManage ? GIcons.edit : null;
     }
 
     return InkWell(
@@ -863,40 +1018,12 @@ class _MonthlyReportViewState extends ConsumerState<MonthlyReportView> {
           canEdit: canManage,
         );
       },
-      borderRadius: BorderRadius.circular(6),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        decoration: BoxDecoration(
-          color: bg,
-          borderRadius: BorderRadius.circular(6),
-          border: Border.all(
-            color: fg.withValues(alpha: 0.35),
-            width: 1,
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (icon != null) ...[
-              Icon(icon, size: 12, color: fg),
-              const SizedBox(width: 4),
-            ],
-            Flexible(
-              child: Text(
-                text,
-                style: TextStyle(
-                  color: fg,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 11,
-                ),
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ],
-        ),
-      ),
+      borderRadius: BorderRadius.circular(10),
+      child: _pill(context, text, tone, icon: icon),
     );
   }
+
+  // ── Fee & dues dialog (same saves as before; theme colours only) ──────────
 
   void _showFeePaymentDialog(
     BuildContext context, {
@@ -911,7 +1038,7 @@ class _MonthlyReportViewState extends ConsumerState<MonthlyReportView> {
     required int month,
     required bool canEdit,
   }) {
-    final isDark = Theme.of(context).brightness == Brightness.dark || UserThemeService.isDarkMode(widget.username);
+    final c = context.comfort;
 
     // 1. Calculate historical months strictly from student admission date
     final now = DateTime.now();
@@ -998,18 +1125,32 @@ class _MonthlyReportViewState extends ConsumerState<MonthlyReportView> {
     String paymentMethodDeduct = 'Cash';
     bool showDeductPanel = false;
 
+    final compactField = InputDecoration(
+      isDense: true,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      border: OutlineInputBorder(borderRadius: MadrassaErp.radius),
+    );
+    final spinner = SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: c.onBrand));
+    Widget sumRow(String label, String value, Color color, {bool strong = false}) => Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Flexible(child: Text(label, style: (strong ? GText.body2Bold(color) : GText.caption(color)))),
+            Text(value, style: strong ? GText.body1Bold(color) : GText.body2Bold(color)),
+          ],
+        );
+
     showDialog(
       context: context,
       builder: (dialogCtx) {
         return StatefulBuilder(
           builder: (context, setDialogState) {
             final unpaidItems = monthItems.where((item) => item['isPaid'] != true && (item['balanceDue'] as double) > 0).toList();
-            final totalUnpaidDues = unpaidItems.fold<double>(0.0, (sum, item) => sum + (item['balanceDue'] as double));
-            final totalPaidSoFar = monthItems.fold<double>(0.0, (sum, item) => sum + (item['amountPaid'] as double));
-            final totalDiscountSoFar = monthItems.fold<double>(0.0, (sum, item) => sum + (item['discount'] as double));
+            final totalUnpaidDues = unpaidItems.fold<double>(0.0, (acc, item) => acc + (item['balanceDue'] as double));
+            final totalPaidSoFar = monthItems.fold<double>(0.0, (acc, item) => acc + (item['amountPaid'] as double));
+            final totalDiscountSoFar = monthItems.fold<double>(0.0, (acc, item) => acc + (item['discount'] as double));
 
             final selectedItems = monthItems.where((item) => item['isSelected'] == true && item['isPaid'] != true && (item['balanceDue'] as double) > 0).toList();
-            final totalSelectedDues = selectedItems.fold<double>(0.0, (sum, item) => sum + (item['balanceDue'] as double));
+            final totalSelectedDues = selectedItems.fold<double>(0.0, (acc, item) => acc + (item['balanceDue'] as double));
             final allUnpaidSelected = unpaidItems.isNotEmpty && unpaidItems.every((item) => item['isSelected'] == true);
 
             final markUser = (widget.username != null && widget.username!.isNotEmpty)
@@ -1105,7 +1246,7 @@ class _MonthlyReportViewState extends ConsumerState<MonthlyReportView> {
                       content: Text(
                         'Deducted Rs. ${amountPaidInput.toInt()} from dues. Remaining balance: Rs. ${totalRemainsAfter.toInt()}.',
                       ),
-                      backgroundColor: SoftPalette.teal550,
+                      backgroundColor: c.success,
                     ),
                   );
                 }
@@ -1119,7 +1260,7 @@ class _MonthlyReportViewState extends ConsumerState<MonthlyReportView> {
               } catch (e) {
                 setDialogState(() => isSaving = false);
                 if (context.mounted) {
-                  AppToast.showSnackBar(context, SnackBar(content: Text('Error saving deduction: $e'), backgroundColor: SoftPalette.red400));
+                  AppToast.showSnackBar(context, SnackBar(content: Text('Error saving deduction: $e'), backgroundColor: c.danger));
                 }
               }
             }
@@ -1176,14 +1317,14 @@ class _MonthlyReportViewState extends ConsumerState<MonthlyReportView> {
                     context,
                     SnackBar(
                       content: Text('Recorded full payment for ${itemsToPay.length} month(s).'),
-                      backgroundColor: SoftPalette.teal550,
+                      backgroundColor: c.success,
                     ),
                   );
                 }
               } catch (e) {
                 setDialogState(() => isSaving = false);
                 if (context.mounted) {
-                  AppToast.showSnackBar(context, SnackBar(content: Text('Error saving payments: $e'), backgroundColor: SoftPalette.red400));
+                  AppToast.showSnackBar(context, SnackBar(content: Text('Error saving payments: $e'), backgroundColor: c.danger));
                 }
               }
             }
@@ -1207,19 +1348,20 @@ class _MonthlyReportViewState extends ConsumerState<MonthlyReportView> {
                     final dInput = double.tryParse(discCtrl.text.trim()) ?? 0.0;
                     final computedRemains = (mDue - pInput - dInput).clamp(0.0, double.infinity);
                     final isDone = computedRemains <= 0.0;
+                    final doneTone = isDone ? c.success : c.danger;
 
-                    return AlertDialog(
-                      backgroundColor: isDark ? SoftPalette.slate800 : SoftPalette.gray50,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                    return _urduSafe(AlertDialog(
+                      backgroundColor: c.surface,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                      titlePadding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
+                      contentPadding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+                      actionsPadding: const EdgeInsets.fromLTRB(20, 4, 20, 14),
                       title: Row(
                         children: [
-                          Icon(Icons.edit_note_rounded, color: sCtx.adapt(SoftPalette.teal550)),
+                          Icon(GIcons.edit, color: c.brand, size: 20),
                           const SizedBox(width: 8),
                           Expanded(
-                            child: Text(
-                              '${item['label']} - Deduct / Pay',
-                              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                            ),
+                            child: Text('${item['label']} - Deduct / Pay', style: GText.body1Bold(c.textPrimary)),
                           ),
                         ],
                       ),
@@ -1231,53 +1373,21 @@ class _MonthlyReportViewState extends ConsumerState<MonthlyReportView> {
                             Container(
                               padding: const EdgeInsets.all(12),
                               decoration: BoxDecoration(
-                                color: isDone
-                                    ? SoftPalette.green550.withValues(alpha: 0.12)
-                                    : SoftPalette.red500.withValues(alpha: 0.12),
+                                color: doneTone.withValues(alpha: 0.1),
                                 borderRadius: BorderRadius.circular(10),
-                                border: Border.all(color: isDone ? SoftPalette.green550 : SoftPalette.red500),
+                                border: Border.all(color: doneTone.withValues(alpha: 0.4)),
                               ),
                               child: Column(
                                 children: [
-                                  Row(
-                                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                    children: [
-                                      const Text('Month Total Fee:', style: TextStyle(fontSize: 12)),
-                                      Text('Rs. ${mDue.toInt()}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-                                    ],
-                                  ),
+                                  sumRow('Month Total Fee:', 'Rs. ${mDue.toInt()}', c.textPrimary),
                                   const SizedBox(height: 4),
-                                  Row(
-                                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                    children: [
-                                      const Text('Amount Paid (Deducted):', style: TextStyle(fontSize: 12, color: SoftPalette.green550)),
-                                      Text('- Rs. ${pInput.toInt()}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: SoftPalette.green550)),
-                                    ],
-                                  ),
+                                  sumRow('Amount Paid (Deducted):', '- Rs. ${pInput.toInt()}', c.success),
                                   if (dInput > 0) ...[
                                     const SizedBox(height: 4),
-                                    Row(
-                                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                      children: [
-                                        const Text('Concession / Discount:', style: TextStyle(fontSize: 12, color: SoftPalette.orange400)),
-                                        Text('- Rs. ${dInput.toInt()}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: SoftPalette.orange400)),
-                                      ],
-                                    ),
+                                    sumRow('Concession / Discount:', '- Rs. ${dInput.toInt()}', c.warning),
                                   ],
-                                  const Divider(height: 12),
-                                  Row(
-                                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                    children: [
-                                      Text(
-                                        isDone ? 'Status: Fully Cleared 🎉' : 'Remaining Due:',
-                                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: isDone ? SoftPalette.green550 : SoftPalette.red500),
-                                      ),
-                                      Text(
-                                        'Rs. ${computedRemains.toInt()}',
-                                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: isDone ? SoftPalette.green550 : SoftPalette.red500),
-                                      ),
-                                    ],
-                                  ),
+                                  Divider(height: 12, color: c.border),
+                                  sumRow(isDone ? 'Status: Fully Cleared' : 'Remaining Due:', 'Rs. ${computedRemains.toInt()}', doneTone, strong: true),
                                 ],
                               ),
                             ),
@@ -1286,19 +1396,19 @@ class _MonthlyReportViewState extends ConsumerState<MonthlyReportView> {
                               controller: amtCtrl,
                               keyboardType: TextInputType.number,
                               onChanged: (_) => setSState(() {}),
-                              decoration: const InputDecoration(labelText: 'Amount Paid (PKR)', prefixText: 'Rs. ', border: OutlineInputBorder()),
+                              decoration: compactField.copyWith(labelText: 'Amount Paid (PKR)', prefixText: 'Rs. '),
                             ),
                             const SizedBox(height: 10),
                             TextField(
                               controller: discCtrl,
                               keyboardType: TextInputType.number,
                               onChanged: (_) => setSState(() {}),
-                              decoration: const InputDecoration(labelText: 'Concession / Discount (PKR)', prefixText: 'Rs. ', border: OutlineInputBorder()),
+                              decoration: compactField.copyWith(labelText: 'Concession / Discount (PKR)', prefixText: 'Rs. '),
                             ),
                             const SizedBox(height: 10),
                             DropdownButtonFormField<String>(
-                              value: mMethod,
-                              decoration: const InputDecoration(labelText: 'Payment Method', border: OutlineInputBorder()),
+                              initialValue: mMethod,
+                              decoration: compactField.copyWith(labelText: 'Payment Method'),
                               items: const [
                                 DropdownMenuItem(value: 'Cash', child: Text('Cash')),
                                 DropdownMenuItem(value: 'Bank Transfer', child: Text('Bank Transfer')),
@@ -1312,21 +1422,17 @@ class _MonthlyReportViewState extends ConsumerState<MonthlyReportView> {
                             const SizedBox(height: 10),
                             TextField(
                               controller: noteCtrl,
-                              decoration: const InputDecoration(labelText: 'Notes / Remarks', border: OutlineInputBorder()),
+                              decoration: compactField.copyWith(labelText: 'Notes / Remarks'),
                             ),
                           ],
                         ),
                       ),
                       actions: [
-                        TextButton(
+                        OutlinedButton(
                           onPressed: () => Navigator.pop(sCtx),
                           child: const Text('Cancel'),
                         ),
-                        ElevatedButton(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: SoftPalette.teal550,
-                            foregroundColor: SoftPalette.gray50,
-                          ),
+                        FilledButton(
                           onPressed: () async {
                             final y = item['year'] as int;
                             final m = item['month'] as int;
@@ -1370,20 +1476,22 @@ class _MonthlyReportViewState extends ConsumerState<MonthlyReportView> {
                           child: const Text('Save & Update Month'),
                         ),
                       ],
-                    );
+                    ));
                   },
                 ),
               );
             }
 
-            return Dialog(
-              backgroundColor: isDark ? SoftPalette.slate800 : SoftPalette.gray50,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            final dueTone = totalUnpaidDues > 0 ? c.danger : c.success;
+
+            return _urduSafe(Dialog(
+              backgroundColor: c.surface,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
               insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 640, maxHeight: 760),
                 child: Padding(
-                  padding: const EdgeInsets.all(20),
+                  padding: const EdgeInsets.all(18),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -1391,48 +1499,31 @@ class _MonthlyReportViewState extends ConsumerState<MonthlyReportView> {
                       // Header
                       Row(
                         children: [
-                          Container(
-                            padding: const EdgeInsets.all(10),
-                            decoration: BoxDecoration(
-                              color: context.adapt(SoftPalette.teal550).withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: Icon(Icons.account_balance_wallet_rounded, color: context.adapt(SoftPalette.teal550), size: 22),
-                          ),
-                          const SizedBox(width: 14),
+                          _studentPhoto(context, studentData, size: 38),
+                          const SizedBox(width: 12),
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(
-                                  studentName,
-                                  style: TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.bold,
-                                    color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
-                                  ),
-                                  overflow: TextOverflow.ellipsis,
-                                ),
+                                MadrassaUrduAwareText(studentName, color: c.textPrimary, size: 15),
                                 const SizedBox(height: 2),
                                 Text(
                                   'Roll #$rollNumber • Monthly Fee & Dues Management',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: isDark ? SoftPalette.slate350 : SoftPalette.slate550,
-                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: GText.caption(c.textMuted),
                                 ),
                               ],
                             ),
                           ),
-                          ElevatedButton.icon(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: SoftPalette.blue500,
-                              foregroundColor: SoftPalette.gray50,
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                          OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              minimumSize: const Size(0, 32),
+                              padding: const EdgeInsets.symmetric(horizontal: 10),
                             ),
-                            icon: const Icon(Icons.receipt_long_rounded, size: 15),
-                            label: const Text('Ledger & Receipts', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                            icon: const Icon(GIcons.receiptLong, size: 15),
+                            label: const Text('Ledger & Receipts'),
                             onPressed: () {
                               Navigator.push(
                                 context,
@@ -1450,91 +1541,64 @@ class _MonthlyReportViewState extends ConsumerState<MonthlyReportView> {
                           ),
                           const SizedBox(width: 4),
                           IconButton(
-                            icon: const Icon(Icons.close, size: 20),
+                            icon: Icon(GIcons.close, size: 20, color: c.textMuted),
                             onPressed: () => Navigator.pop(dialogCtx),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 14),
-                      const Divider(height: 1),
+                      const SizedBox(height: 12),
+                      Divider(height: 1, color: c.border),
                       const SizedBox(height: 12),
 
                       // Dues Summary Bar
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                         decoration: BoxDecoration(
-                          color: totalUnpaidDues > 0
-                              ? (isDark ? SoftPalette.red800 : SoftPalette.red100t)
-                              : (isDark ? SoftPalette.emerald700 : SoftPalette.emerald50),
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                            color: totalUnpaidDues > 0
-                                ? context.adapt(SoftPalette.red500).withValues(alpha: 0.3)
-                                : context.adapt(SoftPalette.emerald500).withValues(alpha: 0.3),
-                          ),
+                          color: dueTone.withValues(alpha: 0.1),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: dueTone.withValues(alpha: 0.3)),
                         ),
                         child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'Remaining Outstanding Dues',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: isDark ? SoftPalette.gray50A70 : SoftPalette.gray550,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  'Rs. ${totalUnpaidDues.toInt()}',
-                                  style: TextStyle(
-                                    fontSize: 19,
-                                    fontWeight: FontWeight.bold,
-                                    color: totalUnpaidDues > 0 ? context.adapt(SoftPalette.red500) : context.adapt(SoftPalette.emerald500),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            Row(
-                              children: [
-                                if (totalPaidSoFar > 0) ...[
-                                  Column(
-                                    crossAxisAlignment: CrossAxisAlignment.end,
-                                    children: [
-                                      Text('Paid: Rs. ${totalPaidSoFar.toInt()}', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: context.adapt(SoftPalette.green550))),
-                                      if (totalDiscountSoFar > 0)
-                                        Text('Disc: Rs. ${totalDiscountSoFar.toInt()}', style: TextStyle(fontSize: 10, color: context.adapt(SoftPalette.orange400))),
-                                    ],
-                                  ),
-                                  const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text('Remaining Outstanding Dues', style: GText.caption(c.textSecondary)),
+                                  const SizedBox(height: 2),
+                                  Text('Rs. ${totalUnpaidDues.toInt()}', style: GText.h3(dueTone)),
                                 ],
-                                if (canEdit && totalUnpaidDues > 0)
-                                  ElevatedButton.icon(
-                                    style: ElevatedButton.styleFrom(
-                                      backgroundColor: showDeductPanel ? SoftPalette.gray400 : SoftPalette.teal550,
-                                      foregroundColor: SoftPalette.gray50,
-                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                                    ),
-                                    icon: Icon(showDeductPanel ? Icons.expand_less : Icons.remove_circle_outline, size: 15),
-                                    label: Text(
-                                      showDeductPanel ? 'Hide Deduction' : 'Deduct from Total',
-                                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
-                                    ),
-                                    onPressed: () {
-                                      setDialogState(() {
-                                        showDeductPanel = !showDeductPanel;
-                                        if (showDeductPanel && paidDeductCtrl.text.isEmpty) {
-                                          paidDeductCtrl.text = totalUnpaidDues.toInt().toString();
-                                        }
-                                      });
-                                    },
-                                  ),
-                              ],
+                              ),
                             ),
+                            if (totalPaidSoFar > 0) ...[
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  Text('Paid: Rs. ${totalPaidSoFar.toInt()}', style: GText.caption(c.success).copyWith(fontWeight: FontWeight.w700)),
+                                  if (totalDiscountSoFar > 0)
+                                    Text('Disc: Rs. ${totalDiscountSoFar.toInt()}', style: GText.caption(c.warning)),
+                                ],
+                              ),
+                              const SizedBox(width: 10),
+                            ],
+                            if (canEdit && totalUnpaidDues > 0)
+                              OutlinedButton.icon(
+                                style: OutlinedButton.styleFrom(
+                                  visualDensity: VisualDensity.compact,
+                                  minimumSize: const Size(0, 32),
+                                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                                ),
+                                icon: Icon(showDeductPanel ? Icons.expand_less : Icons.remove_circle_outline, size: 15),
+                                label: Text(showDeductPanel ? 'Hide Deduction' : 'Deduct from Total'),
+                                onPressed: () {
+                                  setDialogState(() {
+                                    showDeductPanel = !showDeductPanel;
+                                    if (showDeductPanel && paidDeductCtrl.text.isEmpty) {
+                                      paidDeductCtrl.text = totalUnpaidDues.toInt().toString();
+                                    }
+                                  });
+                                },
+                              ),
                           ],
                         ),
                       ),
@@ -1548,26 +1612,24 @@ class _MonthlyReportViewState extends ConsumerState<MonthlyReportView> {
                             final dVal = double.tryParse(discountDeductCtrl.text.trim()) ?? 0.0;
                             final remVal = (totalUnpaidDues - pVal - dVal).clamp(0.0, double.infinity);
                             final willClear = remVal <= 0.0;
+                            final clearTone = willClear ? c.success : c.danger;
 
                             return Container(
                               padding: const EdgeInsets.all(12),
                               margin: const EdgeInsets.only(bottom: 10),
                               decoration: BoxDecoration(
-                                color: isDark ? SoftPalette.slate700.withValues(alpha: 0.5) : SoftPalette.slate100,
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(color: context.adapt(SoftPalette.teal550).withValues(alpha: 0.4)),
+                                color: c.surfaceSunken,
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(color: c.border),
                               ),
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Row(
                                     children: [
-                                      Icon(Icons.calculate_rounded, size: 16, color: context.adapt(SoftPalette.teal550)),
+                                      Icon(GIcons.money, size: 16, color: c.brand),
                                       const SizedBox(width: 6),
-                                      const Text(
-                                        'Deduct Payment from Outstanding Dues',
-                                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-                                      ),
+                                      Text('Deduct Payment from Outstanding Dues', style: GText.body2Bold(c.textPrimary)),
                                     ],
                                   ),
                                   const SizedBox(height: 8),
@@ -1578,13 +1640,7 @@ class _MonthlyReportViewState extends ConsumerState<MonthlyReportView> {
                                           controller: paidDeductCtrl,
                                           keyboardType: TextInputType.number,
                                           onChanged: (_) => setDialogState(() {}),
-                                          decoration: const InputDecoration(
-                                            labelText: 'Amount Paid (PKR)',
-                                            prefixText: 'Rs. ',
-                                            isDense: true,
-                                            contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                                            border: OutlineInputBorder(),
-                                          ),
+                                          decoration: compactField.copyWith(labelText: 'Amount Paid (PKR)', prefixText: 'Rs. '),
                                         ),
                                       ),
                                       const SizedBox(width: 8),
@@ -1593,13 +1649,7 @@ class _MonthlyReportViewState extends ConsumerState<MonthlyReportView> {
                                           controller: discountDeductCtrl,
                                           keyboardType: TextInputType.number,
                                           onChanged: (_) => setDialogState(() {}),
-                                          decoration: const InputDecoration(
-                                            labelText: 'Concession / Discount (PKR)',
-                                            prefixText: 'Rs. ',
-                                            isDense: true,
-                                            contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                                            border: OutlineInputBorder(),
-                                          ),
+                                          decoration: compactField.copyWith(labelText: 'Concession / Discount (PKR)', prefixText: 'Rs. '),
                                         ),
                                       ),
                                     ],
@@ -1609,25 +1659,21 @@ class _MonthlyReportViewState extends ConsumerState<MonthlyReportView> {
                                   Container(
                                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                                     decoration: BoxDecoration(
-                                      color: willClear
-                                          ? SoftPalette.green550.withValues(alpha: 0.12)
-                                          : SoftPalette.red500.withValues(alpha: 0.12),
+                                      color: clearTone.withValues(alpha: 0.12),
                                       borderRadius: BorderRadius.circular(8),
                                     ),
-                                    child: Row(
-                                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                    child: Wrap(
+                                      alignment: WrapAlignment.spaceBetween,
+                                      spacing: 8,
+                                      runSpacing: 2,
                                       children: [
                                         Text(
                                           'Total: Rs. ${totalUnpaidDues.toInt()} - Paid: Rs. ${pVal.toInt()} ${dVal > 0 ? "- Disc: Rs. ${dVal.toInt()}" : ""}',
-                                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w500),
+                                          style: GText.caption(c.textSecondary),
                                         ),
                                         Text(
-                                          willClear ? 'What Remains: Rs. 0 (Fully Cleared 🎉)' : 'What Remains: Rs. ${remVal.toInt()}',
-                                          style: TextStyle(
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.bold,
-                                            color: willClear ? SoftPalette.green550 : SoftPalette.red500,
-                                          ),
+                                          willClear ? 'What Remains: Rs. 0 (Fully Cleared)' : 'What Remains: Rs. ${remVal.toInt()}',
+                                          style: GText.caption(clearTone).copyWith(fontWeight: FontWeight.w700),
                                         ),
                                       ],
                                     ),
@@ -1637,14 +1683,10 @@ class _MonthlyReportViewState extends ConsumerState<MonthlyReportView> {
                                     children: [
                                       Expanded(
                                         child: DropdownButtonFormField<String>(
-                                          value: paymentMethodDeduct,
+                                          initialValue: paymentMethodDeduct,
                                           isDense: true,
-                                          decoration: const InputDecoration(
-                                            labelText: 'Payment Method',
-                                            isDense: true,
-                                            contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                                            border: OutlineInputBorder(),
-                                          ),
+                                          isExpanded: true,
+                                          decoration: compactField.copyWith(labelText: 'Payment Method'),
                                           items: const [
                                             DropdownMenuItem(value: 'Cash', child: Text('Cash', style: TextStyle(fontSize: 12))),
                                             DropdownMenuItem(value: 'Bank Transfer', child: Text('Bank Transfer', style: TextStyle(fontSize: 12))),
@@ -1660,37 +1702,31 @@ class _MonthlyReportViewState extends ConsumerState<MonthlyReportView> {
                                       Expanded(
                                         child: TextField(
                                           controller: noteDeductCtrl,
-                                          decoration: const InputDecoration(
-                                            labelText: 'Remarks / Receipt #',
-                                            isDense: true,
-                                            contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                                            border: OutlineInputBorder(),
-                                          ),
+                                          decoration: compactField.copyWith(labelText: 'Remarks / Receipt #'),
                                         ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      ElevatedButton.icon(
-                                        style: ElevatedButton.styleFrom(
-                                          backgroundColor: SoftPalette.teal550,
-                                          foregroundColor: SoftPalette.gray50,
-                                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                                        ),
-                                        icon: isSaving
-                                            ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: SoftPalette.gray50))
-                                            : const Icon(Icons.check_circle_outline, size: 16),
-                                        label: const Text('Confirm & Deduct', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                                        onPressed: isSaving
-                                            ? null
-                                            : () => performCustomDeduction(
-                                                  amountPaidInput: pVal,
-                                                  discountInput: dVal,
-                                                  targetMonths: unpaidItems,
-                                                  method: paymentMethodDeduct,
-                                                  customNote: noteDeductCtrl.text.trim(),
-                                                ),
                                       ),
                                     ],
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Align(
+                                    alignment: AlignmentDirectional.centerEnd,
+                                    child: FilledButton.icon(
+                                      style: FilledButton.styleFrom(
+                                        visualDensity: VisualDensity.compact,
+                                        minimumSize: const Size(0, 34),
+                                      ),
+                                      icon: isSaving ? spinner : const Icon(GIcons.checkCircle, size: 16),
+                                      label: const Text('Confirm & Deduct'),
+                                      onPressed: isSaving
+                                          ? null
+                                          : () => performCustomDeduction(
+                                                amountPaidInput: pVal,
+                                                discountInput: dVal,
+                                                targetMonths: unpaidItems,
+                                                method: paymentMethodDeduct,
+                                                customNote: noteDeductCtrl.text.trim(),
+                                              ),
+                                    ),
                                   ),
                                 ],
                               ),
@@ -1702,16 +1738,13 @@ class _MonthlyReportViewState extends ConsumerState<MonthlyReportView> {
                       // Select All Header
                       if (canEdit && unpaidItems.isNotEmpty)
                         Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
+                          padding: const EdgeInsets.only(bottom: 6),
                           child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              Text(
-                                'Monthly Dues History (${monthItems.length} months)',
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.bold,
-                                  color: isDark ? SoftPalette.gray50A70 : SoftPalette.slate700,
+                              Expanded(
+                                child: Text(
+                                  'Monthly Dues History (${monthItems.length} months)',
+                                  style: GText.body2Bold(c.textSecondary),
                                 ),
                               ),
                               InkWell(
@@ -1729,10 +1762,11 @@ class _MonthlyReportViewState extends ConsumerState<MonthlyReportView> {
                                 child: Padding(
                                   padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                   child: Row(
+                                    mainAxisSize: MainAxisSize.min,
                                     children: [
                                       Checkbox(
                                         value: allUnpaidSelected,
-                                        activeColor: context.adapt(SoftPalette.teal550),
+                                        activeColor: c.brand,
                                         materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                                         visualDensity: VisualDensity.compact,
                                         onChanged: (val) {
@@ -1746,14 +1780,7 @@ class _MonthlyReportViewState extends ConsumerState<MonthlyReportView> {
                                         },
                                       ),
                                       const SizedBox(width: 4),
-                                      Text(
-                                        'Select All Unpaid',
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w600,
-                                          color: isDark ? SoftPalette.teal300 : SoftPalette.teal550,
-                                        ),
-                                      ),
+                                      Text('Select All Unpaid', style: GText.label(c.brand)),
                                     ],
                                   ),
                                 ),
@@ -1766,14 +1793,11 @@ class _MonthlyReportViewState extends ConsumerState<MonthlyReportView> {
                       Expanded(
                         child: monthItems.isEmpty
                             ? Center(
-                                child: Text(
-                                  'No monthly fee records found.',
-                                  style: TextStyle(color: isDark ? SoftPalette.gray50A54 : SoftPalette.gray350),
-                                ),
+                                child: Text('No monthly fee records found.', style: GText.body2(c.textMuted)),
                               )
                             : ListView.separated(
                                 itemCount: monthItems.length,
-                                separatorBuilder: (_, _) => const SizedBox(height: 8),
+                                separatorBuilder: (_, _) => const SizedBox(height: 6),
                                 itemBuilder: (ctx, idx) {
                                   final item = monthItems[idx];
                                   final isItemPaid = item['isPaid'] == true;
@@ -1783,29 +1807,23 @@ class _MonthlyReportViewState extends ConsumerState<MonthlyReportView> {
                                   final discVal = (item['discount'] as double).toInt();
                                   final remainsVal = (item['balanceDue'] as double).toInt();
                                   final isSelected = item['isSelected'] == true;
+                                  final tone = isItemPaid ? c.success : (isItemPartial ? c.warning : c.danger);
+                                  final highlighted = isSelected && !isItemPaid;
 
                                   return Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                                    padding: const EdgeInsetsDirectional.fromSTEB(4, 8, 4, 8),
                                     decoration: BoxDecoration(
-                                      color: isItemPaid
-                                          ? (isDark ? SoftPalette.slate900 : SoftPalette.gray50)
-                                          : (isSelected
-                                              ? (isDark ? SoftPalette.blue700.withValues(alpha: 0.3) : SoftPalette.slate100)
-                                              : (isDark ? SoftPalette.slate800 : SoftPalette.gray50)),
-                                      borderRadius: BorderRadius.circular(12),
-                                      border: Border.all(
-                                        color: isSelected && !isItemPaid
-                                            ? ctx.adapt(SoftPalette.blue500)
-                                            : (isDark ? SoftPalette.slate700 : SoftPalette.slate150),
-                                        width: isSelected && !isItemPaid ? 1.5 : 1.0,
-                                      ),
+                                      color: isItemPaid ? c.surfaceSunken : (highlighted ? c.brandSoft : c.surface),
+                                      borderRadius: BorderRadius.circular(10),
+                                      border: Border.all(color: highlighted ? c.brand.withValues(alpha: 0.6) : c.border),
                                     ),
                                     child: Row(
                                       children: [
                                         if (canEdit && !isItemPaid && remainsVal > 0)
                                           Checkbox(
                                             value: isSelected,
-                                            activeColor: ctx.adapt(SoftPalette.teal550),
+                                            activeColor: c.brand,
+                                            visualDensity: VisualDensity.compact,
                                             onChanged: (val) {
                                               setDialogState(() {
                                                 item['isSelected'] = val ?? false;
@@ -1817,90 +1835,44 @@ class _MonthlyReportViewState extends ConsumerState<MonthlyReportView> {
                                             padding: const EdgeInsets.symmetric(horizontal: 10),
                                             child: Icon(
                                               isItemPaid
-                                                  ? Icons.check_circle_rounded
-                                                  : (isItemPartial ? Icons.pie_chart_outline_rounded : Icons.radio_button_unchecked),
+                                                  ? GIcons.checkCircle
+                                                  : (isItemPartial ? GIcons.partial : Icons.radio_button_unchecked),
                                               size: 18,
-                                              color: isItemPaid
-                                                  ? ctx.adapt(SoftPalette.emerald500)
-                                                  : (isItemPartial ? ctx.adapt(SoftPalette.orange350) : ctx.adapt(SoftPalette.gray300)),
+                                              color: isItemPaid ? c.success : (isItemPartial ? c.warning : c.textMuted),
                                             ),
                                           ),
                                         Expanded(
                                           child: Column(
                                             crossAxisAlignment: CrossAxisAlignment.start,
                                             children: [
-                                              Row(
-                                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                              Wrap(
+                                                spacing: 8,
+                                                runSpacing: 4,
+                                                crossAxisAlignment: WrapCrossAlignment.center,
                                                 children: [
-                                                  Text(
-                                                    item['label'] as String,
-                                                    style: TextStyle(
-                                                      fontWeight: FontWeight.bold,
-                                                      fontSize: 13,
-                                                      color: isDark ? SoftPalette.gray50 : SoftPalette.slate800,
-                                                    ),
-                                                  ),
-                                                  Container(
-                                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                                    decoration: BoxDecoration(
-                                                      color: isItemPaid
-                                                          ? ctx.adapt(SoftPalette.emerald350).withValues(alpha: 0.15)
-                                                          : (isItemPartial
-                                                              ? ctx.adapt(SoftPalette.orange350).withValues(alpha: 0.15)
-                                                              : ctx.adapt(SoftPalette.red400).withValues(alpha: 0.15)),
-                                                      borderRadius: BorderRadius.circular(6),
-                                                    ),
-                                                    child: Text(
-                                                      isItemPaid
-                                                          ? 'PAID (Rs. $paidVal)'
-                                                          : (isItemPartial
-                                                              ? 'PARTIAL (Paid: Rs. $paidVal • Rem: Rs. $remainsVal)'
-                                                              : 'UNPAID (Due: Rs. $remainsVal)'),
-                                                      style: TextStyle(
-                                                        fontSize: 11,
-                                                        fontWeight: FontWeight.bold,
-                                                        color: isItemPaid
-                                                            ? ctx.adapt(SoftPalette.emerald500)
-                                                            : (isItemPartial
-                                                                ? ctx.adapt(SoftPalette.orange350)
-                                                                : ctx.adapt(SoftPalette.red500)),
-                                                      ),
-                                                    ),
+                                                  Text(item['label'] as String, style: GText.body2Bold(c.textPrimary)),
+                                                  _pill(
+                                                    ctx,
+                                                    isItemPaid
+                                                        ? 'PAID (Rs. $paidVal)'
+                                                        : (isItemPartial
+                                                            ? 'PARTIAL (Paid: Rs. $paidVal • Rem: Rs. $remainsVal)'
+                                                            : 'UNPAID (Due: Rs. $remainsVal)'),
+                                                    tone,
                                                   ),
                                                 ],
                                               ),
                                               const SizedBox(height: 4),
-                                              Row(
-                                                children: [
-                                                  Text(
-                                                    'Total: Rs. $dueVal • P: ${item['present']} • L: ${item['leave']} • A: ${item['absent']}',
-                                                    style: TextStyle(
-                                                      fontSize: 11,
-                                                      color: isDark ? SoftPalette.gray50A54 : SoftPalette.gray500,
-                                                    ),
-                                                  ),
-                                                  if (discVal > 0) ...[
-                                                    const SizedBox(width: 6),
-                                                    Text(
-                                                      '• Disc: Rs. $discVal',
-                                                      style: TextStyle(fontSize: 11, color: ctx.adapt(SoftPalette.orange400)),
-                                                    ),
-                                                  ],
-                                                  if ((item['note'] as String).isNotEmpty) ...[
-                                                    const SizedBox(width: 6),
-                                                    Flexible(
-                                                      child: Text(
-                                                        '• ${item['note']}',
-                                                        style: TextStyle(
-                                                          fontSize: 11,
-                                                          fontStyle: FontStyle.italic,
-                                                          color: isDark ? SoftPalette.teal300 : SoftPalette.teal550,
-                                                        ),
-                                                        overflow: TextOverflow.ellipsis,
-                                                      ),
-                                                    ),
-                                                  ],
-                                                ],
+                                              Text.rich(
+                                                TextSpan(children: [
+                                                  TextSpan(text: 'Total: Rs. $dueVal • P: ${item['present']} • L: ${item['leave']} • A: ${item['absent']}'),
+                                                  if (discVal > 0) TextSpan(text: '  • Disc: Rs. $discVal', style: TextStyle(color: c.warning)),
+                                                  if ((item['note'] as String).isNotEmpty)
+                                                    TextSpan(text: '  • ${item['note']}', style: TextStyle(color: c.brand, fontStyle: FontStyle.italic)),
+                                                ]),
+                                                maxLines: 2,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: GText.caption(c.textMuted),
                                               ),
                                             ],
                                           ),
@@ -1908,13 +1880,15 @@ class _MonthlyReportViewState extends ConsumerState<MonthlyReportView> {
                                         if (canEdit) ...[
                                           IconButton(
                                             tooltip: 'Deduct / Pay this Month',
-                                            icon: Icon(Icons.edit_note_rounded, size: 20, color: ctx.adapt(SoftPalette.teal550)),
+                                            visualDensity: VisualDensity.compact,
+                                            icon: Icon(GIcons.edit, size: 18, color: c.brand),
                                             onPressed: () => openSingleMonthDeductionDialog(item),
                                           ),
                                           if (isItemPaid || isItemPartial)
                                             IconButton(
                                               tooltip: 'Reset to Unpaid',
-                                              icon: Icon(Icons.undo_rounded, size: 16, color: ctx.adapt(SoftPalette.amber300)),
+                                              visualDensity: VisualDensity.compact,
+                                              icon: Icon(Icons.undo_rounded, size: 16, color: c.warning),
                                               onPressed: () async {
                                                 await MadrassaLocalStorage.saveFeePaymentLocalAndSync(
                                                   branchId: _effectiveBranch,
@@ -1951,60 +1925,43 @@ class _MonthlyReportViewState extends ConsumerState<MonthlyReportView> {
                               ),
                       ),
 
-                      const SizedBox(height: 14),
-                      const Divider(height: 1),
+                      const SizedBox(height: 12),
+                      Divider(height: 1, color: c.border),
                       const SizedBox(height: 12),
 
                       // Dialog Action Buttons: Pay Selected & Pay All
                       if (canEdit)
-                        Row(
+                        Wrap(
+                          alignment: WrapAlignment.end,
+                          spacing: 8,
+                          runSpacing: 8,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
                             TextButton(
                               onPressed: () => Navigator.pop(dialogCtx),
                               child: const Text('Close'),
                             ),
-                            const Spacer(),
-                            if (selectedItems.isNotEmpty) ...[
-                              ElevatedButton.icon(
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: SoftPalette.teal550,
-                                  foregroundColor: SoftPalette.gray50,
-                                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                                ),
+                            if (selectedItems.isNotEmpty)
+                              OutlinedButton.icon(
+                                style: OutlinedButton.styleFrom(minimumSize: const Size(0, 36)),
                                 icon: isSaving
-                                    ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: SoftPalette.gray50))
-                                    : const Icon(Icons.check_box_rounded, size: 16),
-                                label: Text(
-                                  'Clear Selected (${selectedItems.length} • Rs. ${totalSelectedDues.toInt()})',
-                                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
-                                ),
+                                    ? SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: c.brand))
+                                    : const Icon(GIcons.checklist, size: 16),
+                                label: Text('Clear Selected (${selectedItems.length} • Rs. ${totalSelectedDues.toInt()})'),
                                 onPressed: isSaving ? null : () => performPayment(itemsToPay: selectedItems),
                               ),
-                              const SizedBox(width: 8),
-                            ],
                             if (unpaidItems.isNotEmpty && totalUnpaidDues > 0)
-                              ElevatedButton.icon(
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: SoftPalette.emerald500,
-                                  foregroundColor: SoftPalette.gray50,
-                                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                                ),
-                                icon: isSaving
-                                    ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: SoftPalette.gray50))
-                                    : const Icon(Icons.done_all_rounded, size: 16),
-                                label: Text(
-                                  'Clear All Dues (Rs. ${totalUnpaidDues.toInt()})',
-                                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
-                                ),
+                              FilledButton.icon(
+                                style: FilledButton.styleFrom(minimumSize: const Size(0, 36)),
+                                icon: isSaving ? spinner : const Icon(Icons.done_all_rounded, size: 16),
+                                label: Text('Clear All Dues (Rs. ${totalUnpaidDues.toInt()})'),
                                 onPressed: isSaving ? null : () => performPayment(itemsToPay: unpaidItems),
                               ),
                           ],
                         )
                       else
                         Align(
-                          alignment: Alignment.centerRight,
+                          alignment: AlignmentDirectional.centerEnd,
                           child: TextButton(
                             onPressed: () => Navigator.pop(dialogCtx),
                             child: const Text('Close'),
@@ -2014,14 +1971,16 @@ class _MonthlyReportViewState extends ConsumerState<MonthlyReportView> {
                   ),
                 ),
               ),
-            );
+            ));
           },
         );
       },
     );
   }
 
-  Widget _buildMobileStudentSummaryCard(
+  // ── Phone row: photo · name / figures · dues pill · menu ──────────────────
+
+  Widget _buildMobileStudentRow(
     BuildContext context,
     dynamic s,
     Map<String, dynamic> fee,
@@ -2030,464 +1989,106 @@ class _MonthlyReportViewState extends ConsumerState<MonthlyReportView> {
     List<dynamic> logs,
     List<DateTime> holidays,
     int year,
-    int month,
-    bool isDark,
-  ) {
+    int month, {
+    bool first = false,
+  }) {
     final c = context.comfort;
+    final urdu = context.isUrdu;
     final data = s is DocumentSnapshot ? (_asStringMap(s.data()) ?? <String, dynamic>{}) : Map<String, dynamic>.from(s as Map);
     final sId = s is DocumentSnapshot ? s.id : s['id'].toString();
     final due = ((fee['amountDue'] as num?) ?? 0.0).toDouble();
     final savings = ((fee['totalSavings'] as num?) ?? 0).toStringAsFixed(0);
-    final p = fee['present'];
-    final l = fee['leave'];
-    final a = fee['absent'];
-    final cardBg = c.surface;
-    final borderColor = c.border;
-    final textPrimary = c.textPrimary;
-    final textMuted = c.textMuted;
-
-    final status = payment?['status']?.toString().toLowerCase();
-    final amountPaid = (payment?['amountPaid'] as num?)?.toDouble() ?? 0.0;
-    final discount = (payment?['discount'] as num?)?.toDouble() ?? 0.0;
-    final balanceDue = (payment?['balanceDue'] as num?)?.toDouble() ??
-        ((status == 'paid' || due <= 0) ? 0.0 : (due - amountPaid - discount).clamp(0.0, double.infinity));
-    final isPaid = status == 'paid' || (payment != null && balanceDue <= 0.0);
-    final isPartial = status == 'partial' || (payment != null && !isPaid && (amountPaid > 0.0 || discount > 0.0));
+    final ptmJoined = fee['ptm'] == true;
+    final bold = GText.caption(c.textMuted).copyWith(fontWeight: FontWeight.w700);
 
     return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsetsDirectional.fromSTEB(Gsp.sp3, 7, Gsp.sp1, 7),
       decoration: BoxDecoration(
-        color: cardBg,
-        borderRadius: MadrassaErp.cardRadius,
-        border: Border.all(color: borderColor),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      data['name'] ?? '',
-                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: textPrimary),
-                    ),
-                    const SizedBox(height: 4),
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                          decoration: BoxDecoration(
-                            color: isDark ? SoftPalette.teal500.withValues(alpha: 0.2) : SoftPalette.teal50t,
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Text(
-                            'Roll ${data['rollNumber'] ?? '?'}',
-                            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: isDark ? SoftPalette.teal300 : SoftPalette.teal550),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Flexible(
-                          child: Text(
-                            'Active Days: ${fee['activeWorkingDays']}',
-                            style: context.urduStyle(style: TextStyle(color: textMuted, fontSize: 12)),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        if (isPaid) ...[
-                          const SizedBox(width: 8),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: context.adapt(SoftPalette.emerald350).withValues(alpha: 0.15),
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(Icons.check_circle_rounded, size: 11, color: context.adapt(SoftPalette.emerald500)),
-                                const SizedBox(width: 3),
-                                Text(
-                                  'PAID',
-                                  style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: context.adapt(SoftPalette.emerald500)),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ] else if (isPartial) ...[
-                          const SizedBox(width: 8),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: context.adapt(SoftPalette.orange350).withValues(alpha: 0.15),
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(Icons.pie_chart_outline_rounded, size: 11, color: context.adapt(SoftPalette.orange400)),
-                                const SizedBox(width: 3),
-                                Text(
-                                  'PARTIAL (Rem: Rs. ${balanceDue.toInt()})',
-                                  style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: context.adapt(SoftPalette.orange400)),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              StudentExportMenu(
-                onPdf: () {
-                  AppToast.showSnackBar(context, SnackBar(content: Text('Preparing report for ${data['name'] ?? 'student'}...')));
-                  MadrassaReportHelper.exportIndividualPdf(config: config, studentId: sId, studentData: data, logs: logs, holidays: holidays);
-                },
-                onExcel: () {
-                  AppToast.showSnackBar(context, SnackBar(content: Text('Preparing Excel report for ${data['name'] ?? 'student'}...')));
-                  MadrassaReportHelper.exportIndividualExcel(config: config, studentId: sId, studentData: data, logs: logs, holidays: holidays);
-                },
-                onWhatsApp: () {
-                  _sendMonthlyWhatsApp(s, fee, logs);
-                },
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Divider(height: 1, color: borderColor),
-          const SizedBox(height: 12),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              _statPill(context.l.present[0], '$p', context.adapt(SoftPalette.green550)),
-              _statPill(context.l.leave[0], '$l', context.adapt(SoftPalette.orange400)),
-              _statPill(context.l.absent[0], '$a', context.adapt(SoftPalette.red500)),
-              _statPill(context.l.ptm, fee['ptm'] ? 'J' : 'M', fee['ptm'] ? context.adapt(SoftPalette.green550) : context.adapt(SoftPalette.red500)),
-            ],
-          ),
-          if (config.enableFees) ...[
-            const SizedBox(height: 12),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Savings', style: context.urduStyle(style: TextStyle(fontSize: 10, color: textMuted))),
-                    const SizedBox(height: 2),
-                    Text('Rs. $savings', style: TextStyle(fontWeight: FontWeight.bold, color: context.adapt(SoftPalette.green550), fontSize: 14)),
-                  ],
-                ),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text(context.l.amountDue, style: context.urduStyle(style: TextStyle(fontSize: 10, color: textMuted))),
-                    const SizedBox(height: 4),
-                    _buildDuesCell(
-                      context: context,
-                      studentId: sId,
-                      studentName: data['name']?.toString() ?? 'Student',
-                      rollNumber: data['rollNumber']?.toString() ?? '?',
-                      studentData: data,
-                      config: config,
-                      due: due,
-                      payment: payment,
-                      year: year,
-                      month: month,
-                      isDark: isDark,
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _statPill(String label, String value, Color color) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.08),
-        borderRadius: MadrassaErp.radius,
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            '$label: ',
-            style: TextStyle(fontWeight: FontWeight.w600, color: color, fontSize: 11),
-          ),
-          Text(
-            value,
-            style: TextStyle(fontWeight: FontWeight.bold, color: color, fontSize: 11),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildHeader(
-    BuildContext context,
-    MadrassaConfig displayConfig,
-    List<dynamic> students,
-    List<dynamic> logs,
-    int year,
-    int month,
-    List<DateTime> holidays,
-    int workingDays,
-    bool showDetail,
-    bool isDark,
-  ) {
-    final c = context.comfort;
-    final monthName = DateFormat('MMMM yyyy').format(DateTime(year, month));
-    final isMobile = GBreakpoint.isMobile(context);
-    final cardBg = c.surface;
-    final borderColor = c.border;
-    final textPrimary = c.textPrimary;
-    final textMuted = c.textMuted;
-
-    final headerInfo = Row(
-      children: [
-        Container(
-          width: 44,
-          height: 44,
-          decoration: BoxDecoration(
-            color: c.brandSoft,
-            borderRadius: MadrassaErp.radius,
-          ),
-          child: Icon(Icons.analytics_rounded, color: c.brand, size: 24),
+        color: c.surface,
+        border: Border(
+          top: first ? BorderSide(color: c.border) : BorderSide.none,
+          bottom: BorderSide(color: c.border),
         ),
-        const SizedBox(width: 12),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              context.l.monthlyReport,
-              style: context.urduStyle(
-                style: TextStyle(
-                  fontSize: 17,
-                  fontWeight: FontWeight.bold,
-                  color: textPrimary,
-                ),
-              ),
-            ),
+      ),
+      child: Row(children: [
+        _studentPhoto(context, data, size: 34),
+        const SizedBox(width: Gsp.sp2 + 2),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            MadrassaUrduAwareText(data['name']?.toString() ?? '', color: c.textPrimary, size: 14),
             const SizedBox(height: 2),
-            Text(
-              monthName,
-              style: TextStyle(fontSize: 12, color: textMuted),
+            Text.rich(
+              TextSpan(children: [
+                TextSpan(text: '#${data['rollNumber'] ?? '?'}  '),
+                TextSpan(text: '${context.l.present[0]} ${fee['present']} ', style: bold.copyWith(color: c.success)),
+                TextSpan(text: '${context.l.leave[0]} ${fee['leave']} ', style: bold.copyWith(color: c.warning)),
+                TextSpan(text: '${context.l.absent[0]} ${fee['absent']}  ', style: bold.copyWith(color: c.danger)),
+                TextSpan(text: 'PTM ${ptmJoined ? '✓' : '✗'}', style: bold.copyWith(color: ptmJoined ? c.success : c.danger)),
+                if (config.enableFees) TextSpan(text: '  · ${urdu ? 'رعایت' : 'Saved'} Rs $savings'),
+              ]),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: GText.caption(c.textMuted).copyWith(fontFamilyFallback: const ['Noori']),
             ),
-          ],
+          ]),
         ),
-      ],
-    );
-
-    final monthPicker = Container(
-      decoration: BoxDecoration(
-        color: c.surfaceSunken,
-        borderRadius: MadrassaErp.radius,
-        border: Border.all(color: borderColor),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          IconButton(
-            icon: Icon(Icons.chevron_left, size: 20, color: c.textPrimary),
-            tooltip: 'Previous Month',
-            onPressed: () {
-              setState(() {
-                if (month == 1) {
-                  _selectedYear = year - 1;
-                  _selectedMonth = 12;
-                } else {
-                  _selectedYear = year;
-                  _selectedMonth = month - 1;
-                }
-              });
-            },
-          ),
-          Text(
-            DateFormat('MMM yyyy').format(DateTime(year, month)),
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: textPrimary),
-          ),
-          IconButton(
-            icon: Icon(Icons.chevron_right, size: 20, color: c.textPrimary),
-            tooltip: 'Next Month',
-            onPressed: () {
-              setState(() {
-                if (month == 12) {
-                  _selectedYear = year + 1;
-                  _selectedMonth = 1;
-                } else {
-                  _selectedYear = year;
-                  _selectedMonth = month + 1;
-                }
-              });
-            },
+        if (config.enableFees) ...[
+          const SizedBox(width: Gsp.sp1),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 112),
+            child: _buildDuesCell(
+              context: context,
+              studentId: sId,
+              studentName: data['name']?.toString() ?? 'Student',
+              rollNumber: data['rollNumber']?.toString() ?? '?',
+              studentData: data,
+              config: config,
+              due: due,
+              payment: payment,
+              year: year,
+              month: month,
+              compact: true,
+            ),
           ),
         ],
-      ),
+        _studentMenu(context, s, fee, data, sId, config, logs, holidays),
+      ]),
     );
+  }
 
-    final exportActions = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        PopupMenuButton<String>(
-          tooltip: 'Export Report',
-          shape: RoundedRectangleBorder(borderRadius: MadrassaErp.radius),
-          color: c.surface,
-          elevation: 4,
-          onSelected: (val) {
-            if (val == 'pdf') {
-              AppToast.showSnackBar(context, 
-                const SnackBar(content: Text('Preparing bulk PDF report...'), duration: Duration(seconds: 2)),
-              );
-              MadrassaReportHelper.exportMonthlyPdf(config: displayConfig, students: students, logs: logs, holidays: holidays);
-            } else if (val == 'excel') {
-              AppToast.showSnackBar(context, 
-                const SnackBar(content: Text('Preparing bulk Excel report...'), duration: Duration(seconds: 2)),
-              );
-              MadrassaReportHelper.exportMonthlyExcel(config: displayConfig, students: students, logs: logs, holidays: holidays);
-            }
-          },
-          itemBuilder: (ctx) => [
-            PopupMenuItem(
-              value: 'pdf',
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(6),
-                    decoration: BoxDecoration(
-                      color: c.danger.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Icon(Icons.picture_as_pdf_rounded, color: c.danger, size: 18),
-                  ),
-                  const SizedBox(width: 10),
-                  Text(
-                    context.l.printPdf,
-                    style: TextStyle(
-                      fontWeight: FontWeight.w600,
-                      fontSize: 13,
-                      color: c.textPrimary,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            PopupMenuItem(
-              value: 'excel',
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(6),
-                    decoration: BoxDecoration(
-                      color: c.success.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Icon(Icons.table_chart_rounded, color: c.success, size: 18),
-                  ),
-                  const SizedBox(width: 10),
-                  Text(
-                    context.l.exportExcel,
-                    style: TextStyle(
-                      fontWeight: FontWeight.w600,
-                      fontSize: 13,
-                      color: c.textPrimary,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-            decoration: BoxDecoration(
-              color: c.brand,
-              borderRadius: MadrassaErp.radius,
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.file_download_outlined, color: c.onBrand, size: 18),
-                const SizedBox(width: 6),
-                Text(
-                  context.isUrdu ? 'رپورٹ برآمد کریں' : 'Export',
-                  style: TextStyle(
-                    color: c.onBrand,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 13,
-                  ),
-                ),
-                const SizedBox(width: 4),
-                Icon(Icons.keyboard_arrow_down_rounded, color: c.onBrand.withValues(alpha: 0.7), size: 16),
-              ],
-            ),
-          ),
-        ),
-        if (!isMobile) ...[
-          const SizedBox(width: 8),
-          IconButton(
-            icon: Icon(
-              showDetail ? Icons.unfold_less_rounded : Icons.unfold_more_rounded,
-              color: c.brand,
-              size: 20,
-            ),
-            tooltip: showDetail ? 'Compact View' : 'Detailed View',
-            onPressed: () {
-              setState(() {
-                _userShowDetailOverride = !showDetail;
-              });
-            },
-          ),
-        ],
-      ],
+  /// Student photo (base64 or URL) as a circle; no photo → first letter, or a
+  /// person icon for Urdu names (adapted from the Daily Log avatar, display only).
+  Widget _studentPhoto(BuildContext context, Map<String, dynamic> s, {double size = 30}) {
+    final c = context.comfort;
+    final name = (s['name'] ?? '').toString().trim();
+    final raw = (s['photoUrl'] ??
+            s['photo_url'] ??
+            s['photoBase64'] ??
+            s['studentPhotoBase64'] ??
+            s['avatarUrl'] ??
+            s['imageUrl'] ??
+            s['profileImage'])
+        ?.toString()
+        .trim();
+    final bytes = ImageUploadService.decodeBase64ToBytes(raw);
+    final letter = Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(color: c.brandSoft, shape: BoxShape.circle),
+      child: (name.isEmpty || MadrassaErp.isUrduText(name))
+          ? Icon(Icons.person_rounded, size: size * 0.55, color: c.brand)
+          : Text(name.characters.first.toUpperCase(), style: GText.label(c.brand)),
     );
-
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: cardBg,
-        border: Border(bottom: BorderSide(color: borderColor, width: 1)),
-      ),
-      child: isMobile
-          ? Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    headerInfo,
-                    exportActions,
-                  ],
-                ),
-                const SizedBox(height: 12),
-                monthPicker,
-              ],
-            )
-          : Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                headerInfo,
-                Row(
-                  children: [
-                    monthPicker,
-                    const SizedBox(width: 12),
-                    exportActions,
-                  ],
-                ),
-              ],
-            ),
-    );
+    if (bytes != null) {
+      return ClipOval(
+        child: Image.memory(bytes, width: size, height: size, fit: BoxFit.cover, cacheWidth: 96, gaplessPlayback: true, errorBuilder: (_, _, _) => letter),
+      );
+    }
+    if (raw != null && raw.startsWith('http')) {
+      return ClipOval(child: Image.network(raw, width: size, height: size, fit: BoxFit.cover, cacheWidth: 96, errorBuilder: (_, _, _) => letter));
+    }
+    return letter;
   }
 
   Widget _colCell(Widget child, double width, {bool center = false}) {
@@ -2496,18 +2097,10 @@ class _MonthlyReportViewState extends ConsumerState<MonthlyReportView> {
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 6),
         child: Align(
-          alignment: center ? Alignment.center : Alignment.centerLeft,
+          alignment: center ? Alignment.center : AlignmentDirectional.centerStart,
           child: child,
         ),
       ),
-    );
-  }
-
-  Widget _tag(String text, Color bg, Color textC) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(4)),
-      child: Text(text, style: TextStyle(color: textC, fontWeight: FontWeight.bold, fontSize: 11)),
     );
   }
 
@@ -2541,13 +2134,13 @@ class _MonthlyReportViewState extends ConsumerState<MonthlyReportView> {
       final sLog = _asStringMap(data[sId]);
       if (sLog != null) {
         if (sLog['sabakRatio'] != null && sabakMsg.contains('No updates')) {
-          sabakMsg = 'Ratio: ${sLog['sabakRatio']}' + (sLog['sabakPara'] != null ? ' (Para: ${sLog['sabakPara']})' : '');
+          sabakMsg = 'Ratio: ${sLog['sabakRatio']}${sLog['sabakPara'] != null ? ' (Para: ${sLog['sabakPara']})' : ''}';
         }
         if (sLog['sabkiRatio'] != null && sabkiMsg.contains('No updates')) {
-          sabkiMsg = 'Ratio: ${sLog['sabkiRatio']}' + (sLog['sabkiPara'] != null ? ' (Para: ${sLog['sabkiPara']})' : '');
+          sabkiMsg = 'Ratio: ${sLog['sabkiRatio']}${sLog['sabkiPara'] != null ? ' (Para: ${sLog['sabkiPara']})' : ''}';
         }
         if (sLog['manzilRatio'] != null && manzilMsg.contains('No updates')) {
-          manzilMsg = 'Ratio: ${sLog['manzilRatio']}' + (sLog['manzilPara'] != null ? ' (Para: ${sLog['manzilPara']})' : '');
+          manzilMsg = 'Ratio: ${sLog['manzilRatio']}${sLog['manzilPara'] != null ? ' (Para: ${sLog['manzilPara']})' : ''}';
         }
         if (sLog['currentLines'] != null && lastLines == -1) {
           lastLines = (sLog['currentLines'] as num).toInt();

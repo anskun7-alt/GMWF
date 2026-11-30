@@ -916,8 +916,8 @@ class _MobileBranchButton extends StatelessWidget {
   void _showSheet(BuildContext context) {
     showModalBottomSheet(
       context: context,
-      backgroundColor: Colors.transparent,
       isScrollControlled: true,
+      showDragHandle: true,
       builder: (_) => _BranchSheet(state: state, t: t),
     );
   }
@@ -966,61 +966,39 @@ class _BranchSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isGlobal = state._isGlobal;
-    final bgColor = isGlobal ? SoftPalette.slate900 : t.bgCard;
+    final c = context.comfort;
 
-    return Container(
-      margin: const EdgeInsets.only(top: 60),
-      decoration: BoxDecoration(
-        color: bgColor,
-        borderRadius:
-            const BorderRadius.vertical(top: Radius.circular(28)),
-        border: Border.all(
-            color: isGlobal
-                ? SoftPalette.slate750
-                : t.bgRule),
-      ),
+    return SizedBox(
+      height: MediaQuery.of(context).size.height * 0.75,
       child: Column(
         children: [
-          // Handle
-          Center(
-            child: Container(
-              margin: const EdgeInsets.only(top: 12, bottom: 8),
-              width: 40,
-              height: 4,
-              decoration: BoxDecoration(
-                color: isGlobal
-                    ? SoftPalette.slate750
-                    : t.bgRule,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-          ),
           Padding(
-            padding:
-                const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
             child: Row(children: [
-              Icon(Icons.storefront_rounded, color: t.accent, size: 20),
-              const SizedBox(width: 10),
+              Container(
+                width: 32,
+                height: 32,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: c.brand.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Icon(Icons.storefront_rounded, color: c.brand, size: 18),
+              ),
+              const SizedBox(width: 12),
               Text('Select Branch',
                   style: TextStyle(
-                      color: isGlobal
-                          ? SoftPalette.slate150
-                          : t.textPrimary,
+                      color: c.textPrimary,
                       fontSize: 17,
-                      fontWeight: FontWeight.w800)),
+                      fontWeight: FontWeight.w700)),
             ]),
           ),
-          Divider(
-              color: isGlobal
-                  ? SoftPalette.slate750
-                  : t.bgRule,
-              height: 1),
+          Divider(color: c.border, height: 1),
           Expanded(
             child: state._loading
                 ? Center(
                     child: CircularProgressIndicator(
-                        color: t.accent, strokeWidth: 2))
+                        color: c.brand, strokeWidth: 2))
                 : ListView.separated(
                     padding: const EdgeInsets.all(16),
                     itemCount: state._branches.length,
@@ -1041,45 +1019,30 @@ class _BranchSheet extends StatelessWidget {
                               horizontal: 16, vertical: 14),
                           decoration: BoxDecoration(
                             color: sel
-                                ? t.accent.withOpacity(
-                                    isGlobal ? 0.18 : 0.08)
-                                : (isGlobal
-                                    ? SoftPalette.slate800
-                                    : t.bgCardAlt),
-                            borderRadius: BorderRadius.circular(14),
+                                ? c.brand.withValues(alpha: 0.10)
+                                : c.surfaceSunken,
+                            borderRadius: BorderRadius.circular(10),
                             border: Border.all(
                                 color: sel
-                                    ? t.accent.withValues(alpha: 0.5)
-                                    : (isGlobal
-                                        ? SoftPalette.slate750
-                                        : t.bgRule)),
+                                    ? c.brand.withValues(alpha: 0.35)
+                                    : c.border),
                           ),
                           child: Row(children: [
                             Container(
-                              width: 38,
-                              height: 38,
+                              width: 32,
+                              height: 32,
                               decoration: BoxDecoration(
-                                color: sel
-                                    ? t.accent.withValues(alpha: 0.2)
-                                    : (isGlobal
-                                        ? SoftPalette.slate900
-                                        : t.accentMuted),
+                                color: c.brand.withValues(alpha: sel ? 0.18 : 0.10),
                                 borderRadius:
-                                    BorderRadius.circular(10),
+                                    BorderRadius.circular(8),
                               ),
                               child: Center(
                                 child: Text(
                                   b['name'][0].toUpperCase(),
                                   style: TextStyle(
-                                      color: sel
-                                          ? t.accent
-                                          : (isGlobal
-                                              ? const Color(
-                                                  0xFF8B949E)
-                                              : t.accent
-                                                  .withValues(alpha: 0.7)),
-                                      fontWeight: FontWeight.w900,
-                                      fontSize: 15),
+                                      color: c.brand,
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 14),
                                 ),
                               ),
                             ),
@@ -1089,12 +1052,8 @@ class _BranchSheet extends StatelessWidget {
                                 b['name'],
                                 style: TextStyle(
                                     color: sel
-                                        ? (isGlobal
-                                            ? SoftPalette.gray50
-                                            : t.textPrimary)
-                                        : (isGlobal
-                                            ? SoftPalette.slate150
-                                            : t.textSecondary),
+                                        ? c.textPrimary
+                                        : c.textSecondary,
                                     fontWeight: sel
                                         ? FontWeight.w700
                                         : FontWeight.w500,
@@ -1103,7 +1062,7 @@ class _BranchSheet extends StatelessWidget {
                             ),
                             if (sel)
                               Icon(Icons.check_circle_rounded,
-                                  color: t.accent, size: 18),
+                                  color: c.brand, size: 18),
                           ]),
                         ),
                       );

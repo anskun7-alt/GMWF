@@ -690,104 +690,134 @@ class _FinancePageState extends State<FinancePage> {
 
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      builder: (ctx) {
+        final c = ctx.comfort;
+        final tone = isSyncing ? c.warning : (isOnline ? c.success : c.info);
+        return AlertDialog(
         title: Row(
           children: [
-            Icon(
-              isSyncing ? Icons.sync_rounded : (isOnline ? Icons.cloud_done_rounded : Icons.cloud_off_rounded),
-              color: isSyncing ? SoftPalette.amber300 : (isOnline ? _kAccent : SoftPalette.blue400),
+            Container(
+              width: 32,
+              height: 32,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: tone.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Icon(
+                isSyncing ? Icons.sync_rounded : (isOnline ? Icons.cloud_done_rounded : Icons.cloud_off_rounded),
+                color: tone,
+                size: 18,
+              ),
             ),
-            const SizedBox(width: 10),
-            const Text('Sync & Cloud Status', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+            const SizedBox(width: 12),
+            const Expanded(child: Text('Sync & Cloud Status')),
           ],
         ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 440),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Connectivity: ', style: TextStyle(fontSize: 12, color: context.adapt(SoftPalette.gray500))),
-                Text(
-                  isOnline ? 'Online (Connected)' : 'Offline (Local Only)',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                    color: isOnline ? _kAccent : SoftPalette.blue400,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Row(
-              children: [
-                Text('Pipeline State: ', style: TextStyle(fontSize: 12, color: context.adapt(SoftPalette.gray500))),
-                Text(
-                  isSyncing ? 'Active (Uploading / Downloading)' : (_pendingSyncCount > 0 ? 'Queued (Awaiting Flush)' : 'Idle (All Synchronized)'),
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                    color: isSyncing ? SoftPalette.amber300 : (_pendingSyncCount > 0 ? SoftPalette.orange350 : _kAccent),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Text(
-              'Pending Outbox Queue (${_syncBox.length} Total items):',
-              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 6),
-            if (typeCounts.isEmpty)
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(color: context.adapt(SoftPalette.emerald100), borderRadius: BorderRadius.circular(8)),
-                child: const Row(children: [
-                  Icon(Icons.check_circle_rounded, color: _kAccent, size: 16),
-                  SizedBox(width: 8),
-                  Text('All local changes are fully synced to Cloud Firestore.', style: TextStyle(fontSize: 11, color: _kAccent, fontWeight: FontWeight.w600)),
-                ]),
-              )
-            else
-              Container(
-                constraints: const BoxConstraints(maxHeight: 160),
-                decoration: BoxDecoration(color: context.adapt(SoftPalette.gray50), borderRadius: BorderRadius.circular(8), border: Border.all(color: context.adapt(SoftPalette.slate150))),
-                child: ListView(
-                  shrinkWrap: true,
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  children: typeCounts.entries.map((e) => Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 2),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(e.key.replaceAll('save_', '').replaceAll('_', ' '), style: const TextStyle(fontSize: 11.5)),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                          decoration: BoxDecoration(color: context.adapt(SoftPalette.amber200).withValues(alpha: 0.2), borderRadius: BorderRadius.circular(10)),
-                          child: Text('${e.value}', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: context.adapt(SoftPalette.orange600m))),
-                        ),
-                      ],
+                Wrap(
+                  children: [
+                    Text('Connectivity: ', style: TextStyle(fontSize: 12, color: c.textSecondary)),
+                    Text(
+                      isOnline ? 'Online (Connected)' : 'Offline (Local Only)',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        color: isOnline ? c.success : c.info,
+                      ),
                     ),
-                  )).toList(),
+                  ],
                 ),
-              ),
-          ],
+                const SizedBox(height: 6),
+                Wrap(
+                  children: [
+                    Text('Pipeline State: ', style: TextStyle(fontSize: 12, color: c.textSecondary)),
+                    Text(
+                      isSyncing ? 'Active (Uploading / Downloading)' : (_pendingSyncCount > 0 ? 'Queued (Awaiting Flush)' : 'Idle (All Synchronized)'),
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        color: isSyncing ? c.warning : (_pendingSyncCount > 0 ? c.warning : c.success),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  'Pending Outbox Queue (${_syncBox.length} Total items):',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: c.textPrimary),
+                ),
+                const SizedBox(height: 6),
+                if (typeCounts.isEmpty)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: c.success.withValues(alpha: 0.10),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: c.success.withValues(alpha: 0.35)),
+                    ),
+                    child: Row(children: [
+                      Icon(Icons.check_circle_rounded, color: c.success, size: 16),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text('All local changes are fully synced to Cloud Firestore.',
+                            style: TextStyle(fontSize: 12, color: c.textSecondary)),
+                      ),
+                    ]),
+                  )
+                else
+                  Container(
+                    constraints: const BoxConstraints(maxHeight: 160),
+                    decoration: BoxDecoration(color: c.surfaceSunken, borderRadius: BorderRadius.circular(10), border: Border.all(color: c.border)),
+                    child: ListView(
+                      shrinkWrap: true,
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      children: typeCounts.entries.map((e) => Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 2),
+                        child: Row(
+                          children: [
+                            Expanded(child: Text(e.key.replaceAll('save_', '').replaceAll('_', ' '), style: TextStyle(fontSize: 11.5, color: c.textPrimary))),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                              decoration: BoxDecoration(color: c.warning.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(10)),
+                              child: Text('${e.value}', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: c.warning)),
+                            ),
+                          ],
+                        ),
+                      )).toList(),
+                    ),
+                  ),
+              ],
+            ),
+          ),
         ),
         actions: [
           if (_syncBox.isNotEmpty)
             TextButton(
+              style: TextButton.styleFrom(foregroundColor: c.danger),
               onPressed: () async {
                 final confirm = await showDialog<bool>(
                   context: context,
-                  builder: (c) => AlertDialog(
+                  builder: (dc) => AlertDialog(
                     title: const Text('Clear Stuck Queue?'),
-                    content: const Text('This will dismiss pending local outbox actions that may have failed repeated retries. Live employee records in Hive will remain intact.'),
+                    content: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 420),
+                      child: Text(
+                        'This will dismiss pending local outbox actions that may have failed repeated retries. Live employee records in Hive will remain intact.',
+                        style: TextStyle(fontSize: 13.5, height: 1.5, color: dc.comfort.textSecondary),
+                      ),
+                    ),
                     actions: [
-                      TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
-                      ElevatedButton(
-                        onPressed: () => Navigator.pop(c, true),
-                        style: ElevatedButton.styleFrom(backgroundColor: SoftPalette.red400, foregroundColor: SoftPalette.gray50),
+                      TextButton(onPressed: () => Navigator.pop(dc, false), child: const Text('Cancel')),
+                      FilledButton(
+                        onPressed: () => Navigator.pop(dc, true),
+                        style: FilledButton.styleFrom(backgroundColor: dc.comfort.danger, foregroundColor: dc.comfort.onBrand),
                         child: const Text('Clear Queue'),
                       ),
                     ],
@@ -799,19 +829,19 @@ class _FinancePageState extends State<FinancePage> {
                   if (ctx.mounted) Navigator.pop(ctx);
                 }
               },
-              child: const Text('Clear Stuck Queue', style: TextStyle(color: SoftPalette.red400, fontSize: 12)),
+              child: const Text('Clear Stuck Queue'),
             ),
-          ElevatedButton.icon(
-            icon: const Icon(Icons.sync_rounded, size: 14),
-            label: const Text('Sync Now', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-            style: ElevatedButton.styleFrom(backgroundColor: _kAccent, foregroundColor: SoftPalette.gray50),
+          FilledButton.icon(
+            icon: const Icon(Icons.sync_rounded, size: 16),
+            label: const Text('Sync Now'),
             onPressed: () {
               Navigator.pop(ctx);
               _triggerDownloadForActiveBranch(force: true);
             },
           ),
         ],
-      ),
+      );
+      },
     );
   }
 
@@ -969,21 +999,28 @@ class _FinancePageState extends State<FinancePage> {
     showDialog(
       context: ctx,
       builder: (dCtx) => AlertDialog(
-        backgroundColor: context.adapt(_kBgCard),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: Row(children: [
-          Icon(Icons.download_outlined, color: _kAccent),
-          SizedBox(width: 8),
-          Text('Export Reports', style: TextStyle(color: context.adapt(_kTextPrimary), fontWeight: FontWeight.bold, fontSize: 16)),
+          Container(
+            width: 32,
+            height: 32,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: dCtx.comfort.brand.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(Icons.download_outlined, color: dCtx.comfort.brand, size: 18),
+          ),
+          const SizedBox(width: 12),
+          const Expanded(child: Text('Export Reports')),
         ]),
-        content: SizedBox(
-          width: 500,
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 500),
           child: _exportView(dCtx),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dCtx),
-            child: Text('Close', style: TextStyle(color: context.adapt(_kTextSecondary))),
+            child: const Text('Close'),
           )
         ],
       ),
@@ -1033,17 +1070,12 @@ class _FinancePageState extends State<FinancePage> {
       return SingleChildScrollView(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           const SizedBox(height: 8),
-          Text('Report Type:', style: TextStyle(color: context.adapt(_kTextSecondary), fontSize: 12, fontWeight: FontWeight.bold)),
+          Text('Report Type:', style: TextStyle(color: context.comfort.textSecondary, fontSize: 12, fontWeight: FontWeight.bold)),
           const SizedBox(height: 6),
           DropdownButtonFormField<String>(
-            dropdownColor: context.adapt(_kBgCard), value: selType,
-            style: TextStyle(color: context.adapt(_kTextPrimary), fontSize: 13),
-            decoration: InputDecoration(
-              filled: true, fillColor: context.adapt(_kBg),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-              border: OutlineInputBorder(borderSide: BorderSide(color: context.adapt(_kBorder)), borderRadius: BorderRadius.circular(8)),
-              enabledBorder: OutlineInputBorder(borderSide: BorderSide(color: context.adapt(_kBorder)), borderRadius: BorderRadius.circular(8)),
-            ),
+            isExpanded: true, value: selType,
+            style: TextStyle(color: context.comfort.textPrimary, fontSize: 13),
+            decoration: const InputDecoration(isDense: true, contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8)),
             items: const [
               DropdownMenuItem(value: 'branch_pdf', child: Text('Bank Transfer Slip (PDF)')),
               DropdownMenuItem(value: 'branch', child: Text('Salary Sheet (Excel)')),
@@ -1054,17 +1086,12 @@ class _FinancePageState extends State<FinancePage> {
           ),
           if (isPayroll) ...[
             const SizedBox(height: 12),
-            Text('Department:', style: TextStyle(color: context.adapt(_kTextSecondary), fontSize: 12, fontWeight: FontWeight.bold)),
+            Text('Department:', style: TextStyle(color: context.comfort.textSecondary, fontSize: 12, fontWeight: FontWeight.bold)),
             const SizedBox(height: 6),
             DropdownButtonFormField<String>(
-              dropdownColor: context.adapt(_kBgCard), value: selDept,
-              decoration: InputDecoration(
-                filled: true, fillColor: context.adapt(_kBg),
-                contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                border: OutlineInputBorder(borderSide: BorderSide(color: context.adapt(_kBorder)), borderRadius: BorderRadius.circular(8)),
-                enabledBorder: OutlineInputBorder(borderSide: BorderSide(color: context.adapt(_kBorder)), borderRadius: BorderRadius.circular(8)),
-              ),
-              style: TextStyle(color: context.adapt(_kTextPrimary), fontSize: 13),
+              isExpanded: true, value: selDept,
+              decoration: const InputDecoration(isDense: true, contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8)),
+              style: TextStyle(color: context.comfort.textPrimary, fontSize: 13),
               items: depts.map((d) => DropdownMenuItem(value: d, child: Text(d))).toList(),
               onChanged: (v) {
                 if (v != null) {
@@ -1077,17 +1104,12 @@ class _FinancePageState extends State<FinancePage> {
             ),
             if (isKarachi) ...[
               const SizedBox(height: 12),
-              Text('Camp / Location:', style: TextStyle(color: context.adapt(_kTextSecondary), fontSize: 12, fontWeight: FontWeight.bold)),
+              Text('Camp / Location:', style: TextStyle(color: context.comfort.textSecondary, fontSize: 12, fontWeight: FontWeight.bold)),
               const SizedBox(height: 6),
               DropdownButtonFormField<String>(
-                dropdownColor: context.adapt(_kBgCard), value: selCamp,
-                decoration: InputDecoration(
-                  filled: true, fillColor: context.adapt(_kBg),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                  border: OutlineInputBorder(borderSide: BorderSide(color: context.adapt(_kBorder)), borderRadius: BorderRadius.circular(8)),
-                  enabledBorder: OutlineInputBorder(borderSide: BorderSide(color: context.adapt(_kBorder)), borderRadius: BorderRadius.circular(8)),
-                ),
-                style: TextStyle(color: context.adapt(_kTextPrimary), fontSize: 13),
+                isExpanded: true, value: selCamp,
+                decoration: const InputDecoration(isDense: true, contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8)),
+                style: TextStyle(color: context.comfort.textPrimary, fontSize: 13),
                 items: const [
                   DropdownMenuItem(value: 'All Camps', child: Text('All Camps / Main Branch')),
                   DropdownMenuItem(value: 'Haji Camp', child: Text('Haji Camp Dispensary')),
@@ -1104,7 +1126,7 @@ class _FinancePageState extends State<FinancePage> {
               ),
             ],
             const SizedBox(height: 12),
-            Text('Staff Members Scope:', style: TextStyle(color: context.adapt(_kTextSecondary), fontSize: 12, fontWeight: FontWeight.bold)),
+            Text('Staff Members Scope:', style: TextStyle(color: context.comfort.textSecondary, fontSize: 12, fontWeight: FontWeight.bold)),
             const SizedBox(height: 6),
             Row(
               children: [
@@ -1112,7 +1134,7 @@ class _FinancePageState extends State<FinancePage> {
                   child: ChoiceChip(
                     label: Center(child: Text('All Matching Staff (${filteredStaff.length})')),
                     selected: selScope == 'all',
-                    selectedColor: _kAccent.withOpacity(0.18),
+                    selectedColor: context.comfort.brand.withValues(alpha: 0.15),
                     onSelected: (_) => setS(() => selScope = 'all'),
                   ),
                 ),
@@ -1121,7 +1143,7 @@ class _FinancePageState extends State<FinancePage> {
                   child: ChoiceChip(
                     label: Center(child: Text('Specific People (${selectedEmpIds.length})')),
                     selected: selScope == 'custom',
-                    selectedColor: _kAccent.withOpacity(0.18),
+                    selectedColor: context.comfort.brand.withValues(alpha: 0.15),
                     onSelected: (_) => setS(() => selScope = 'custom'),
                   ),
                 ),
@@ -1129,11 +1151,13 @@ class _FinancePageState extends State<FinancePage> {
             ),
             if (selScope == 'custom') ...[
               const SizedBox(height: 8),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  Text('Select people to export:', style: TextStyle(fontSize: 11, color: context.adapt(_kTextSecondary), fontWeight: FontWeight.w600)),
+                  Text('Select people to export:', style: TextStyle(fontSize: 11, color: context.comfort.textSecondary, fontWeight: FontWeight.w600)),
                   Row(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
                       TextButton(
                         onPressed: () {
@@ -1142,11 +1166,11 @@ class _FinancePageState extends State<FinancePage> {
                             selectedEmpIds.addAll(filteredStaff.map((e) => e['localId'].toString()));
                           });
                         },
-                        child: const Text('Select All', style: TextStyle(fontSize: 11, color: _kAccent)),
+                        child: const Text('Select All', style: TextStyle(fontSize: 11)),
                       ),
                       TextButton(
                         onPressed: () => setS(() => selectedEmpIds.clear()),
-                        child: Text('Clear', style: TextStyle(fontSize: 11, color: context.adapt(SoftPalette.gray350))),
+                        child: Text('Clear', style: TextStyle(fontSize: 11, color: context.comfort.textMuted)),
                       ),
                     ],
                   ),
@@ -1155,14 +1179,14 @@ class _FinancePageState extends State<FinancePage> {
               Container(
                 constraints: const BoxConstraints(maxHeight: 180),
                 decoration: BoxDecoration(
-                  color: context.adapt(_kBg),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: context.adapt(_kBorder)),
+                  color: context.comfort.surfaceSunken,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: context.comfort.border),
                 ),
                 child: filteredStaff.isEmpty
                     ? Padding(
                         padding: EdgeInsets.all(16),
-                        child: Center(child: Text('No employees found matching filter', style: TextStyle(color: context.adapt(_kTextSecondary), fontSize: 12))),
+                        child: Center(child: Text('No employees found matching filter', style: TextStyle(color: context.comfort.textSecondary, fontSize: 12))),
                       )
                     : ListView.builder(
                         shrinkWrap: true,
@@ -1179,11 +1203,11 @@ class _FinancePageState extends State<FinancePage> {
                           return CheckboxListTile(
                             dense: true,
                             value: isChecked,
-                            activeColor: _kAccent,
+                            activeColor: context.comfort.brand,
                             title: Text(name, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
                             subtitle: Text(
                               '$role • $dept${camp.isNotEmpty ? ' [$camp]' : ''}',
-                              style: TextStyle(fontSize: 10, color: context.adapt(_kTextSecondary)),
+                              style: TextStyle(fontSize: 10, color: context.comfort.textSecondary),
                             ),
                             onChanged: (chk) {
                               setS(() {
@@ -1201,7 +1225,7 @@ class _FinancePageState extends State<FinancePage> {
             ],
           ],
           const SizedBox(height: 12),
-          Text('Month:', style: TextStyle(color: context.adapt(_kTextSecondary), fontSize: 12, fontWeight: FontWeight.bold)),
+          Text('Month:', style: TextStyle(color: context.comfort.textSecondary, fontSize: 12, fontWeight: FontWeight.bold)),
           const SizedBox(height: 6),
           Row(children: [
             IconButton(
@@ -1215,9 +1239,9 @@ class _FinancePageState extends State<FinancePage> {
               child: Container(
                 alignment: Alignment.center,
                 padding: const EdgeInsets.symmetric(vertical: 8),
-                decoration: BoxDecoration(border: Border.all(color: context.adapt(_kBorder)), borderRadius: BorderRadius.circular(8)),
+                decoration: BoxDecoration(border: Border.all(color: context.comfort.border), borderRadius: BorderRadius.circular(10)),
                 child: Text(DateFormat('MMMM yyyy').format(DateFormat('yyyy-MM').parse(selMonth)),
-                    style: TextStyle(color: context.adapt(_kTextPrimary), fontWeight: FontWeight.bold, fontSize: 13)),
+                    style: TextStyle(color: context.comfort.textPrimary, fontWeight: FontWeight.bold, fontSize: 13)),
               ),
             ),
             IconButton(
@@ -1231,8 +1255,7 @@ class _FinancePageState extends State<FinancePage> {
           const SizedBox(height: 20),
           SizedBox(
             width: double.infinity, height: 44,
-            child: ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(backgroundColor: _kAccent, foregroundColor: SoftPalette.gray50),
+            child: FilledButton.icon(
               icon: const Icon(Icons.download_outlined, size: 16),
               label: const Text('Export Now', style: TextStyle(fontWeight: FontWeight.bold)),
               onPressed: () async {

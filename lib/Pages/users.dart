@@ -1,11 +1,20 @@
-// lib/pages/users.dart — Role-Theme Aware + Full Mobile Responsive
+// lib/pages/users.dart — User Management
+//
+// Staff users are shown on the Office ERP frame (lib/widgets/erp/office_erp.dart,
+// redesign of 2026-11-30): stat strip · toolbar (search, branch, group, role,
+// status) · dense sortable table · the selected user in a right-hand panel
+// (bottom sheet on narrow screens). Every action of the old cards lives in the
+// panel's action bar or the page actions; all permission checks are unchanged.
+//
+// Patient mode (module 'patients_list') and guardian mode keep their own list
+// layout below (_buildLegacyScreen): they are not part of the Users redesign.
 
 import 'package:gmwf/services/cloud/cloud_db.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf/design/tokens/soft_palette.dart';
-import 'package:gmwf_ui/gmwf_ui.dart' show GEmptyIllustration;
-import 'package:gmwf/design/tokens/comfort_colors.dart';
+import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
 import 'package:gmwf/design/components/app_toast.dart';
+import 'package:gmwf/widgets/erp/office_erp.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:flutter/services.dart';
@@ -14,6 +23,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'dispensary/patient_detail_screen.dart';
 import 'user_detail_screen.dart';
 import 'register.dart';
+import 'home/home_module_host.dart';
 import 'dart:async';
 import '../theme/role_theme_provider.dart';
 import '../theme/app_theme.dart';
@@ -1017,79 +1027,10 @@ class _UsersScreenState extends State<UsersScreen>
           });
         }
 
-        final List<Map<String, dynamic>> canonicalUsers = [];
-        final Map<String, int> uidIndex = {};
-        final Map<String, int> emailIndex = {};
-        final Map<String, int> usernameIndex = {};
-
-        for (final val in box.values) {
-          if (val is! Map) continue;
-          final Map<String, dynamic> u = Map<String, dynamic>.from(val);
-          final uid = (u['uid'] ?? u['id'] ?? u['patientId'] ?? '').toString().trim();
-          final status = (u['status'] ?? u['accountStatus'] ?? '').toString().toLowerCase().trim();
-          final isDeleted = u['isDeleted'] == true || status == 'deleted' || status == 'purged';
-          if (isDeleted) continue; // NEVER SHOW DELETED USERS
-
-          final email = (u['email'] ?? '').toString().trim().toLowerCase();
-          final username = (u['usernameLower'] ?? u['username'] ?? '').toString().trim().toLowerCase();
-
-          // Check if we've already seen this exact user by ANY identifier
-          int? existingIdx;
-          if (uid.isNotEmpty && uidIndex.containsKey(uid)) {
-            existingIdx = uidIndex[uid];
-          } else if (email.isNotEmpty && emailIndex.containsKey(email)) {
-            existingIdx = emailIndex[email];
-          } else if (username.isNotEmpty && usernameIndex.containsKey(username)) {
-            existingIdx = usernameIndex[username];
-          }
-
-          if (existingIdx != null) {
-            // Merge with existing card, preserving richer non-empty fields
-            final existing = canonicalUsers[existingIdx];
-            final merged = <String, dynamic>{...existing};
-            u.forEach((k, v) {
-              if (v != null && v.toString().trim().isNotEmpty && v != 'null') {
-                final exVal = merged[k];
-                if (exVal == null || exVal.toString().trim().isEmpty || exVal == 'null' || exVal == 'unknown' || exVal == 'staff') {
-                  merged[k] = v;
-                }
-              }
-            });
-            canonicalUsers[existingIdx] = merged;
-            if (uid.isNotEmpty) uidIndex[uid] = existingIdx;
-            if (email.isNotEmpty) emailIndex[email] = existingIdx;
-            if (username.isNotEmpty) usernameIndex[username] = existingIdx;
-          } else {
-            final newIdx = canonicalUsers.length;
-            canonicalUsers.add(u);
-            if (uid.isNotEmpty) uidIndex[uid] = newIdx;
-            if (email.isNotEmpty) emailIndex[email] = newIdx;
-            if (username.isNotEmpty) usernameIndex[username] = newIdx;
-          }
-        }
-
-        var list = canonicalUsers;
+        var list = _canonicalUsers(box);
 
         if (branchId != 'all' && branchId != 'global') {
-          final targetBranch = branchId.trim().toLowerCase();
-          list = list.where((item) {
-            final uBranch = (item['branchId'] ?? item['branch'] ?? '').toString().trim().toLowerCase();
-            final uBranchName = (item['branchName'] ?? '').toString().trim().toLowerCase();
-            final uRole = (item['role'] ?? '').toString().trim().toLowerCase();
-
-            // System & executive roles are ALWAYS visible across all branch views
-            final isGlobalRole = uRole == 'chairman' ||
-                uRole == 'global admin' ||
-                uRole == 'admin' ||
-                uRole == 'ceo' ||
-                uRole == 'global accounts' ||
-                uRole == 'hq manager';
-
-            if (isGlobalRole || uBranch.isEmpty || uBranch == 'all' || uBranch == 'global') {
-              return true;
-            }
-            return uBranch == targetBranch || uBranchName == targetBranch || uBranch.contains(targetBranch) || targetBranch.contains(uBranch);
-          }).toList();
+          list = list.where((item) => _userInBranch(item, branchId)).toList();
         }
 
         if (_searchQuery.isNotEmpty) {
@@ -1149,30 +1090,7 @@ class _UsersScreenState extends State<UsersScreen>
         bool isUserOnline(Map<String, dynamic> data) =>
             DeviceInfoService.isUserOnline(data, thresholdMinutes: 5);
 
-        String getDepartment(Map<String, dynamic> u) {
-          final role = (u['role'] as String? ?? '').toLowerCase().trim();
-          final dept = (u['department'] as String? ?? '').toLowerCase().trim();
-
-          if (role.contains('school') || dept.contains('school')) {
-            if (role.contains('guardian') || role.contains('parent')) {
-              return 'school_guardian';
-            }
-            return 'school_faculty';
-          }
-          if (role == 'madrassa parent' || role == 'madrassa guardian' || role.contains('madrassa')) {
-            if (role.contains('guardian') || role.contains('parent')) {
-              return 'madrassa_guardian';
-            }
-            return 'madrassa_faculty';
-          }
-          if (role.contains('doc') || role.contains('dis') || role.contains('rec') || role.contains('nurse') || role.contains('sup') || role.contains('supervisor') || dept.contains('dispensary') || dept.contains('health')) {
-            return 'dispensary';
-          }
-          if (role.contains('kitchen') || role.contains('cook') || role.contains('food') || role.contains('token') || role.contains('daster') || dept.contains('kitchen') || dept.contains('daster')) {
-            return 'kitchen';
-          }
-          return 'office';
-        }
+        String getDepartment(Map<String, dynamic> u) => _departmentOf(u);
 
         final onlineList = <Map<String, dynamic>>[];
         final officeList = <Map<String, dynamic>>[];
@@ -1185,28 +1103,7 @@ class _UsersScreenState extends State<UsersScreen>
         final revokedList = <Map<String, dynamic>>[];
 
         for (final item in list) {
-          final status = (item['status'] ?? item['accountStatus'] ?? item['studentStatus'] ?? 'active').toString().toLowerCase().trim();
-          final isPendingRestore = (item['restoreRequestStatus'] ?? '').toString().toLowerCase().trim() == 'pending' ||
-              item['restoreRequested'] == true;
-          final isOffboardedOrArchived = (
-              status == 'inactive' ||
-              status == 'suspended' ||
-              status == 'terminated' ||
-              status == 'resigned' ||
-              status == 'retired' ||
-              status == 'offboarded' ||
-              status == 'revoked' ||
-              status == 'archived' ||
-              status == 'hifz_completed' ||
-              status == 'hifz completed' ||
-              status == 'left' ||
-              status == 'dropped' ||
-              status == 'dropped_out' ||
-              item['isActive'] == false ||
-              item['isRevoked'] == true ||
-              item['accessRevoked'] == true ||
-              isPendingRestore
-          );
+          final isOffboardedOrArchived = _isOffboardedOrArchived(item);
 
           if (isOffboardedOrArchived) {
             revokedList.add(item);
@@ -1233,46 +1130,9 @@ class _UsersScreenState extends State<UsersScreen>
         }
 
         // Also include offboarded HR employees from local_employees box so HQ Manager sees both in User Management
-        try {
-          if (!widget.isGuardianMode && Hive.isBoxOpen(LocalStorageService.employeesBox)) {
-            final empBox = Hive.box(LocalStorageService.employeesBox);
-            for (final val in empBox.values) {
-              if (val is! Map) continue;
-              final emp = Map<String, dynamic>.from(val);
-              final empBranch = (emp['branchId'] ?? '').toString().trim().toLowerCase();
-              if (branchId != 'all' && branchId != 'global' && empBranch.isNotEmpty && empBranch != branchId.trim().toLowerCase()) {
-                continue;
-              }
-              final isActive = emp['isActive'] as bool? ?? true;
-              final empStatus = (emp['status'] ?? emp['employeeStatus'] ?? '').toString().trim().toLowerCase();
-              final isEmpOffboarded = !isActive ||
-                  empStatus == 'inactive' ||
-                  empStatus == 'offboarded' ||
-                  empStatus == 'terminated' ||
-                  empStatus == 'resigned' ||
-                  empStatus == 'left' ||
-                  empStatus.contains('offboard');
-
-              if (isEmpOffboarded) {
-                final empId = emp['localId'] ?? emp['id'] ?? '';
-                final cleanCnic = (emp['cnic'] ?? '').toString().replaceAll(RegExp(r'\D'), '');
-                final alreadyPresent = revokedList.any((r) {
-                  final rEmpId = (r['linkedEmployeeId'] ?? '').toString();
-                  final rCnic = (r['cnic'] ?? '').toString().replaceAll(RegExp(r'\D'), '');
-                  return (empId.toString().isNotEmpty && rEmpId == empId.toString()) ||
-                      (cleanCnic.isNotEmpty && rCnic == cleanCnic);
-                });
-                if (!alreadyPresent) {
-                  final empItem = Map<String, dynamic>.from(emp);
-                  empItem['isEmployeeRecord'] = true;
-                  empItem['status'] = 'offboarded';
-                  empItem['role'] = emp['designation'] ?? emp['role'] ?? 'Employee';
-                  revokedList.add(empItem);
-                }
-              }
-            }
-          }
-        } catch (_) {}
+        if (!widget.isGuardianMode) {
+          revokedList.addAll(_offboardedEmployeeRecords(branchId, revokedList));
+        }
 
         if (list.isEmpty && revokedList.isEmpty) {
           return _emptyState(t, widget.isGuardianMode ? Icons.people_outline : Icons.manage_accounts_rounded, widget.isGuardianMode ? 'No guardians found' : 'No users found', 'Try adjusting your search query');
@@ -1779,8 +1639,8 @@ class _UsersScreenState extends State<UsersScreen>
                               color: isChairmanCard
                                   ? SoftPalette.amber800
                                   : (isServerDesk
-                                      ? context.adapt(SoftPalette.slate100)
-                                      : (isFemale ? context.adapt(SoftPalette.pink100) : (isMale ? context.adapt(SoftPalette.slate100) : t.accentMuted))),
+                                      ? context.comfort.surfaceSunken
+                                      : (isFemale ? context.comfort.dangerBg : (isMale ? context.comfort.surfaceSunken : t.accentMuted))),
                               border: Border.all(
                                 color: isChairmanCard
                                     ? SoftPalette.amber200

@@ -1,9 +1,19 @@
+// lib/pages/madrassa/views/madrassa_overview_view.dart
+//
+// The principal's / admin's Madrassa overview. Built on the madrassa ERP kit:
+// one slim stats strip, then calm MadrassaCards (today's attendance, leave
+// requests waiting, teachers, fees, progress, recent activity). The Madrassa hub
+// already draws the header (logo, title, branch, sync, ⋮ menu); on desktop this
+// screen puts its date and quick actions in the hub's top bar.
+
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:intl/intl.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' show GIcons;
 import '../../../services/local_storage_service.dart';
+import '../../../services/image_upload_service.dart';
+import '../../../utils/debounced_box_listenable.dart';
 import '../widgets/student_progress_dialog.dart';
 import '../widgets/madrassa_erp.dart';
 import 'audit_log_view.dart';
@@ -13,11 +23,7 @@ import '../providers/madrassa_providers.dart';
 import '../utils/madrassa_local_storage.dart';
 import '../../../design/design_system.dart';
 
-// Breakpoints for responsive dashboard sizing
-const double kMobileBreakpoint = GBreakpoint.mobile;
-const double kTabletBreakpoint = GBreakpoint.tablet;
-
-class MadrassaOverviewView extends ConsumerWidget {
+class MadrassaOverviewView extends ConsumerStatefulWidget {
   final String branchId;
   final Function(int)? onAction;
   final bool isAdmin;
@@ -29,6 +35,49 @@ class MadrassaOverviewView extends ConsumerWidget {
     this.onAction,
   });
 
+  @override
+  ConsumerState<MadrassaOverviewView> createState() => _MadrassaOverviewViewState();
+}
+
+/// Today's teacher attendance, counted once for the strip and the card.
+class _TeacherDay {
+  const _TeacherDay({required this.total, required this.present, required this.absent, required this.leave, required this.marked});
+  final int total;
+  final int present;
+  final int absent;
+  final int leave;
+  final bool marked;
+  int get unmarked => (total - present - absent - leave).clamp(0, total);
+}
+
+/// This month's fee payments for the active students.
+class _FeeMonth {
+  const _FeeMonth({required this.paid, required this.partial, required this.unpaid, required this.collected});
+  final int paid;
+  final int partial;
+  final int unpaid;
+  final double collected;
+}
+
+class _MadrassaOverviewViewState extends ConsumerState<MadrassaOverviewView> {
+  String get branchId => widget.branchId;
+  bool get isAdmin => widget.isAdmin;
+  Function(int)? get onAction => widget.onAction;
+
+  Widget? _publishedSlot;
+
+  @override
+  void dispose() {
+    if (_publishedSlot != null && identical(MadrassaHubSlot.toolbar.value, _publishedSlot)) {
+      MadrassaHubSlot.toolbar.value = null;
+    }
+    super.dispose();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Data rules (unchanged)
+  // ---------------------------------------------------------------------------
+
   static bool _isNazraStudent(Map<String, dynamic> s, String branchId) {
     if (LocalStorageService.isMadrassaNazraOnly(branchId)) return true;
     if (s['isNazra'] == true) return true;
@@ -39,13 +88,30 @@ class MadrassaOverviewView extends ConsumerWidget {
     return false;
   }
 
+  static bool _isActive(Map<String, dynamic> d) {
+    final statusVal = d['status'];
+    return (statusVal == null || statusVal == '') ? (d['active'] == true) : (statusVal == 'active');
+  }
+
+  static const _decidedLeaveStates = {'approved', 'denied', 'declined', 'cancelled'};
+
+  /// A guardian's leave request nobody has answered yet (same rule as the Daily Log).
+  static bool _isPendingLeave(Map log) {
+    final status = (log['leaveStatus'] ?? '').toString().toLowerCase().trim();
+    if (_decidedLeaveStates.contains(status)) return false;
+    final reason = (log['leaveReason'] ?? '').toString().trim();
+    return ((log['isParentRequested'] == true || log['attendance'] == 'leave_requested') &&
+            (status.isEmpty || status == 'pending')) ||
+        (status == 'pending' && reason.isNotEmpty);
+  }
+
   double _calculateRecentPace(String studentId, String branchId, double overallAvg) {
     try {
       if (!Hive.isBoxOpen(LocalStorageService.madrassaLogsBox)) return overallAvg;
       final box = Hive.box(LocalStorageService.madrassaLogsBox);
       final prefix = '${branchId.toLowerCase().trim()}__log__';
       final now = DateTime.now();
-      
+
       final logsList = <MapEntry<DateTime, int>>[];
       // Direct lookup of recent 35 days instead of scanning entire historical Hive box
       for (int i = 0; i < 35; i++) {
@@ -61,16 +127,16 @@ class MadrassaOverviewView extends ConsumerWidget {
           }
         }
       }
-      
+
       if (logsList.length < 2) {
         return overallAvg;
       }
-      
+
       // Sort chronologically
       logsList.sort((a, b) => a.key.compareTo(b.key));
-      
+
       final latest = logsList.last;
-      
+
       // Find reference log from 7 to 30 days ago
       MapEntry<DateTime, int>? bestRef;
       for (int i = logsList.length - 2; i >= 0; i--) {
@@ -81,7 +147,7 @@ class MadrassaOverviewView extends ConsumerWidget {
           if (daysDiff >= 14) break;
         }
       }
-      
+
       // Fallback
       if (bestRef == null) {
         for (final ref in logsList) {
@@ -91,7 +157,7 @@ class MadrassaOverviewView extends ConsumerWidget {
           }
         }
       }
-      
+
       if (bestRef != null) {
         final daysDiff = latest.key.difference(bestRef.key).inDays;
         final linesDiff = latest.value - bestRef.value;
@@ -111,7 +177,7 @@ class MadrassaOverviewView extends ConsumerWidget {
     final totalLines = 8640;
     final currentLines = (studentData['currentLines'] as num?)?.toInt() ?? 0;
     final prevLines = int.tryParse(studentData['prevHifzLines']?.toString() ?? '0') ?? 0;
-    
+
     final dynamic joinField = studentData['joinDate'];
     Timestamp? joinTimestamp;
     if (joinField is Timestamp) {
@@ -126,7 +192,7 @@ class MadrassaOverviewView extends ConsumerWidget {
     final daysSinceJoin = (joinDate != null) ? DateTime.now().difference(joinDate).inDays : 0;
     final totalMemorized = currentLines + prevLines;
     final avgPerDay = daysSinceJoin > 0 ? totalMemorized / daysSinceJoin : 0.0;
-    
+
     final recentDailyRate = _calculateRecentPace(studentId, branchId, avgPerDay);
     final remainingLines = (totalLines - totalMemorized).clamp(0, totalLines);
     final estimatedDays = recentDailyRate > 0.3 ? (remainingLines / recentDailyRate).ceil() : null;
@@ -152,258 +218,6 @@ class MadrassaOverviewView extends ConsumerWidget {
         percentage: pct,
         estimatedDays: estimatedDays,
         recentDailyRate: recentDailyRate,
-      ),
-    );
-  }
-
-  Widget _buildDailyProgressSummary(BuildContext context, List<Map<String, dynamic>> activeStudents, Map<String, dynamic> logData) {
-    int present = 0;
-    int lateCount = 0;
-    int absent = 0;
-    int leave = 0;
-    int totalLinesToday = 0;
-
-    int nazraStudentsCount = 0;
-    int nazraPresent = 0;
-
-    final progressList = <Map<String, dynamic>>[];
-
-    for (final s in activeStudents) {
-      final sId = s['id']?.toString() ?? '';
-      final isNaz = _isNazraStudent(s, branchId);
-      if (isNaz) {
-        nazraStudentsCount++;
-      }
-
-      if (logData.containsKey(sId)) {
-        final entry = Map<String, dynamic>.from(logData[sId] as Map);
-        final att = entry['attendance']?.toString() ?? 'absent';
-        if (att == 'present') {
-          present++;
-          if (entry['isLate'] == true || entry['timing'] == 'late') {
-            lateCount++;
-          }
-          if (isNaz) nazraPresent++;
-          final currentLines = entry['currentLines'] as int? ?? 0;
-          if (currentLines > 0) {
-            final prevLines = _getPreviousLines(sId, DateTime.now(), currentLines);
-            final diff = currentLines - prevLines;
-            if (diff > 0) {
-              totalLinesToday += diff;
-              progressList.add({
-                'name': s['name'] ?? 'Student',
-                'rollNumber': s['rollNumber']?.toString() ?? '?',
-                'diff': diff,
-                'currentLines': currentLines,
-                'isNazra': isNaz,
-              });
-            }
-          }
-        } else if (att == 'leave') {
-          leave++;
-        } else {
-          absent++;
-        }
-      } else {
-        absent++;
-      }
-    }
-
-    final c = context.comfort;
-    final presentLabel = lateCount > 0
-        ? (context.isUrdu ? 'حاضر: $present ($lateCount تاخیر)' : 'Present: $present ($lateCount Late)')
-        : (context.isUrdu ? 'حاضر: $present' : 'Present: $present');
-
-    return MadrassaCard(
-      icon: Icons.auto_graph_rounded,
-      title: context.isUrdu ? 'روزانہ کی کارکردگی کا خلاصہ' : 'Daily Progress Summary',
-      subtitle: context.isUrdu ? 'حاضری اور آج کے اسباق کی تازہ ترین تفصیلات' : 'Live attendance & memorization progress for today',
-      trailing: totalLinesToday > 0
-          ? Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              decoration: BoxDecoration(
-                color: c.success.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: c.success.withValues(alpha: 0.3)),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.bolt_rounded, color: c.success, size: 14),
-                  const SizedBox(width: 4),
-                  Text(
-                    context.isUrdu ? '+$totalLinesToday لائنیں' : '+$totalLinesToday lines today',
-                    style: GText.caption(c.success).copyWith(fontWeight: FontWeight.bold),
-                  ),
-                ],
-              ),
-            )
-          : null,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              _pillIndicator(context, presentLabel, c.success, c.successBg, onTap: () => onAction?.call(isAdmin ? 1 : 0)),
-              _pillIndicator(context, context.isUrdu ? 'غیر حاضر: $absent' : 'Absent: $absent', c.danger, c.dangerBg, onTap: () => onAction?.call(isAdmin ? 1 : 0)),
-              _pillIndicator(context, context.isUrdu ? 'رخصت: $leave' : 'Leave: $leave', c.warning, c.warningBg, onTap: () => onAction?.call(isAdmin ? 1 : 0)),
-              if (nazraStudentsCount > 0)
-                _pillIndicator(
-                  context,
-                  context.isUrdu ? 'ناظرہ حاضر: $nazraPresent / $nazraStudentsCount' : 'Nazra Present: $nazraPresent / $nazraStudentsCount',
-                  c.info,
-                  c.infoBg,
-                  onTap: () => onAction?.call(isAdmin ? 2 : 1),
-                ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          Divider(height: 1, color: c.border),
-          const SizedBox(height: 14),
-          Text(
-            context.isUrdu
-                ? (LocalStorageService.isMadrassaNazraOnly(branchId)
-                    ? 'آج کی ناظرہ کی تفصیلات'
-                    : (nazraStudentsCount > 0 ? 'آج کے اسباق و پیش رفت' : 'آج کی حفظ کی تفصیلات'))
-                : (LocalStorageService.isMadrassaNazraOnly(branchId)
-                    ? 'Today\'s Nazra Reading Updates'
-                    : (nazraStudentsCount > 0 ? 'Today\'s Lesson & Progress Updates' : 'Today\'s Memorization Updates')),
-            style: GText.body2Bold(c.textPrimary).copyWith(fontFamilyFallback: const ['Noori']),
-          ),
-          const SizedBox(height: 10),
-          if (progressList.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 14.0),
-              child: Center(
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(Icons.history_toggle_off_rounded, color: c.textMuted, size: 18),
-                    const SizedBox(width: 8),
-                    Flexible(
-                      child: Text(
-                        context.isUrdu ? 'آج ابھی تک کوئی کارکردگی درج نہیں ہوئی۔' : 'No daily progress updates recorded yet today.',
-                        textAlign: TextAlign.center,
-                        style: GText.caption(c.textMuted).copyWith(fontFamilyFallback: const ['Noori']),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            )
-          else ...[
-            ListView.separated(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: progressList.length,
-              separatorBuilder: (_, __) => Divider(height: 1, color: c.border),
-              itemBuilder: (context, idx) {
-                final p = progressList[idx];
-                return Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 8.0),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Row(
-                        children: [
-                          Container(
-                            width: 32,
-                            height: 32,
-                            decoration: BoxDecoration(
-                              color: c.brandSoft,
-                              shape: BoxShape.circle,
-                            ),
-                            child: Center(
-                              child: Text(
-                                (p['name'] as String).isNotEmpty ? (p['name'] as String)[0].toUpperCase() : '?',
-                                style: GText.body2Bold(c.brand),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                '${p['name']}',
-                                style: GText.body2Bold(c.textPrimary).copyWith(fontFamilyFallback: const ['Noori']),
-                              ),
-                              Text(
-                                'Roll #${p['rollNumber']}${p['isNazra'] == true ? (context.isUrdu ? ' • ناظرہ' : ' • Nazra') : (context.isUrdu ? ' • حفظ' : ' • Hifz')}',
-                                style: GText.caption(c.textMuted).copyWith(fontFamilyFallback: const ['Noori']),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                      Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-                            decoration: BoxDecoration(
-                              color: c.successBg,
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(color: c.success.withValues(alpha: 0.3)),
-                            ),
-                            child: Text(
-                              '+${p['diff']} lines',
-                              style: GText.caption(c.success).copyWith(fontWeight: FontWeight.bold, fontFeatures: const [FontFeature.tabularFigures()]),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Text(
-                            'Total: ${p['currentLines']}',
-                            style: GText.caption(c.textMuted).copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                );
-              },
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _pillIndicator(BuildContext context, String text, Color color, Color bg, {VoidCallback? onTap}) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(20),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-          decoration: BoxDecoration(
-            color: bg,
-            borderRadius: BorderRadius.circular(20),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 7,
-                height: 7,
-                decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-              ),
-              const SizedBox(width: 6),
-              Text(
-                text,
-                style: context.urduStyle(
-                  style: TextStyle(
-                    color: color,
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }
@@ -485,7 +299,8 @@ class MadrassaOverviewView extends ConsumerWidget {
     DateTime startDate;
     if (timeframe == 'Weekly') {
       startDate = latestDate.subtract(const Duration(days: 6));
-    } else { // Monthly
+    } else {
+      // Monthly
       startDate = latestDate.subtract(const Duration(days: 29));
     }
 
@@ -517,6 +332,768 @@ class MadrassaOverviewView extends ConsumerWidget {
     return 0;
   }
 
+  /// Pending guardian leave requests (last month, this month, next month).
+  List<Map<String, dynamic>> _pendingLeaves(List<Map<String, dynamic>> allLogs, List<Map<String, dynamic>> students) {
+    final now = DateTime.now();
+    final from = DateFormat('yyyy-MM-dd').format(DateTime(now.year, now.month - 1, 1));
+    final to = DateFormat('yyyy-MM-dd').format(DateTime(now.year, now.month + 2, 0));
+    final byId = {for (final s in students) (s['id'] ?? '').toString(): s};
+    final out = <Map<String, dynamic>>[];
+    final seen = <String>{};
+    for (final day in allLogs) {
+      final dateKey = (day['dateKey'] ?? day['id'] ?? '').toString();
+      if (dateKey.isEmpty || dateKey.compareTo(from) < 0 || dateKey.compareTo(to) > 0) continue;
+      day.forEach((sId, entry) {
+        if (entry is! Map || !_isPendingLeave(entry)) return;
+        final student = byId[sId];
+        if (student == null) return;
+        if (!seen.add('$dateKey|$sId')) return;
+        out.add({'dateKey': dateKey, 'student': student, 'reason': (entry['leaveReason'] ?? '').toString()});
+      });
+    }
+    out.sort((a, b) => (a['dateKey'] as String).compareTo(b['dateKey'] as String));
+    return out;
+  }
+
+  _TeacherDay _teacherDay(Map<String, dynamic>? attData) {
+    final teachers = MadrassaLocalStorage.getAllTeachersCached(branchId).where(MadrassaLocalStorage.isTeacherActive).toList();
+    final entries = (attData != null && attData['entries'] is Map)
+        ? Map<String, dynamic>.from(attData['entries'] as Map)
+        : <String, dynamic>{};
+    int present = 0, absent = 0, leave = 0;
+    for (final t in teachers) {
+      final tId = (t['id'] ?? t['uid'] ?? '').toString();
+      final e = entries[tId];
+      if (e is Map) {
+        final s = (e['status'] ?? '').toString().toLowerCase();
+        if (s == 'present') {
+          present++;
+        } else if (s == 'absent') {
+          absent++;
+        } else if (s == 'leave') {
+          leave++;
+        }
+      }
+    }
+    return _TeacherDay(total: teachers.length, present: present, absent: absent, leave: leave, marked: entries.isNotEmpty);
+  }
+
+  _FeeMonth _feeMonth(Map<String, Map<String, dynamic>> payments, List<Map<String, dynamic>> activeStudents) {
+    int paid = 0, partial = 0, unpaid = 0;
+    double collected = 0;
+    for (final s in activeStudents) {
+      final p = payments[(s['id'] ?? '').toString()];
+      final status = p?['status']?.toString().toLowerCase();
+      final amountPaid = (p?['amountPaid'] as num?)?.toDouble() ?? 0.0;
+      final balance = (p?['balanceDue'] as num?)?.toDouble();
+      collected += amountPaid;
+      final isPaid = status == 'paid' || (p != null && balance != null && balance <= 0);
+      if (isPaid) {
+        paid++;
+      } else if (status == 'partial' || amountPaid > 0) {
+        partial++;
+      } else {
+        unpaid++;
+      }
+    }
+    return _FeeMonth(paid: paid, partial: partial, unpaid: unpaid, collected: collected);
+  }
+
+  Future<void> _refresh() async {
+    final dateKey = DateFormat('yyyy-MM-dd').format(DateTime.now());
+    await MadrassaLocalStorage.downloadStudents(branchId, force: true);
+    final now = DateTime.now();
+    await MadrassaLocalStorage.downloadLogsForMonth(branchId, now.year, now.month, force: true);
+    await MadrassaLocalStorage.downloadHolidays(branchId);
+    await MadrassaLocalStorage.downloadTeachers(branchId);
+    await MadrassaLocalStorage.downloadTeacherAttendance(branchId, dateKey);
+    ref.invalidate(madrassaStudentsProvider(branchId));
+    ref.invalidate(madrassaAllLogsProvider(branchId));
+    ref.invalidate(madrassaDailyLogProvider((branchId: branchId, dateKey: dateKey)));
+  }
+
+  // ---------------------------------------------------------------------------
+  // Build
+  // ---------------------------------------------------------------------------
+
+  /// The UI font has no Urdu letters: Urdu under [child] falls back to Noori.
+  static Widget _urduSafe(Widget child) => Builder(builder: (context) {
+        final theme = Theme.of(context);
+        return Theme(
+          data: theme.copyWith(textTheme: theme.textTheme.apply(fontFamilyFallback: const ['Noori'])),
+          child: DefaultTextStyle.merge(style: const TextStyle(fontFamilyFallback: ['Noori']), child: child),
+        );
+      });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.comfort;
+    final configAsync = ref.watch(madrassaConfigProvider(branchId));
+    final studentsAsync = ref.watch(madrassaStudentsProvider(branchId));
+    final logsAsync = ref.watch(madrassaAllLogsProvider(branchId));
+    final now = DateTime.now();
+    final dateKey = DateFormat('yyyy-MM-dd').format(now);
+    final dailyLogAsync = ref.watch(madrassaDailyLogProvider((branchId: branchId, dateKey: dateKey)));
+    final isFeeEnabled = LocalStorageService.isMadrassaFeeEnabled(branchId);
+    final paymentsAsync = isFeeEnabled
+        ? ref.watch(madrassaFeePaymentsProvider((branchId: branchId, year: now.year, month: now.month)))
+        : null;
+
+    Widget loader() => Center(child: CircularProgressIndicator(color: c.brand));
+    Widget failed(String what, Object e) => Center(
+          child: Padding(
+            padding: const EdgeInsets.all(Gsp.sp4),
+            child: Text('Error loading $what: $e', textAlign: TextAlign.center, style: GText.body2(c.danger)),
+          ),
+        );
+
+    final content = configAsync.when(
+      loading: loader,
+      error: (e, st) => failed('config', e),
+      data: (config) => studentsAsync.when(
+        loading: loader,
+        error: (e, st) => failed('students', e),
+        data: (allStudents) => logsAsync.when(
+          loading: loader,
+          error: (e, st) => failed('logs', e),
+          data: (allLogs) => dailyLogAsync.when(
+            loading: loader,
+            error: (e, st) => failed('daily log', e),
+            data: (logData) {
+              final activeStudents = allStudents.where(_isActive).toList();
+
+              // Sort logs once outside the loop for high performance
+              final sortedLogs = List<Map<String, dynamic>>.from(allLogs)
+                ..sort((a, b) => a['dateKey'].toString().compareTo(b['dateKey'].toString()));
+
+              // Calculate progress for each active student (Weekly timeframe)
+              final List<Map<String, dynamic>> processedStudents = [
+                for (final std in activeStudents) {...std, 'calculatedProgress': _calculateProgress(std, sortedLogs, 'Weekly')},
+              ];
+              final bestStudents = List<Map<String, dynamic>>.from(processedStudents)
+                ..sort((a, b) => (b['calculatedProgress'] as int).compareTo(a['calculatedProgress'] as int));
+              final worstStudents = List<Map<String, dynamic>>.from(processedStudents)
+                ..sort((a, b) => (a['calculatedProgress'] as int).compareTo(b['calculatedProgress'] as int));
+
+              final pendingLeaves = _pendingLeaves(allLogs, allStudents);
+              final fees = isFeeEnabled ? _feeMonth(paymentsAsync?.value ?? const {}, activeStudents) : null;
+              final ptmDate = config.getPtmDate(targetYear: now.year, targetMonth: now.month);
+
+              return StreamBuilder<Map<String, dynamic>?>(
+                stream: MadrassaLocalStorage.streamTeacherAttendanceCached(branchId, dateKey),
+                builder: (context, attSnap) {
+                  final teacherDay = _teacherDay(attSnap.data ?? MadrassaLocalStorage.getTeacherAttendanceCached(branchId, dateKey));
+                  return _buildPage(
+                    context,
+                    activeStudents: activeStudents,
+                    logData: logData,
+                    best: bestStudents,
+                    worst: worstStudents,
+                    pendingLeaves: pendingLeaves,
+                    teacherDay: teacherDay,
+                    fees: fees,
+                    baseFee: config.baseFee,
+                    ptmDate: ptmDate,
+                  );
+                },
+              );
+            },
+          ),
+        ),
+      ),
+    );
+
+    return _urduSafe(Container(
+      color: c.background,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        _buildControls(context),
+        Expanded(child: content),
+      ]),
+    ));
+  }
+
+  // --- Slim control row (or the hub's top bar on desktop) ---------------------
+
+  String _todayLabel(BuildContext context) {
+    try {
+      return DateFormat.yMMMMEEEEd(context.isUrdu ? 'ur' : 'en').format(DateTime.now());
+    } catch (_) {
+      return DateFormat.yMMMMEEEEd().format(DateTime.now());
+    }
+  }
+
+  List<Widget> _quickButtons(BuildContext context) {
+    final urdu = context.isUrdu;
+    final style = OutlinedButton.styleFrom(
+      visualDensity: VisualDensity.compact,
+      minimumSize: const Size(0, 34),
+      padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3),
+    );
+    return [
+      FilledButton.icon(
+        style: FilledButton.styleFrom(
+          visualDensity: VisualDensity.compact,
+          minimumSize: const Size(0, 34),
+          padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3),
+        ),
+        onPressed: () => onAction?.call(1),
+        icon: const Icon(GIcons.checklist, size: 16),
+        label: Text(context.l.dailyLog),
+      ),
+      if (isAdmin) ...[
+        const SizedBox(width: Gsp.sp2),
+        OutlinedButton.icon(
+          style: style,
+          onPressed: () => onAction?.call(3),
+          icon: const Icon(GIcons.teacher, size: 16),
+          label: Text(urdu ? 'اساتذہ' : 'Teachers'),
+        ),
+        const SizedBox(width: Gsp.sp2),
+        OutlinedButton.icon(
+          style: style,
+          onPressed: () => onAction?.call(5),
+          icon: const Icon(GIcons.report, size: 16),
+          label: Text(context.l.monthlyReport),
+        ),
+        const SizedBox(width: Gsp.sp2),
+        OutlinedButton.icon(
+          style: style,
+          onPressed: () => onAction?.call(6),
+          icon: const Icon(GIcons.settings, size: 16),
+          label: Text(urdu ? 'سیٹ اپ' : 'Setup'),
+        ),
+      ],
+    ];
+  }
+
+  Widget _buildControls(BuildContext context) {
+    final c = context.comfort;
+    final narrow = MadrassaErp.narrow(context);
+    final urdu = context.isUrdu;
+    final dateText = Row(mainAxisSize: MainAxisSize.min, children: [
+      Icon(GIcons.calendar, size: 15, color: c.brand),
+      const SizedBox(width: 6),
+      Flexible(
+        child: Text(_todayLabel(context),
+            maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.body2Bold(c.textPrimary).copyWith(fontFamilyFallback: const ['Noori'])),
+      ),
+    ]);
+    final refresh = IconButton(
+      tooltip: urdu ? 'تازہ کریں' : 'Refresh',
+      visualDensity: VisualDensity.compact,
+      onPressed: _refresh,
+      icon: Icon(GIcons.refresh, size: 18, color: c.textSecondary),
+    );
+
+    if (MadrassaHubSlot.available(context) && !narrow) {
+      // Desktop hub: date and quick actions go into the hub's own top bar.
+      final slot = _urduSafe(Row(children: [
+        Flexible(child: dateText),
+        const SizedBox(width: Gsp.sp3),
+        Expanded(
+          flex: 3,
+          child: Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(mainAxisSize: MainAxisSize.min, children: [..._quickButtons(context), const SizedBox(width: Gsp.sp1), refresh]),
+            ),
+          ),
+        ),
+      ]));
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _publishedSlot = slot;
+          MadrassaHubSlot.toolbar.value = slot;
+        }
+      });
+      return const SizedBox.shrink();
+    }
+    return MadrassaErpControlBar(leading: [Flexible(child: dateText)], trailing: [refresh]);
+  }
+
+  // --- Page body ---------------------------------------------------------------
+
+  Widget _buildPage(
+    BuildContext context, {
+    required List<Map<String, dynamic>> activeStudents,
+    required Map<String, dynamic> logData,
+    required List<Map<String, dynamic>> best,
+    required List<Map<String, dynamic>> worst,
+    required List<Map<String, dynamic>> pendingLeaves,
+    required _TeacherDay teacherDay,
+    required _FeeMonth? fees,
+    required double baseFee,
+    required DateTime ptmDate,
+  }) {
+    final c = context.comfort;
+    final urdu = context.isUrdu;
+    final narrow = MadrassaErp.narrow(context);
+    final usingSlot = MadrassaHubSlot.available(context) && !narrow;
+
+    // Today's attendance figures.
+    int present = 0;
+    for (final s in activeStudents) {
+      final e = logData[(s['id'] ?? '').toString()];
+      if (e is Map && e['attendance'] == 'present') present++;
+    }
+    final total = activeStudents.length;
+    final pct = total > 0 ? ((present / total) * 100).round() : 0;
+    final nazraCount = activeStudents.where((s) => _isNazraStudent(s, branchId)).length;
+
+    final stats = <MadrassaErpStat>[
+      MadrassaErpStat(
+        label: context.l.totalStudents,
+        value: '$total',
+        caption: nazraCount > 0 && nazraCount < total ? (urdu ? '$nazraCount ناظرہ' : '$nazraCount Nazra') : null,
+        icon: GIcons.student,
+        onTap: () => onAction?.call(isAdmin ? 2 : 1),
+      ),
+      MadrassaErpStat(
+        label: urdu ? 'آج حاضر' : 'Present today',
+        value: '$present / $total',
+        caption: '$pct%',
+        icon: GIcons.attendance,
+        color: c.success,
+        onTap: () => onAction?.call(isAdmin ? 1 : 0),
+      ),
+      MadrassaErpStat(
+        label: urdu ? 'رخصت کی درخواستیں' : 'Leave requests',
+        value: '${pendingLeaves.length}',
+        caption: pendingLeaves.isEmpty ? (urdu ? 'کوئی نہیں' : 'none') : (urdu ? 'منتظر' : 'waiting'),
+        icon: GIcons.inbox,
+        color: pendingLeaves.isEmpty ? c.textMuted : c.warning,
+        onTap: () => onAction?.call(isAdmin ? 1 : 0),
+      ),
+      MadrassaErpStat(
+        label: urdu ? 'اساتذہ حاضر' : 'Teachers present',
+        value: teacherDay.marked ? '${teacherDay.present} / ${teacherDay.total}' : '${teacherDay.total}',
+        caption: teacherDay.marked ? null : (urdu ? 'درج نہیں' : 'not marked'),
+        icon: GIcons.teacher,
+        color: c.info,
+        onTap: () => onAction?.call(isAdmin ? 3 : 2),
+      ),
+      if (fees != null)
+        MadrassaErpStat(
+          label: urdu ? 'فیس ادا' : 'Fees paid',
+          value: '${fees.paid} / $total',
+          caption: fees.partial > 0 ? (urdu ? '${fees.partial} جزوی' : '${fees.partial} part') : null,
+          icon: GIcons.fees,
+          color: c.warning,
+          onTap: () => onAction?.call(5),
+        ),
+      MadrassaErpStat(
+        label: context.l.ptmDay,
+        value: DateFormat('MMM d').format(ptmDate),
+        icon: GIcons.event,
+        onTap: () => onAction?.call(isAdmin ? 1 : 0),
+      ),
+    ];
+
+    final attendanceCard = _buildDailyProgressSummary(context, activeStudents, logData);
+    final leaveCard = _buildLeaveCard(context, pendingLeaves);
+    final teachersCard = _buildTeachersCard(context, teacherDay);
+    final feesCard = fees == null ? null : _buildFeesCard(context, fees, baseFee, total);
+    final insights = _buildInsightsGrid(context, best, worst);
+    final activity = _buildRecentActivity(context);
+    final quick = usingSlot ? null : _buildQuickActions(context);
+
+    const gap = SizedBox(height: Gsp.sp4);
+
+    return RefreshIndicator(
+      onRefresh: _refresh,
+      child: LayoutBuilder(builder: (context, constraints) {
+        final isDesktop = constraints.maxWidth >= 980;
+        final pad = narrow ? Gsp.sp3 : Gsp.sp5;
+        return SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: EdgeInsets.all(pad),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            MadrassaErpStatStrip(stats),
+            gap,
+            if (isDesktop)
+              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Expanded(
+                  flex: 7,
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    _sectionTitle(context, urdu ? 'آج' : 'Today'),
+                    attendanceCard,
+                    gap,
+                    leaveCard,
+                    gap,
+                    _sectionTitle(context, urdu ? 'ہفتہ وار پیش رفت' : 'Weekly progress'),
+                    insights,
+                  ]),
+                ),
+                const SizedBox(width: Gsp.sp4),
+                Expanded(
+                  flex: 5,
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    _sectionTitle(context, urdu ? 'انتظامیہ' : 'Operations'),
+                    if (quick != null) ...[quick, gap],
+                    teachersCard,
+                    if (feesCard != null) ...[gap, feesCard],
+                    gap,
+                    _sectionTitle(context, urdu ? 'حالیہ سرگرمی' : 'Recent activity'),
+                    activity,
+                  ]),
+                ),
+              ])
+            else ...[
+              if (quick != null) ...[quick, gap],
+              _sectionTitle(context, urdu ? 'آج' : 'Today'),
+              attendanceCard,
+              gap,
+              leaveCard,
+              gap,
+              teachersCard,
+              if (feesCard != null) ...[gap, feesCard],
+              gap,
+              _sectionTitle(context, urdu ? 'ہفتہ وار پیش رفت' : 'Weekly progress'),
+              insights,
+              gap,
+              _sectionTitle(context, urdu ? 'حالیہ سرگرمی' : 'Recent activity'),
+              activity,
+            ],
+            const SizedBox(height: Gsp.sp4),
+          ]),
+        );
+      }),
+    );
+  }
+
+  Widget _sectionTitle(BuildContext context, String text) {
+    final c = context.comfort;
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(start: 2, bottom: Gsp.sp2),
+      child: Text(text, style: GText.label(c.textMuted).copyWith(letterSpacing: 0.3, fontFamilyFallback: const ['Noori'])),
+    );
+  }
+
+  /// Soft status pill: tone at 12 % with tone text.
+  Widget _pill(String text, Color tone) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+        decoration: BoxDecoration(color: tone.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(6)),
+        child: Text(text,
+            maxLines: 1,
+            style: GText.caption(tone).copyWith(
+                fontWeight: FontWeight.w700, fontFeatures: const [FontFeature.tabularFigures()], fontFamilyFallback: const ['Noori'])),
+      );
+
+  Widget _avatar(BuildContext context, Map<String, dynamic> s, {double size = 30}) {
+    final c = context.comfort;
+    final name = (s['name'] ?? '').toString();
+    final raw = (s['photoUrl'] ??
+            s['photo_url'] ??
+            s['photoBase64'] ??
+            s['studentPhotoBase64'] ??
+            s['avatarUrl'] ??
+            s['imageUrl'] ??
+            s['profileImage'])
+        ?.toString()
+        .trim();
+    final bytes = ImageUploadService.decodeBase64ToBytes(raw);
+    final letter = Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(color: c.brandSoft, shape: BoxShape.circle),
+      child: (name.isEmpty || MadrassaErp.isUrduText(name))
+          ? Icon(GIcons.profile, size: size * 0.55, color: c.brand)
+          : Text(name.characters.first.toUpperCase(), style: GText.label(c.brand)),
+    );
+    if (bytes != null) {
+      return ClipOval(
+        child: Image.memory(bytes, width: size, height: size, fit: BoxFit.cover, cacheWidth: 96, gaplessPlayback: true, errorBuilder: (_, _, _) => letter),
+      );
+    }
+    if (raw != null && raw.startsWith('http')) {
+      return ClipOval(child: Image.network(raw, width: size, height: size, fit: BoxFit.cover, cacheWidth: 96, errorBuilder: (_, _, _) => letter));
+    }
+    return letter;
+  }
+
+  Widget _emptyLine(BuildContext context, IconData icon, String text) {
+    final c = context.comfort;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: Gsp.sp3),
+      child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+        Icon(icon, color: c.textMuted, size: 16),
+        const SizedBox(width: 8),
+        Flexible(child: Text(text, textAlign: TextAlign.center, style: GText.caption(c.textMuted))),
+      ]),
+    );
+  }
+
+  // --- Today's attendance ------------------------------------------------------
+
+  Widget _buildDailyProgressSummary(BuildContext context, List<Map<String, dynamic>> activeStudents, Map<String, dynamic> logData) {
+    int present = 0;
+    int lateCount = 0;
+    int absent = 0;
+    int leave = 0;
+    int totalLinesToday = 0;
+
+    int nazraStudentsCount = 0;
+    int nazraPresent = 0;
+
+    final progressList = <Map<String, dynamic>>[];
+
+    for (final s in activeStudents) {
+      final sId = s['id']?.toString() ?? '';
+      final isNaz = _isNazraStudent(s, branchId);
+      if (isNaz) {
+        nazraStudentsCount++;
+      }
+
+      if (logData.containsKey(sId)) {
+        final entry = Map<String, dynamic>.from(logData[sId] as Map);
+        final att = entry['attendance']?.toString() ?? 'absent';
+        if (att == 'present') {
+          present++;
+          if (entry['isLate'] == true || entry['timing'] == 'late') {
+            lateCount++;
+          }
+          if (isNaz) nazraPresent++;
+          final currentLines = entry['currentLines'] as int? ?? 0;
+          if (currentLines > 0) {
+            final prevLines = _getPreviousLines(sId, DateTime.now(), currentLines);
+            final diff = currentLines - prevLines;
+            if (diff > 0) {
+              totalLinesToday += diff;
+              progressList.add({
+                ...s,
+                'diff': diff,
+                'currentLines': currentLines,
+                'isNazra': isNaz,
+              });
+            }
+          }
+        } else if (att == 'leave') {
+          leave++;
+        } else {
+          absent++;
+        }
+      } else {
+        absent++;
+      }
+    }
+
+    final c = context.comfort;
+    final urdu = context.isUrdu;
+    final narrow = MadrassaErp.narrow(context);
+    void openLog() => onAction?.call(isAdmin ? 1 : 0);
+
+    final metrics = <Widget>[
+      MadrassaMetric(
+        label: urdu ? 'حاضر' : 'Present',
+        value: '$present',
+        note: lateCount > 0 ? (urdu ? '$lateCount تاخیر' : '$lateCount late') : null,
+        icon: GIcons.checkCircle,
+        color: c.success,
+      ),
+      MadrassaMetric(label: urdu ? 'غیر حاضر' : 'Absent', value: '$absent', icon: GIcons.cancel, color: c.danger),
+      MadrassaMetric(label: urdu ? 'رخصت' : 'Leave', value: '$leave', icon: GIcons.event, color: c.warning),
+      if (nazraStudentsCount > 0)
+        MadrassaMetric(
+          label: urdu ? 'ناظرہ حاضر' : 'Nazra present',
+          value: '$nazraPresent / $nazraStudentsCount',
+          icon: GIcons.quran,
+          color: c.info,
+        ),
+    ];
+
+    final progressTitle = urdu
+        ? (LocalStorageService.isMadrassaNazraOnly(branchId)
+            ? 'آج کی ناظرہ کی تفصیلات'
+            : (nazraStudentsCount > 0 ? 'آج کے اسباق و پیش رفت' : 'آج کی حفظ کی تفصیلات'))
+        : (LocalStorageService.isMadrassaNazraOnly(branchId)
+            ? 'Today\'s Nazra Reading Updates'
+            : (nazraStudentsCount > 0 ? 'Today\'s Lesson & Progress Updates' : 'Today\'s Memorization Updates'));
+
+    return MadrassaCard(
+      icon: GIcons.attendance,
+      title: urdu ? 'آج کی حاضری' : 'Today\'s attendance',
+      subtitle: urdu ? 'حاضری اور آج کے اسباق' : 'Attendance and today\'s lessons',
+      trailing: OutlinedButton(
+        style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact, minimumSize: const Size(0, 30), padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3)),
+        onPressed: openLog,
+        child: Text(urdu ? 'روزانہ لاگ' : 'Open log'),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        LayoutBuilder(builder: (context, box) {
+          final cols = box.maxWidth < 420 ? 2 : metrics.length;
+          final w = (box.maxWidth - (cols - 1) * Gsp.sp2) / cols;
+          return Wrap(spacing: Gsp.sp2, runSpacing: Gsp.sp2, children: [
+            for (final m in metrics) SizedBox(width: w, child: InkWell(onTap: openLog, borderRadius: BorderRadius.circular(10), child: m)),
+          ]);
+        }),
+        const SizedBox(height: Gsp.sp3),
+        Row(children: [
+          Expanded(child: Text(progressTitle, style: GText.body2Bold(c.textPrimary).copyWith(fontFamilyFallback: const ['Noori']))),
+          if (totalLinesToday > 0) _pill(urdu ? '+$totalLinesToday لائنیں' : '+$totalLinesToday lines', c.success),
+        ]),
+        const SizedBox(height: Gsp.sp1),
+        if (progressList.isEmpty)
+          _emptyLine(context, GIcons.history, urdu ? 'آج ابھی تک کوئی کارکردگی درج نہیں ہوئی۔' : 'No progress recorded yet today.')
+        else
+          for (final (i, p) in progressList.indexed) ...[
+            if (i > 0) Divider(height: 1, color: c.border),
+            InkWell(
+              onTap: () => _showStudentProgressDialog(context, p),
+              child: Padding(
+                padding: EdgeInsets.symmetric(vertical: narrow ? 6 : 5),
+                child: Row(children: [
+                  _avatar(context, p),
+                  const SizedBox(width: Gsp.sp2 + 2),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                      MadrassaUrduAwareText((p['name'] ?? 'Student').toString(), color: c.textPrimary, size: 13.5),
+                      Text(
+                        '${urdu ? 'رول' : 'Roll'} #${p['rollNumber'] ?? '?'}  ·  ${p['isNazra'] == true ? (urdu ? 'ناظرہ' : 'Nazra') : (urdu ? 'حفظ' : 'Hifz')}'
+                        '${narrow ? '' : '  ·  ${urdu ? 'کل' : 'Total'} ${p['currentLines']}'}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GText.caption(c.textMuted).copyWith(fontFamilyFallback: const ['Noori']),
+                      ),
+                    ]),
+                  ),
+                  _pill('+${p['diff']}', c.success),
+                ]),
+              ),
+            ),
+          ],
+      ]),
+    );
+  }
+
+  // --- Leave requests waiting -------------------------------------------------
+
+  Widget _buildLeaveCard(BuildContext context, List<Map<String, dynamic>> pending) {
+    final c = context.comfort;
+    final urdu = context.isUrdu;
+    final shown = pending.take(5).toList();
+    return MadrassaCard(
+      icon: GIcons.inbox,
+      tone: pending.isEmpty ? null : c.warning,
+      title: urdu ? 'رخصت کی درخواستیں' : 'Leave requests waiting',
+      subtitle: pending.isEmpty
+          ? (urdu ? 'سرپرستوں کی کوئی درخواست منتظر نہیں' : 'No guardian requests waiting')
+          : (urdu ? '${pending.length} درخواستیں فیصلے کی منتظر' : '${pending.length} waiting for a decision'),
+      trailing: pending.isEmpty
+          ? null
+          : FilledButton(
+              style: FilledButton.styleFrom(visualDensity: VisualDensity.compact, minimumSize: const Size(0, 30), padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3)),
+              onPressed: () => onAction?.call(isAdmin ? 1 : 0),
+              child: Text(urdu ? 'جائزہ لیں' : 'Review'),
+            ),
+      child: pending.isEmpty
+          ? const SizedBox.shrink()
+          : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              for (final (i, r) in shown.indexed) ...[
+                if (i > 0) Divider(height: 1, color: c.border),
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 5),
+                  child: Row(children: [
+                    _avatar(context, r['student'] as Map<String, dynamic>, size: 26),
+                    const SizedBox(width: Gsp.sp2),
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                        MadrassaUrduAwareText(((r['student'] as Map)['name'] ?? '').toString(), color: c.textPrimary, size: 13),
+                        if ((r['reason'] as String).isNotEmpty)
+                          Text(r['reason'] as String,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: GText.caption(c.textMuted).copyWith(fontFamilyFallback: const ['Noori'])),
+                      ]),
+                    ),
+                    const SizedBox(width: Gsp.sp2),
+                    _pill(_shortDate(r['dateKey'] as String), c.warning),
+                  ]),
+                ),
+              ],
+              if (pending.length > shown.length)
+                Padding(
+                  padding: const EdgeInsets.only(top: Gsp.sp1),
+                  child: Text(urdu ? '+ ${pending.length - shown.length} مزید' : '+ ${pending.length - shown.length} more',
+                      style: GText.caption(c.textMuted)),
+                ),
+            ]),
+    );
+  }
+
+  String _shortDate(String dateKey) {
+    final d = DateTime.tryParse(dateKey);
+    return d == null ? dateKey : DateFormat('d MMM').format(d);
+  }
+
+  // --- Teachers -----------------------------------------------------------------
+
+  Widget _buildTeachersCard(BuildContext context, _TeacherDay t) {
+    final c = context.comfort;
+    final urdu = context.isUrdu;
+    return MadrassaCard(
+      icon: GIcons.teacher,
+      title: urdu ? 'اساتذہ کی حاضری' : 'Teachers today',
+      subtitle: t.marked
+          ? (urdu ? '${t.total} میں سے ${t.present} حاضر' : '${t.present} of ${t.total} present')
+          : (urdu ? 'آج کی حاضری ابھی درج نہیں ہوئی' : 'Today\'s attendance not marked yet'),
+      onTap: () => onAction?.call(isAdmin ? 3 : 2),
+      child: Row(children: [
+        Expanded(child: MadrassaMetric(label: urdu ? 'حاضر' : 'Present', value: '${t.present}', color: c.success)),
+        const SizedBox(width: Gsp.sp2),
+        Expanded(child: MadrassaMetric(label: urdu ? 'غیر حاضر' : 'Absent', value: '${t.absent}', color: c.danger)),
+        const SizedBox(width: Gsp.sp2),
+        Expanded(child: MadrassaMetric(label: urdu ? 'رخصت' : 'Leave', value: '${t.leave}', color: c.warning)),
+        const SizedBox(width: Gsp.sp2),
+        Expanded(child: MadrassaMetric(label: urdu ? 'باقی' : 'Unmarked', value: '${t.unmarked}', color: c.textMuted)),
+      ]),
+    );
+  }
+
+  // --- Fees ---------------------------------------------------------------------
+
+  Widget _buildFeesCard(BuildContext context, _FeeMonth f, double baseFee, int total) {
+    final c = context.comfort;
+    final urdu = context.isUrdu;
+    final money = NumberFormat.decimalPattern('en');
+    return MadrassaCard(
+      icon: GIcons.fees,
+      title: urdu ? 'فیس (اس ماہ)' : 'Fees this month',
+      subtitle: '${DateFormat('MMMM yyyy').format(DateTime.now())}  ·  ${context.l.baseFeeLabel}: Rs ${money.format(baseFee.toInt())}',
+      trailing: TextButton(
+        style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+        onPressed: () => onAction?.call(isAdmin ? 6 : 4),
+        child: Text(urdu ? 'ترتیبات' : 'Settings'),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          Expanded(child: MadrassaMetric(label: urdu ? 'ادا شدہ' : 'Paid', value: '${f.paid}', color: c.success)),
+          const SizedBox(width: Gsp.sp2),
+          Expanded(child: MadrassaMetric(label: urdu ? 'جزوی' : 'Part paid', value: '${f.partial}', color: c.warning)),
+          const SizedBox(width: Gsp.sp2),
+          Expanded(child: MadrassaMetric(label: urdu ? 'باقی' : 'Not paid', value: '${f.unpaid}', color: c.danger)),
+        ]),
+        const SizedBox(height: Gsp.sp2),
+        Row(children: [
+          Expanded(
+            child: Text(
+              urdu ? 'وصول شدہ: Rs ${money.format(f.collected.round())}' : 'Collected: Rs ${money.format(f.collected.round())}',
+              style: GText.body2Bold(c.textPrimary).copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+            ),
+          ),
+          OutlinedButton(
+            style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact, minimumSize: const Size(0, 30), padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3)),
+            onPressed: () => onAction?.call(5),
+            child: Text(urdu ? 'واجبات دیکھیں' : 'View dues'),
+          ),
+        ]),
+      ]),
+    );
+  }
+
+  // --- Weekly progress ------------------------------------------------------------
+
   Widget _buildInsightsGrid(BuildContext context, List<Map<String, dynamic>> best, List<Map<String, dynamic>> worst) {
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -526,7 +1103,7 @@ class MadrassaOverviewView extends ConsumerWidget {
 
         final bestCard = _buildInsightsCard(
           context: context,
-          title: context.isUrdu ? 'بہترین کارکردگی (ٹاپ 5)' : 'Top Performers (Best 5)',
+          title: context.isUrdu ? 'بہترین کارکردگی (ٹاپ 5)' : 'Top performers',
           subtitle: context.isUrdu ? 'ہفتہ وار سب سے زیادہ حفظ کرنے والے' : 'Highest weekly memorization gain',
           students: topPerformers,
           isGood: true,
@@ -534,29 +1111,22 @@ class MadrassaOverviewView extends ConsumerWidget {
 
         final worstCard = _buildInsightsCard(
           context: context,
-          title: context.isUrdu ? 'توجہ طلب طالب علم (آخری 5)' : 'Needs Attention (Worst 5)',
-          subtitle: context.isUrdu ? 'کم رفتار یا اضافی مدد کے ضرورت مند' : 'Slow pace or requiring teacher support',
+          title: context.isUrdu ? 'توجہ طلب طالب علم (آخری 5)' : 'Needs attention',
+          subtitle: context.isUrdu ? 'کم رفتار یا اضافی مدد کے ضرورت مند' : 'Slow pace or needs teacher support',
           students: struggling,
           isGood: false,
         );
 
         if (isMobile) {
-          return Column(
-            children: [
-              bestCard,
-              const SizedBox(height: 16),
-              worstCard,
-            ],
-          );
-        } else {
-          return Row(
-            children: [
-              Expanded(child: bestCard),
-              const SizedBox(width: 24),
-              Expanded(child: worstCard),
-            ],
-          );
+          return Column(children: [bestCard, const SizedBox(height: Gsp.sp4), worstCard]);
         }
+        return IntrinsicHeight(
+          child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Expanded(child: bestCard),
+            const SizedBox(width: Gsp.sp4),
+            Expanded(child: worstCard),
+          ]),
+        );
       },
     );
   }
@@ -570,969 +1140,89 @@ class MadrassaOverviewView extends ConsumerWidget {
   }) {
     final c = context.comfort;
     final tone = isGood ? c.success : c.danger;
+    final unit = context.isUrdu ? 'لائنیں' : 'lines';
 
     return MadrassaCard(
-      tone: tone,
-      icon: isGood ? Icons.stars_rounded : Icons.warning_amber_rounded,
+      icon: isGood ? GIcons.star : GIcons.warning,
       title: title,
       subtitle: subtitle,
-      trailing: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        decoration: BoxDecoration(
-          color: tone.withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular(10),
-        ),
-        child: Text(
-          '${students.length} ${context.isUrdu ? 'طلبہ' : 'Students'}',
-          style: GText.caption(tone).copyWith(fontWeight: FontWeight.bold, fontFamilyFallback: const ['Noori']),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (students.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 20),
-              child: Center(
-                child: Text(
-                  context.isUrdu ? 'کوئی ڈیٹا موجود نہیں' : 'No data available',
-                  style: GText.caption(c.textMuted).copyWith(fontFamilyFallback: const ['Noori']),
-                ),
-              ),
-            )
-          else
-            ...students.asMap().entries.map((e) {
-              final idx = e.key;
-              final std = e.value;
-              final progress = std['calculatedProgress'] as int;
-
-              return Material(
-                color: Colors.transparent,
-                child: InkWell(
+      child: students.isEmpty
+          ? _emptyLine(context, GIcons.info, context.isUrdu ? 'کوئی ڈیٹا موجود نہیں' : 'No data available')
+          : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              for (final (idx, std) in students.indexed) ...[
+                if (idx > 0) Divider(height: 1, color: c.border),
+                InkWell(
                   onTap: () => _showStudentProgressDialog(context, std),
-                  borderRadius: BorderRadius.circular(10),
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6.0),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
-                          child: Row(
-                            children: [
-                              Container(
-                                width: 24,
-                                height: 24,
-                                decoration: BoxDecoration(
-                                  color: isGood && idx == 0
-                                      ? c.warningBg
-                                      : tone.withValues(alpha: 0.12),
-                                  shape: BoxShape.circle,
-                                ),
-                                child: Center(
-                                  child: Text(
-                                    '${idx + 1}',
-                                    style: TextStyle(
-                                      color: isGood && idx == 0 ? c.warning : tone,
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.bold,
-                                      fontFeatures: const [FontFeature.tabularFigures()],
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: MadrassaUrduAwareText(
-                                  std['name']?.toString() ?? '',
-                                  color: c.textPrimary,
-                                  size: 13.5,
-                                  bold: true,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-                          decoration: BoxDecoration(
-                            color: tone.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Text(
-                            isGood ? '+$progress ${context.isUrdu ? 'لائنیں' : 'lines'}' : '$progress ${context.isUrdu ? 'لائنیں' : 'lines'}',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.bold,
-                              color: tone,
-                              fontFeatures: const [FontFeature.tabularFigures()],
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
+                    padding: const EdgeInsets.symmetric(vertical: 5),
+                    child: Row(children: [
+                      SizedBox(
+                        width: 18,
+                        child: Text('${idx + 1}',
+                            style: GText.caption(c.textMuted).copyWith(fontWeight: FontWeight.w700, fontFeatures: const [FontFeature.tabularFigures()])),
+                      ),
+                      _avatar(context, std, size: 26),
+                      const SizedBox(width: Gsp.sp2),
+                      Expanded(child: MadrassaUrduAwareText(std['name']?.toString() ?? '', color: c.textPrimary, size: 13.5)),
+                      const SizedBox(width: Gsp.sp2),
+                      _pill(
+                        isGood ? '+${std['calculatedProgress']} $unit' : '${std['calculatedProgress']} $unit',
+                        tone,
+                      ),
+                    ]),
                   ),
                 ),
-              );
-            }),
-        ],
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final c = context.comfort;
-    final configAsync = ref.watch(madrassaConfigProvider(branchId));
-    final studentsAsync = ref.watch(madrassaStudentsProvider(branchId));
-    final logsAsync = ref.watch(madrassaAllLogsProvider(branchId));
-    final dateKey = DateFormat('yyyy-MM-dd').format(DateTime.now());
-    final dailyLogAsync = ref.watch(madrassaDailyLogProvider((branchId: branchId, dateKey: dateKey)));
-
-    return configAsync.when(
-      loading: () => Center(
-        child: CircularProgressIndicator(color: c.brand),
-      ),
-      error: (e, st) => Center(child: Text('Error loading config: $e')),
-      data: (config) {
-        return studentsAsync.when(
-          loading: () => Center(
-            child: CircularProgressIndicator(color: c.brand),
-          ),
-          error: (e, st) => Center(child: Text('Error loading students: $e')),
-          data: (allStudents) {
-            return logsAsync.when(
-              loading: () => Center(
-                child: CircularProgressIndicator(color: c.brand),
-              ),
-              error: (e, st) => Center(child: Text('Error loading logs: $e')),
-              data: (allLogs) {
-                return dailyLogAsync.when(
-                  loading: () => Center(
-                    child: CircularProgressIndicator(color: c.brand),
-                  ),
-                  error: (e, st) => Center(child: Text('Error loading daily log: $e')),
-                  data: (logData) {
-                    final activeStudents = allStudents.where((d) {
-                      final statusVal = d['status'];
-                      return (statusVal == null || statusVal == '')
-                          ? (d['active'] == true)
-                          : (statusVal == 'active');
-                    }).toList();
-
-                    // Sort logs once outside the loop for high performance
-                    final sortedLogs = List<Map<String, dynamic>>.from(allLogs)
-                      ..sort((a, b) => a['dateKey'].toString().compareTo(b['dateKey'].toString()));
-
-                    // Calculate progress for each active student (Weekly timeframe)
-                    final List<Map<String, dynamic>> processedStudents = [];
-                    for (final std in activeStudents) {
-                      final progress = _calculateProgress(std, sortedLogs, 'Weekly');
-                      processedStudents.add({
-                        ...std,
-                        'calculatedProgress': progress,
-                      });
-                    }
-
-                    // Sort lists for best (descending) and worst (ascending)
-                    final bestStudents = List<Map<String, dynamic>>.from(processedStudents)
-                      ..sort((a, b) => (b['calculatedProgress'] as int).compareTo(a['calculatedProgress'] as int));
-
-                    final worstStudents = List<Map<String, dynamic>>.from(processedStudents)
-                      ..sort((a, b) => (a['calculatedProgress'] as int).compareTo(b['calculatedProgress'] as int));
-
-                    return RefreshIndicator(
-                      onRefresh: () async {
-                        await MadrassaLocalStorage.downloadStudents(branchId, force: true);
-                        final now = DateTime.now();
-                        await MadrassaLocalStorage.downloadLogsForMonth(branchId, now.year, now.month, force: true);
-                        await MadrassaLocalStorage.downloadHolidays(branchId);
-                        await MadrassaLocalStorage.downloadTeachers(branchId);
-                        await MadrassaLocalStorage.downloadTeacherAttendance(branchId, dateKey);
-                        ref.invalidate(madrassaStudentsProvider(branchId));
-                        ref.invalidate(madrassaAllLogsProvider(branchId));
-                        ref.invalidate(madrassaDailyLogProvider((branchId: branchId, dateKey: dateKey)));
-                      },
-                      child: LayoutBuilder(
-                        builder: (context, constraints) {
-                          final isDesktop = constraints.maxWidth >= 980;
-                          final pad = MadrassaErp.narrow(context) ? 14.0 : 20.0;
-
-                          return SingleChildScrollView(
-                            physics: const AlwaysScrollableScrollPhysics(),
-                            padding: EdgeInsets.all(pad),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                _buildWelcomeHeader(context),
-                                const SizedBox(height: 18),
-                                _buildRealtimeStatGrid(context, ref),
-                                const SizedBox(height: 18),
-                                if (isDesktop) ...[
-                                  Row(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      // Left Column: Academic Momentum & Progress
-                                      Expanded(
-                                        flex: 7,
-                                        child: Column(
-                                          crossAxisAlignment: CrossAxisAlignment.start,
-                                          children: [
-                                            _buildDailyProgressSummary(context, activeStudents, logData),
-                                            const SizedBox(height: 18),
-                                            _buildInsightsGrid(context, bestStudents, worstStudents),
-                                          ],
-                                        ),
-                                      ),
-                                      const SizedBox(width: 18),
-                                      // Right Column: Operations & Activity
-                                      Expanded(
-                                        flex: 5,
-                                        child: Column(
-                                          crossAxisAlignment: CrossAxisAlignment.start,
-                                          children: [
-                                            _buildQuickActions(context),
-                                            const SizedBox(height: 18),
-                                            _buildRecentActivity(context),
-                                          ],
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ] else ...[
-                                  _buildDailyProgressSummary(context, activeStudents, logData),
-                                  const SizedBox(height: 18),
-                                  _buildInsightsGrid(context, bestStudents, worstStudents),
-                                  const SizedBox(height: 18),
-                                  _buildQuickActions(context),
-                                  const SizedBox(height: 18),
-                                  _buildRecentActivity(context),
-                                ],
-                              ],
-                            ),
-                          );
-                        },
-                      ),
-                    );
-                  },
-                );
-              },
-            );
-          },
-        );
-      },
-    );
-  }
-
-  Widget _buildWelcomeHeader(BuildContext context) {
-    // Localized formatted current date with safe fallback
-    String formattedDate;
-    try {
-      formattedDate = DateFormat.yMMMMEEEEd(context.isUrdu ? 'ur' : 'en').format(DateTime.now());
-    } catch (_) {
-      formattedDate = DateFormat.yMMMMEEEEd().format(DateTime.now());
-    }
-
-    final c = context.comfort;
-    final isMobile = MadrassaErp.narrow(context);
-
-    final dateChip = Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      decoration: BoxDecoration(
-        color: c.surfaceSunken,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: c.border),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(Icons.calendar_today_rounded, size: 13, color: c.brand),
-          const SizedBox(width: 6),
-          Text(
-            formattedDate,
-            style: GText.caption(c.textPrimary).copyWith(
-              fontWeight: FontWeight.w600,
-              fontFamilyFallback: const ['Noori'],
-            ),
-          ),
-        ],
-      ),
-    );
-
-    return Container(
-      width: double.infinity,
-      padding: EdgeInsets.symmetric(horizontal: isMobile ? 14 : 20, vertical: isMobile ? 12 : 16),
-      decoration: BoxDecoration(
-        color: c.surface,
-        borderRadius: MadrassaErp.cardRadius,
-        border: Border.all(color: c.border),
-      ),
-      child: isMobile
-          ? Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: c.brand.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Icon(Icons.mosque_rounded, color: c.brand, size: 22),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            context.l.overviewTitle,
-                            style: GText.body1Bold(c.textPrimary).copyWith(fontSize: 16, fontFamilyFallback: const ['Noori']),
-                          ),
-                          Text(
-                            context.isUrdu ? 'پرنسپل ایگزیکٹو ڈیش بورڈ' : 'Principal Executive Dashboard',
-                            style: GText.caption(c.textMuted).copyWith(fontFamilyFallback: const ['Noori']),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                dateChip,
               ],
-            )
-          : Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Expanded(
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 44,
-                        height: 44,
-                        decoration: BoxDecoration(
-                          color: c.brand.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Icon(Icons.mosque_rounded, color: c.brand, size: 24),
-                      ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              context.l.overviewTitle,
-                              style: GText.h3(c.textPrimary).copyWith(fontSize: 18, fontFamilyFallback: const ['Noori']),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              context.isUrdu ? 'پرنسپل ایگزیکٹو ڈیش بورڈ • برانچ کا جائزہ' : 'Principal Executive Dashboard • Branch Overview',
-                              style: GText.caption(c.textMuted).copyWith(fontFamilyFallback: const ['Noori']),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 16),
-                dateChip,
-              ],
-            ),
-    );
-  } // End of _buildWelcomeHeader
-
-  // Rewritten realtime stat grid with individual StreamBuilders and placeholders
-  Widget _buildRealtimeStatGrid(BuildContext context, WidgetRef ref) {
-    // Helper placeholder card
-    Widget placeholderCard(String label) {
-      final c = context.comfort;
-      return Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: c.surface,
-          borderRadius: MadrassaErp.cardRadius,
-          border: Border.all(color: c.border),
-        ),
-        child: Center(
-          child: SizedBox(
-            width: 20,
-            height: 20,
-            child: CircularProgressIndicator(strokeWidth: 2, color: c.brand),
-          ),
-        ),
-      );
-    }
-
-    // Determine grid layout
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final bool isNazraOnly = LocalStorageService.isMadrassaNazraOnly(branchId);
-        final bool isFeeEnabled = LocalStorageService.isMadrassaFeeEnabled(branchId);
-        final width = constraints.maxWidth;
-
-        final studentsAsync = ref.watch(madrassaStudentsProvider(branchId));
-        final configAsync = ref.watch(madrassaConfigProvider(branchId));
-        final now = DateTime.now();
-        final dateKey = DateFormat('yyyy-MM-dd').format(now);
-        final dailyLogAsync = ref.watch(madrassaDailyLogProvider((branchId: branchId, dateKey: dateKey)));
-
-        final studentsList = studentsAsync.value ?? const [];
-        final activeStudentsList = studentsList.where((d) {
-          final statusVal = d['status'];
-          return (statusVal == null || statusVal == '')
-              ? (d['active'] == true)
-              : (statusVal == 'active');
-        }).toList();
-        final nazraStudentsList = activeStudentsList.where((d) => _isNazraStudent(d, branchId)).toList();
-        final bool hasNazra = isNazraOnly || nazraStudentsList.isNotEmpty;
-
-        final int crossAxisCount;
-        final double childAspectRatio;
-
-        if (width < kMobileBreakpoint) {
-          crossAxisCount = 2;
-          childAspectRatio = 1.15;
-        } else if (width < kTabletBreakpoint) {
-          crossAxisCount = 3;
-          childAspectRatio = 1.25;
-        } else {
-          crossAxisCount = (width > 1200) ? 4 : 3;
-          childAspectRatio = 1.28;
-        }
-
-        return GridView(
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: crossAxisCount,
-            mainAxisSpacing: 14,
-            crossAxisSpacing: 14,
-            childAspectRatio: childAspectRatio,
-          ),
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          children: [
-            // 1. Students Card -> Navigates to Students tab
-            studentsAsync.when(
-              loading: () => placeholderCard(context.l.totalStudents),
-              error: (_, __) => _statCard(
-                context,
-                context.l.totalStudents,
-                '0',
-                Icons.people_alt_rounded,
-                210,
-                badge: 'Active',
-                onTap: () => onAction?.call(isAdmin ? 2 : 1),
-              ),
-              data: (students) {
-                final activeCount = students.where((d) {
-                  final statusVal = d['status'];
-                  return (statusVal == null || statusVal == '')
-                      ? (d['active'] == true)
-                      : (statusVal == 'active');
-                }).length;
-                return _statCard(
-                  context,
-                  context.l.totalStudents,
-                  '$activeCount',
-                  Icons.people_alt_rounded,
-                  210,
-                  badge: '$activeCount Enrolled',
-                  onTap: () => onAction?.call(isAdmin ? 2 : 1),
-                );
-              },
-            ),
-            // 2. Attendance / Daily Log Card -> Navigates to Daily Log tab
-            dailyLogAsync.when(
-              loading: () => placeholderCard(context.l.dailyLogTitle),
-              error: (_, __) => _statCard(
-                context,
-                context.l.dailyLogTitle,
-                '0 / 0',
-                Icons.edit_calendar_rounded,
-                160,
-                badge: 'Today',
-                onTap: () => onAction?.call(isAdmin ? 1 : 0),
-              ),
-              data: (logData) {
-                final totalActive = studentsAsync.value?.where((d) {
-                  final statusVal = d['status'];
-                  return (statusVal == null || statusVal == '')
-                      ? (d['active'] == true)
-                      : (statusVal == 'active');
-                }).length ?? 0;
-
-                int present = 0;
-                logData.forEach((k, v) {
-                  if (v is Map && v['attendance'] == 'present') present++;
-                });
-                final pct = totalActive > 0 ? ((present / totalActive) * 100).toInt() : 0;
-                return _statCard(
-                  context,
-                  context.l.dailyLogTitle,
-                  '$present / $totalActive',
-                  Icons.edit_calendar_rounded,
-                  160,
-                  badge: '$pct% Present',
-                  onTap: () => onAction?.call(isAdmin ? 1 : 0),
-                );
-              },
-            ),
-            // 3. Faculty & Teachers Attendance Card -> Total Teachers + Daily Attendance
-            StreamBuilder<Map<String, dynamic>?>(
-              stream: MadrassaLocalStorage.streamTeacherAttendanceCached(branchId, dateKey),
-              builder: (context, attSnap) {
-                final teachers = MadrassaLocalStorage.getAllTeachersCached(branchId)
-                    .where(MadrassaLocalStorage.isTeacherActive)
-                    .toList();
-                final totalTeachers = teachers.length;
-                final attData = attSnap.data ?? MadrassaLocalStorage.getTeacherAttendanceCached(branchId, dateKey);
-                final entries = (attData != null && attData['entries'] is Map)
-                    ? Map<String, dynamic>.from(attData['entries'] as Map)
-                    : <String, dynamic>{};
-
-                int presentCount = 0;
-                for (final t in teachers) {
-                  final tId = (t['id'] ?? t['uid'] ?? '').toString();
-                  final e = entries[tId];
-                  if (e is Map) {
-                    final s = (e['status'] ?? '').toString().toLowerCase();
-                    if (s == 'present') {
-                      presentCount++;
-                    }
-                  }
-                }
-
-                final bool hasMarked = entries.isNotEmpty;
-                final String badge = hasMarked
-                    ? (context.isUrdu ? '$presentCount حاضر • $totalTeachers کل' : '$presentCount / $totalTeachers Present')
-                    : (context.isUrdu ? '$totalTeachers اساتذہ' : '$totalTeachers Staff');
-                final String val = hasMarked ? '$presentCount / $totalTeachers' : '$totalTeachers';
-
-                return _statCard(
-                  context,
-                  context.isUrdu ? 'اساتذہ کی حاضری' : 'Teachers Attendance',
-                  val,
-                  Icons.school_rounded,
-                  160,
-                  badge: badge,
-                  onTap: () => onAction?.call(isAdmin ? 3 : 2),
-                );
-              },
-            ),
-            // 4. Nazra Related Data Card (if available in branch)
-            if (hasNazra)
-              studentsAsync.when(
-                loading: () => placeholderCard(context.isUrdu ? 'ناظرہ و قاعدہ' : 'Nazra & Qaida'),
-                error: (_, __) => _statCard(
-                  context,
-                  context.isUrdu ? 'ناظرہ و قاعدہ' : 'Nazra & Qaida Track',
-                  '0',
-                  Icons.auto_stories_rounded,
-                  195,
-                  badge: 'Active',
-                  onTap: () => onAction?.call(isAdmin ? 2 : 1),
-                ),
-                data: (students) {
-                  final activeList = students.where((d) {
-                    final statusVal = d['status'];
-                    return (statusVal == null || statusVal == '')
-                        ? (d['active'] == true)
-                        : (statusVal == 'active');
-                  }).toList();
-
-                  final nazraList = activeList.where((d) => _isNazraStudent(d, branchId)).toList();
-                  final totalNazra = nazraList.length;
-
-                  int qaidaCount = 0;
-                  int nazraQuranCount = 0;
-                  int nazraPresent = 0;
-                  final logData = dailyLogAsync.value;
-
-                  for (final s in nazraList) {
-                    final sId = (s['id'] ?? s['uid'] ?? '').toString();
-                    if (logData != null && logData.containsKey(sId)) {
-                      final entry = logData[sId];
-                      if (entry is Map && entry['attendance'] == 'present') {
-                        nazraPresent++;
-                      }
-                    }
-                    final track = (s['track'] ?? s['stage'] ?? s['course'] ?? s['className'] ?? '').toString().toLowerCase();
-                    final isQaida = track.contains('qaida') || (s['qaidaComplete'] != true && s['qaidaCompleted'] != true);
-                    if (isQaida) {
-                      qaidaCount++;
-                    } else {
-                      nazraQuranCount++;
-                    }
-                  }
-
-                  final bool hasLog = logData != null && logData.isNotEmpty;
-                  final String val = hasLog ? '$nazraPresent / $totalNazra' : '$totalNazra';
-                  final String badge = qaidaCount > 0 && nazraQuranCount > 0
-                      ? '$qaidaCount Qaida • $nazraQuranCount Quran'
-                      : (isNazraOnly
-                          ? (context.isUrdu ? 'صرف ناظرہ' : 'Nazra Branch')
-                          : (context.isUrdu ? '$totalNazra زیرِ تعلیم' : '$totalNazra Enrolled'));
-
-                  return _statCard(
-                    context,
-                    context.isUrdu ? 'ناظرہ و قاعدہ ٹریک' : 'Nazra & Qaida Track',
-                    val,
-                    Icons.auto_stories_rounded,
-                    195,
-                    badge: badge,
-                    onTap: () => onAction?.call(isAdmin ? 2 : 1),
-                  );
-                },
-              ),
-            // 5. PTM Card -> Accurate Current Month PTM & Navigates to Daily Log
-            configAsync.when(
-              loading: () => placeholderCard(context.l.ptmDay),
-              error: (_, __) => _statCard(
-                context,
-                context.l.ptmDay,
-                '-',
-                Icons.event_available_rounded,
-                280,
-                badge: 'Event',
-                onTap: () => onAction?.call(isAdmin ? 1 : 0),
-              ),
-              data: (config) {
-                final ptmDate = config.getPtmDate(targetYear: now.year, targetMonth: now.month);
-                return _statCard(
-                  context,
-                  context.l.ptmDay,
-                  DateFormat('MMM d').format(ptmDate),
-                  Icons.event_available_rounded,
-                  280,
-                  badge: 'Scheduled',
-                  onTap: () => onAction?.call(isAdmin ? 1 : 0),
-                );
-              },
-            ),
-            // 6. Fees Card (if fee enabled)
-            if (isFeeEnabled)
-              configAsync.when(
-                loading: () => placeholderCard(context.l.baseFeeLabel),
-                error: (_, __) => _statCard(
-                  context,
-                  context.l.baseFeeLabel,
-                  '-',
-                  Icons.account_balance_wallet_rounded,
-                  35,
-                  badge: 'Base',
-                  onTap: () => onAction?.call(isAdmin ? 6 : 4),
-                ),
-                data: (config) => _statCard(
-                  context,
-                  context.l.baseFeeLabel,
-                  'Rs. ${config.baseFee.toInt()}',
-                  Icons.account_balance_wallet_rounded,
-                  35,
-                  badge: 'Per Student',
-                  onTap: () => onAction?.call(isAdmin ? 6 : 4),
-                ),
-              ),
-          ],
-        );
-      },
+            ]),
     );
   }
 
-  Widget _statCard(
-    BuildContext context,
-    String label,
-    String value,
-    IconData icon,
-    double hue, {
-    String? badge,
-    VoidCallback? onTap,
-    Color? customAccent,
-  }) {
-    final c = context.comfort;
-    final isMobile = MadrassaErp.narrow(context);
-    final accentColor = customAccent ??
-        (hue == 160
-            ? c.success
-            : (hue == 170
-                ? c.info
-                : (hue == 210
-                    ? c.brand
-                    : (hue == 35 ? c.warning : (hue == 0 ? c.danger : c.brand)))));
-
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: MadrassaErp.cardRadius,
-        child: Container(
-          padding: EdgeInsets.all(isMobile ? 12 : 14),
-          decoration: BoxDecoration(
-            color: c.surface,
-            borderRadius: MadrassaErp.cardRadius,
-            border: Border.all(color: c.border),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Container(
-                    width: 34,
-                    height: 34,
-                    decoration: BoxDecoration(
-                      color: accentColor.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Icon(icon, color: accentColor, size: 18),
-                  ),
-                  if (badge != null)
-                    Flexible(
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: c.surfaceSunken,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: c.border),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Flexible(
-                              child: Text(
-                                badge,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: GText.caption(c.textMuted).copyWith(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w600,
-                                  fontFamilyFallback: const ['Noori'],
-                                ),
-                              ),
-                            ),
-                            if (onTap != null) ...[
-                              const SizedBox(width: 3),
-                              Icon(
-                                Icons.arrow_forward_ios_rounded,
-                                size: 8,
-                                color: c.textMuted,
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        value,
-                        style: GText.h2(c.textPrimary).copyWith(
-                          fontSize: isMobile ? 19 : 22,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: -0.5,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                          fontFamilyFallback: const ['Noori'],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            label,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: GText.caption(c.textMuted).copyWith(
-                              fontSize: isMobile ? 11 : 12,
-                              fontFamilyFallback: const ['Noori'],
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
+  // --- Quick actions (phone and when there is no hub bar) -----------------------
 
   Widget _buildQuickActions(BuildContext context) {
-    final c = context.comfort;
-
-    // Enumerate quick actions and their navigation destinations
-    final actions = [
-      // 1. Daily Log -> attendance/lesson tab (indexes correspond to _selectedIndex in MadrassaDashboard)
-      _QuickActionItem(
-        title: context.l.dailyLog,
-        subtitle: context.isUrdu
-            ? "حاضری اور اسباق کی روزانہ رپورٹ درج کریں"
-            : "Track attendance and lesson progress",
-        icon: Icons.checklist_rounded,
-        hue: 220, // Indigo
-        onTap: () => onAction?.call(1),
-      ),
-      if (isAdmin) ...[
-        // 2. Teachers -> attendance & directory (index 3)
-        _QuickActionItem(
-          title: context.isUrdu ? "اساتذہ پورٹل" : "Faculty & Teachers",
-          subtitle: context.isUrdu
-              ? "اساتذہ کی روزانہ حاضری اور پروفائل کی تفصیلات"
-              : "Teacher daily attendance, schedules & directory",
-          icon: Icons.school_rounded,
-          hue: 160, // Emerald
-          onTap: () => onAction?.call(3),
+    final urdu = context.isUrdu;
+    return MadrassaCard(
+      icon: GIcons.flow,
+      title: context.l.todayActions,
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
+      child: Wrap(spacing: Gsp.sp2, runSpacing: Gsp.sp2, children: [
+        FilledButton.icon(
+          style: FilledButton.styleFrom(visualDensity: VisualDensity.compact, minimumSize: const Size(0, 34)),
+          onPressed: () => onAction?.call(1),
+          icon: const Icon(GIcons.checklist, size: 16),
+          label: Text(context.l.dailyLog),
         ),
-        // 3. Monthly Report -> analytical summary/exports (index 5)
-        _QuickActionItem(
-          title: context.l.monthlyReport,
-          subtitle: context.isUrdu
-              ? "ماہانہ حاضری، فیس اور کارکردگی کی رپورٹ اور ڈاؤن لوڈ"
-              : "Analyze monthly metrics and export PDF/Excel files",
-          icon: Icons.analytics_rounded,
-          hue: 170, // Teal
-          onTap: () => onAction?.call(5),
-        ),
-        // 4. Configuration -> settings parameters (index 6)
-        _QuickActionItem(
-          title: context.l.config,
-          subtitle: context.isUrdu
-              ? "بنیادی فیس، چھٹیوں اور پی ٹی ایم کی تاریخوں کی ترتیبات"
-              : "Manage base fees, holiday dates, and PTM timings",
-          icon: Icons.settings_suggest_rounded,
-          hue: 35, // Orange/Gold
-          onTap: () => onAction?.call(6),
-        ),
-      ],
-    ];
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          context.l.todayActions,
-          style: GText.h3(c.textPrimary).copyWith(fontSize: 18, fontFamilyFallback: const ['Noori']),
-        ),
-        const SizedBox(height: 16),
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final isMobile = constraints.maxWidth < kMobileBreakpoint;
-            if (isMobile) {
-              return Column(
-                children: actions
-                    .map((act) => Padding(
-                          padding: const EdgeInsets.only(bottom: 12),
-                          child: _quickActionCard(context, act),
-                        ))
-                    .toList(),
-              );
-            } else {
-              return GridView.builder(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 2,
-                  crossAxisSpacing: 16,
-                  mainAxisSpacing: 16,
-                  mainAxisExtent: 80,
-                ),
-                itemCount: actions.length,
-                itemBuilder: (context, idx) {
-                  return _quickActionCard(context, actions[idx]);
-                },
-              );
-            }
-          },
-        ),
-      ],
+        if (isAdmin) ...[
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact, minimumSize: const Size(0, 34)),
+            onPressed: () => onAction?.call(3),
+            icon: const Icon(GIcons.teacher, size: 16),
+            label: Text(urdu ? 'اساتذہ' : 'Teachers'),
+          ),
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact, minimumSize: const Size(0, 34)),
+            onPressed: () => onAction?.call(5),
+            icon: const Icon(GIcons.report, size: 16),
+            label: Text(context.l.monthlyReport),
+          ),
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact, minimumSize: const Size(0, 34)),
+            onPressed: () => onAction?.call(6),
+            icon: const Icon(GIcons.settings, size: 16),
+            label: Text(urdu ? 'سیٹ اپ' : 'Setup'),
+          ),
+        ],
+      ]),
     );
   }
 
-  Widget _quickActionCard(BuildContext context, _QuickActionItem item) {
-    final c = context.comfort;
-    final tone = item.hue == 160
-        ? c.success
-        : (item.hue == 170
-            ? c.info
-            : (item.hue == 35 ? c.warning : c.brand));
-
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: item.onTap,
-        borderRadius: MadrassaErp.cardRadius,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          decoration: BoxDecoration(
-            color: c.surface,
-            borderRadius: MadrassaErp.cardRadius,
-            border: Border.all(color: c.border),
-          ),
-          child: Row(
-            children: [
-              Container(
-                width: 42,
-                height: 42,
-                decoration: BoxDecoration(
-                  color: tone.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(item.icon, color: tone, size: 22),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text(
-                      item.title,
-                      style: GText.body1Bold(c.textPrimary).copyWith(fontSize: 14, fontFamilyFallback: const ['Noori']),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      item.subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: GText.caption(c.textMuted).copyWith(fontSize: 11.5, fontFamilyFallback: const ['Noori']),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              Icon(
-                GIcons.chevronRight,
-                size: 16,
-                color: c.textMuted,
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
+  // --- Recent activity -----------------------------------------------------------
 
   Widget _buildRecentActivity(BuildContext context) {
     final c = context.comfort;
 
-    return ValueListenableBuilder(
-      valueListenable: Hive.box(LocalStorageService.auditLogsBox).listenable(),
+    return ValueListenableBuilder<Box>(
+      valueListenable: DebouncedBoxListenable.shared(Hive.box(LocalStorageService.auditLogsBox)),
       builder: (context, Box box, _) {
         final normBranch = branchId.toLowerCase().trim();
         final List<Map<String, dynamic>> logs = [];
@@ -1555,211 +1245,79 @@ class MadrassaOverviewView extends ConsumerWidget {
         final docs = logs.take(10).toList();
 
         return MadrassaCard(
-          icon: Icons.history_rounded,
+          icon: GIcons.history,
           title: context.l.auditLog,
-          subtitle: context.isUrdu ? 'حالیہ سسٹم سرگرمیاں' : 'Recent audit & system activity',
-          trailing: TextButton.icon(
+          subtitle: context.isUrdu ? 'حالیہ سسٹم سرگرمیاں' : 'Latest changes in this branch',
+          trailing: TextButton(
+            style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
             onPressed: () {
               Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (context) => AuditLogView(branchId: branchId),
-                ),
+                MaterialPageRoute(builder: (context) => AuditLogView(branchId: branchId)),
               );
             },
-            icon: const Icon(Icons.arrow_forward_rounded, size: 14),
-            label: Text(context.isUrdu ? 'تمام لاگز' : 'View All', style: GText.caption(c.brand).copyWith(fontWeight: FontWeight.bold)),
-            style: TextButton.styleFrom(
-              foregroundColor: c.brand,
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              minimumSize: const Size(0, 30),
-            ),
+            child: Text(context.isUrdu ? 'تمام لاگز' : 'View all'),
           ),
           child: docs.isEmpty
-              ? Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 24.0),
-                  child: Center(
-                    child: Column(
-                      children: [
-                        Icon(Icons.event_note_rounded, size: 36, color: c.textMuted.withValues(alpha: 0.5)),
-                        const SizedBox(height: 8),
-                        Text(
-                          context.isUrdu ? 'کوئی حالیہ سرگرمی ریکارڈ نہیں ہے' : 'No recent activity logs recorded yet',
-                          style: GText.caption(c.textMuted).copyWith(fontFamilyFallback: const ['Noori']),
-                        ),
-                      ],
-                    ),
-                  ),
-                )
-              : Column(
-                  children: [
-                    ...List.generate(docs.length, (index) {
-                      final doc = docs[index];
-                      final log = doc;
-                      final editor = (log['editor'] ?? log['userName'] ?? log['user'] ?? 'System').toString();
-                      final role = (log['role'] ?? log['userRole'] ?? '').toString();
-                      final message = (log['message'] ?? log['action'] ?? log['details'] ?? log['note'] ?? 'Activity recorded').toString();
-                      final timestampObj = log['timestamp'] ?? log['date'] ?? log['createdAt'];
-
-                      DateTime? timestamp;
-                      if (timestampObj is Timestamp) {
-                        timestamp = timestampObj.toDate();
-                      } else if (timestampObj is String) {
-                        timestamp = DateTime.tryParse(timestampObj);
-                      }
-
-                      final timeStr = timestamp != null ? _formatRelativeTime(timestamp) : '';
-
-                      String title = editor;
-                      IconData icon = Icons.info_outline;
-                      Color color = c.brand;
-
-                      final type = log['type'] ?? '';
-                      if (type == 'ptm_reschedule') {
-                        icon = Icons.notification_important_rounded;
-                        color = c.danger;
-                      } else if (type == 'daily_log_edit') {
-                        icon = Icons.edit_calendar_rounded;
-                        color = c.brand;
-                      } else if (type == 'status_change') {
-                        icon = Icons.swap_horiz_rounded;
-                        color = c.warning;
-                      } else if (type == 'config_change') {
-                        icon = Icons.settings_rounded;
-                        color = c.info;
-                      } else if (type == 'student_enrollment') {
-                        icon = Icons.person_add_rounded;
-                        color = c.success;
-                      } else if (type == 'student_edit') {
-                        icon = Icons.edit_note_rounded;
-                        color = c.brand;
-                      }
-
-                      final isLast = index == docs.length - 1;
-
-                      return _buildActivityTimelineItem(
-                        context: context,
-                        title: title,
-                        message: message,
-                        timeStr: timeStr,
-                        timestamp: timestamp,
-                        icon: icon,
-                        color: color,
-                        isLast: isLast,
-                        role: role,
-                      );
-                    }),
+              ? _emptyLine(context, GIcons.history,
+                  context.isUrdu ? 'کوئی حالیہ سرگرمی ریکارڈ نہیں ہے' : 'No recent activity recorded yet')
+              : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  for (final (index, log) in docs.indexed) ...[
+                    if (index > 0) Divider(height: 1, color: c.border),
+                    _activityRow(context, log),
                   ],
-                ),
+                ]),
         );
       },
     );
   }
 
-  Widget _buildActivityTimelineItem({
-    required BuildContext context,
-    required String title,
-    required String message,
-    required String timeStr,
-    required DateTime? timestamp,
-    required IconData icon,
-    required Color color,
-    required bool isLast,
-    required String role,
-  }) {
+  Widget _activityRow(BuildContext context, Map<String, dynamic> log) {
     final c = context.comfort;
+    final editor = (log['editor'] ?? log['userName'] ?? log['user'] ?? 'System').toString();
+    final role = (log['role'] ?? log['userRole'] ?? '').toString();
+    final message = (log['message'] ?? log['action'] ?? log['details'] ?? log['note'] ?? 'Activity recorded').toString();
+    final timestampObj = log['timestamp'] ?? log['date'] ?? log['createdAt'];
+
+    DateTime? timestamp;
+    if (timestampObj is Timestamp) {
+      timestamp = timestampObj.toDate();
+    } else if (timestampObj is String) {
+      timestamp = DateTime.tryParse(timestampObj);
+    }
+    final timeStr = timestamp != null ? _formatRelativeTime(timestamp) : '';
+    final (icon, color) = madrassaActivityLook(context, (log['type'] ?? '').toString());
 
     return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Left column: Icon and vertical connecting bar
-          Column(
-            children: [
-              Container(
-                width: 30,
-                height: 30,
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.12),
-                  shape: BoxShape.circle,
-                  border: Border.all(color: color.withValues(alpha: 0.3), width: 1.2),
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Container(
+          width: 26,
+          height: 26,
+          decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(7)),
+          child: Icon(icon, color: color, size: 14),
+        ),
+        const SizedBox(width: Gsp.sp2 + 2),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            Row(children: [
+              Flexible(child: MadrassaUrduAwareText(editor, color: c.textPrimary, size: 12.5)),
+              if (role.isNotEmpty) ...[
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(role,
+                      maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.caption(c.textMuted).copyWith(fontSize: 11)),
                 ),
-                child: Icon(icon, color: color, size: 15),
-              ),
-              if (!isLast)
-                Container(
-                  width: 2,
-                  height: 36,
-                  margin: const EdgeInsets.symmetric(vertical: 3),
-                  color: c.border,
-                ),
-            ],
-          ),
-          const SizedBox(width: 10),
-          // Right column: Content card
-          Expanded(
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-              decoration: BoxDecoration(
-                color: c.surfaceSunken,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: c.border),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Header Row: Editor Name & Timestamp
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      Expanded(
-                        child: Text(
-                          title,
-                          style: GText.body2Bold(c.textPrimary).copyWith(fontFamilyFallback: const ['Noori']),
-                        ),
-                      ),
-                      if (timeStr.isNotEmpty) ...[
-                        const SizedBox(width: 6),
-                        Text(
-                          timeStr,
-                          style: GText.caption(c.textMuted).copyWith(fontSize: 10.5),
-                        ),
-                      ],
-                    ],
-                  ),
-                  // Role Badge Pill
-                  if (role.isNotEmpty) ...[
-                    const SizedBox(height: 3),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
-                      decoration: BoxDecoration(
-                        color: color.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(5),
-                        border: Border.all(color: color.withValues(alpha: 0.2), width: 0.6),
-                      ),
-                      child: Text(
-                        role.toUpperCase(),
-                        style: TextStyle(
-                          fontSize: 9.0,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0.3,
-                          color: color,
-                        ),
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: 4),
-                  // Message Body
-                  Text(
-                    message,
-                    style: GText.body2(c.textSecondary).copyWith(fontSize: 11.5, height: 1.35, fontFamilyFallback: const ['Noori']),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
+              ],
+              const Spacer(),
+              if (timeStr.isNotEmpty) Text(timeStr, style: GText.caption(c.textMuted).copyWith(fontSize: 11)),
+            ]),
+            Text(message,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: GText.body2(c.textSecondary).copyWith(fontSize: 12, height: 1.35, fontFamilyFallback: const ['Noori'])),
+          ]),
+        ),
+      ]),
     );
   }
 
@@ -1784,20 +1342,4 @@ class MadrassaOverviewView extends ConsumerWidget {
       return DateFormat('yyyy-MM-dd').format(dateTime);
     }
   }
-}
-
-class _QuickActionItem {
-  final String title;
-  final String subtitle;
-  final IconData icon;
-  final double hue;
-  final VoidCallback onTap;
-
-  const _QuickActionItem({
-    required this.title,
-    required this.subtitle,
-    required this.icon,
-    required this.hue,
-    required this.onTap,
-  });
 }

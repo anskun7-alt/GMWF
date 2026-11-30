@@ -4150,7 +4150,19 @@ class _PatientQueueState extends State<PatientQueue> {
                       name = lpName;
                     }
                   }
-                  if (name.isEmpty && pCnic.isNotEmpty) {
+                  // A child's token carries the guardian's CNIC: a CNIC lookup would show
+                  // the father's name on the child. Use the name in the child's id instead.
+                  final isChildToken = patient['isAdult'] == false ||
+                      pId.contains('_child_') ||
+                      (patient['guardianCnic'] ?? '').toString().trim().isNotEmpty;
+                  if (name.isEmpty && isChildToken) {
+                    name = LocalStorageService.resolveCanonicalPatientName({
+                      'patientId': pId,
+                      'isAdult': false,
+                      'guardianCnic': patient['guardianCnic'],
+                    });
+                  }
+                  if (name.isEmpty && !isChildToken && pCnic.isNotEmpty) {
                     final lp = LocalStorageService.getLocalPatientByCnic(pCnic);
                     final lpName = (lp?['name'] ?? lp?['patientName'] ?? lp?['fullName'])?.toString().trim();
                     if (lpName != null && lpName.isNotEmpty && lpName.toLowerCase() != 'unknown' && lpName.toLowerCase() != 'unknown patient') {

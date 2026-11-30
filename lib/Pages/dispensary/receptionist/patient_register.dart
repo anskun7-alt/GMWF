@@ -314,7 +314,9 @@ class PatientRegisterPageState extends State<PatientRegisterPage> {
           final doc = await patientsRef
               .doc(docId)
               .get()
-              .timeout(const Duration(milliseconds: 600));
+              // 600 ms was too short on clinic internet: the lookup timed out, the
+              // existing patient was missed and the receptionist registered them again.
+              .timeout(const Duration(seconds: 3));
           if (!doc.exists || doc.data() == null) continue;
           final data = Map<String, dynamic>.from(doc.data()!);
           data['patientId'] ??= doc.id;
@@ -362,7 +364,7 @@ class PatientRegisterPageState extends State<PatientRegisterPage> {
       }
 
       final enteredName = _nameController.text.trim();
-      final normEntered = enteredName.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+      final normEntered = enteredName.toLowerCase().replaceAll(LocalStorageService.nonNameChars, '');
       final rawClean = formattedCnic.replaceAll('-', '').trim();
       final cleanBranch = LocalStorageService.sanitizeBranchId(widget.branchId);
 
@@ -379,7 +381,7 @@ class PatientRegisterPageState extends State<PatientRegisterPage> {
       if (localAdult != null && !LocalStorageService.isChildPatientRecord(localAdult)) {
         final resolvedAdultName = LocalStorageService.resolveCanonicalPatientName(localAdult);
         adultGuardianName = resolvedAdultName.isNotEmpty ? resolvedAdultName : 'Adult';
-        final normAdult = adultGuardianName.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+        final normAdult = adultGuardianName.toLowerCase().replaceAll(LocalStorageService.nonNameChars, '');
 
         if (normEntered.isNotEmpty && normAdult.isNotEmpty && normEntered == normAdult) {
           // Rule: 1 adult per CNIC — this exact adult is already registered.
@@ -473,7 +475,7 @@ class PatientRegisterPageState extends State<PatientRegisterPage> {
       if (pBox.containsKey(patientId)) {
         final existingRaw = pBox.get(patientId);
         final existingName = (existingRaw is Map ? (existingRaw['name'] ?? existingRaw['patientName']) : '')?.toString().trim() ?? '';
-        final normExisting = existingName.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+        final normExisting = existingName.toLowerCase().replaceAll(LocalStorageService.nonNameChars, '');
 
         // SAFETY LOCK: If an existing adult has a DIFFERENT name, NEVER overwrite! Register as child!
         if (normExisting.isNotEmpty && normEntered.isNotEmpty && normExisting != normEntered) {

@@ -1,13 +1,21 @@
+// lib/pages/madrassa/dialogs/madrassa_profile_dialog.dart
+//
+// "Profile & Password" from the Madrassa hub menu: change the display name
+// and, optionally, the password.
+//
+// Look (2026-11-27): theme tokens only, radius 14, compact fields,
+// title · content · actions. Urdu text falls back to Noori Nastaliq.
+
 import 'package:flutter/material.dart';
-import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:gmwf_ui/gmwf_ui.dart' show GIcons;
 import 'package:hive_flutter/hive_flutter.dart';
+import '../../../design/design_system.dart';
 import '../../../services/auth_service.dart';
 import '../../../services/local_storage_service.dart';
-import '../../../widgets/app_feedback.dart';
+import '../../../widgets/app_feedback.dart' as feedback;
 import '../madrassa_strings.dart';
 import '../widgets/madrassa_common_widgets.dart';
-import '../widgets/madrassa_erp.dart';
 
 class MadrassaProfileDialog extends StatefulWidget {
   final String branchId;
@@ -155,7 +163,7 @@ class _MadrassaProfileDialogState extends State<MadrassaProfileDialog> {
       );
 
       if (mounted) {
-        AppFeedback.showSuccess(
+        feedback.AppFeedback.showSuccess(
           context,
           context.isUrdu ? 'پروفائل کامیابی سے اپ ڈیٹ ہو گیا!' : 'Profile updated successfully!',
           subtitle: changingPassword
@@ -165,12 +173,13 @@ class _MadrassaProfileDialogState extends State<MadrassaProfileDialog> {
         Navigator.of(context).pop(newName);
       }
     } catch (e) {
+      if (!mounted) return;
       setState(() => _isSaving = false);
       final errStr = e.toString();
       if (errStr.contains('Incorrect current password') || errStr.contains('wrong-password') || errStr.contains('invalid-credential')) {
         setState(() => _currentPasswordError = context.isUrdu ? 'موجودہ پاس ورڈ غلط ہے' : 'Incorrect current password');
       } else {
-        AppFeedback.showWarning(
+        feedback.AppFeedback.showWarning(
           context,
           context.isUrdu ? 'اپ ڈیٹ کرنے میں خرابی پیش آگئی' : 'Failed to update profile',
           subtitle: errStr.replaceAll('Exception: ', ''),
@@ -179,197 +188,191 @@ class _MadrassaProfileDialogState extends State<MadrassaProfileDialog> {
     }
   }
 
+  /// Urdu letters fall back to Noori Nastaliq everywhere in the dialog.
+  static Widget _urduSafe(Widget child) => Builder(builder: (context) {
+        final theme = Theme.of(context);
+        return Theme(
+          data: theme.copyWith(textTheme: theme.textTheme.apply(fontFamilyFallback: const ['Noori'])),
+          child: DefaultTextStyle.merge(style: const TextStyle(fontFamilyFallback: ['Noori']), child: child),
+        );
+      });
+
   @override
   Widget build(BuildContext context) {
     final c = context.comfort;
+    final urdu = context.isUrdu;
 
-    return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: MadrassaErp.cardRadius),
+    return _urduSafe(Dialog(
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(14))),
       backgroundColor: c.surface,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-      child: Container(
-        constraints: const BoxConstraints(maxWidth: 500),
-        padding: const EdgeInsets.all(24),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Header
-              Row(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      clipBehavior: Clip.antiAlias,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 460),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // Title
+            Container(
+              padding: const EdgeInsetsDirectional.fromSTEB(Gsp.sp5, Gsp.sp3, Gsp.sp2, Gsp.sp3),
+              decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border))),
+              child: Row(
                 children: [
                   Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: c.brandSoft,
-                      borderRadius: MadrassaErp.radius,
-                    ),
-                    child: Icon(Icons.manage_accounts_rounded, color: c.brand, size: 24),
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(color: c.brandSoft, borderRadius: BorderRadius.circular(8)),
+                    child: Icon(GIcons.profile, color: c.brand, size: 18),
                   ),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: Gsp.sp3),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        MadrassaUrduAwareText(
-                          context.isUrdu ? 'پروفائل اور سیکیورٹی سیٹنگز' : 'Profile & Account Security',
-                          color: c.textPrimary,
-                          size: 16,
-                          bold: true,
+                        Text(
+                          urdu ? 'پروفائل اور پاس ورڈ' : 'Profile & password',
+                          style: GText.body1Bold(c.textPrimary),
                         ),
                         Text(
                           '${widget.branchId.toUpperCase()} • ${widget.userRole}',
-                          style: TextStyle(fontSize: 11.5, color: c.textMuted),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GText.caption(c.textMuted),
                         ),
                       ],
                     ),
                   ),
                   IconButton(
+                    tooltip: urdu ? 'بند کریں' : 'Close',
                     onPressed: _isSaving ? null : () => Navigator.pop(context),
-                    icon: Icon(Icons.close_rounded, color: c.textMuted),
+                    icon: Icon(GIcons.close, size: 20, color: c.textMuted),
                   ),
                 ],
               ),
-              const SizedBox(height: 18),
-              Divider(height: 1, color: c.border),
-              const SizedBox(height: 18),
+            ),
 
-              // Section 1: Edit Name
-              MadrassaUrduAwareText(
-                context.isUrdu ? 'آپ کا مکمل نام' : 'Your Full / Display Name',
-                color: c.textPrimary,
-                size: 13,
-                bold: true,
-              ),
-              const SizedBox(height: 6),
-              TextField(
-                controller: _nameController,
-                enabled: !_isSaving,
-                style: TextStyle(color: c.textPrimary, fontSize: 14),
-                decoration: InputDecoration(
-                  hintText: context.isUrdu ? 'اپنا نام درج کریں' : 'Enter your name',
-                  errorText: _nameError,
-                  prefixIcon: Icon(Icons.person_outline_rounded, size: 20, color: c.brand),
-                  filled: true,
-                  fillColor: c.surfaceSunken,
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                  border: OutlineInputBorder(borderRadius: MadrassaErp.radius, borderSide: BorderSide(color: c.border)),
-                  enabledBorder: OutlineInputBorder(borderRadius: MadrassaErp.radius, borderSide: BorderSide(color: c.border)),
-                  focusedBorder: OutlineInputBorder(borderRadius: MadrassaErp.radius, borderSide: BorderSide(color: c.brand, width: 2)),
-                ),
-              ),
-              const SizedBox(height: 20),
-
-              // Section 2: Change Password
-              Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: c.surfaceSunken,
-                  borderRadius: MadrassaErp.radius,
-                  border: Border.all(color: c.border),
-                ),
+            // Content
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(Gsp.sp5, Gsp.sp4, Gsp.sp5, Gsp.sp4),
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Row(
-                      children: [
-                        Icon(Icons.lock_reset_rounded, size: 18, color: c.brand),
-                        const SizedBox(width: 8),
-                        MadrassaUrduAwareText(
-                          context.isUrdu ? 'پاس ورڈ تبدیل کریں (اختیاری)' : 'Change Password (Optional)',
-                          color: c.textPrimary,
-                          size: 13,
-                          bold: true,
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    MadrassaUrduAwareText(
-                      context.isUrdu
-                          ? 'اگر آپ پاس ورڈ تبدیل نہیں کرنا چاہتے تو ان خانوں کو خالی چھوڑ دیں۔'
-                          : 'Leave these blank if you only wish to update your name.',
-                      color: c.textMuted,
-                      size: 11,
-                      bold: false,
-                    ),
-                    const SizedBox(height: 12),
-
-                    PasswordField(
-                      controller: _currentPasswordController,
-                      label: context.isUrdu ? 'موجودہ پاس ورڈ' : 'Current Password',
-                      isRequired: false,
+                    // Name
+                    Text(urdu ? 'آپ کا مکمل نام' : 'Your full / display name', style: GText.label(c.textSecondary)),
+                    const SizedBox(height: 6),
+                    TextField(
+                      controller: _nameController,
                       enabled: !_isSaving,
-                      errorText: _currentPasswordError,
-                      onChanged: (_) {
-                        if (_currentPasswordError != null) setState(() => _currentPasswordError = null);
-                      },
+                      style: GText.body2(c.textPrimary),
+                      decoration: InputDecoration(
+                        isDense: true,
+                        hintText: urdu ? 'اپنا نام درج کریں' : 'Enter your name',
+                        errorText: _nameError,
+                        prefixIcon: Icon(GIcons.profile, size: 18, color: c.textMuted),
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      ),
                     ),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: Gsp.sp4),
 
-                    PasswordField(
-                      controller: _newPasswordController,
-                      label: context.isUrdu ? 'نیا پاس ورڈ (کم از کم 6 حروف)' : 'New Password (min 6 characters)',
-                      isRequired: false,
-                      enabled: !_isSaving,
-                      errorText: _newPasswordError,
-                      onChanged: (_) {
-                        if (_newPasswordError != null) setState(() => _newPasswordError = null);
-                      },
-                    ),
-                    const SizedBox(height: 10),
-
-                    PasswordField(
-                      controller: _confirmPasswordController,
-                      label: context.isUrdu ? 'نئے پاس ورڈ کی تصدیق کریں' : 'Confirm New Password',
-                      isRequired: false,
-                      enabled: !_isSaving,
-                      errorText: _confirmPasswordError,
-                      onChanged: (_) {
-                        if (_confirmPasswordError != null) setState(() => _confirmPasswordError = null);
-                      },
+                    // Password (optional)
+                    Container(
+                      padding: const EdgeInsets.all(Gsp.sp3),
+                      decoration: BoxDecoration(color: c.surfaceSunken, borderRadius: BorderRadius.circular(10)),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            children: [
+                              Icon(GIcons.lock, size: 16, color: c.brand),
+                              const SizedBox(width: Gsp.sp2),
+                              Flexible(
+                                child: Text(
+                                  urdu ? 'پاس ورڈ تبدیل کریں (اختیاری)' : 'Change password (optional)',
+                                  style: GText.body2Bold(c.textPrimary),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            urdu
+                                ? 'اگر آپ پاس ورڈ تبدیل نہیں کرنا چاہتے تو ان خانوں کو خالی چھوڑ دیں۔'
+                                : 'Leave these blank if you only wish to update your name.',
+                            style: GText.caption(c.textMuted),
+                          ),
+                          const SizedBox(height: Gsp.sp3),
+                          PasswordField(
+                            controller: _currentPasswordController,
+                            label: urdu ? 'موجودہ پاس ورڈ' : 'Current Password',
+                            isRequired: false,
+                            enabled: !_isSaving,
+                            errorText: _currentPasswordError,
+                            onChanged: (_) {
+                              if (_currentPasswordError != null) setState(() => _currentPasswordError = null);
+                            },
+                          ),
+                          const SizedBox(height: Gsp.sp2),
+                          PasswordField(
+                            controller: _newPasswordController,
+                            label: urdu ? 'نیا پاس ورڈ (کم از کم 6 حروف)' : 'New Password (min 6 characters)',
+                            isRequired: false,
+                            enabled: !_isSaving,
+                            errorText: _newPasswordError,
+                            onChanged: (_) {
+                              if (_newPasswordError != null) setState(() => _newPasswordError = null);
+                            },
+                          ),
+                          const SizedBox(height: Gsp.sp2),
+                          PasswordField(
+                            controller: _confirmPasswordController,
+                            label: urdu ? 'نئے پاس ورڈ کی تصدیق کریں' : 'Confirm New Password',
+                            isRequired: false,
+                            enabled: !_isSaving,
+                            errorText: _confirmPasswordError,
+                            onChanged: (_) {
+                              if (_confirmPasswordError != null) setState(() => _confirmPasswordError = null);
+                            },
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ),
               ),
+            ),
 
-              const SizedBox(height: 24),
-
-              // Actions
-              Row(
+            // Actions
+            Container(
+              padding: const EdgeInsets.fromLTRB(Gsp.sp4, Gsp.sp2 + 2, Gsp.sp4, Gsp.sp2 + 2),
+              decoration: BoxDecoration(border: Border(top: BorderSide(color: c.border))),
+              child: Row(
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
                   TextButton(
                     onPressed: _isSaving ? null : () => Navigator.pop(context),
-                    child: Text(
-                      context.isUrdu ? 'منسوخ کریں' : 'Cancel',
-                      style: TextStyle(color: c.textMuted),
-                    ),
+                    child: Text(urdu ? 'منسوخ کریں' : 'Cancel'),
                   ),
-                  const SizedBox(width: 10),
-                  ElevatedButton.icon(
+                  const SizedBox(width: Gsp.sp2),
+                  FilledButton.icon(
                     onPressed: _isSaving ? null : _handleSave,
                     icon: _isSaving
-                        ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                        : const Icon(Icons.check_circle_rounded, size: 16),
+                        ? SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: c.onBrand))
+                        : const Icon(GIcons.save, size: 16),
                     label: Text(
                       _isSaving
-                          ? (context.isUrdu ? 'محفوظ ہو رہا ہے...' : 'Saving...')
-                          : (context.isUrdu ? 'محفوظ کریں' : 'Save Changes'),
-                      style: const TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: c.brand,
-                      foregroundColor: c.onBrand,
-                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                      shape: RoundedRectangleBorder(borderRadius: MadrassaErp.radius),
+                          ? (urdu ? 'محفوظ ہو رہا ہے...' : 'Saving...')
+                          : (urdu ? 'محفوظ کریں' : 'Save changes'),
                     ),
                   ),
                 ],
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
-    );
+    ));
   }
 }

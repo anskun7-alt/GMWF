@@ -9,6 +9,7 @@ import '../services/user_theme_service.dart';
 import '../services/auto_update_service.dart';
 import '../design/components/app_toast.dart';
 import '../design/tokens/breakpoints.dart';
+import '../design/tokens/comfort_colors.dart';
 import '../services/dispensary_preferences_service.dart';
 import '../pages/dispensary/widgets/pharmacy_pane_layout_dialog.dart';
 import 'desk_connection_pill.dart';
@@ -547,13 +548,15 @@ class GmwfAppBar extends StatelessWidget implements PreferredSizeWidget {
   PopupMenuItem<String> _menuHeader(String text, bool isDark) => PopupMenuItem<String>(
         enabled: false,
         height: 26,
-        child: Text(
-          text.toUpperCase(),
-          style: TextStyle(
-            fontSize: 10.5,
-            fontWeight: FontWeight.w700,
-            letterSpacing: 0.8,
-            color: isDark ? SoftPalette.slate400 : SoftPalette.slate400,
+        child: Builder(
+          builder: (context) => Text(
+            text.toUpperCase(),
+            style: TextStyle(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.8,
+              color: context.comfort.textMuted,
+            ),
           ),
         ),
       );
@@ -581,11 +584,9 @@ class GmwfAppBar extends StatelessWidget implements PreferredSizeWidget {
       ),
     );
 
+    final c = context.comfort;
     return PopupMenuButton<String>(
       tooltip: 'Menu',
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-      color: isDark ? SoftPalette.slate800 : SoftPalette.gray50,
-      elevation: 8,
       offset: const Offset(0, 46),
       child: Badge(
         isLabelVisible: deskActions.any((a) => a.badge > 0),
@@ -660,7 +661,7 @@ class GmwfAppBar extends StatelessWidget implements PreferredSizeWidget {
                     Icon(
                       isAllInOne ? Icons.view_quilt_rounded : Icons.tab_rounded,
                       size: 18,
-                      color: isDark ? SoftPalette.sky350 : SoftPalette.emerald600,
+                      color: c.brand,
                     ),
                     const SizedBox(width: 10),
                     Expanded(
@@ -673,14 +674,14 @@ class GmwfAppBar extends StatelessWidget implements PreferredSizeWidget {
                             style: TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w600,
-                              color: isDark ? SoftPalette.gray50 : SoftPalette.slate800,
+                              color: c.textPrimary,
                             ),
                           ),
                           Text(
                             isAllInOne ? 'Switch to separate tabs' : 'Switch to single screen',
                             style: TextStyle(
                               fontSize: 10,
-                              color: isDark ? SoftPalette.slate350 : SoftPalette.slate550,
+                              color: c.textSecondary,
                             ),
                           ),
                         ],
@@ -689,7 +690,7 @@ class GmwfAppBar extends StatelessWidget implements PreferredSizeWidget {
                     Icon(
                       isAllInOne ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
                       size: 16,
-                      color: isAllInOne ? SoftPalette.emerald500 : (isDark ? SoftPalette.slate500 : SoftPalette.slate400),
+                      color: isAllInOne ? c.success : c.textMuted,
                     ),
                   ],
                 );
@@ -714,7 +715,7 @@ class GmwfAppBar extends StatelessWidget implements PreferredSizeWidget {
                     Icon(
                       Icons.view_column_rounded,
                       size: 18,
-                      color: isDark ? SoftPalette.sky350 : SoftPalette.emerald600,
+                      color: c.brand,
                     ),
                     const SizedBox(width: 10),
                     Expanded(
@@ -727,14 +728,14 @@ class GmwfAppBar extends StatelessWidget implements PreferredSizeWidget {
                             style: TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w600,
-                              color: isDark ? SoftPalette.gray50 : SoftPalette.slate800,
+                              color: c.textPrimary,
                             ),
                           ),
                           Text(
                             layoutInfo['subtitle'] ?? 'Tap to choose column order',
                             style: TextStyle(
                               fontSize: 10,
-                              color: isDark ? SoftPalette.slate350 : SoftPalette.slate550,
+                              color: c.textSecondary,
                             ),
                           ),
                         ],
@@ -743,7 +744,7 @@ class GmwfAppBar extends StatelessWidget implements PreferredSizeWidget {
                     Icon(
                       Icons.tune_rounded,
                       size: 16,
-                      color: isDark ? SoftPalette.sky350 : SoftPalette.emerald600,
+                      color: c.brand,
                     ),
                   ],
                 );
@@ -762,7 +763,7 @@ class GmwfAppBar extends StatelessWidget implements PreferredSizeWidget {
                     Icon(
                       Icons.schedule_rounded,
                       size: 18,
-                      color: isDark ? SoftPalette.sky350 : SoftPalette.emerald600,
+                      color: c.brand,
                     ),
                     const SizedBox(width: 10),
                     Expanded(
@@ -775,14 +776,14 @@ class GmwfAppBar extends StatelessWidget implements PreferredSizeWidget {
                             style: TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w600,
-                              color: isDark ? SoftPalette.gray50 : SoftPalette.slate800,
+                              color: c.textPrimary,
                             ),
                           ),
                           Text(
                             isUrdu ? 'Switch to 1+1+1 format' : 'Switch to Urdu text',
                             style: TextStyle(
                               fontSize: 10,
-                              color: isDark ? SoftPalette.slate350 : SoftPalette.slate550,
+                              color: c.textSecondary,
                             ),
                           ),
                         ],
@@ -791,7 +792,7 @@ class GmwfAppBar extends StatelessWidget implements PreferredSizeWidget {
                     Icon(
                       isUrdu ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
                       size: 16,
-                      color: isUrdu ? SoftPalette.emerald500 : (isDark ? SoftPalette.slate500 : SoftPalette.slate400),
+                      color: isUrdu ? c.success : c.textMuted,
                     ),
                   ],
                 );
@@ -806,19 +807,19 @@ class GmwfAppBar extends StatelessWidget implements PreferredSizeWidget {
             value: 'desk:${a.id}',
             child: Row(
               children: [
-                Icon(a.icon, size: 18, color: isDark ? SoftPalette.sky350 : SoftPalette.emerald600),
+                Icon(a.icon, size: 18, color: c.brand),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
                     a.label,
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: isDark ? SoftPalette.gray50 : SoftPalette.slate800),
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: c.textPrimary),
                   ),
                 ),
                 if (a.badge > 0)
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                    decoration: BoxDecoration(color: SoftPalette.orange350, borderRadius: BorderRadius.circular(8)),
-                    child: Text('${a.badge}', style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: SoftPalette.gray50)),
+                    decoration: BoxDecoration(color: c.warning, borderRadius: BorderRadius.circular(8)),
+                    child: Text('${a.badge}', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: c.onBrand)),
                   ),
               ],
             ),
@@ -830,11 +831,11 @@ class GmwfAppBar extends StatelessWidget implements PreferredSizeWidget {
             value: 'settings',
             child: Row(
               children: [
-                Icon(Icons.manage_accounts_outlined, size: 18, color: isDark ? SoftPalette.sky350 : SoftPalette.emerald600),
+                Icon(Icons.manage_accounts_outlined, size: 18, color: c.brand),
                 const SizedBox(width: 10),
                 Text(
                   'User Settings',
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: isDark ? SoftPalette.gray50 : SoftPalette.slate800),
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: c.textPrimary),
                 ),
               ],
             ),
@@ -844,29 +845,30 @@ class GmwfAppBar extends StatelessWidget implements PreferredSizeWidget {
             value: 'appearance',
             child: Row(
               children: [
-                Icon(Icons.palette_outlined, size: 18, color: isDark ? SoftPalette.sky350 : SoftPalette.emerald600),
+                Icon(Icons.palette_outlined, size: 18, color: c.brand),
                 const SizedBox(width: 10),
                 Text(
                   'Appearance',
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: isDark ? SoftPalette.gray50 : SoftPalette.slate800),
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: c.textPrimary),
                 ),
                 const Spacer(),
                 Text(
                   isDark ? 'Dark' : 'Light',
-                  style: TextStyle(fontSize: 11, color: isDark ? SoftPalette.slate350 : SoftPalette.slate550),
+                  style: TextStyle(fontSize: 11, color: c.textSecondary),
                 ),
               ],
             ),
-          ),        if (onLogout != null)
+          ),
+        if (onLogout != null)
           PopupMenuItem(
             value: 'logout',
             child: Row(
-              children: const [
-                Icon(Icons.logout_rounded, size: 18, color: SoftPalette.red400),
-                SizedBox(width: 10),
+              children: [
+                Icon(Icons.logout_rounded, size: 18, color: c.danger),
+                const SizedBox(width: 10),
                 Text(
                   'Logout',
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: SoftPalette.red400),
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: c.danger),
                 ),
               ],
             ),
@@ -878,11 +880,11 @@ class GmwfAppBar extends StatelessWidget implements PreferredSizeWidget {
           height: 32,
           child: Row(
             children: [
-              Icon(Icons.info_outline_rounded, size: 16, color: isDark ? SoftPalette.slate550 : SoftPalette.slate350),
+              Icon(Icons.info_outline_rounded, size: 16, color: c.textMuted),
               const SizedBox(width: 10),
               Text(
                 'Version ${AutoUpdateService.currentVersion}',
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: isDark ? SoftPalette.slate350 : SoftPalette.slate550),
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c.textSecondary),
               ),
             ],
           ),

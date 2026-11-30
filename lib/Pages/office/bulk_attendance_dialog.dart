@@ -17,7 +17,6 @@ class BulkAttendanceDialog {
     required RoleThemeData theme,
     VoidCallback? onSaved,
   }) {
-    final t = theme;
     DateTime selectedMonth = DateTime(DateTime.now().year, DateTime.now().month, 1);
     final Map<String, TextEditingController> presentCtrls = {};
     final Map<String, TextEditingController> absentCtrls = {};
@@ -134,21 +133,18 @@ class BulkAttendanceDialog {
     String statusMessage = '';
 
     // Modern Light Theme Color System Overrides
-    final dialogBg = context.adapt(SoftPalette.gray50);
-    final cardBg = context.adapt(SoftPalette.gray50);
-    final cardBorder = context.adapt(SoftPalette.slate150);
-    final inputBg = context.adapt(SoftPalette.gray50);
-    final inputBorder = context.adapt(SoftPalette.slate200);
-    final textPrimary = context.adapt(SoftPalette.slate900);
-    final textSecondary = context.adapt(SoftPalette.slate600);
-    final textTertiary = context.adapt(SoftPalette.slate350);
+    // Theme tokens (follow GMWF / Nexus / Twilight, light or dark).
+    final cc = context.comfort;
+    final cardBg = cc.surfaceSunken;
+    final cardBorder = cc.border;
+    final textPrimary = cc.textPrimary;
+    final textSecondary = cc.textSecondary;
+    final textTertiary = cc.textMuted;
 
     showDialog(
       context: context,
       builder: (ctx) {
         return Dialog(
-          backgroundColor: Colors.transparent,
-          elevation: 0,
           insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
           child: StatefulBuilder(
             builder: (diagCtx, setDiagState) {
@@ -309,20 +305,34 @@ class BulkAttendanceDialog {
               }
 
               Widget buildHeader() {
-                return Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                return Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 12,
+                  runSpacing: 10,
                   children: [
                     Row(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Icons.fact_check_outlined, color: t.accent, size: 24),
+                        Container(
+                          width: 32,
+                          height: 32,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: cc.brand.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Icon(Icons.fact_check_outlined, color: cc.brand, size: 18),
+                        ),
                         const SizedBox(width: 12),
                         Text(
                           'Bulk Month Attendance',
-                          style: TextStyle(color: textPrimary, fontWeight: FontWeight.bold, fontSize: 18),
+                          style: Theme.of(diagCtx).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: textPrimary),
                         ),
                       ],
                     ),
                     Row(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
                         Container(
                           decoration: BoxDecoration(
@@ -363,14 +373,9 @@ class BulkAttendanceDialog {
                           ),
                         ),
                         const SizedBox(width: 12),
-                        ElevatedButton.icon(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: SoftPalette.teal500.withOpacity(0.08),
-                            foregroundColor: context.adapt(SoftPalette.teal600),
-                            side: BorderSide(color: SoftPalette.teal500.withOpacity(0.2)),
-                            elevation: 0,
+                        OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
                             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                           ),
                           icon: const Icon(Icons.done_all_rounded, size: 14),
                           label: const Text('Bulk Present All', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
@@ -380,22 +385,22 @@ class BulkAttendanceDialog {
                                   final confirm = await showDialog<bool>(
                                     context: diagCtx,
                                     builder: (confirmCtx) => AlertDialog(
-                                      backgroundColor: dialogBg,
-                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                                      title: Text('Bulk Mark Present', style: TextStyle(color: textPrimary, fontWeight: FontWeight.bold, fontSize: 15)),
-                                      content: Text(
-                                        'Mark all eligible working days of ${DateFormat('MMMM yyyy').format(selectedMonth)} as Present for all active employees? This will overwrite existing records for this month.',
-                                        style: TextStyle(color: textSecondary, fontSize: 13),
+                                      title: const Text('Bulk Mark Present'),
+                                      content: ConstrainedBox(
+                                        constraints: const BoxConstraints(maxWidth: 420),
+                                        child: Text(
+                                          'Mark all eligible working days of ${DateFormat('MMMM yyyy').format(selectedMonth)} as Present for all active employees? This will overwrite existing records for this month.',
+                                          style: TextStyle(color: textSecondary, fontSize: 13.5, height: 1.5),
+                                        ),
                                       ),
                                       actions: [
                                         TextButton(
                                           onPressed: () => Navigator.pop(confirmCtx, false),
-                                          child: Text('Cancel', style: TextStyle(color: textSecondary)),
+                                          child: const Text('Cancel'),
                                         ),
-                                        ElevatedButton(
-                                          style: ElevatedButton.styleFrom(backgroundColor: SoftPalette.teal500),
+                                        FilledButton(
                                           onPressed: () => Navigator.pop(confirmCtx, true),
-                                          child: const Text('Confirm', style: TextStyle(color: SoftPalette.gray50, fontWeight: FontWeight.bold)),
+                                          child: const Text('Confirm'),
                                         ),
                                       ],
                                     ),
@@ -415,35 +420,50 @@ class BulkAttendanceDialog {
                 return Container(
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                   decoration: BoxDecoration(
-                    color: t.accent.withOpacity(0.05),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border(left: BorderSide(color: t.accent, width: 4)),
+                    color: cc.info.withValues(alpha: 0.10),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: cc.info.withValues(alpha: 0.35)),
                   ),
-                  child: Text(
-                    'Enter absent or leave days for the month. All remaining eligible working days (excluding Sundays and holidays) will be automatically marked as Present. Entering data overwrites the month\'s attendance.',
-                    style: TextStyle(color: textSecondary, fontSize: 11, height: 1.4),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(Icons.info_outline_rounded, size: 16, color: cc.info),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          'Enter absent or leave days for the month. All remaining eligible working days (excluding Sundays and holidays) will be automatically marked as Present. Entering data overwrites the month\'s attendance.',
+                          style: TextStyle(color: textSecondary, fontSize: 11.5, height: 1.4),
+                        ),
+                      ),
+                    ],
                   ),
                 );
               }
 
               Widget buildStatusMessage() {
                 final isSuccess = statusMessage.startsWith('✓');
+                final tone = isSuccess ? cc.success : cc.danger;
                 return Container(
                   width: double.infinity,
-                  padding: const EdgeInsets.all(10),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                   margin: const EdgeInsets.only(bottom: 12),
                   decoration: BoxDecoration(
-                    color: isSuccess ? SoftPalette.green400.withOpacity(0.08) : SoftPalette.red400.withOpacity(0.08),
+                    color: tone.withValues(alpha: 0.10),
                     borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: isSuccess ? SoftPalette.green400.withOpacity(0.2) : SoftPalette.red400.withOpacity(0.2)),
+                    border: Border.all(color: tone.withValues(alpha: 0.35)),
                   ),
-                  child: Text(
-                    statusMessage,
-                    style: TextStyle(
-                      color: isSuccess ? SoftPalette.green550 : SoftPalette.red550,
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                    ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(isSuccess ? Icons.check_circle_outline_rounded : Icons.error_outline_rounded, size: 16, color: tone),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          statusMessage,
+                          style: TextStyle(color: textSecondary, fontSize: 12, fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                    ],
                   ),
                 );
               }
@@ -488,7 +508,7 @@ class BulkAttendanceDialog {
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                   decoration: BoxDecoration(
                     color: cardBg,
-                    borderRadius: BorderRadius.circular(16),
+                    borderRadius: BorderRadius.circular(10),
                     border: Border.all(color: cardBorder),
                   ),
                   child: Row(
@@ -499,10 +519,10 @@ class BulkAttendanceDialog {
                           children: [
                             CircleAvatar(
                               radius: 15,
-                              backgroundColor: t.accent.withOpacity(0.08),
+                              backgroundColor: cc.brand.withValues(alpha: 0.12),
                               child: Text(
                                 (emp['name']?.toString() ?? 'E').substring(0, 1).toUpperCase(),
-                                style: TextStyle(color: t.accent, fontSize: 12, fontWeight: FontWeight.bold),
+                                style: TextStyle(color: cc.brand, fontSize: 12, fontWeight: FontWeight.bold),
                               ),
                             ),
                             const SizedBox(width: 10),
@@ -528,19 +548,9 @@ class BulkAttendanceDialog {
                             inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                             textAlign: TextAlign.center,
                             style: TextStyle(color: textPrimary, fontSize: 13, fontWeight: FontWeight.bold),
-                            decoration: InputDecoration(
+                            decoration: const InputDecoration(
                               isDense: true,
-                              contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-                              filled: true,
-                              fillColor: inputBg,
-                              enabledBorder: OutlineInputBorder(
-                                borderSide: BorderSide(color: inputBorder, width: 1.2),
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              focusedBorder: OutlineInputBorder(
-                                borderSide: BorderSide(color: t.accent, width: 1.5),
-                                borderRadius: BorderRadius.circular(10),
-                              ),
+                              contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 10),
                             ),
                           ),
                         ),
@@ -557,19 +567,9 @@ class BulkAttendanceDialog {
                             inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                             textAlign: TextAlign.center,
                             style: TextStyle(color: textPrimary, fontSize: 13, fontWeight: FontWeight.bold),
-                            decoration: InputDecoration(
+                            decoration: const InputDecoration(
                               isDense: true,
-                              contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-                              filled: true,
-                              fillColor: inputBg,
-                              enabledBorder: OutlineInputBorder(
-                                borderSide: BorderSide(color: inputBorder, width: 1.2),
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              focusedBorder: OutlineInputBorder(
-                                borderSide: BorderSide(color: t.accent, width: 1.5),
-                                borderRadius: BorderRadius.circular(10),
-                              ),
+                              contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 10),
                             ),
                           ),
                         ),
@@ -586,19 +586,9 @@ class BulkAttendanceDialog {
                             inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                             textAlign: TextAlign.center,
                             style: TextStyle(color: textPrimary, fontSize: 13, fontWeight: FontWeight.bold),
-                            decoration: InputDecoration(
+                            decoration: const InputDecoration(
                               isDense: true,
-                              contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-                              filled: true,
-                              fillColor: inputBg,
-                              enabledBorder: OutlineInputBorder(
-                                borderSide: BorderSide(color: inputBorder, width: 1.2),
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              focusedBorder: OutlineInputBorder(
-                                borderSide: BorderSide(color: t.accent, width: 1.5),
-                                borderRadius: BorderRadius.circular(10),
-                              ),
+                              contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 10),
                             ),
                           ),
                         ),
@@ -608,21 +598,11 @@ class BulkAttendanceDialog {
                         flex: 3,
                         child: DropdownButtonFormField<String>(
                           value: leaveTypes[empId],
-                          dropdownColor: dialogBg,
+                          isExpanded: true,
                           style: TextStyle(color: textPrimary, fontSize: 12, fontWeight: FontWeight.w600),
-                          decoration: InputDecoration(
+                          decoration: const InputDecoration(
                             isDense: true,
-                            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                            filled: true,
-                            fillColor: inputBg,
-                            enabledBorder: OutlineInputBorder(
-                              borderSide: BorderSide(color: inputBorder, width: 1.2),
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            focusedBorder: OutlineInputBorder(
-                              borderSide: BorderSide(color: t.accent, width: 1.5),
-                              borderRadius: BorderRadius.circular(10),
-                            ),
+                            contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                           ),
                           items: ['sick', 'casual', 'annual', 'unpaid']
                               .map((lt) => DropdownMenuItem(
@@ -643,22 +623,11 @@ class BulkAttendanceDialog {
                   mainAxisAlignment: MainAxisAlignment.end,
                   children: [
                     TextButton(
-                      style: TextButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                      ),
                       onPressed: isSaving ? null : () => Navigator.pop(ctx),
-                      child: Text('Close', style: TextStyle(color: textSecondary, fontWeight: FontWeight.w600)),
+                      child: const Text('Close'),
                     ),
                     const SizedBox(width: 12),
-                    ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: t.accent,
-                        foregroundColor: SoftPalette.gray50,
-                        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                        elevation: 0,
-                      ),
+                    FilledButton(
                       onPressed: isSaving ? null : saveAll,
                       child: Text(
                         isSaving ? 'Saving...' : 'Save All',
@@ -670,21 +639,8 @@ class BulkAttendanceDialog {
               }
 
               return Container(
-                width: 680,
-                height: 600,
-                decoration: BoxDecoration(
-                  color: dialogBg,
-                  borderRadius: BorderRadius.circular(24),
-                  border: Border.all(color: t.accent.withOpacity(0.18), width: 1.5),
-                  boxShadow: [
-                    BoxShadow(
-                      color: SoftPalette.gray900.withOpacity(0.1),
-                      blurRadius: 30,
-                      offset: const Offset(0, 10),
-                    ),
-                  ],
-                ),
-                padding: const EdgeInsets.all(24),
+                constraints: const BoxConstraints(maxWidth: 680, maxHeight: 600),
+                padding: const EdgeInsets.all(20),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [

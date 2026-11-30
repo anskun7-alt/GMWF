@@ -4355,8 +4355,8 @@ class AppreciationTrophyDialog extends StatelessWidget {
     final isSecond = rank == 2;
 
     final title = isTop
-        ? '🏆 Congratulations!'
-        : (isSecond ? '🥈 Outstanding Achievement!' : '🥉 Great Work!');
+        ? 'Congratulations!'
+        : (isSecond ? 'Outstanding Achievement!' : 'Great Work!');
 
     final heading = isTop
         ? '#1 TOP PERFORMING BRANCH'
@@ -4376,17 +4376,13 @@ class AppreciationTrophyDialog extends StatelessWidget {
         ? SoftPalette.amber300
         : (isSecond ? SoftPalette.sky500 : SoftPalette.orange400);
 
-    final badgeBg = isTop
-        ? SoftPalette.yellow100
-        : (isSecond ? SoftPalette.slate100 : SoftPalette.amber100);
-
-    final cardBg = isDark
-        ? (isTop ? SoftPalette.slate800 : (isSecond ? SoftPalette.slate900 : SoftPalette.gray900))
-        : (isTop ? SoftPalette.yellow50m : (isSecond ? SoftPalette.slate50 : SoftPalette.amber50m));
+    final c = context.comfort;
 
     return Dialog(
       backgroundColor: Colors.transparent,
       elevation: 0,
+      shadowColor: Colors.transparent,
+      shape: const RoundedRectangleBorder(),
       insetPadding: EdgeInsets.zero,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
@@ -4402,25 +4398,22 @@ class AppreciationTrophyDialog extends StatelessWidget {
                 onTap: () {}, // Prevent taps on modal card from dismissing
                 child: Container(
                   constraints: const BoxConstraints(maxWidth: 440),
-                  margin: const EdgeInsets.symmetric(horizontal: 24),
-                  padding: const EdgeInsets.all(26),
+                  margin: const EdgeInsets.symmetric(horizontal: 16),
+                  padding: const EdgeInsets.all(24),
                   decoration: BoxDecoration(
-                    color: cardBg,
-                    borderRadius: BorderRadius.circular(28),
-                    border: Border.all(
-                      color: primaryColor.withValues(alpha: isDark ? 0.55 : 0.70),
-                      width: 2.2,
-                    ),
+                    color: c.surface,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: primaryColor.withValues(alpha: 0.45)),
                     boxShadow: [
                       BoxShadow(
-                        color: primaryColor.withValues(alpha: isDark ? 0.40 : 0.25),
-                        blurRadius: 36,
-                        spreadRadius: 3,
+                        color: primaryColor.withValues(alpha: isDark ? 0.22 : 0.14),
+                        blurRadius: 28,
                         offset: const Offset(0, 8),
                       ),
                     ],
                   ),
-                  child: Column(
+                  child: SingleChildScrollView(
+                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       // Trophy Animation - Radiant Gold (#1), Platinum Silver (#2), Rich Bronze (#3)
@@ -4480,16 +4473,16 @@ class AppreciationTrophyDialog extends StatelessWidget {
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4.5),
                         decoration: BoxDecoration(
-                          color: isDark ? primaryColor.withValues(alpha: 0.18) : badgeBg,
+                          color: primaryColor.withValues(alpha: 0.12),
                           borderRadius: BorderRadius.circular(20),
-                          border: Border.all(color: primaryColor.withValues(alpha: 0.45)),
+                          border: Border.all(color: primaryColor.withValues(alpha: 0.35)),
                         ),
                         child: Text(
                           heading,
                           style: TextStyle(
                             fontSize: 11,
-                            fontWeight: FontWeight.w900,
-                            color: primaryColor,
+                            fontWeight: FontWeight.w800,
+                            color: c.textPrimary,
                             letterSpacing: 0.8,
                           ),
                         ),
@@ -4499,8 +4492,8 @@ class AppreciationTrophyDialog extends StatelessWidget {
                         title,
                         style: TextStyle(
                           fontSize: 22,
-                          fontWeight: FontWeight.w900,
-                          color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
+                          fontWeight: FontWeight.w800,
+                          color: c.textPrimary,
                           letterSpacing: -0.5,
                         ),
                         textAlign: TextAlign.center,
@@ -4521,7 +4514,7 @@ class AppreciationTrophyDialog extends StatelessWidget {
                         style: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w500,
-                          color: isDark ? SoftPalette.slate350 : SoftPalette.slate600,
+                          color: c.textSecondary,
                           height: 1.4,
                         ),
                         textAlign: TextAlign.center,
@@ -4529,22 +4522,14 @@ class AppreciationTrophyDialog extends StatelessWidget {
                       const SizedBox(height: 24),
                       SizedBox(
                         width: double.infinity,
-                        child: ElevatedButton.icon(
+                        child: FilledButton.icon(
                           onPressed: () => Navigator.of(context).pop(),
-                          icon: const Icon(Icons.celebration_rounded, size: 18, color: SoftPalette.gray50),
-                          label: const Text(
-                            'View Performance',
-                            style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: SoftPalette.gray50),
-                          ),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: primaryColor,
-                            padding: const EdgeInsets.symmetric(vertical: 13),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                            elevation: 4,
-                          ),
+                          icon: const Icon(Icons.celebration_rounded, size: 18),
+                          label: const Text('View Performance'),
                         ),
                       ),
                     ],
+                   ),
                   ),
                 ),
               ),

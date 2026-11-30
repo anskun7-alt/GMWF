@@ -665,19 +665,38 @@ class _ExportsTabState extends State<ExportsTab> with SingleTickerProviderStateM
     showDialog(
       context: context,
       builder: (ctx) {
+        final c = ctx.comfort;
+        final tone = locked ? c.warning : c.brand;
         return AlertDialog(
-          backgroundColor: context.adapt(_kBgCard),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          title: Text(locked ? 'Unlock Payroll Month' : 'Lock Payroll Month', style: const TextStyle(fontWeight: FontWeight.bold)),
-          content: Text(
-            locked
-                ? 'Are you sure you want to unlock the payroll period for $_selectedMonth? This will allow modifications to past salary/repayments.'
-                : 'Are you sure you want to lock the payroll period for $_selectedMonth? This will freeze all payroll and expense ledger entries for this month.',
+          title: Row(
+            children: [
+              Container(
+                width: 32,
+                height: 32,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: tone.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Icon(locked ? Icons.lock_open_rounded : Icons.lock_rounded, color: tone, size: 18),
+              ),
+              const SizedBox(width: 12),
+              Expanded(child: Text(locked ? 'Unlock Payroll Month' : 'Lock Payroll Month')),
+            ],
+          ),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: Text(
+              locked
+                  ? 'Are you sure you want to unlock the payroll period for $_selectedMonth? This will allow modifications to past salary/repayments.'
+                  : 'Are you sure you want to lock the payroll period for $_selectedMonth? This will freeze all payroll and expense ledger entries for this month.',
+              style: TextStyle(fontSize: 13.5, height: 1.5, color: c.textSecondary),
+            ),
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: locked ? SoftPalette.amber300 : _kAccent, foregroundColor: SoftPalette.gray50),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: tone, foregroundColor: c.onBrand),
               onPressed: () async {
                 final settingsBox = Hive.box(LocalStorageService.financeSettingsBox);
                 await settingsBox.put('month_lock_$_selectedMonth', !locked);

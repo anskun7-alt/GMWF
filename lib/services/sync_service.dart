@@ -40,6 +40,7 @@ import 'package:gmwf/services/network_health_service.dart';
 import 'package:gmwf/services/auto_update_service.dart';
 import 'package:gmwf/services/stock/stock_ledger.dart';
 import 'package:gmwf/services/stock/stock_repair.dart';
+import 'package:gmwf/services/patient_repair.dart';
 import 'package:gmwf/services/stock/stock_sync.dart';
 import 'package:gmwf/services/donation_box_storage.dart';
 import 'package:gmwf/realtime/connection_manager.dart';
@@ -302,6 +303,11 @@ class SyncService {
     // Defers and paces backfill tasks sequentially to prevent main isolate
     // event-pump starvation and Windows (Not Responding) freezes.
     _scheduleBackgroundBackfill(branchId, moduleScope: moduleScope);
+
+    // One-time patient repair on this PC (names / ages / lost siblings), see patient_repair.dart.
+    if (!suppressUploadsForTests) {
+      unawaited(PatientRepair.runIfNeeded(branchId: branchId));
+    }
 
     // Old-format stock changes still queued from before the stock book (none are created now).
     HourlyDispensarySync.start();

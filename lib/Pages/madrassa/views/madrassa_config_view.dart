@@ -5,6 +5,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:intl/intl.dart';
+import 'package:gmwf_ui/gmwf_ui.dart' show GIcons;
 import 'holiday_management_view.dart';
 import '../madrassa_strings.dart';
 import '../utils/madrassa_csv_service.dart';
@@ -47,6 +48,7 @@ class _MadrassaConfigViewState extends State<MadrassaConfigView> {
   bool _isSaving = false;
   bool _isExporting = false;
   bool _isImporting = false;
+  Widget? _publishedSlot;
 
   String? _baseFeeError;
   String? _ptmDeductionError;
@@ -67,6 +69,9 @@ class _MadrassaConfigViewState extends State<MadrassaConfigView> {
     _msgDeductionController.dispose();
     _maxAttDeductionController.dispose();
     _maxUniDeductionController.dispose();
+    if (_publishedSlot != null && identical(MadrassaHubSlot.toolbar.value, _publishedSlot)) {
+      MadrassaHubSlot.toolbar.value = null;
+    }
     super.dispose();
   }
 
@@ -261,8 +266,8 @@ class _MadrassaConfigViewState extends State<MadrassaConfigView> {
       if (hasError) {
         if (mounted) {
           AppToast.showSnackBar(context, 
-            const SnackBar(
-              backgroundColor: SoftPalette.red400,
+            SnackBar(
+              backgroundColor: context.comfort.danger,
               content: Text('Please correct all validation errors to continue'),
             ),
           );
@@ -274,7 +279,7 @@ class _MadrassaConfigViewState extends State<MadrassaConfigView> {
         if (mounted) {
           AppToast.showSnackBar(context, 
             SnackBar(
-              backgroundColor: SoftPalette.red400,
+              backgroundColor: context.comfort.danger,
               content: Text('Sum of deductions ($ptm + $msg + $att + $uni = ${ptm + msg + att + uni}) must equal Base Points ($base)'),
             ),
           );
@@ -401,7 +406,7 @@ class _MadrassaConfigViewState extends State<MadrassaConfigView> {
                   ? context.l.exportAllSuccess
                   : context.l.exportSuccess,
             ),
-            backgroundColor: SoftPalette.green400,
+            backgroundColor: context.comfort.success,
           ),
         );
 
@@ -416,7 +421,7 @@ class _MadrassaConfigViewState extends State<MadrassaConfigView> {
     } catch (e) {
       if (mounted) {
         AppToast.showSnackBar(context, 
-          SnackBar(content: Text('Export failed: $e'), backgroundColor: SoftPalette.red400),
+          SnackBar(content: Text('Export failed: $e'), backgroundColor: context.comfort.danger),
         );
       }
     } finally {
@@ -455,11 +460,11 @@ class _MadrassaConfigViewState extends State<MadrassaConfigView> {
               child: Text(context.l.cancel, style: context.urduStyle()),
             ),
             ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: SoftPalette.teal550),
+              style: ElevatedButton.styleFrom(backgroundColor: context.comfort.brand, foregroundColor: context.comfort.onBrand),
               onPressed: () => Navigator.pop(ctx, true),
               child: Text(
                 context.l.importCsv,
-                style: context.urduStyle(style: const TextStyle(color: SoftPalette.gray50)),
+                style: context.urduStyle(style: TextStyle(color: context.comfort.onBrand)),
               ),
             ),
           ],
@@ -509,7 +514,7 @@ if (importResult.type == MadrassaCsvType.dailyLogs) {
         AppToast.showSnackBar(context, 
           SnackBar(
             content: Text('${context.l.importSuccess}: ${importResult.message}'),
-            backgroundColor: (importResult.imported > 0 || importResult.skipped > 0) ? SoftPalette.green400 : SoftPalette.amber300,
+            backgroundColor: (importResult.imported > 0 || importResult.skipped > 0) ? context.comfort.success : context.comfort.warning,
           ),
         );
       }
@@ -518,7 +523,7 @@ if (importResult.type == MadrassaCsvType.dailyLogs) {
         AppToast.showSnackBar(context, 
           SnackBar(
             content: Text('${context.l.importFailed}: $e'),
-            backgroundColor: SoftPalette.red400,
+            backgroundColor: context.comfort.danger,
           ),
         );
       }
@@ -527,62 +532,132 @@ if (importResult.type == MadrassaCsvType.dailyLogs) {
     }
   }
 
+  // ---------------------------------------------------------------------------
+  // Look: a tidy settings page. The Madrassa hub already draws the header, so
+  // this screen adds only a slim row (or the hub's top bar on desktop), then
+  // grouped MadrassaCard sections with compact fields.
+  // ---------------------------------------------------------------------------
+
+  /// The UI font has no Urdu letters: Urdu under [child] falls back to Noori.
+  static Widget _urduSafe(Widget child) => Builder(builder: (context) {
+        final theme = Theme.of(context);
+        return Theme(
+          data: theme.copyWith(textTheme: theme.textTheme.apply(fontFamilyFallback: const ['Noori'])),
+          child: DefaultTextStyle.merge(style: const TextStyle(fontFamilyFallback: ['Noori']), child: child),
+        );
+      });
+
+  void _openHolidays() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => HolidayManagementView(branchId: widget.branchId)),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return ValueListenableBuilder(
       valueListenable: UserThemeService.listenable(widget.username),
       builder: (context, _, child) {
         final c = context.comfort;
-        final scaffoldBg = c.surfaceSunken;
+        return _urduSafe(Container(
+          color: c.background,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            _buildControls(context),
+            Expanded(
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final isMobile = constraints.maxWidth < kConfigMobileBreakpoint;
+                  final bool isFeeEnabled = LocalStorageService.isMadrassaFeeEnabled(widget.branchId);
+                  const gap = SizedBox(height: Gsp.sp4);
 
-        return Scaffold(
-          backgroundColor: scaffoldBg,
-          body: LayoutBuilder(
-            builder: (context, constraints) {
-              final isMobile = constraints.maxWidth < kConfigMobileBreakpoint;
-              final bool isFeeEnabled = LocalStorageService.isMadrassaFeeEnabled(widget.branchId);
-
-              return SingleChildScrollView(
-                padding: EdgeInsets.symmetric(
-                  horizontal: isMobile ? 16 : 24,
-                  vertical: isMobile ? 18 : 24,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _buildWelcomeHeader(context),
-                    const SizedBox(height: 24),
-                    if (!isFeeEnabled)
-                      _buildActivePeriodCard(context)
-                    else if (isMobile) ...[
-                      _buildActivePeriodCard(context),
-                      const SizedBox(height: 20),
-                      _buildDeductionsCard(context),
-                    ] else ...[
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
+                  final rules = (!isFeeEnabled || isMobile || constraints.maxWidth < 900)
+                      ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                          _buildActivePeriodCard(context),
+                          gap,
+                          _buildDeductionsCard(context),
+                        ])
+                      : Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                           Expanded(child: _buildActivePeriodCard(context)),
-                          const SizedBox(width: 24),
+                          const SizedBox(width: Gsp.sp4),
                           Expanded(child: _buildDeductionsCard(context)),
-                        ],
+                        ]);
+
+                  return SingleChildScrollView(
+                    padding: EdgeInsets.all(isMobile ? Gsp.sp3 : Gsp.sp5),
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 1200),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            _sectionTitle(context, context.isUrdu ? 'ماہانہ قواعد' : 'Monthly rules'),
+                            rules,
+                            const SizedBox(height: Gsp.sp3),
+                            _buildSaveConfigBar(context, isMobile: isMobile),
+                            const SizedBox(height: Gsp.sp5),
+                            _sectionTitle(context, context.isUrdu ? 'ڈیٹا' : 'Data'),
+                            _buildDataImportExportCard(context),
+                            if (isMobile) ...[
+                              const SizedBox(height: Gsp.sp5),
+                              _sectionTitle(context, context.isUrdu ? 'اکاؤنٹ' : 'Account'),
+                              _buildAccountCard(context),
+                            ],
+                            const SizedBox(height: Gsp.sp4),
+                          ],
+                        ),
                       ),
-                    ],
-                    const SizedBox(height: 20),
-                    _buildSaveConfigBar(context, isMobile: isMobile),
-                    const SizedBox(height: 28),
-                    _buildDataImportExportCard(context),
-                    if (isMobile) ...[
-                      const SizedBox(height: 24),
-                      _buildAccountCard(context),
-                    ],
-                  ],
-                ),
-              );
-            },
-          ),
-        );
+                    ),
+                  );
+                },
+              ),
+            ),
+          ]),
+        ));
       },
+    );
+  }
+
+  Widget _buildControls(BuildContext context) {
+    final c = context.comfort;
+    final urdu = context.isUrdu;
+    final narrow = MadrassaErp.narrow(context);
+    final caption = urdu
+        ? 'فعال ماہ: ${DateFormat('MMMM yyyy').format(DateTime(_year, _month))}  ·  PTM ${DateFormat('d MMM').format(getPtmDate())}'
+        : 'Active month: ${DateFormat('MMMM yyyy').format(DateTime(_year, _month))}  ·  PTM ${DateFormat('EEE d MMM').format(getPtmDate())}';
+    final holidaysBtn = OutlinedButton.icon(
+      style: OutlinedButton.styleFrom(
+        visualDensity: VisualDensity.compact,
+        minimumSize: const Size(0, 34),
+        padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3),
+      ),
+      onPressed: _openHolidays,
+      icon: const Icon(GIcons.event, size: 16),
+      label: Text(urdu ? 'چھٹیاں' : 'Manage holidays'),
+    );
+
+    if (MadrassaHubSlot.available(context) && !narrow) {
+      final slot = _urduSafe(Row(children: [
+        Flexible(child: Text(caption, maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.caption(c.textMuted))),
+        const Spacer(),
+        holidaysBtn,
+      ]));
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _publishedSlot = slot;
+          MadrassaHubSlot.toolbar.value = slot;
+        }
+      });
+      return const SizedBox.shrink();
+    }
+    return MadrassaErpControlBar(caption: caption, trailing: [holidaysBtn]);
+  }
+
+  Widget _sectionTitle(BuildContext context, String text) {
+    final c = context.comfort;
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(start: 2, bottom: Gsp.sp2),
+      child: Text(text, style: GText.label(c.textMuted).copyWith(letterSpacing: 0.3, fontFamilyFallback: const ['Noori'])),
     );
   }
 
@@ -590,104 +665,63 @@ if (importResult.type == MadrassaCsvType.dailyLogs) {
     final c = context.comfort;
     final saveButton = FilledButton.icon(
       onPressed: _isSaving ? null : _save,
-      icon: _isSaving
-          ? SizedBox(
-              width: 16,
-              height: 16,
-              child: CircularProgressIndicator(
-                strokeWidth: 2,
-                color: c.onBrand,
-              ),
-            )
-          : const Icon(Icons.save_rounded, size: 18),
-      label: Text(
-        context.l.save,
-        style: GText.label(c.onBrand).copyWith(fontFamilyFallback: const ['Noori']),
-      ),
       style: FilledButton.styleFrom(
-        backgroundColor: c.brand,
-        foregroundColor: c.onBrand,
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        visualDensity: VisualDensity.compact,
+        minimumSize: const Size(0, 38),
+        padding: const EdgeInsets.symmetric(horizontal: Gsp.sp4),
       ),
+      icon: _isSaving
+          ? SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: c.onBrand))
+          : const Icon(GIcons.save, size: 18),
+      label: Text(context.l.save),
+    );
+
+    final note = Text(
+      context.isUrdu
+          ? 'تعلیمی سیشن اور کٹوتی کے قواعد محفوظ کرنے پر فوراً لاگو ہوں گے۔'
+          : 'The active month, PTM day and deduction rules apply as soon as you save.',
+      style: GText.caption(c.textMuted).copyWith(fontFamilyFallback: const ['Noori']),
     );
 
     if (isMobile) {
-      return SizedBox(
-        width: double.infinity,
-        height: 46,
-        child: saveButton,
-      );
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        note,
+        const SizedBox(height: Gsp.sp2),
+        saveButton,
+      ]);
     }
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      decoration: BoxDecoration(
-        color: c.surface,
-        borderRadius: MadrassaErp.cardRadius,
-        border: Border.all(color: c.border),
-      ),
-      child: Row(
-        children: [
-          Icon(
-            Icons.info_outline_rounded,
-            size: 18,
-            color: c.brand,
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              context.isUrdu
-                  ? 'تعلیمی سیشن اور کٹوتی کے قواعد محفوظ کرنے کے لیے کلک کریں۔'
-                  : 'Changes to academic period and deduction rules will apply immediately upon saving.',
-              style: GText.body2(c.textSecondary).copyWith(fontSize: 12.5, fontFamilyFallback: const ['Noori']),
-            ),
-          ),
-          const SizedBox(width: 16),
-          saveButton,
-        ],
-      ),
-    );
+    return Row(children: [
+      Icon(GIcons.info, size: 16, color: c.textMuted),
+      const SizedBox(width: Gsp.sp2),
+      Expanded(child: note),
+      const SizedBox(width: Gsp.sp4),
+      saveButton,
+    ]);
   }
 
   Widget _buildAccountCard(BuildContext context) {
     final c = context.comfort;
 
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: c.surface,
-        borderRadius: MadrassaErp.cardRadius,
-        border: Border.all(color: c.border),
-      ),
+    return MadrassaCard(
+      padding: const EdgeInsets.all(12),
       child: Row(
         children: [
           Container(
-            width: 42,
-            height: 42,
-            decoration: BoxDecoration(
-              color: c.brand.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Center(
-              child: Text(
-                widget.username.isNotEmpty ? widget.username[0].toUpperCase() : 'U',
-                style: GText.body1Bold(c.brand),
-              ),
-            ),
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(color: c.brand.withValues(alpha: 0.12), shape: BoxShape.circle),
+            alignment: Alignment.center,
+            child: MadrassaErp.isUrduText(widget.username) || widget.username.isEmpty
+                ? Icon(GIcons.profile, size: 18, color: c.brand)
+                : Text(widget.username[0].toUpperCase(), style: GText.body2Bold(c.brand)),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: Gsp.sp3),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
               children: [
-                MadrassaUrduAwareText(
-                  widget.username,
-                  color: c.textPrimary,
-                  size: 14,
-                  bold: true,
-                ),
-                const SizedBox(height: 2),
+                MadrassaUrduAwareText(widget.username, color: c.textPrimary, size: 14, bold: true),
                 Text(
                   '${widget.branchId.toUpperCase()} • ${widget.role.toUpperCase()}',
                   maxLines: 1,
@@ -697,32 +731,29 @@ if (importResult.type == MadrassaCsvType.dailyLogs) {
               ],
             ),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: Gsp.sp2),
           OutlinedButton.icon(
             onPressed: () async {
               final confirm = await showDialog<bool>(
                 context: context,
-                builder: (ctx) => AlertDialog(
-                  title: Text(
-                    context.isUrdu ? 'لاگ آؤٹ' : 'Sign Out',
-                    style: GText.h3(c.textPrimary).copyWith(fontFamilyFallback: const ['Noori']),
-                  ),
+                builder: (ctx) => _urduSafe(AlertDialog(
+                  backgroundColor: c.surface,
+                  surfaceTintColor: Colors.transparent,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: c.border)),
+                  title: Text(context.isUrdu ? 'لاگ آؤٹ' : 'Sign Out', style: GText.body1Bold(c.textPrimary)),
                   content: Text(
                     context.isUrdu ? 'کیا آپ واقعی لاگ آؤٹ کرنا چاہتے ہیں؟' : 'Are you sure you want to sign out?',
-                    style: GText.body2(c.textSecondary).copyWith(fontFamilyFallback: const ['Noori']),
+                    style: GText.body2(c.textSecondary),
                   ),
                   actions: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(ctx, false),
-                      child: Text(context.l.cancel, style: TextStyle(color: c.textMuted)),
-                    ),
-                    ElevatedButton(
-                      style: ElevatedButton.styleFrom(backgroundColor: c.danger, foregroundColor: Colors.white),
+                    OutlinedButton(onPressed: () => Navigator.pop(ctx, false), child: Text(context.l.cancel)),
+                    FilledButton(
+                      style: FilledButton.styleFrom(backgroundColor: c.danger, foregroundColor: c.onBrand),
                       onPressed: () => Navigator.pop(ctx, true),
                       child: Text(context.isUrdu ? 'لاگ آؤٹ' : 'Sign Out'),
                     ),
                   ],
-                ),
+                )),
               );
 
               if (confirm == true) {
@@ -732,15 +763,12 @@ if (importResult.type == MadrassaCsvType.dailyLogs) {
                 navigator.pushNamedAndRemoveUntil('/login', (_) => false);
               }
             },
-            icon: Icon(Icons.logout_rounded, size: 16, color: c.danger),
-            label: Text(
-              context.isUrdu ? 'لاگ آؤٹ' : 'Sign Out',
-              style: GText.caption(c.danger).copyWith(fontWeight: FontWeight.bold),
-            ),
+            icon: Icon(GIcons.logout, size: 16, color: c.danger),
+            label: Text(context.isUrdu ? 'لاگ آؤٹ' : 'Sign Out', style: GText.label(c.danger)),
             style: OutlinedButton.styleFrom(
-              side: BorderSide(color: c.danger.withValues(alpha: 0.3)),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+              visualDensity: VisualDensity.compact,
+              side: BorderSide(color: c.danger.withValues(alpha: 0.35)),
+              padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3),
             ),
           ),
         ],
@@ -748,191 +776,91 @@ if (importResult.type == MadrassaCsvType.dailyLogs) {
     );
   }
 
-  Widget _buildWelcomeHeader(BuildContext context) {
-    final c = context.comfort;
-    return Container(
-      width: double.infinity,
-      decoration: BoxDecoration(
-        color: c.surface,
-        borderRadius: MadrassaErp.cardRadius,
-        border: Border.all(color: c.border),
-      ),
-      padding: const EdgeInsets.all(20),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final isMobile = constraints.maxWidth < 600;
-
-          final settingsIconBadge = Container(
-            width: 48,
-            height: 48,
-            decoration: BoxDecoration(
-              color: c.brandSoft,
-              shape: BoxShape.circle,
-            ),
-            child: Icon(
-              Icons.settings_suggest_rounded,
-              color: c.brand,
-              size: 24,
-            ),
-          );
-
-          final titleText = MadrassaUrduAwareText(
-            context.l.configTitle,
-            color: c.textPrimary,
-            size: 18,
-            bold: true,
-          );
-
-          final subtitleText = MadrassaUrduAwareText(
-            'Set active month and rules',
-            color: c.textMuted,
-            size: 13,
-            bold: false,
-          );
-
-          final manageHolidaysBtn = OutlinedButton.icon(
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => HolidayManagementView(branchId: widget.branchId),
-                ),
-              );
-            },
-            icon: Icon(Icons.calendar_today_rounded, size: 15, color: c.brand),
-            label: Text(
-              'Manage Holidays',
-              style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: c.brand),
-            ),
-            style: OutlinedButton.styleFrom(
-              backgroundColor: c.brandSoft,
-              side: BorderSide(color: c.brand.withValues(alpha: 0.25)),
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              shape: const RoundedRectangleBorder(
-                borderRadius: MadrassaErp.radius,
-              ),
-            ),
-          );
-
-          if (isMobile) {
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    settingsIconBadge,
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          titleText,
-                          const SizedBox(height: 2),
-                          subtitleText,
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                SizedBox(
-                  width: double.infinity,
-                  child: manageHolidaysBtn,
-                ),
-              ],
-            );
-          } else {
-            return Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Expanded(
-                  child: Row(
-                    children: [
-                      settingsIconBadge,
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            titleText,
-                            const SizedBox(height: 2),
-                            subtitleText,
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 16),
-                manageHolidaysBtn,
-              ],
-            );
-          }
-        },
-      ),
-    );
-  }
-
   Widget _buildActivePeriodCard(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark || UserThemeService.isDarkMode(widget.username);
-    final periodColor = isDark ? SoftPalette.blue350 : HSLColor.fromAHSL(1.0, 210, 0.65, 0.45).toColor();
+    final c = context.comfort;
+    final urdu = context.isUrdu;
 
-    return _configCard(
-      context: context,
+    final year = _dropdownField(
+      context,
+      context.l.year,
+      _year,
+      List.generate(5, (i) => 2024 + i),
+      (v) => setState(() => _year = v!),
+    );
+    final month = _dropdownField(
+      context,
+      context.l.month,
+      _month,
+      List.generate(12, (i) => i + 1),
+      (v) => setState(() => _month = v!),
+      isMonth: true,
+    );
+    final ptm = _dropdownField(
+      context,
+      context.l.ptmDay,
+      _ptmDay,
+      List.generate(32, (i) => i),
+      (v) => setState(() => _ptmDay = v!),
+      isPtmDay: true,
+    );
+
+    return MadrassaCard(
+      icon: GIcons.calendar,
       title: context.l.activePeriod,
-      subtitle: 'Select active year, month, and PTM day',
-      icon: Icons.calendar_month_rounded,
-      hue: 210,
+      subtitle: urdu ? 'فعال سال، مہینہ اور پی ٹی ایم کا دن' : 'Active year, month and PTM day',
       trailing: TextButton.icon(
+        style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
         onPressed: () {
           setState(() {
             _year = DateTime.now().year;
             _month = DateTime.now().month;
           });
-          AppToast.showSnackBar(context, 
+          AppToast.showSnackBar(
+            context,
             SnackBar(
-              content: Text(
-                'Detected current period: ${DateFormat('MMMM yyyy').format(DateTime.now())}',
-              ),
+              content: Text('Detected current period: ${DateFormat('MMMM yyyy').format(DateTime.now())}'),
               duration: const Duration(seconds: 2),
             ),
           );
         },
-        icon: Icon(Icons.autorenew_rounded, color: periodColor, size: 18),
-        label: Text(
-          'Auto Detect',
-          style: TextStyle(color: periodColor, fontWeight: FontWeight.bold),
-        ),
+        icon: const Icon(GIcons.refresh, size: 16),
+        label: Text(urdu ? 'موجودہ ماہ' : 'This month'),
       ),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _dropdownField(
-            context,
-            context.l.year,
-            _year,
-            List.generate(5, (i) => 2024 + i),
-            (v) => setState(() => _year = v!),
-            prefixIcon: Icons.calendar_today_rounded,
-          ),
-          const SizedBox(height: 16),
-          _dropdownField(
-            context,
-            context.l.month,
-            _month,
-            List.generate(12, (i) => i + 1),
-            (v) => setState(() => _month = v!),
-            isMonth: true,
-            prefixIcon: Icons.date_range_rounded,
-          ),
-          const SizedBox(height: 16),
-          _dropdownField(
-            context,
-            context.l.ptmDay,
-            _ptmDay,
-            List.generate(32, (i) => i),
-            (v) => setState(() => _ptmDay = v!),
-            isPtmDay: true,
-            prefixIcon: Icons.event_rounded,
+          LayoutBuilder(builder: (context, box) {
+            if (box.maxWidth < 420) {
+              return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Row(children: [Expanded(child: year), const SizedBox(width: Gsp.sp3), Expanded(child: month)]),
+                const SizedBox(height: Gsp.sp3),
+                ptm,
+              ]);
+            }
+            return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Expanded(child: year),
+              const SizedBox(width: Gsp.sp3),
+              Expanded(child: month),
+              const SizedBox(width: Gsp.sp3),
+              Expanded(child: ptm),
+            ]);
+          }),
+          const SizedBox(height: Gsp.sp3),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: Gsp.sp2),
+            decoration: BoxDecoration(color: c.surfaceSunken, borderRadius: BorderRadius.circular(8)),
+            child: Row(children: [
+              Icon(GIcons.event, size: 15, color: c.brand),
+              const SizedBox(width: Gsp.sp2),
+              Expanded(
+                child: Text(
+                  urdu
+                      ? 'پی ٹی ایم: ${DateFormat('EEEE d MMMM yyyy').format(getPtmDate())}'
+                      : 'PTM falls on ${DateFormat('EEEE d MMMM yyyy').format(getPtmDate())}',
+                  style: GText.caption(c.textSecondary).copyWith(fontFamilyFallback: const ['Noori']),
+                ),
+              ),
+            ]),
           ),
           StreamBuilder<List<Map<String, dynamic>>>(
             stream: MadrassaLocalStorage.streamHolidaysCached(widget.branchId),
@@ -950,43 +878,35 @@ if (importResult.type == MadrassaCsvType.dailyLogs) {
                   d = dateObj;
                 }
                 if (d != null) {
-                  return d.year == ptmDate.year &&
-                      d.month == ptmDate.month &&
-                      d.day == ptmDate.day;
+                  return d.year == ptmDate.year && d.month == ptmDate.month && d.day == ptmDate.day;
                 }
                 return false;
               });
 
-              if (hasHoliday) {
-                return Padding(
-                  padding: const EdgeInsets.only(top: 16),
-                  child: Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: isDark ? SoftPalette.orange800.withValues(alpha: 0.5) : SoftPalette.pink100m,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: isDark ? SoftPalette.orange700 : SoftPalette.red200),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(Icons.warning_amber_rounded, color: isDark ? SoftPalette.red350 : SoftPalette.red500),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            'Warning: Selected PTM date falls on a holiday.',
-                            style: TextStyle(
-                              color: isDark ? SoftPalette.red300 : SoftPalette.red550,
-                              fontWeight: FontWeight.w500,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
+              if (!hasHoliday) return const SizedBox.shrink();
+              return Padding(
+                padding: const EdgeInsets.only(top: Gsp.sp2),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: Gsp.sp2),
+                  decoration: BoxDecoration(
+                    color: c.danger.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: c.danger.withValues(alpha: 0.35)),
                   ),
-                );
-              }
-              return const SizedBox.shrink();
+                  child: Row(
+                    children: [
+                      Icon(GIcons.warning, size: 16, color: c.danger),
+                      const SizedBox(width: Gsp.sp2),
+                      Expanded(
+                        child: Text(
+                          urdu ? 'منتخب پی ٹی ایم کی تاریخ چھٹی کے دن ہے۔' : 'Warning: Selected PTM date falls on a holiday.',
+                          style: GText.caption(c.danger).copyWith(fontWeight: FontWeight.w600, fontFamilyFallback: const ['Noori']),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
             },
           ),
         ],
@@ -996,432 +916,198 @@ if (importResult.type == MadrassaCsvType.dailyLogs) {
 
   Widget _buildDataImportExportCard(BuildContext context) {
     final c = context.comfort;
+    final urdu = context.isUrdu;
     final busy = _isExporting || _isImporting;
+    final style = OutlinedButton.styleFrom(
+      visualDensity: VisualDensity.compact,
+      minimumSize: const Size(0, 36),
+      padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3),
+    );
 
-    return _configCard(
-      context: context,
+    Widget exportBtn(String label, IconData icon, MadrassaCsvType type) => OutlinedButton.icon(
+          style: style,
+          onPressed: busy ? null : () => _exportCsv(type),
+          icon: Icon(icon, size: 16),
+          label: Text(label),
+        );
+
+    return MadrassaCard(
+      icon: GIcons.download,
       title: context.l.dataImportExport,
       subtitle: context.l.dataImportExportSubtitle,
-      icon: Icons.swap_vert_rounded,
-      hue: 280,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final isMobile = constraints.maxWidth < 600;
-
-          final studentsTile = _exportTile(
-            context,
-            label: context.l.exportStudents,
-            subtitle: context.isUrdu ? 'طلباء کی فہرست' : 'Students Roster',
-            icon: Icons.groups_outlined,
-            iconColor: context.adapt(SoftPalette.teal550),
-            onPressed: busy ? null : () => _exportCsv(MadrassaCsvType.students),
-          );
-
-          final dailyLogsTile = _exportTile(
-            context,
-            label: context.l.exportDailyLogs,
-            subtitle: context.isUrdu ? 'حاضری اور اسباق' : 'Attendance & Logs',
-            icon: Icons.event_note_outlined,
-            iconColor: context.adapt(SoftPalette.blue350),
-            onPressed: busy ? null : () => _exportCsv(MadrassaCsvType.dailyLogs),
-          );
-
-          final auditLogTile = _exportTile(
-            context,
-            label: context.l.exportAuditLog,
-            subtitle: context.isUrdu ? 'سرگرمی لاگ' : 'Audit Trail',
-            icon: Icons.history_edu_outlined,
-            iconColor: context.adapt(SoftPalette.violet550),
-            onPressed: busy ? null : () => _exportCsv(MadrassaCsvType.auditLog),
-          );
-
-          final exportAllTile = _exportTile(
-            context,
-            label: context.l.exportAllCsv,
-            subtitle: context.isUrdu ? 'مکمل بیک اپ' : 'Complete Backup',
-            icon: Icons.folder_zip_outlined,
-            iconColor: context.adapt(SoftPalette.emerald350),
-            isPrimary: true,
-            onPressed: busy ? null : () => _exportCsv(MadrassaCsvType.unknown),
-          );
-
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(urdu ? 'CSV میں برآمد کریں' : 'Export to CSV', style: GText.label(c.textSecondary)),
+          const SizedBox(height: Gsp.sp2),
+          Wrap(spacing: Gsp.sp2, runSpacing: Gsp.sp2, children: [
+            exportBtn(context.l.exportStudents, GIcons.student, MadrassaCsvType.students),
+            exportBtn(context.l.exportDailyLogs, GIcons.attendance, MadrassaCsvType.dailyLogs),
+            exportBtn(context.l.exportAuditLog, GIcons.history, MadrassaCsvType.auditLog),
+            FilledButton.icon(
+              style: FilledButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                minimumSize: const Size(0, 36),
+                padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3),
+              ),
+              onPressed: busy ? null : () => _exportCsv(MadrassaCsvType.unknown),
+              icon: const Icon(GIcons.download, size: 16),
+              label: Text(context.l.exportAllCsv),
+            ),
+          ]),
+          if (_isExporting) ...[
+            const SizedBox(height: Gsp.sp2),
+            LinearProgressIndicator(color: c.brand, backgroundColor: c.surfaceSunken),
+          ],
+          const SizedBox(height: Gsp.sp3),
+          Divider(height: 1, color: c.border),
+          const SizedBox(height: Gsp.sp3),
+          Row(
             children: [
-              if (isMobile) ...[
-                Row(
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Expanded(child: studentsTile),
-                    const SizedBox(width: 10),
-                    Expanded(child: dailyLogsTile),
+                    Text(context.l.importCsv, style: GText.label(c.textSecondary).copyWith(fontFamilyFallback: const ['Noori'])),
+                    Text(
+                      urdu ? 'CSV فائل سے طلباء یا لاگز بحال کریں' : 'Restore students, daily logs or audit records from a CSV file',
+                      style: GText.caption(c.textMuted).copyWith(fontFamilyFallback: const ['Noori']),
+                    ),
                   ],
                 ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(child: auditLogTile),
-                    const SizedBox(width: 10),
-                    Expanded(child: exportAllTile),
-                  ],
-                ),
-              ] else ...[
-                Row(
-                  children: [
-                    Expanded(child: studentsTile),
-                    const SizedBox(width: 12),
-                    Expanded(child: dailyLogsTile),
-                    const SizedBox(width: 12),
-                    Expanded(child: auditLogTile),
-                    const SizedBox(width: 12),
-                    Expanded(child: exportAllTile),
-                  ],
-                ),
-              ],
-              const SizedBox(height: 16),
-              // Import / Restore Box
-              Material(
-                color: Colors.transparent,
-                child: InkWell(
-                  onTap: busy ? null : _importCsv,
-                  borderRadius: MadrassaErp.radius,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                    decoration: BoxDecoration(
-                      color: c.surfaceSunken,
-                      borderRadius: MadrassaErp.radius,
-                      border: Border.all(
-                        color: c.border,
-                      ),
-                    ),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 40,
-                          height: 40,
-                          decoration: BoxDecoration(
-                            color: c.brandSoft,
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: _isImporting
-                              ? Center(
-                                  child: SizedBox(
-                                    width: 18,
-                                    height: 18,
-                                    child: CircularProgressIndicator(strokeWidth: 2, color: c.brand),
-                                  ),
-                                )
-                              : Icon(
-                                  Icons.upload_file_rounded,
-                                  color: c.brand,
-                                  size: 22,
-                                ),
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                context.l.importCsv,
-                                style: context.urduStyle(
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 13.5,
-                                    color: c.textPrimary,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                context.isUrdu
-                                    ? 'CSV فائل سے طلباء یا لاگز بحال کریں'
-                                    : 'Restore students, daily logs, or audit records from CSV',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: c.textMuted,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Icon(
-                          Icons.arrow_forward_ios_rounded,
-                          size: 13,
-                          color: c.brand,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
               ),
-              if (_isExporting) ...[
-                const SizedBox(height: 12),
-                LinearProgressIndicator(color: c.brand),
-              ],
-            ],
-          );
-        },
-      ),
-    );
-  }
-
-  Widget _exportTile(
-    BuildContext context, {
-    required String label,
-    required String subtitle,
-    required IconData icon,
-    required Color iconColor,
-    required VoidCallback? onPressed,
-    bool isPrimary = false,
-  }) {
-    final c = context.comfort;
-    final cardBg = isPrimary ? c.brandSoft : c.surface;
-    final borderColor = isPrimary ? c.brand.withValues(alpha: 0.35) : c.border;
-    final textColor = c.textPrimary;
-    final subColor = c.textMuted;
-
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onPressed,
-        borderRadius: MadrassaErp.radius,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-          decoration: BoxDecoration(
-            color: cardBg,
-            borderRadius: MadrassaErp.radius,
-            border: Border.all(color: borderColor, width: 1),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Container(
-                    width: 32,
-                    height: 32,
-                    decoration: BoxDecoration(
-                      color: iconColor.withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Icon(icon, size: 17, color: iconColor),
-                  ),
-                  Icon(
-                    Icons.arrow_downward_rounded,
-                    size: 15,
-                    color: isPrimary ? c.brand : subColor,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: context.urduStyle(
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 12,
-                    color: textColor,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 1),
-              Text(
-                subtitle,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: context.urduStyle(
-                  style: TextStyle(
-                    fontSize: 10,
-                    color: subColor,
-                  ),
-                ),
+              const SizedBox(width: Gsp.sp3),
+              OutlinedButton.icon(
+                style: style,
+                onPressed: busy ? null : _importCsv,
+                icon: _isImporting
+                    ? SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: c.brand))
+                    : const Icon(GIcons.upload, size: 16),
+                label: Text(urdu ? 'فائل چنیں' : 'Choose file'),
               ),
             ],
           ),
-        ),
+        ],
       ),
     );
   }
 
   Widget _buildDeductionsCard(BuildContext context) {
     final c = context.comfort;
+    final urdu = context.isUrdu;
     final bool isFeeEnabled = LocalStorageService.isMadrassaFeeEnabled(widget.branchId);
 
-    return _configCard(
-      context: context,
+    double v(TextEditingController ctrl) => double.tryParse(ctrl.text.trim()) ?? 0;
+    final base = v(_baseFeeController);
+    final sum = v(_ptmDeductionController) + v(_msgDeductionController) + v(_maxAttDeductionController) + v(_maxUniDeductionController);
+    final balanced = sum == base;
+
+    Widget field(String label, TextEditingController ctrl, String? error, VoidCallback clearError) => _textField(
+          context,
+          label,
+          ctrl,
+          isRequired: true,
+          errorText: error,
+          onChanged: (_) => setState(() {
+            if (error != null) clearError();
+          }),
+        );
+
+    final baseF = field(context.l.baseFee, _baseFeeController, _baseFeeError, () => _baseFeeError = null);
+    final ptmF = field(context.l.ptmDeduction, _ptmDeductionController, _ptmDeductionError, () => _ptmDeductionError = null);
+    final msgF = field(context.l.messageDeduction, _msgDeductionController, _msgDeductionError, () => _msgDeductionError = null);
+    final attF = field(context.l.maxAttSavings, _maxAttDeductionController, _maxAttDeductionError, () => _maxAttDeductionError = null);
+    final uniF = field(context.l.maxUniSavings, _maxUniDeductionController, _maxUniDeductionError, () => _maxUniDeductionError = null);
+
+    return MadrassaCard(
+      icon: GIcons.fees,
+      tone: isFeeEnabled ? null : c.warning,
       title: context.l.deductionParams,
-      subtitle: isFeeEnabled ? 'Rules for calculating pro-rated dues' : 'Financial System & Fees are disabled in Branch Facilities',
-      icon: Icons.account_balance_wallet_rounded,
-      hue: isFeeEnabled ? 35 : 200,
+      subtitle: isFeeEnabled
+          ? (urdu ? 'واجبات کے حساب کے قواعد' : 'Rules for calculating pro-rated dues')
+          : (urdu ? 'برانچ کی سہولیات میں فیس بند ہے' : 'Fees are turned off in Branch Facilities'),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (!isFeeEnabled) ...[
+            Text(
+              'Money Factor is disabled for this branch in Branch Facilities. Fee dues and deduction savings are turned off and hidden across all Parent, Teacher, and Principal screens.',
+              style: GText.caption(c.textSecondary),
+            ),
+            const SizedBox(height: Gsp.sp3),
+          ],
+          LayoutBuilder(builder: (context, box) {
+            final two = box.maxWidth >= 360;
+            Widget pair(Widget a, Widget b) => two
+                ? Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Expanded(child: a),
+                    const SizedBox(width: Gsp.sp3),
+                    Expanded(child: b),
+                  ])
+                : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [a, const SizedBox(height: Gsp.sp3), b]);
+            return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              pair(baseF, ptmF),
+              const SizedBox(height: Gsp.sp3),
+              msgF,
+              const SizedBox(height: Gsp.sp3),
+              pair(attF, uniF),
+            ]);
+          }),
+          if (isFeeEnabled) ...[
+            const SizedBox(height: Gsp.sp3),
             Container(
-              margin: const EdgeInsets.only(bottom: 16),
-              padding: const EdgeInsets.all(12),
+              padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: Gsp.sp2),
               decoration: BoxDecoration(
-                color: c.warning.withValues(alpha: 0.12),
-                borderRadius: MadrassaErp.radius,
-                border: Border.all(color: c.warning.withValues(alpha: 0.35)),
+                color: (balanced ? c.success : c.warning).withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(8),
               ),
-              child: Row(
-                children: [
-                  Icon(Icons.info_outline_rounded, color: c.warning, size: 20),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      'Money Factor is disabled for this branch in Branch Facilities. Fee dues and deduction savings are turned off and hidden across all Parent, Teacher, and Principal screens.',
-                      style: TextStyle(fontSize: 12, color: c.warning, fontWeight: FontWeight.w500),
-                    ),
+              child: Row(children: [
+                Icon(balanced ? GIcons.checkCircle : GIcons.warning, size: 15, color: balanced ? c.success : c.warning),
+                const SizedBox(width: Gsp.sp2),
+                Expanded(
+                  child: Text(
+                    urdu
+                        ? 'کٹوتیوں کا مجموعہ ${sum.toStringAsFixed(0)} — بنیادی فیس ${base.toStringAsFixed(0)} کے برابر ہونا چاہیے'
+                        : 'Deductions add up to ${sum.toStringAsFixed(0)}; they must equal the base ${base.toStringAsFixed(0)}',
+                    style: GText.caption(balanced ? c.success : c.warning).copyWith(fontWeight: FontWeight.w600, fontFamilyFallback: const ['Noori']),
                   ),
-                ],
-              ),
+                ),
+              ]),
             ),
           ],
-          Row(
-            children: [
-              Expanded(
-                child: _textField(
-                  context,
-                  context.l.baseFee,
-                  _baseFeeController,
-                  isRequired: true,
-                  errorText: _baseFeeError,
-                  prefixIcon: Icons.money_rounded,
-                  onChanged: (v) {
-                    if (_baseFeeError != null) setState(() => _baseFeeError = null);
-                  },
-                ),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: _textField(
-                  context,
-                  context.l.ptmDeduction,
-                  _ptmDeductionController,
-                  isRequired: true,
-                  errorText: _ptmDeductionError,
-                  prefixIcon: Icons.discount_rounded,
-                  onChanged: (v) {
-                    if (_ptmDeductionError != null) setState(() => _ptmDeductionError = null);
-                  },
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          _textField(
-            context,
-            context.l.messageDeduction,
-            _msgDeductionController,
-            isRequired: true,
-            errorText: _msgDeductionError,
-            prefixIcon: Icons.sms_rounded,
-            onChanged: (v) {
-              if (_msgDeductionError != null) setState(() => _msgDeductionError = null);
-            },
-          ),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              Expanded(
-                child: _textField(
-                  context,
-                  context.l.maxAttSavings,
-                  _maxAttDeductionController,
-                  isRequired: true,
-                  errorText: _maxAttDeductionError,
-                  prefixIcon: Icons.check_circle_outline_rounded,
-                  onChanged: (v) {
-                    if (_maxAttDeductionError != null) setState(() => _maxAttDeductionError = null);
-                  },
-                ),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: _textField(
-                  context,
-                  context.l.maxUniSavings,
-                  _maxUniDeductionController,
-                  isRequired: true,
-                  errorText: _maxUniDeductionError,
-                  prefixIcon: Icons.checkroom_rounded,
-                  onChanged: (v) {
-                    if (_maxUniDeductionError != null) setState(() => _maxUniDeductionError = null);
-                  },
-                ),
-              ),
-            ],
-          ),
         ],
       ),
     );
   }
 
-  Widget _configCard({
-    required BuildContext context,
-    required String title,
-    required String subtitle,
-    required Widget child,
-    required IconData icon,
-    required double hue,
-    Widget? trailing,
-  }) {
+  InputDecoration _inputDecoration(BuildContext context, {String? errorText}) {
     final c = context.comfort;
-    final accentColor = c.brand;
-    final bgTint = c.brandSoft;
+    OutlineInputBorder b(Color color, [double w = 1]) =>
+        OutlineInputBorder(borderRadius: MadrassaErp.radius, borderSide: BorderSide(color: color, width: w));
+    return InputDecoration(
+      isDense: true,
+      errorText: errorText,
+      contentPadding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: 10),
+      border: b(c.border),
+      enabledBorder: b(errorText != null ? c.danger : c.border),
+      focusedBorder: b(c.brand, 1.5),
+      filled: true,
+      fillColor: c.surfaceSunken,
+    );
+  }
 
-    return MadrassaCard(
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(9),
-                decoration: BoxDecoration(
-                  color: bgTint,
-                  borderRadius: MadrassaErp.radius,
-                ),
-                child: Icon(icon, color: accentColor, size: 20),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    MadrassaUrduAwareText(
-                      title,
-                      color: c.textPrimary,
-                      size: 16,
-                      bold: true,
-                    ),
-                    const SizedBox(height: 2),
-                    MadrassaUrduAwareText(
-                      subtitle,
-                      color: c.textMuted,
-                      size: 12,
-                      bold: false,
-                    ),
-                  ],
-                ),
-              ),
-              if (trailing != null) trailing,
-            ],
-          ),
-          const SizedBox(height: 20),
-          child,
-        ],
+  Widget _fieldLabel(BuildContext context, String label, {bool isRequired = false}) {
+    final c = context.comfort;
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(bottom: 4),
+      child: Text.rich(
+        TextSpan(children: [
+          TextSpan(text: label, style: GText.caption(c.textSecondary).copyWith(fontWeight: FontWeight.w600, fontFamilyFallback: const ['Noori'])),
+          if (isRequired) TextSpan(text: ' *', style: GText.caption(c.danger).copyWith(fontWeight: FontWeight.w700)),
+        ]),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
       ),
     );
   }
@@ -1433,71 +1119,19 @@ if (importResult.type == MadrassaCsvType.dailyLogs) {
     String? errorText,
     bool isRequired = false,
     ValueChanged<String>? onChanged,
-    IconData? prefixIcon,
   }) {
     final c = context.comfort;
-    final inputBg = c.surfaceSunken;
-    final borderColor = c.border;
-    final textPrimary = c.textPrimary;
-    final labelColor = c.textPrimary;
-
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
       children: [
-        isRequired
-            ? RichText(
-                text: TextSpan(
-                  children: [
-                    TextSpan(
-                      text: label,
-                      style: context.urduStyle(
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: labelColor,
-                        ),
-                      ),
-                    ),
-                    TextSpan(
-                      text: ' *',
-                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: c.danger),
-                    ),
-                  ],
-                ),
-              )
-            : MadrassaUrduAwareText(
-                label,
-                color: labelColor,
-                size: 13,
-                bold: true,
-              ),
-        const SizedBox(height: 8),
+        _fieldLabel(context, label, isRequired: isRequired),
         TextFormField(
           controller: controller,
           keyboardType: TextInputType.number,
           onChanged: onChanged,
-          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: textPrimary),
-          decoration: InputDecoration(
-            errorText: errorText,
-            prefixIcon: prefixIcon != null ? Icon(prefixIcon, size: 20, color: c.textMuted) : null,
-            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-            border: OutlineInputBorder(
-              borderRadius: MadrassaErp.radius,
-              borderSide: BorderSide(color: borderColor),
-            ),
-            enabledBorder: OutlineInputBorder(
-              borderRadius: MadrassaErp.radius,
-              borderSide: BorderSide(
-                color: errorText != null ? c.danger : borderColor,
-              ),
-            ),
-            focusedBorder: OutlineInputBorder(
-              borderRadius: MadrassaErp.radius,
-              borderSide: BorderSide(color: c.brand, width: 2),
-            ),
-            filled: true,
-            fillColor: inputBg,
-          ),
+          style: GText.body2(c.textPrimary).copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+          decoration: _inputDecoration(context, errorText: errorText),
         ),
       ],
     );
@@ -1511,58 +1145,30 @@ if (importResult.type == MadrassaCsvType.dailyLogs) {
     ValueChanged<int?> onChanged, {
     bool isMonth = false,
     bool isPtmDay = false,
-    IconData? prefixIcon,
   }) {
     final c = context.comfort;
-    final cardBg = c.surface;
-    final inputBg = c.surfaceSunken;
-    final borderColor = c.border;
-    final textPrimary = c.textPrimary;
-    final labelColor = c.textPrimary;
-
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
       children: [
-        MadrassaUrduAwareText(
-          label,
-          color: labelColor,
-          size: 13,
-          bold: true,
-        ),
-        const SizedBox(height: 8),
+        _fieldLabel(context, label),
         DropdownButtonFormField<int>(
-          initialValue: value,
-          dropdownColor: cardBg,
+          // Keyed by value: the saved settings load after the first frame, and
+          // initialValue alone would keep showing the old choice.
+          key: ValueKey('$label-$value'),
+          initialValue: items.contains(value) ? value : items.first,
+          isExpanded: true,
+          isDense: true,
+          dropdownColor: c.surface,
           items: items.map((i) {
             String text = '$i';
             if (isMonth) text = DateFormat('MMMM').format(DateTime(2024, i));
             if (isPtmDay) text = i == 0 ? 'Auto (1st Friday)' : 'Day $i';
-            return DropdownMenuItem(value: i, child: Text(text, style: TextStyle(color: textPrimary)));
+            return DropdownMenuItem(value: i, child: Text(text, overflow: TextOverflow.ellipsis));
           }).toList(),
           onChanged: onChanged,
-          style: TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w500,
-            color: textPrimary,
-          ),
-          decoration: InputDecoration(
-            prefixIcon: prefixIcon != null ? Icon(prefixIcon, size: 20, color: c.textMuted) : null,
-            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-            border: OutlineInputBorder(
-              borderRadius: MadrassaErp.radius,
-              borderSide: BorderSide(color: borderColor),
-            ),
-            enabledBorder: OutlineInputBorder(
-              borderRadius: MadrassaErp.radius,
-              borderSide: BorderSide(color: borderColor),
-            ),
-            focusedBorder: OutlineInputBorder(
-              borderRadius: MadrassaErp.radius,
-              borderSide: BorderSide(color: c.brand, width: 2),
-            ),
-            filled: true,
-            fillColor: inputBg,
-          ),
+          style: GText.body2(c.textPrimary),
+          decoration: _inputDecoration(context),
         ),
       ],
     );

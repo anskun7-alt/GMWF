@@ -119,11 +119,11 @@ class _PatientIdentity {
   String get key {
     if (cnic.isNotEmpty && isAdult) return cnic;
     if (!isAdult && guardianCnic.isNotEmpty && name.isNotEmpty) {
-      return '${guardianCnic}_child_${name.replaceAll(RegExp(r'[^a-z0-9]'), '')}';
+      return '${guardianCnic}_child_${name.replaceAll(LocalStorageService.nonNameChars, '')}';
     }
     if (patientId.isNotEmpty && !RegExp(r'^\d{6}[A-Za-z]?-').hasMatch(patientId)) return patientId;
     if (cnic.isNotEmpty) return cnic;
-    if (name.isNotEmpty) return 'name_${name.replaceAll(RegExp(r'[^a-z0-9]'), '')}';
+    if (name.isNotEmpty) return 'name_${name.replaceAll(LocalStorageService.nonNameChars, '')}';
     return patientId;
   }
 
@@ -168,9 +168,9 @@ class _PatientIdentity {
     if (isAdult != docIsAdult) return false;
 
     // Direct canonical ID match
-    final cleanMyPid = patientId.replaceAll(RegExp(r'[^\w]'), '').toLowerCase();
-    final cleanDocPid = docPid.replaceAll(RegExp(r'[^\w]'), '').toLowerCase();
-    final cleanDocResolved = docResolvedPid.replaceAll(RegExp(r'[^\w]'), '').toLowerCase();
+    final cleanMyPid = patientId.replaceAll(LocalStorageService.nonIdChars, '').toLowerCase();
+    final cleanDocPid = docPid.replaceAll(LocalStorageService.nonIdChars, '').toLowerCase();
+    final cleanDocResolved = docResolvedPid.replaceAll(LocalStorageService.nonIdChars, '').toLowerCase();
     if (cleanMyPid.isNotEmpty && (cleanMyPid == cleanDocPid || cleanMyPid == cleanDocResolved)) {
       return true;
     }
@@ -179,8 +179,8 @@ class _PatientIdentity {
         .toString()
         .trim()
         .toLowerCase()
-        .replaceAll(RegExp(r'[^a-z0-9]'), '');
-    final myName = name.replaceAll(RegExp(r'[^a-z0-9]'), '');
+        .replaceAll(LocalStorageService.nonNameChars, '');
+    final myName = name.replaceAll(LocalStorageService.nonNameChars, '');
 
     // For adults: if CNIC matches, ensure names match if both present
     if (isAdult) {
@@ -449,8 +449,8 @@ class _PatientHistoryPanelState extends State<PatientHistoryPanel> {
                 .toString()
                 .trim()
                 .toLowerCase()
-                .replaceAll(RegExp(r'[^a-z0-9]'), '');
-            final myName = identity.name.replaceAll(RegExp(r'[^a-z0-9]'), '');
+                .replaceAll(LocalStorageService.nonNameChars, '');
+            final myName = identity.name.replaceAll(LocalStorageService.nonNameChars, '');
             if (docName.isNotEmpty && (docName == myName || docName.contains(myName) || myName.contains(docName))) {
               maybeBelongs = true;
             }
@@ -500,8 +500,8 @@ class _PatientHistoryPanelState extends State<PatientHistoryPanel> {
                 .toString()
                 .trim()
                 .toLowerCase()
-                .replaceAll(RegExp(r'[^a-z0-9]'), '');
-            final myName = identity.name.replaceAll(RegExp(r'[^a-z0-9]'), '');
+                .replaceAll(LocalStorageService.nonNameChars, '');
+            final myName = identity.name.replaceAll(LocalStorageService.nonNameChars, '');
             if (docName.isNotEmpty && (docName == myName || docName.contains(myName) || myName.contains(docName))) {
               belongs = true;
             }
@@ -1322,8 +1322,8 @@ class _PatientHistoryPageState extends State<PatientHistoryPage> {
                 .toString()
                 .trim()
                 .toLowerCase()
-                .replaceAll(RegExp(r'[^a-z0-9]'), '');
-            final myName = enriched.name.replaceAll(RegExp(r'[^a-z0-9]'), '');
+                .replaceAll(LocalStorageService.nonNameChars, '');
+            final myName = enriched.name.replaceAll(LocalStorageService.nonNameChars, '');
             if (docName.isNotEmpty && (docName == myName || docName.contains(myName) || myName.contains(docName))) {
               maybeBelongs = true;
             }
@@ -1369,8 +1369,8 @@ class _PatientHistoryPageState extends State<PatientHistoryPage> {
                 .toString()
                 .trim()
                 .toLowerCase()
-                .replaceAll(RegExp(r'[^a-z0-9]'), '');
-            final myName = enriched.name.replaceAll(RegExp(r'[^a-z0-9]'), '');
+                .replaceAll(LocalStorageService.nonNameChars, '');
+            final myName = enriched.name.replaceAll(LocalStorageService.nonNameChars, '');
             if (docName.isNotEmpty && (docName == myName || docName.contains(myName) || myName.contains(docName))) {
               belongs = true;
             }

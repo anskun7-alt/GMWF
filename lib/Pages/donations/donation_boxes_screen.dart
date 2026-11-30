@@ -546,7 +546,7 @@ class _DonationBoxesWidgetState extends State<DonationBoxesWidget> {
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.bold,
-                color: isSelected ? SoftPalette.gray50 : color,
+                color: isSelected ? context.comfort.onBrand : color,
               ),
             ),
           ),
@@ -778,10 +778,9 @@ class _DonationBoxesWidgetState extends State<DonationBoxesWidget> {
       barrierDismissible: true,
       builder: (ctx) {
         final t = RoleThemeScope.dataOf(ctx);
+        final c = ctx.comfort;
         return Dialog(
-          backgroundColor: t.bgCard,
           insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 480),
             child: Padding(
@@ -793,27 +792,11 @@ class _DonationBoxesWidgetState extends State<DonationBoxesWidget> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            color: t.accent.withValues(alpha: 0.1),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Icon(Icons.add_box_rounded, size: 22, color: t.accent),
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text('Register New Box', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: t.textPrimary, letterSpacing: -0.5)),
-                              Text('Assign box number and holder details', style: TextStyle(fontSize: 12, color: t.textTertiary)),
-                            ],
-                          ),
-                        ),
-                      ],
+                    _BoxDialogHeader(
+                      icon: Icons.add_box_rounded,
+                      tone: c.brand,
+                      title: 'Register New Box',
+                      subtitle: 'Assign box number and holder details',
                     ),
                     const SizedBox(height: 20),
                     _DialogField(
@@ -879,24 +862,10 @@ class _DonationBoxesWidgetState extends State<DonationBoxesWidget> {
                       maxLines: 2,
                     ),
                     const SizedBox(height: 24),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton(
-                            onPressed: () => Navigator.pop(ctx),
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: t.textSecondary,
-                              side: BorderSide(color: t.bgRule),
-                              padding: const EdgeInsets.symmetric(vertical: 14),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                            ),
-                            child: const Text('Cancel', style: TextStyle(fontWeight: FontWeight.w700)),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: ElevatedButton(
-                            onPressed: () async {
+                    _BoxDialogActions(
+                      onCancel: () => Navigator.pop(ctx),
+                      primaryLabel: 'Register',
+                      onPrimary: () async {
                               final boxNum = numberCtrl.text.trim().toUpperCase();
                               if (boxNum.isEmpty) {
                                 AppToast.showSnackBar(ctx, 
@@ -938,16 +907,6 @@ class _DonationBoxesWidgetState extends State<DonationBoxesWidget> {
                                 );
                               }
                             },
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: t.accent,
-                              foregroundColor: SoftPalette.gray50,
-                              padding: const EdgeInsets.symmetric(vertical: 14),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                            ),
-                            child: const Text('Register', style: TextStyle(fontWeight: FontWeight.w800)),
-                          ),
-                        ),
-                      ],
                     ),
                   ],
                 ),
@@ -984,10 +943,9 @@ class _DonationBoxesWidgetState extends State<DonationBoxesWidget> {
         final t = RoleThemeScope.dataOf(ctx);
         return StatefulBuilder(
           builder: (ctx, setDialogState) {
+            final c = ctx.comfort;
             return Dialog(
-              backgroundColor: t.bgCard,
               insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 480),
                 child: Padding(
@@ -999,27 +957,11 @@ class _DonationBoxesWidgetState extends State<DonationBoxesWidget> {
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(10),
-                              decoration: BoxDecoration(
-                                color: SoftPalette.blue400.withValues(alpha: 0.1),
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: const Icon(Icons.edit_note_rounded, size: 22, color: SoftPalette.blue400),
-                            ),
-                            const SizedBox(width: 14),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text('Edit Box ${box.boxNumber}', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: t.textPrimary, letterSpacing: -0.5)),
-                                  Text('Updates are tracked in the global audit trail', style: TextStyle(fontSize: 12, color: t.textTertiary)),
-                                ],
-                              ),
-                            ),
-                          ],
+                        _BoxDialogHeader(
+                          icon: Icons.edit_note_rounded,
+                          tone: c.info,
+                          title: 'Edit Box ${box.boxNumber}',
+                          subtitle: 'Updates are tracked in the global audit trail',
                         ),
                         const SizedBox(height: 20),
                         _DialogField(
@@ -1089,23 +1031,24 @@ class _DonationBoxesWidgetState extends State<DonationBoxesWidget> {
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                           decoration: BoxDecoration(
-                            color: t.bgCardAlt,
+                            color: c.surfaceSunken,
                             borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: t.bgRule),
+                            border: Border.all(color: c.border),
                           ),
                           child: Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text('Active Status', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: t.textPrimary)),
-                                  Text(isActive ? 'Box is currently active & deployed' : 'Box is retired / disabled', style: TextStyle(fontSize: 11, color: t.textTertiary)),
-                                ],
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text('Active Status', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: c.textPrimary)),
+                                    Text(isActive ? 'Box is currently active & deployed' : 'Box is retired / disabled', style: TextStyle(fontSize: 11, color: c.textSecondary)),
+                                  ],
+                                ),
                               ),
                               Switch(
                                 value: isActive,
-                                activeThumbColor: SoftPalette.emerald550,
                                 onChanged: (v) => setDialogState(() => isActive = v),
                               ),
                             ],
@@ -1122,24 +1065,10 @@ class _DonationBoxesWidgetState extends State<DonationBoxesWidget> {
                           t: t,
                         ),
                         const SizedBox(height: 24),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: OutlinedButton(
-                                onPressed: () => Navigator.pop(ctx),
-                                style: OutlinedButton.styleFrom(
-                                  foregroundColor: t.textSecondary,
-                                  side: BorderSide(color: t.bgRule),
-                                  padding: const EdgeInsets.symmetric(vertical: 14),
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                                ),
-                                child: const Text('Cancel', style: TextStyle(fontWeight: FontWeight.w700)),
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: ElevatedButton(
-                                onPressed: () async {
+                        _BoxDialogActions(
+                          onCancel: () => Navigator.pop(ctx),
+                          primaryLabel: 'Save Changes',
+                          onPrimary: () async {
                                   final cleanNum = numberCtrl.text.trim().toUpperCase();
                                   if (cleanNum.isEmpty) {
                                     AppToast.showSnackBar(ctx, 
@@ -1207,16 +1136,6 @@ class _DonationBoxesWidgetState extends State<DonationBoxesWidget> {
                                     );
                                   }
                                 },
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: t.accent,
-                                  foregroundColor: SoftPalette.gray50,
-                                  padding: const EdgeInsets.symmetric(vertical: 14),
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                                ),
-                                child: const Text('Save Changes', style: TextStyle(fontWeight: FontWeight.w800)),
-                              ),
-                            ),
-                          ],
                         ),
                       ],
                     ),
@@ -1243,43 +1162,26 @@ class _DonationBoxesWidgetState extends State<DonationBoxesWidget> {
         final t = RoleThemeScope.dataOf(ctx);
         return StatefulBuilder(
           builder: (ctx, setDialogState) {
+            final c = ctx.comfort;
             return Dialog(
-              backgroundColor: t.bgCard,
-              insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 40),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+              insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 420),
-                child: Padding(
+                child: SingleChildScrollView(
                   padding: const EdgeInsets.all(24),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(10),
-                            decoration: BoxDecoration(
-                              color: SoftPalette.emerald550.withValues(alpha: 0.1),
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: const Icon(Icons.lock_open_rounded, size: 22, color: SoftPalette.emerald550),
-                          ),
-                          const SizedBox(width: 14),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text('Open Box', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: t.textPrimary)),
-                                Text(box.boxNumber, style: TextStyle(fontSize: 13, color: t.textTertiary, fontWeight: FontWeight.w600)),
-                              ],
-                            ),
-                          ),
-                        ],
+                      _BoxDialogHeader(
+                        icon: Icons.lock_open_rounded,
+                        tone: c.success,
+                        title: 'Open Box',
+                        subtitle: box.boxNumber,
                       ),
                       const SizedBox(height: 20),
                       // Date picker
-                      Text('Date', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: t.textSecondary)),
+                      Text('Date', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: c.textSecondary)),
                       const SizedBox(height: 6),
                       InkWell(
                         onTap: () async {
@@ -1297,20 +1199,20 @@ class _DonationBoxesWidgetState extends State<DonationBoxesWidget> {
                         child: Container(
                           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                           decoration: BoxDecoration(
-                            color: t.bgCardAlt,
+                            color: c.surfaceSunken,
                             borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: t.bgRule),
+                            border: Border.all(color: c.border),
                           ),
                           child: Row(
                             children: [
-                              Icon(Icons.calendar_today_rounded, size: 16, color: t.accent),
+                              Icon(Icons.calendar_today_rounded, size: 16, color: c.brand),
                               const SizedBox(width: 10),
                               Text(
                                 DateFormat('dd MMM yyyy').format(selectedDate),
-                                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: t.textPrimary),
+                                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: c.textPrimary),
                               ),
                               const Spacer(),
-                              Icon(Icons.edit_rounded, size: 14, color: t.textTertiary),
+                              Icon(Icons.edit_rounded, size: 14, color: c.textMuted),
                             ],
                           ),
                         ),
@@ -1322,24 +1224,10 @@ class _DonationBoxesWidgetState extends State<DonationBoxesWidget> {
                       const SizedBox(height: 14),
                       _DialogField(label: 'Notes', controller: notesCtrl, hint: 'Optional', t: t),
                       const SizedBox(height: 24),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: OutlinedButton(
-                              onPressed: () => Navigator.pop(ctx),
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: t.textSecondary,
-                                side: BorderSide(color: t.bgRule),
-                                padding: const EdgeInsets.symmetric(vertical: 14),
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                              ),
-                              child: const Text('Cancel', style: TextStyle(fontWeight: FontWeight.w700)),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: ElevatedButton(
-                              onPressed: () async {
+                      _BoxDialogActions(
+                        onCancel: () => Navigator.pop(ctx),
+                        primaryLabel: 'Record Opening',
+                        onPrimary: () async {
                                 if (saving) return;
                                 if (selectedDate.isAfter(DateTime.now())) {
                                   AppToast.showSnackBar(ctx, 
@@ -1421,16 +1309,6 @@ class _DonationBoxesWidgetState extends State<DonationBoxesWidget> {
                                   );
                                 }
                               },
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: SoftPalette.emerald550,
-                                foregroundColor: SoftPalette.gray50,
-                                padding: const EdgeInsets.symmetric(vertical: 14),
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                              ),
-                              child: const Text('Record Opening', style: TextStyle(fontWeight: FontWeight.w800)),
-                            ),
-                          ),
-                        ],
                       ),
                     ],
                   ),
@@ -1458,10 +1336,9 @@ class _DonationBoxesWidgetState extends State<DonationBoxesWidget> {
         final t = RoleThemeScope.dataOf(ctx);
         return StatefulBuilder(
           builder: (ctx, setDialogState) {
+            final c = ctx.comfort;
             return Dialog(
-              backgroundColor: t.bgCard,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-              insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 30),
+              insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 480),
                 child: Padding(
@@ -1471,47 +1348,31 @@ class _DonationBoxesWidgetState extends State<DonationBoxesWidget> {
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(10),
-                              decoration: BoxDecoration(
-                                color: SoftPalette.red500.withValues(alpha: 0.1),
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: const Icon(Icons.report_problem_rounded, size: 24, color: SoftPalette.red500),
-                            ),
-                            const SizedBox(width: 14),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text('Report Box Incident', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: t.textPrimary)),
-                                  Text('${box.boxNumber} • ${box.holderName}', style: TextStyle(fontSize: 12.5, color: t.textTertiary, fontWeight: FontWeight.w600)),
-                                ],
-                              ),
-                            ),
-                            IconButton(
-                              onPressed: () => Navigator.pop(ctx),
-                              icon: Icon(Icons.close_rounded, color: t.textTertiary),
-                            ),
-                          ],
+                        _BoxDialogHeader(
+                          icon: Icons.report_problem_rounded,
+                          tone: c.danger,
+                          title: 'Report Box Incident',
+                          subtitle: '${box.boxNumber} • ${box.holderName}',
+                          trailing: IconButton(
+                            onPressed: () => Navigator.pop(ctx),
+                            icon: Icon(Icons.close_rounded, color: c.textMuted),
+                          ),
                         ),
                         const SizedBox(height: 18),
-                        Text('What happened to this box? *', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: t.textSecondary)),
+                        Text('What happened to this box? *', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: c.textSecondary)),
                         const SizedBox(height: 8),
                         Row(
                           children: [
-                            _buildIncidentTypeChip('snatched', 'Snatched 🚨', SoftPalette.red500, incidentType, (val) => setDialogState(() => incidentType = val)),
+                            _buildIncidentTypeChip('snatched', 'Snatched', c.danger, incidentType, (val) => setDialogState(() => incidentType = val)),
                             const SizedBox(width: 8),
-                            _buildIncidentTypeChip('stolen', 'Stolen ⚠️', SoftPalette.orange400, incidentType, (val) => setDialogState(() => incidentType = val)),
+                            _buildIncidentTypeChip('stolen', 'Stolen', c.warning, incidentType, (val) => setDialogState(() => incidentType = val)),
                             const SizedBox(width: 8),
-                            _buildIncidentTypeChip('broken', 'Broken 🔨', SoftPalette.orange400, incidentType, (val) => setDialogState(() => incidentType = val)),
+                            _buildIncidentTypeChip('broken', 'Broken', c.warning, incidentType, (val) => setDialogState(() => incidentType = val)),
                           ],
                         ),
                         const SizedBox(height: 16),
                         // Date picker
-                        Text('Incident Date *', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: t.textSecondary)),
+                        Text('Incident Date *', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: c.textSecondary)),
                         const SizedBox(height: 6),
                         InkWell(
                           onTap: () async {
@@ -1529,17 +1390,17 @@ class _DonationBoxesWidgetState extends State<DonationBoxesWidget> {
                           child: Container(
                             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                             decoration: BoxDecoration(
-                              color: t.bgCardAlt,
+                              color: c.surfaceSunken,
                               borderRadius: BorderRadius.circular(10),
-                              border: Border.all(color: t.bgRule),
+                              border: Border.all(color: c.border),
                             ),
                             child: Row(
                               children: [
-                                Icon(Icons.calendar_today_rounded, size: 16, color: t.accent),
+                                Icon(Icons.calendar_today_rounded, size: 16, color: c.brand),
                                 const SizedBox(width: 10),
-                                Text(DateFormat('dd MMM yyyy').format(incidentDate), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: t.textPrimary)),
+                                Text(DateFormat('dd MMM yyyy').format(incidentDate), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: c.textPrimary)),
                                 const Spacer(),
-                                Icon(Icons.edit_rounded, size: 14, color: t.textTertiary),
+                                Icon(Icons.edit_rounded, size: 14, color: c.textMuted),
                               ],
                             ),
                           ),
@@ -1557,23 +1418,22 @@ class _DonationBoxesWidgetState extends State<DonationBoxesWidget> {
                         Container(
                           padding: const EdgeInsets.all(12),
                           decoration: BoxDecoration(
-                            color: t.accent.withValues(alpha: 0.06),
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: t.accent.withValues(alpha: 0.2)),
+                            color: c.brand.withValues(alpha: 0.10),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: c.brand.withValues(alpha: 0.35)),
                           ),
                           child: Row(
                             children: [
                               Checkbox(
                                 value: immediatelyReplace,
-                                activeColor: t.accent,
                                 onChanged: (val) => setDialogState(() => immediatelyReplace = val ?? true),
                               ),
                               Expanded(
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Text('Immediately assign a replacement box', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: t.textPrimary)),
-                                    Text('Keep historical data and assign new box number for ${box.holderName}', style: TextStyle(fontSize: 11, color: t.textTertiary)),
+                                    Text('Immediately assign a replacement box', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: c.textPrimary)),
+                                    Text('Keep historical data and assign new box number for ${box.holderName}', style: TextStyle(fontSize: 11, color: c.textSecondary)),
                                   ],
                                 ),
                               ),
@@ -1581,24 +1441,11 @@ class _DonationBoxesWidgetState extends State<DonationBoxesWidget> {
                           ),
                         ),
                         const SizedBox(height: 20),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: OutlinedButton(
-                                onPressed: () => Navigator.pop(ctx),
-                                style: OutlinedButton.styleFrom(
-                                  foregroundColor: t.textSecondary,
-                                  side: BorderSide(color: t.bgRule),
-                                  padding: const EdgeInsets.symmetric(vertical: 14),
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                                ),
-                                child: const Text('Cancel', style: TextStyle(fontWeight: FontWeight.w700)),
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: ElevatedButton(
-                                onPressed: () async {
+                        _BoxDialogActions(
+                          onCancel: () => Navigator.pop(ctx),
+                          primaryLabel: 'Confirm Report',
+                          danger: true,
+                          onPrimary: () async {
                                   final lossAmt = double.tryParse(lossCtrl.text.trim().replaceAll(',', ''));
                                   final updatedBox = await DonationBoxStorage.reportIncident(
                                     boxId: box.id,
@@ -1626,16 +1473,6 @@ class _DonationBoxesWidgetState extends State<DonationBoxesWidget> {
                                     }
                                   }
                                 },
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: SoftPalette.red500,
-                                  foregroundColor: SoftPalette.gray50,
-                                  padding: const EdgeInsets.symmetric(vertical: 14),
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                                ),
-                                child: const Text('Confirm Report', style: TextStyle(fontWeight: FontWeight.w800)),
-                              ),
-                            ),
-                          ],
                         ),
                       ],
                     ),
@@ -1661,10 +1498,9 @@ class _DonationBoxesWidgetState extends State<DonationBoxesWidget> {
       context: context,
       builder: (ctx) {
         final t = RoleThemeScope.dataOf(ctx);
+        final c = ctx.comfort;
         return Dialog(
-          backgroundColor: t.bgCard,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 30),
+          insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 480),
             child: Padding(
@@ -1674,73 +1510,27 @@ class _DonationBoxesWidgetState extends State<DonationBoxesWidget> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            color: SoftPalette.violet550.withValues(alpha: 0.1),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: const Icon(Icons.sync_alt_rounded, size: 24, color: SoftPalette.violet550),
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text('Assign Replacement Box', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: t.textPrimary)),
-                              Text('Replaces ${compromisedBox.boxNumber} (${compromisedBox.status.toUpperCase()})', style: TextStyle(fontSize: 12.5, color: t.textTertiary, fontWeight: FontWeight.w600)),
-                            ],
-                          ),
-                        ),
-                        IconButton(
-                          onPressed: () => Navigator.pop(ctx),
-                          icon: Icon(Icons.close_rounded, color: t.textTertiary),
-                        ),
-                      ],
+                    _BoxDialogHeader(
+                      icon: Icons.sync_alt_rounded,
+                      tone: c.brand,
+                      title: 'Assign Replacement Box',
+                      subtitle: 'Replaces ${compromisedBox.boxNumber} (${compromisedBox.status.toUpperCase()})',
+                      trailing: IconButton(
+                        onPressed: () => Navigator.pop(ctx),
+                        icon: Icon(Icons.close_rounded, color: c.textMuted),
+                      ),
                     ),
                     const SizedBox(height: 18),
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: t.bgCardAlt,
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: t.bgRule),
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(Icons.info_outline_rounded, size: 16, color: t.accent),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              'Historical collections for ${compromisedBox.boxNumber} will remain completely safe and linked in the audit ledger.',
-                              style: TextStyle(fontSize: 11.5, color: t.textSecondary),
-                            ),
-                          ),
-                        ],
-                      ),
+                    _BoxDialogNotice(
+                      tone: c.info,
+                      icon: Icons.info_outline_rounded,
+                      text: 'Historical collections for ${compromisedBox.boxNumber} will remain completely safe and linked in the audit ledger.',
                     ),
-                    const SizedBox(height: 14),
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: SoftPalette.violet550.withValues(alpha: 0.08),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: SoftPalette.violet550.withValues(alpha: 0.2)),
-                      ),
-                      child: const Row(
-                        children: [
-                          Icon(Icons.edit_note_rounded, size: 16, color: SoftPalette.violet550),
-                          SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              'Please manually enter the physical box number. Box numbers can never be reused.',
-                              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: SoftPalette.violet550),
-                            ),
-                          ),
-                        ],
-                      ),
+                    const SizedBox(height: 10),
+                    _BoxDialogNotice(
+                      tone: c.warning,
+                      icon: Icons.edit_note_rounded,
+                      text: 'Please manually enter the physical box number. Box numbers can never be reused.',
                     ),
                     const SizedBox(height: 14),
                     _DialogField(
@@ -1761,24 +1551,10 @@ class _DonationBoxesWidgetState extends State<DonationBoxesWidget> {
                     const SizedBox(height: 12),
                     _DialogField(label: 'Notes', controller: notesCtrl, hint: 'Optional remarks', t: t),
                     const SizedBox(height: 20),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton(
-                            onPressed: () => Navigator.pop(ctx),
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: t.textSecondary,
-                              side: BorderSide(color: t.bgRule),
-                              padding: const EdgeInsets.symmetric(vertical: 14),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                            ),
-                            child: const Text('Cancel', style: TextStyle(fontWeight: FontWeight.w700)),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: ElevatedButton(
-                            onPressed: () async {
+                    _BoxDialogActions(
+                      onCancel: () => Navigator.pop(ctx),
+                      primaryLabel: 'Assign Box',
+                      onPrimary: () async {
                               final newBoxNo = boxNumCtrl.text.trim().toUpperCase();
                               if (newBoxNo.isEmpty) {
                                 AppToast.showSnackBar(ctx, 
@@ -1818,16 +1594,6 @@ class _DonationBoxesWidgetState extends State<DonationBoxesWidget> {
                                 );
                               }
                             },
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: SoftPalette.violet550,
-                              foregroundColor: SoftPalette.gray50,
-                              padding: const EdgeInsets.symmetric(vertical: 14),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                            ),
-                            child: const Text('Assign Box', style: TextStyle(fontWeight: FontWeight.w800)),
-                          ),
-                        ),
-                      ],
                     ),
                   ],
                 ),
@@ -2062,18 +1828,7 @@ class _BoxCardState extends State<_BoxCard> {
                     const SizedBox(width: 6),
 
                     // 3-Dot Quick Action Overflow Menu
-                    Theme(
-                      data: Theme.of(context).copyWith(
-                        popupMenuTheme: PopupMenuThemeData(
-                          color: t.bgCard,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
-                            side: BorderSide(color: t.bgRule),
-                          ),
-                          elevation: 8,
-                        ),
-                      ),
-                      child: PopupMenuButton<String>(
+                    PopupMenuButton<String>(
                         icon: Container(
                           width: 30,
                           height: 30,
@@ -2102,15 +1857,17 @@ class _BoxCardState extends State<_BoxCard> {
                             );
                           }
                         },
-                        itemBuilder: (ctx) => [
-                          const PopupMenuItem(
+                        itemBuilder: (ctx) {
+                          final c = ctx.comfort;
+                          return [
+                          PopupMenuItem(
                             value: 'open',
                             height: 38,
                             child: Row(
                               children: [
-                                Icon(Icons.lock_open_rounded, size: 16, color: SoftPalette.emerald550),
-                                SizedBox(width: 10),
-                                Text('Open Box & Collect', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                                Icon(Icons.lock_open_rounded, size: 16, color: c.success),
+                                const SizedBox(width: 10),
+                                const Text('Open Box & Collect', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                               ],
                             ),
                           ),
@@ -2119,7 +1876,7 @@ class _BoxCardState extends State<_BoxCard> {
                             height: 38,
                             child: Row(
                               children: [
-                                Icon(Icons.history_rounded, size: 16, color: t.textSecondary),
+                                Icon(Icons.history_rounded, size: 16, color: c.textSecondary),
                                 const SizedBox(width: 10),
                                 const Text('View Opening History', style: TextStyle(fontSize: 13)),
                               ],
@@ -2130,7 +1887,7 @@ class _BoxCardState extends State<_BoxCard> {
                             height: 38,
                             child: Row(
                               children: [
-                                Icon(Icons.edit_rounded, size: 16, color: t.textSecondary),
+                                Icon(Icons.edit_rounded, size: 16, color: c.textSecondary),
                                 const SizedBox(width: 10),
                                 const Text('Edit Details', style: TextStyle(fontSize: 13)),
                               ],
@@ -2142,7 +1899,7 @@ class _BoxCardState extends State<_BoxCard> {
                               height: 38,
                               child: Row(
                                 children: [
-                                  Icon(Icons.copy_rounded, size: 16, color: t.textSecondary),
+                                  Icon(Icons.copy_rounded, size: 16, color: c.textSecondary),
                                   const SizedBox(width: 10),
                                   Text('Copy Phone (${box.holderPhone})', style: const TextStyle(fontSize: 13)),
                                 ],
@@ -2150,31 +1907,31 @@ class _BoxCardState extends State<_BoxCard> {
                             ),
                           const PopupMenuDivider(height: 10),
                           if (!box.isCompromised)
-                            const PopupMenuItem(
+                            PopupMenuItem(
                               value: 'report',
                               height: 38,
                               child: Row(
                                 children: [
-                                  Icon(Icons.report_problem_outlined, size: 16, color: SoftPalette.red500),
-                                  SizedBox(width: 10),
-                                  Text('Report Problem / Snatched', style: TextStyle(fontSize: 13, color: SoftPalette.red500, fontWeight: FontWeight.w600)),
+                                  Icon(Icons.report_problem_outlined, size: 16, color: c.danger),
+                                  const SizedBox(width: 10),
+                                  Text('Report Problem / Snatched', style: TextStyle(fontSize: 13, color: c.danger, fontWeight: FontWeight.w600)),
                                 ],
                               ),
                             )
                           else if (box.replacedByBoxId == null)
-                            const PopupMenuItem(
+                            PopupMenuItem(
                               value: 'replace',
                               height: 38,
                               child: Row(
                                 children: [
-                                  Icon(Icons.sync_alt_rounded, size: 16, color: SoftPalette.violet550),
-                                  SizedBox(width: 10),
-                                  Text('Assign Replacement Box', style: TextStyle(fontSize: 13, color: SoftPalette.violet550, fontWeight: FontWeight.w600)),
+                                  Icon(Icons.sync_alt_rounded, size: 16, color: c.brand),
+                                  const SizedBox(width: 10),
+                                  Text('Assign Replacement Box', style: TextStyle(fontSize: 13, color: c.brand, fontWeight: FontWeight.w600)),
                                 ],
                               ),
                             ),
-                        ],
-                      ),
+                          ];
+                        },
                     ),
                   ],
                 ),
@@ -2407,12 +2164,11 @@ class _BoxDetailDialogState extends State<_BoxDetailDialog> {
     final box = widget.box;
     final fmt = NumberFormat('#,##0');
     final totalCollected = _openings.fold<double>(0, (sum, o) => sum + o.amount);
-    final isMobile = GBreakpoint.isMobile(context);
+    final c = context.comfort;
+    final headTone = box.isCompromised ? c.danger : c.brand;
 
     return Dialog(
-      backgroundColor: t.bgCard,
-      insetPadding: EdgeInsets.symmetric(horizontal: isMobile ? 12 : 40, vertical: 24),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: 560, maxHeight: MediaQuery.of(context).size.height * 0.85),
         child: Column(
@@ -2420,61 +2176,64 @@ class _BoxDetailDialogState extends State<_BoxDetailDialog> {
           children: [
             // Header
             Container(
-              padding: const EdgeInsets.fromLTRB(24, 20, 24, 16),
+              padding: const EdgeInsets.fromLTRB(24, 20, 12, 14),
               decoration: BoxDecoration(
-                border: Border(bottom: BorderSide(color: t.bgRule)),
+                border: Border(bottom: BorderSide(color: c.border)),
               ),
               child: Row(
                 children: [
                   Container(
-                    width: 48, height: 48,
+                    constraints: const BoxConstraints(minWidth: 40),
+                    height: 40,
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
                     decoration: BoxDecoration(
-                      color: (box.isCompromised ? SoftPalette.red500 : t.accent).withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(14),
+                      color: headTone.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(8),
                     ),
                     child: Center(
                       child: Text(
                         box.boxNumber.replaceAll('BOX-', ''),
                         style: GoogleFonts.inter(fontFeatures: const [FontFeature.tabularFigures()],
-                          fontSize: 18,
+                          fontSize: 15,
                           fontWeight: FontWeight.w800,
-                          color: box.isCompromised ? SoftPalette.red500 : t.accent,
+                          color: headTone,
                         ),
                       ),
                     ),
                   ),
-                  const SizedBox(width: 14),
+                  const SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
-                            Text(box.boxNumber, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: t.textPrimary)),
-                            if (box.isCompromised) ...[
-                              const SizedBox(width: 8),
+                            Text(box.boxNumber, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: c.textPrimary)),
+                            if (box.isCompromised)
                               Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                                 decoration: BoxDecoration(
-                                  color: SoftPalette.red500.withValues(alpha: 0.1),
+                                  color: c.danger.withValues(alpha: 0.10),
                                   borderRadius: BorderRadius.circular(6),
-                                  border: Border.all(color: SoftPalette.red500.withValues(alpha: 0.3)),
+                                  border: Border.all(color: c.danger.withValues(alpha: 0.35)),
                                 ),
                                 child: Text(
                                   box.status.toUpperCase(),
-                                  style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: SoftPalette.red500),
+                                  style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: c.danger),
                                 ),
                               ),
-                            ],
                           ],
                         ),
-                        Text(box.holderName, style: TextStyle(fontSize: 13, color: t.textSecondary)),
+                        Text(box.holderName, style: TextStyle(fontSize: 13, color: c.textSecondary)),
                       ],
                     ),
                   ),
                   IconButton(
                     onPressed: () => Navigator.pop(context),
-                    icon: Icon(Icons.close_rounded, color: t.textTertiary),
+                    icon: Icon(Icons.close_rounded, color: c.textMuted),
                   ),
                 ],
               ),
@@ -2492,44 +2251,46 @@ class _BoxDetailDialogState extends State<_BoxDetailDialog> {
                         padding: const EdgeInsets.all(14),
                         margin: const EdgeInsets.only(bottom: 18),
                         decoration: BoxDecoration(
-                          color: SoftPalette.red500.withValues(alpha: 0.06),
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: SoftPalette.red500.withValues(alpha: 0.25)),
+                          color: c.danger.withValues(alpha: 0.10),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: c.danger.withValues(alpha: 0.35)),
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Row(
                               children: [
-                                const Icon(Icons.report_problem_rounded, color: SoftPalette.red500, size: 20),
+                                Icon(Icons.report_problem_rounded, color: c.danger, size: 18),
                                 const SizedBox(width: 8),
-                                Text(
-                                  'INCIDENT REPORTED: ${box.status.toUpperCase()}',
-                                  style: const TextStyle(fontWeight: FontWeight.w900, color: SoftPalette.red500, fontSize: 13),
+                                Expanded(
+                                  child: Text(
+                                    'INCIDENT REPORTED: ${box.status.toUpperCase()}',
+                                    style: TextStyle(fontWeight: FontWeight.w800, color: c.danger, fontSize: 13),
+                                  ),
                                 ),
                               ],
                             ),
                             const SizedBox(height: 8),
                             if (box.incidentDate != null && box.incidentDate!.isNotEmpty)
-                              Text('Date: ${box.incidentDate} (Reported by: ${box.incidentReportedBy ?? "Staff"})', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: t.textSecondary)),
+                              Text('Date: ${box.incidentDate} (Reported by: ${box.incidentReportedBy ?? "Staff"})', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c.textSecondary)),
                             if (box.policeReportNo != null && box.policeReportNo!.isNotEmpty)
-                              Text('FIR / Police Report #: ${box.policeReportNo}', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: t.textPrimary)),
+                              Text('FIR / Police Report #: ${box.policeReportNo}', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: c.textPrimary)),
                             if (box.estimatedCashLost != null && box.estimatedCashLost! > 0)
-                              Text('Estimated Cash Lost: PKR ${fmt.format(box.estimatedCashLost)}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: SoftPalette.red500)),
+                              Text('Estimated Cash Lost: PKR ${fmt.format(box.estimatedCashLost)}', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: c.danger)),
                             if (box.incidentNotes != null && box.incidentNotes!.isNotEmpty)
                               Padding(
                                 padding: const EdgeInsets.only(top: 4),
-                                child: Text('Notes: ${box.incidentNotes}', style: TextStyle(fontSize: 12, fontStyle: FontStyle.italic, color: t.textTertiary)),
+                                child: Text('Notes: ${box.incidentNotes}', style: TextStyle(fontSize: 12, fontStyle: FontStyle.italic, color: c.textSecondary)),
                               ),
                             if (box.replacedByBoxId != null) ...[
                               const SizedBox(height: 8),
                               Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                                 decoration: BoxDecoration(
-                                  color: SoftPalette.violet550.withValues(alpha: 0.1),
+                                  color: c.info.withValues(alpha: 0.10),
                                   borderRadius: BorderRadius.circular(8),
                                 ),
-                                child: Text('Replaced by Box: ${box.replacedByBoxId}', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: SoftPalette.violet550)),
+                                child: Text('Replaced by Box: ${box.replacedByBoxId}', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: c.info)),
                               ),
                             ],
                           ],
@@ -2538,25 +2299,12 @@ class _BoxDetailDialogState extends State<_BoxDetailDialog> {
                     ],
 
                     if (box.replacementForBoxId != null) ...[
-                      Container(
-                        padding: const EdgeInsets.all(12),
-                        margin: const EdgeInsets.only(bottom: 18),
-                        decoration: BoxDecoration(
-                          color: SoftPalette.violet550.withValues(alpha: 0.08),
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: SoftPalette.violet550.withValues(alpha: 0.2)),
-                        ),
-                        child: Row(
-                          children: [
-                            const Icon(Icons.sync_alt_rounded, size: 16, color: SoftPalette.violet550),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                'This box is a replacement for compromised box ${box.replacementForBoxId}. Historical data has been transferred and preserved.',
-                                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: SoftPalette.violet550),
-                              ),
-                            ),
-                          ],
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 18),
+                        child: _BoxDialogNotice(
+                          tone: c.info,
+                          icon: Icons.sync_alt_rounded,
+                          text: 'This box is a replacement for compromised box ${box.replacementForBoxId}. Historical data has been transferred and preserved.',
                         ),
                       ),
                     ],
@@ -2582,29 +2330,17 @@ class _BoxDetailDialogState extends State<_BoxDetailDialog> {
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
                               if (!box.isCompromised && !box.isReplaced) ...[
-                                ElevatedButton.icon(
+                                FilledButton.icon(
                                   onPressed: widget.onOpenBox,
                                   icon: const Icon(Icons.lock_open_rounded, size: 18),
-                                  label: const Text('Open Box', style: TextStyle(fontWeight: FontWeight.w800)),
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: SoftPalette.emerald550,
-                                    foregroundColor: SoftPalette.gray50,
-                                    padding: const EdgeInsets.symmetric(vertical: 12),
-                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                                  ),
+                                  label: const Text('Open Box'),
                                 ),
                                 const SizedBox(height: 8),
                               ] else if (box.replacedByBoxId == null) ...[
-                                ElevatedButton.icon(
+                                FilledButton.icon(
                                   onPressed: widget.onAssignReplacement,
                                   icon: const Icon(Icons.sync_alt_rounded, size: 18),
-                                  label: const Text('Assign Replacement Box', style: TextStyle(fontWeight: FontWeight.w800)),
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: SoftPalette.violet550,
-                                    foregroundColor: SoftPalette.gray50,
-                                    padding: const EdgeInsets.symmetric(vertical: 12),
-                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                                  ),
+                                  label: const Text('Assign Replacement Box'),
                                 ),
                                 const SizedBox(height: 8),
                               ],
@@ -2614,12 +2350,10 @@ class _BoxDetailDialogState extends State<_BoxDetailDialog> {
                                     Expanded(
                                       child: OutlinedButton.icon(
                                         onPressed: widget.onReportIncident,
-                                        icon: const Icon(Icons.report_problem_outlined, size: 16, color: SoftPalette.red500),
-                                        label: const Text('Report', style: TextStyle(fontWeight: FontWeight.w800, color: SoftPalette.red500)),
+                                        icon: Icon(Icons.report_problem_outlined, size: 16, color: c.danger),
+                                        label: Text('Report', style: TextStyle(color: c.danger)),
                                         style: OutlinedButton.styleFrom(
-                                          side: BorderSide(color: SoftPalette.red500.withValues(alpha: 0.3)),
-                                          padding: const EdgeInsets.symmetric(vertical: 11),
-                                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                          side: BorderSide(color: c.danger.withValues(alpha: 0.35)),
                                         ),
                                       ),
                                     ),
@@ -2628,26 +2362,16 @@ class _BoxDetailDialogState extends State<_BoxDetailDialog> {
                                   Expanded(
                                     child: OutlinedButton.icon(
                                       onPressed: widget.onEditBox,
-                                      icon: Icon(Icons.edit_rounded, size: 16, color: t.accent),
-                                      label: Text('Edit', style: TextStyle(fontWeight: FontWeight.w800, color: t.accent)),
-                                      style: OutlinedButton.styleFrom(
-                                        side: BorderSide(color: t.accent.withValues(alpha: 0.3)),
-                                        padding: const EdgeInsets.symmetric(vertical: 11),
-                                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                                      ),
+                                      icon: const Icon(Icons.edit_rounded, size: 16),
+                                      label: const Text('Edit'),
                                     ),
                                   ),
                                   const SizedBox(width: 8),
                                   Expanded(
                                     child: OutlinedButton.icon(
                                       onPressed: () => _showYearlyReport(),
-                                      icon: Icon(Icons.download_rounded, size: 18, color: t.textSecondary),
-                                      label: Text('Report', style: TextStyle(fontWeight: FontWeight.w800, color: t.textPrimary)),
-                                      style: OutlinedButton.styleFrom(
-                                        side: BorderSide(color: t.bgRule),
-                                        padding: const EdgeInsets.symmetric(vertical: 11),
-                                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                                      ),
+                                      icon: const Icon(Icons.download_rounded, size: 18),
+                                      label: const Text('Report'),
                                     ),
                                   ),
                                 ],
@@ -2660,42 +2384,28 @@ class _BoxDetailDialogState extends State<_BoxDetailDialog> {
                           children: [
                             if (!box.isCompromised && !box.isReplaced) ...[
                               Expanded(
-                                child: ElevatedButton.icon(
+                                child: FilledButton.icon(
                                   onPressed: widget.onOpenBox,
                                   icon: const Icon(Icons.lock_open_rounded, size: 18),
-                                  label: const Text('Open Box', style: TextStyle(fontWeight: FontWeight.w800)),
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: SoftPalette.emerald550,
-                                    foregroundColor: SoftPalette.gray50,
-                                    padding: const EdgeInsets.symmetric(vertical: 12),
-                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                                  ),
+                                  label: const Text('Open Box'),
                                 ),
                               ),
                               const SizedBox(width: 8),
                               OutlinedButton.icon(
                                 onPressed: widget.onReportIncident,
-                                icon: const Icon(Icons.report_problem_outlined, size: 16, color: SoftPalette.red500),
-                                label: const Text('Report', style: TextStyle(fontWeight: FontWeight.w800, color: SoftPalette.red500)),
+                                icon: Icon(Icons.report_problem_outlined, size: 16, color: c.danger),
+                                label: Text('Report', style: TextStyle(color: c.danger)),
                                 style: OutlinedButton.styleFrom(
-                                  side: BorderSide(color: SoftPalette.red500.withValues(alpha: 0.3)),
-                                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                  side: BorderSide(color: c.danger.withValues(alpha: 0.35)),
                                 ),
                               ),
                             ] else ...[
                               if (box.replacedByBoxId == null) ...[
                                 Expanded(
-                                  child: ElevatedButton.icon(
+                                  child: FilledButton.icon(
                                     onPressed: widget.onAssignReplacement,
                                     icon: const Icon(Icons.sync_alt_rounded, size: 18),
-                                    label: const Text('Assign Replacement Box', style: TextStyle(fontWeight: FontWeight.w800)),
-                                    style: ElevatedButton.styleFrom(
-                                      backgroundColor: SoftPalette.violet550,
-                                      foregroundColor: SoftPalette.gray50,
-                                      padding: const EdgeInsets.symmetric(vertical: 12),
-                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                                    ),
+                                    label: const Text('Assign Replacement Box'),
                                   ),
                                 ),
                                 const SizedBox(width: 8),
@@ -2704,25 +2414,15 @@ class _BoxDetailDialogState extends State<_BoxDetailDialog> {
                             const SizedBox(width: 8),
                             OutlinedButton.icon(
                               onPressed: widget.onEditBox,
-                              icon: Icon(Icons.edit_rounded, size: 16, color: t.accent),
-                              label: Text('Edit', style: TextStyle(fontWeight: FontWeight.w800, color: t.accent)),
-                              style: OutlinedButton.styleFrom(
-                                side: BorderSide(color: t.accent.withValues(alpha: 0.3)),
-                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                              ),
+                              icon: const Icon(Icons.edit_rounded, size: 16),
+                              label: const Text('Edit'),
                             ),
                             const SizedBox(width: 8),
                             Expanded(
                               child: OutlinedButton.icon(
                                 onPressed: () => _showYearlyReport(),
-                                icon: Icon(Icons.download_rounded, size: 18, color: t.textSecondary),
-                                label: Text('Report', style: TextStyle(fontWeight: FontWeight.w800, color: t.textPrimary)),
-                                style: OutlinedButton.styleFrom(
-                                  side: BorderSide(color: t.bgRule),
-                                  padding: const EdgeInsets.symmetric(vertical: 12),
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                                ),
+                                icon: const Icon(Icons.download_rounded, size: 18),
+                                label: const Text('Report'),
                               ),
                             ),
                           ],
@@ -2733,18 +2433,18 @@ class _BoxDetailDialogState extends State<_BoxDetailDialog> {
                     const SizedBox(height: 24),
 
                     // Opening history
-                    Text('OPENING HISTORY', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: t.textTertiary, letterSpacing: 1.2)),
+                    Text('OPENING HISTORY', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: c.textMuted, letterSpacing: 1.2)),
                     const SizedBox(height: 12),
 
                     if (_openings.isEmpty)
                       Container(
                         padding: const EdgeInsets.all(20),
                         decoration: BoxDecoration(
-                          color: t.bgCardAlt,
-                          borderRadius: BorderRadius.circular(12),
+                          color: c.surfaceSunken,
+                          borderRadius: BorderRadius.circular(10),
                         ),
                         child: Center(
-                          child: Text('No openings recorded yet', style: TextStyle(color: t.textTertiary, fontSize: 13)),
+                          child: Text('No openings recorded yet', style: TextStyle(color: c.textMuted, fontSize: 13)),
                         ),
                       )
                     else
@@ -3204,6 +2904,127 @@ class _RegisterBoxButtonState extends State<_RegisterBoxButton> {
   }
 }
 
+/// Standard dialog title row: 32 px tinted icon square + title + subtitle.
+class _BoxDialogHeader extends StatelessWidget {
+  final IconData icon;
+  final Color tone;
+  final String title;
+  final String? subtitle;
+  final Widget? trailing;
+
+  const _BoxDialogHeader({
+    required this.icon,
+    required this.tone,
+    required this.title,
+    this.subtitle,
+    this.trailing,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.comfort;
+    return Row(
+      children: [
+        Container(
+          width: 32,
+          height: 32,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: tone.withValues(alpha: 0.12),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Icon(icon, size: 18, color: tone),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(title,
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: c.textPrimary)),
+              if (subtitle != null)
+                Text(subtitle!, style: TextStyle(fontSize: 12, color: c.textSecondary)),
+            ],
+          ),
+        ),
+        if (trailing != null) trailing!,
+      ],
+    );
+  }
+}
+
+/// Soft tinted status panel used inside dialogs.
+class _BoxDialogNotice extends StatelessWidget {
+  final Color tone;
+  final IconData icon;
+  final String text;
+
+  const _BoxDialogNotice({required this.tone, required this.icon, required this.text});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.comfort;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: tone.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: tone.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, size: 16, color: tone),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(text, style: TextStyle(fontSize: 11.5, color: c.textSecondary)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Standard dialog action row: TextButton (cancel) + FilledButton (main).
+class _BoxDialogActions extends StatelessWidget {
+  final VoidCallback onCancel;
+  final String cancelLabel;
+  final String primaryLabel;
+  final VoidCallback? onPrimary;
+  final bool danger;
+  final bool busy;
+
+  const _BoxDialogActions({
+    required this.onCancel,
+    required this.primaryLabel,
+    required this.onPrimary,
+    this.cancelLabel = 'Cancel',
+    this.danger = false,
+    this.busy = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.comfort;
+    return Wrap(
+      alignment: WrapAlignment.end,
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        TextButton(onPressed: onCancel, child: Text(cancelLabel)),
+        FilledButton(
+          onPressed: onPrimary,
+          style: danger
+              ? FilledButton.styleFrom(backgroundColor: c.danger, foregroundColor: c.onBrand)
+              : null,
+          child: busy
+              ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+              : Text(primaryLabel),
+        ),
+      ],
+    );
+  }
+}
+
 class _DialogField extends StatelessWidget {
   final String label;
   final TextEditingController controller;
@@ -3233,47 +3054,26 @@ class _DialogField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: t.textSecondary)),
-        const SizedBox(height: 6),
-        TextField(
-          controller: controller,
-          focusNode: focusNode,
-          autofocus: autofocus,
-          textInputAction: textInputAction ?? (maxLines > 1 ? TextInputAction.newline : TextInputAction.next),
-          onSubmitted: onFieldSubmitted,
-          keyboardType: keyboardType,
-          inputFormatters: inputFormatters ??
-              (keyboardType == TextInputType.phone
-                  ? [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(11)]
-                  : (keyboardType == TextInputType.number
-                      ? [FilteringTextInputFormatter.digitsOnly]
-                      : null)),
-          maxLines: maxLines,
-          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: t.textPrimary),
-          decoration: InputDecoration(
-            hintText: hint,
-            hintStyle: TextStyle(color: t.textTertiary, fontWeight: FontWeight.w400),
-            filled: true,
-            fillColor: t.bgCardAlt,
-            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(10),
-              borderSide: BorderSide(color: t.bgRule),
-            ),
-            enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(10),
-              borderSide: BorderSide(color: t.bgRule),
-            ),
-            focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(10),
-              borderSide: BorderSide(color: t.accent, width: 1.5),
-            ),
-          ),
-        ),
-      ],
+    // Theme (inputDecorationTheme) styles the field; `t` kept for callers.
+    return TextField(
+      controller: controller,
+      focusNode: focusNode,
+      autofocus: autofocus,
+      textInputAction: textInputAction ?? (maxLines > 1 ? TextInputAction.newline : TextInputAction.next),
+      onSubmitted: onFieldSubmitted,
+      keyboardType: keyboardType,
+      inputFormatters: inputFormatters ??
+          (keyboardType == TextInputType.phone
+              ? [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(11)]
+              : (keyboardType == TextInputType.number
+                  ? [FilteringTextInputFormatter.digitsOnly]
+                  : null)),
+      maxLines: maxLines,
+      decoration: InputDecoration(
+        labelText: label,
+        hintText: hint,
+        floatingLabelBehavior: FloatingLabelBehavior.always,
+      ),
     );
   }
 }

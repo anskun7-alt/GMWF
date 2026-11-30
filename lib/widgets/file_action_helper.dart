@@ -1,7 +1,6 @@
 // lib/widgets/file_action_helper.dart
 
 import 'dart:io';
-import 'package:gmwf/design/tokens/soft_palette.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf/design/tokens/comfort_colors.dart';
@@ -66,49 +65,39 @@ class FileActionHelper {
     }
 
     final bool isPdf = fileName.toLowerCase().endsWith('.pdf') || (resolvedPath?.toLowerCase().endsWith('.pdf') ?? false);
-    final accentColor = context.adapt(SoftPalette.teal600);
-
     if (!context.mounted) return;
 
-    // Theme-aware: a fixed light sheet made the theme-coloured item text unreadable in dark mode.
+    // Theme-aware: the sheet surface, corners and drag handle come from the theme.
     final comfort = context.comfort;
+    final accentColor = comfort.brand;
     showModalBottomSheet(
       context: context,
-      backgroundColor: comfort.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
+      showDragHandle: true,
+      isScrollControlled: true,
       builder: (ctx) {
         return SafeArea(
           child: Container(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
-            child: Column(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+            child: SingleChildScrollView(child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: comfort.borderStrong,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-                const SizedBox(height: 16),
                 Row(
                   children: [
                     Container(
-                      padding: const EdgeInsets.all(10),
+                      width: 32,
+                      height: 32,
+                      alignment: Alignment.center,
                       decoration: BoxDecoration(
-                        color: accentColor.withValues(alpha: 0.1),
-                        shape: BoxShape.circle,
+                        color: accentColor.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(8),
                       ),
                       child: Icon(
                         isPdf ? Icons.picture_as_pdf_rounded : Icons.insert_drive_file_rounded,
                         color: accentColor,
-                        size: 24,
+                        size: 18,
                       ),
                     ),
-                    const SizedBox(width: 14),
+                    const SizedBox(width: 12),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -133,7 +122,7 @@ class FileActionHelper {
 
                 // 1. WhatsApp Share
                 ListTile(
-                  leading: Icon(Icons.share_rounded, color: context.adapt(SoftPalette.green550)),
+                  leading: Icon(Icons.share_rounded, color: comfort.success),
                   title: const Text('Send via WhatsApp', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
                   subtitle: Text(
                     phoneNumber != null && phoneNumber.isNotEmpty
@@ -178,7 +167,7 @@ class FileActionHelper {
                 // 3. Windows Explorer / Folder Location
                 if (!kIsWeb && Platform.isWindows && resolvedPath != null && resolvedPath.isNotEmpty)
                   ListTile(
-                    leading: Icon(Icons.folder_open_rounded, color: context.adapt(SoftPalette.orange400)),
+                    leading: Icon(Icons.folder_open_rounded, color: comfort.warning),
                     title: const Text('Show in Folder', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
                     subtitle: const Text('Open file location in Windows Explorer for drag & drop', style: TextStyle(fontSize: 11)),
                     onTap: () async {
@@ -196,7 +185,7 @@ class FileActionHelper {
                 // 4. Print Document (PDF only)
                 if (isPdf)
                   ListTile(
-                    leading: Icon(Icons.print_rounded, color: context.adapt(SoftPalette.purple550)),
+                    leading: Icon(Icons.print_rounded, color: comfort.info),
                     title: const Text('Print Document', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
                     subtitle: const Text('Send directly to local or network printer', style: TextStyle(fontSize: 11)),
                     onTap: () async {
@@ -219,7 +208,7 @@ class FileActionHelper {
                   ),
                 const SizedBox(height: 8),
               ],
-            ),
+            )),
           ),
         );
       },

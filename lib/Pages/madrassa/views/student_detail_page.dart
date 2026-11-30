@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:gmwf/design/tokens/soft_palette.dart';
 import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:gmwf/design/components/app_toast.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -8,7 +7,6 @@ import 'package:intl/intl.dart';
 import '../../../theme/role_theme_provider.dart';
 import '../../../widgets/read_only_document_tile.dart';
 import '../../../services/image_upload_service.dart';
-import '../../../services/user_theme_service.dart';
 import '../../../services/local_storage_service.dart';
 import '../utils/madrassa_local_storage.dart';
 import '../student_fee_ledger.dart';
@@ -83,6 +81,15 @@ class _StudentDetailPageState extends State<StudentDetailPage> {
     _data = Map<String, dynamic>.from(widget.studentData);
   }
 
+  /// Urdu text under [child] falls back to Noori Nastaliq (dialogs are new routes).
+  static Widget _urduSafe(Widget child) => Builder(builder: (context) {
+        final theme = Theme.of(context);
+        return Theme(
+          data: theme.copyWith(textTheme: theme.textTheme.apply(fontFamilyFallback: const ['Noori'])),
+          child: DefaultTextStyle.merge(style: const TextStyle(fontFamilyFallback: ['Noori']), child: child),
+        );
+      });
+
   Future<void> _showRevertQaidaDialog(BuildContext context, String studentId) async {
     final studentName = _data['name'] ?? 'Student';
     String selectedLesson = '21';
@@ -93,91 +100,101 @@ class _StudentDetailPageState extends State<StudentDetailPage> {
         return StatefulBuilder(
           builder: (dialogCtx, setDialogState) {
             final isUrdu = ctx.isUrdu;
-            return AlertDialog(
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            final c = dialogCtx.comfort;
+            return _urduSafe(AlertDialog(
+              backgroundColor: c.surface,
+              surfaceTintColor: Colors.transparent,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: c.border)),
+              titlePadding: const EdgeInsetsDirectional.fromSTEB(18, 18, 18, 8),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
+              actionsPadding: const EdgeInsetsDirectional.fromSTEB(18, 8, 18, 14),
               title: Row(
                 children: [
                   Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: dialogCtx.adapt(SoftPalette.amber200).withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Icon(Icons.undo_rounded, color: dialogCtx.adapt(SoftPalette.orange350), size: 22),
+                    padding: const EdgeInsets.all(6),
+                    decoration: BoxDecoration(color: c.warning.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(8)),
+                    child: Icon(Icons.undo_rounded, color: c.warning, size: 18),
                   ),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: 10),
                   Expanded(
                     child: Text(
                       isUrdu ? 'قاعدہ تکمیل منسوخ کریں' : 'Revert Qaida Completion',
-                      style: ctx.urduStyle(style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                      style: ctx.urduStyle(style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: c.textPrimary)),
                     ),
                   ),
                 ],
               ),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    isUrdu
-                        ? 'کیا آپ $studentName کے لیے قاعدہ کی تکمیل منسوخ کرنا چاہتے ہیں؟ موجودہ تختی / سبق منتخب کریں:'
-                        : 'Revert accidental Qaida completion for $studentName. Select current lesson to resume from:',
-                    style: ctx.urduStyle(style: TextStyle(fontSize: 13, color: dialogCtx.adapt(SoftPalette.gray900A87))),
-                  ),
-                  const SizedBox(height: 16),
-                  Text(
-                    isUrdu ? 'سبق / تختی:' : 'Qaida Lesson (1–21):',
-                    style: ctx.urduStyle(style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: dialogCtx.adapt(SoftPalette.gray350))),
-                  ),
-                  const SizedBox(height: 6),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    decoration: BoxDecoration(
-                      border: Border.all(color: dialogCtx.adapt(SoftPalette.gray150)),
-                      borderRadius: BorderRadius.circular(8),
+              content: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 420),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      isUrdu
+                          ? 'کیا آپ $studentName کے لیے قاعدہ کی تکمیل منسوخ کرنا چاہتے ہیں؟ موجودہ تختی / سبق منتخب کریں:'
+                          : 'Revert accidental Qaida completion for $studentName. Select current lesson to resume from:',
+                      style: ctx.urduStyle(style: TextStyle(fontSize: 13, color: c.textSecondary)),
                     ),
-                    child: DropdownButtonHideUnderline(
-                      child: DropdownButton<String>(
-                        value: selectedLesson,
-                        isExpanded: true,
-                        items: [
-                          for (int i = 21; i >= 1; i--)
-                            DropdownMenuItem<String>(
-                              value: '$i',
-                              child: Text(
-                                isUrdu ? 'سبق $i (تختی $i)' : 'Lesson $i',
-                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                    const SizedBox(height: 14),
+                    Text(
+                      isUrdu ? 'سبق / تختی:' : 'Qaida Lesson (1–21):',
+                      style: ctx.urduStyle(style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: c.textMuted)),
+                    ),
+                    const SizedBox(height: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      decoration: BoxDecoration(
+                        color: c.surfaceSunken,
+                        border: Border.all(color: c.border),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: DropdownButtonHideUnderline(
+                        child: DropdownButton<String>(
+                          value: selectedLesson,
+                          isExpanded: true,
+                          dropdownColor: c.surface,
+                          items: [
+                            for (int i = 21; i >= 1; i--)
+                              DropdownMenuItem<String>(
+                                value: '$i',
+                                child: Text(
+                                  isUrdu ? 'سبق $i (تختی $i)' : 'Lesson $i',
+                                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: c.textPrimary),
+                                ),
                               ),
-                            ),
-                        ],
-                        onChanged: (val) {
-                          if (val != null) {
-                            setDialogState(() {
-                              selectedLesson = val;
-                            });
-                          }
-                        },
+                          ],
+                          onChanged: (val) {
+                            if (val != null) {
+                              setDialogState(() {
+                                selectedLesson = val;
+                              });
+                            }
+                          },
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
               actions: [
-                TextButton(
+                OutlinedButton(
+                  style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact, minimumSize: const Size(0, 36)),
                   onPressed: () => Navigator.pop(ctx, false),
                   child: Text(isUrdu ? 'منسوخ' : 'Cancel'),
                 ),
-                ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: SoftPalette.orange350,
-                    foregroundColor: SoftPalette.gray50,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                FilledButton(
+                  style: FilledButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    minimumSize: const Size(0, 36),
+                    backgroundColor: c.warning,
+                    foregroundColor: c.onBrand,
                   ),
                   onPressed: () => Navigator.pop(ctx, true),
                   child: Text(isUrdu ? 'منسوخ اور محفوظ کریں' : 'Revert & Save'),
                 ),
               ],
-            );
+            ));
           },
         );
       },
@@ -246,14 +263,14 @@ class _StudentDetailPageState extends State<StudentDetailPage> {
       );
 
       if (context.mounted) {
-        AppToast.showSnackBar(context, 
+        AppToast.showSnackBar(context,
           SnackBar(
             content: Text(
               context.isUrdu
                   ? '$studentName کے لیے قاعدہ تکمیل منسوخ ہو گئی (سبق $selectedLesson)'
                   : 'Qaida completion reverted for $studentName to Lesson $selectedLesson',
             ),
-            backgroundColor: SoftPalette.orange350,
+            backgroundColor: context.comfort.warning,
           ),
         );
       }
@@ -266,48 +283,76 @@ class _StudentDetailPageState extends State<StudentDetailPage> {
     return DateTime.now();
   }
 
-  Widget _buildAvatarFallback(String? name, {double fontSize = 28}) {
-    final initial = name != null && name.isNotEmpty ? name[0].toUpperCase() : '?';
+  Widget _buildAvatarFallback(String? name) {
+    final c = context.comfort;
+    final n = name ?? '';
     return Container(
-      color: context.adapt(SoftPalette.teal550).withValues(alpha: 0.15),
+      color: c.brandSoft,
       alignment: Alignment.center,
-      child: Text(
-        initial,
-        style: TextStyle(
-          color: context.adapt(SoftPalette.teal550),
-          fontSize: fontSize,
-          fontWeight: FontWeight.bold,
-        ),
+      child: (n.isEmpty || MadrassaErp.isUrduText(n))
+          ? Icon(Icons.person_rounded, size: 30, color: c.brand)
+          : Text(n[0].toUpperCase(), style: TextStyle(color: c.brand, fontSize: 24, fontWeight: FontWeight.bold)),
+    );
+  }
+
+  /// One label · value line inside an info card (dense, wraps long values).
+  Widget _buildDetailRow(IconData icon, String label, String value) {
+    final c = context.comfort;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 16, color: c.textMuted),
+          const SizedBox(width: 10),
+          Expanded(
+            flex: 5,
+            child: Text(label, style: TextStyle(fontSize: 12.5, color: c.textMuted, fontFamilyFallback: const ['Noori'])),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            flex: 6,
+            child: Text(
+              value,
+              textAlign: TextAlign.end,
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: c.textPrimary, fontFamilyFallback: const ['Noori']),
+            ),
+          ),
+        ],
       ),
     );
   }
 
-  Widget _buildDetailRow(IconData icon, String label, String value) {
+  Widget _statusPill(String status) {
     final c = context.comfort;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Row(
-        children: [
-          Icon(icon, size: 18, color: c.brand),
-          const SizedBox(width: 12),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 13,
-              color: c.textMuted,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-          const Spacer(),
-          Text(
-            value,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.bold,
-              color: c.textPrimary,
-            ),
-          ),
-        ],
+    final Color tone;
+    switch (status) {
+      case 'active':
+        tone = c.success;
+        break;
+      case 'hifz_completed':
+        tone = c.brand;
+        break;
+      case 'nazra_completed':
+        tone = c.info;
+        break;
+      case 'archived':
+        tone = c.warning;
+        break;
+      case 'left':
+      case 'dropped':
+      case 'dropped_out':
+        tone = c.danger;
+        break;
+      default:
+        tone = c.textMuted;
+    }
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+      decoration: BoxDecoration(color: tone.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(20)),
+      child: Text(
+        'Status: ${status.toUpperCase()}',
+        style: TextStyle(color: tone, fontWeight: FontWeight.bold, fontSize: 11),
       ),
     );
   }
@@ -321,7 +366,8 @@ class _StudentDetailPageState extends State<StudentDetailPage> {
         builder: (context, snapshot) {
           if (!snapshot.hasData) {
             return Scaffold(
-              body: Center(child: CircularProgressIndicator(color: context.adapt(SoftPalette.teal550))),
+              backgroundColor: context.comfort.background,
+              body: Center(child: CircularProgressIndicator(color: context.comfort.brand)),
             );
           }
           return _buildDetailPageWithBox(context, snapshot.data!, studentId);
@@ -340,17 +386,18 @@ class _StudentDetailPageState extends State<StudentDetailPage> {
           _data = {'id': studentId, ...cached};
         }
 
-        final name = _data['name'] ?? 'Student';
-        final rollNumber = _data['rollNumber'] ?? '?';
+        final name = (_data['name'] ?? 'Student').toString();
+        final rollNumber = (_data['rollNumber'] ?? '?').toString();
         final className = _data['class'] ?? 'Hifz';
         final photoUrl = (_data['photoUrl'] ??
-            _data['photo_url'] ??
-            _data['photoBase64'] ??
-            _data['studentPhotoBase64'] ??
-            _data['avatarUrl'] ??
-            _data['imageUrl'] ??
-            _data['profileImage'])?.toString();
-        final status = _data['status'] ?? 'active';
+                _data['photo_url'] ??
+                _data['photoBase64'] ??
+                _data['studentPhotoBase64'] ??
+                _data['avatarUrl'] ??
+                _data['imageUrl'] ??
+                _data['profileImage'])
+            ?.toString();
+        final status = (_data['status'] ?? 'active').toString();
 
         final currentLines = int.tryParse(_data['currentLines']?.toString() ?? '0') ?? 0;
         final isNazra = (_data['isNazra'] == true) ||
@@ -369,32 +416,282 @@ class _StudentDetailPageState extends State<StudentDetailPage> {
         final String? hifzCertificateUrl = _data['hifzCertificateUrl'] ?? _data['hifzCertificateBase64'];
 
         final c = context.comfort;
-        final isDark = UserThemeService.isDarkMode(widget.username);
-        final scaffoldBg = c.surfaceSunken;
-        final cardBg = c.surface;
-        final textPrimary = c.textPrimary;
-        final borderColor = c.border;
+        final narrow = MadrassaErp.narrow(context);
+        final progressColor = isNazra && isQaidaComp ? c.success : c.brand;
 
-        return Scaffold(
-          backgroundColor: scaffoldBg,
-          appBar: AppBar(
-            backgroundColor: cardBg,
-            elevation: 0,
-            scrolledUnderElevation: 0,
-            shape: Border(bottom: BorderSide(color: borderColor, width: 1)),
-            leading: IconButton(
-              icon: Icon(Icons.arrow_back_rounded, color: textPrimary),
-              onPressed: () => Navigator.pop(context),
-            ),
-            title: Text(
-              name,
-              style: TextStyle(
-                color: textPrimary,
-                fontWeight: FontWeight.bold,
-                fontSize: 18,
+        void openLedger() {
+          final feeVal = double.tryParse(_data['monthlyFee']?.toString() ?? '0') ?? 0.0;
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => StudentFeeLedgerScreen(
+                branchId: _effectiveBranch,
+                studentId: studentId,
+                studentName: name,
+                fatherName: _data['fatherName']?.toString(),
+                rollNumber: rollNumber,
+                monthlyFee: feeVal,
               ),
             ),
+          );
+        }
+
+        void openEdit() => showAddStudentDialog(
+              context,
+              _effectiveBranch,
+              student: _data,
+              username: widget.username,
+              role: widget.role,
+            );
+
+        void openBranchChange() => showChangeStudentBranchDialog(
+              context,
+              student: _data,
+              currentBranch: _effectiveBranch,
+              username: widget.username,
+              role: widget.role,
+              onTransferred: () {
+                Navigator.pop(context);
+              },
+            );
+
+        final avatar = Container(
+          width: 60,
+          height: 60,
+          decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: c.border)),
+          child: ClipOval(
+            child: () {
+              final str = photoUrl?.trim();
+              final bytes = ImageUploadService.decodeBase64ToBytes(str);
+              if (bytes != null) {
+                return Image.memory(bytes, fit: BoxFit.cover, width: 60, height: 60, cacheWidth: 180,
+                    errorBuilder: (_, _, _) => _buildAvatarFallback(name));
+              } else if (str != null && str.startsWith('http')) {
+                return Image.network(str, fit: BoxFit.cover, width: 60, height: 60, cacheWidth: 180,
+                    errorBuilder: (_, _, _) => _buildAvatarFallback(name));
+              }
+              return _buildAvatarFallback(name);
+            }(),
+          ),
+        );
+
+        // Progress card body
+        final Widget progressBody;
+        if (isNazra) {
+          progressBody = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Row(children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(color: progressColor.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(20)),
+                child: Text(
+                  isQaidaComp ? 'قاعدہ مکمل' : 'سبق نمبر $qaidaLesson / ۲۱',
+                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: progressColor, fontFamilyFallback: const ['Noori']),
+                ),
+              ),
+              const Spacer(),
+              Text(
+                isQaidaComp ? '100%' : '${((qaidaLesson / 21) * 100).clamp(0, 100).toStringAsFixed(0)}%',
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: progressColor),
+              ),
+            ]),
+            const SizedBox(height: 8),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: LinearProgressIndicator(
+                value: isQaidaComp ? 1.0 : (qaidaLesson / 21).clamp(0.0, 1.0),
+                backgroundColor: c.surfaceSunken,
+                valueColor: AlwaysStoppedAnimation<Color>(progressColor),
+                minHeight: 8,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 12,
+              runSpacing: 6,
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Row(mainAxisSize: MainAxisSize.min, children: [
+                  Text(
+                    'Qaida Status: ${isQaidaComp ? "Completed / مکمل" : "Lesson $qaidaLesson of 21"}',
+                    style: TextStyle(fontSize: 12, color: c.textMuted, fontFamilyFallback: const ['Noori']),
+                  ),
+                  if (isQaidaComp) ...[
+                    const SizedBox(width: 8),
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        minimumSize: const Size(0, 28),
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        foregroundColor: c.warning,
+                        side: BorderSide(color: c.warning.withValues(alpha: 0.5)),
+                      ),
+                      onPressed: () => _showRevertQaidaDialog(context, studentId),
+                      icon: const Icon(Icons.undo_rounded, size: 14),
+                      label: const Text('Revert', style: TextStyle(fontSize: 11)),
+                    ),
+                  ],
+                ]),
+                Text('Nazra Sabak: $currentLines lines', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: c.textPrimary)),
+              ],
+            ),
+          ]);
+        } else {
+          progressBody = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Row(children: [
+              Text('$totalLines / $maxLines', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: c.textPrimary)),
+              const Spacer(),
+              Text('$pct%', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: progressColor)),
+            ]),
+            const SizedBox(height: 8),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: LinearProgressIndicator(
+                value: (totalLines / maxLines).clamp(0.0, 1.0),
+                backgroundColor: c.surfaceSunken,
+                valueColor: AlwaysStoppedAnimation<Color>(progressColor),
+                minHeight: 8,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Row(children: [
+              Expanded(child: MadrassaMetric(label: 'Current', value: '$currentLines lines')),
+              const SizedBox(width: 8),
+              Expanded(child: MadrassaMetric(label: 'Prior Hifz', value: '$prevLines lines')),
+              const SizedBox(width: 8),
+              Expanded(child: MadrassaMetric(label: 'Total', value: '$totalLines / $maxLines')),
+            ]),
+          ]);
+        }
+
+        final personal = MadrassaCard(
+          icon: Icons.person_outline_rounded,
+          title: 'Student Personal Details',
+          child: Column(children: [
+            _buildDetailRow(
+              Icons.credit_card_rounded,
+              'Student CNIC / B-Form #',
+              _data['studentCnic']?.toString().isNotEmpty == true ? _data['studentCnic'].toString() : 'Not Provided',
+            ),
+            _buildDetailRow(Icons.category_rounded, 'Program / Class', isNazra ? 'Nazra (ناظرہ قرآن)' : 'Hifz (حفظ قرآن)'),
+            _buildDetailRow(
+              Icons.schedule_rounded,
+              'Shift / Session',
+              (_data['session']?.toString().toLowerCase() == 'evening')
+                  ? 'Evening Shift'
+                  : (_data['session']?.toString().toLowerCase() == 'night')
+                      ? 'Night Shift'
+                      : 'Morning Shift',
+            ),
+            _buildDetailRow(
+              Icons.person_rounded,
+              'Gender',
+              (_data['gender']?.toString().toLowerCase() == 'female' || _data['gender']?.toString().toLowerCase() == 'girl')
+                  ? 'Girl (Female)'
+                  : 'Boy (Male)',
+            ),
+            _buildDetailRow(
+              Icons.calendar_today_rounded,
+              'Join Date',
+              _data['joinDate'] != null ? DateFormat('dd MMMM yyyy').format(_parseDate(_data['joinDate'])) : 'Not Provided',
+            ),
+            if (_data['hasPrevMadrassa'] == true && !isNazra)
+              _buildDetailRow(Icons.school_outlined, 'Previous Madrassa', (_data['prevMadrassaName'] ?? 'Not Provided').toString()),
+          ]),
+        );
+
+        final guardian = MadrassaCard(
+          icon: Icons.family_restroom_rounded,
+          title: 'Guardian / Parent Details',
+          child: Column(children: [
+            _buildDetailRow(Icons.badge_outlined, 'Guardian Name', (_data['guardianName'] ?? 'Not Provided').toString()),
+            _buildDetailRow(Icons.credit_card_outlined, 'Guardian CNIC', (_data['guardianCnic'] ?? 'Not Provided').toString()),
+            _buildDetailRow(Icons.phone_outlined, 'Contact Phone', (_data['contactPhone'] ?? _data['phone'] ?? 'Not Provided').toString()),
+          ]),
+        );
+
+        final documents = MadrassaCard(
+          icon: Icons.folder_shared_outlined,
+          title: 'Student & Guardian Documents',
+          trailing: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(color: c.surfaceSunken, borderRadius: BorderRadius.circular(20)),
+            child: Text('Read Only', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: c.textMuted)),
+          ),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            ReadOnlyDocumentTile(label: 'Guardian CNIC Document', icon: Icons.badge_outlined, documentUri: guardianCnicUrl),
+            const SizedBox(height: 8),
+            ReadOnlyDocumentTile(label: 'B-Form / Birth Certificate', icon: Icons.assignment_ind_outlined, documentUri: bFormUrl),
+            if (hifzCertificateUrl != null && hifzCertificateUrl.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              ReadOnlyDocumentTile(
+                label: 'Certificate of Hifz Completion',
+                icon: Icons.workspace_premium_outlined,
+                documentUri: hifzCertificateUrl,
+              ),
+            ],
+          ]),
+        );
+
+        const gap = SizedBox(height: 12, width: 12);
+        return _urduSafe(Scaffold(
+          backgroundColor: c.background,
+          appBar: AppBar(
+            backgroundColor: c.surface,
+            surfaceTintColor: Colors.transparent,
+            elevation: 0,
+            scrolledUnderElevation: 0,
+            toolbarHeight: 52,
+            shape: Border(bottom: BorderSide(color: c.border, width: 1)),
+            leading: IconButton(
+              icon: Icon(Icons.arrow_back_rounded, color: c.textPrimary),
+              tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+              onPressed: () => Navigator.pop(context),
+            ),
+            titleSpacing: 0,
+            title: MadrassaUrduAwareText(name, color: c.textPrimary, size: 16),
             actions: [
+              if (!narrow) ...[
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact, minimumSize: const Size(0, 34)),
+                  onPressed: openLedger,
+                  icon: const Icon(Icons.receipt_long_rounded, size: 16),
+                  label: const Text('Fee Ledger'),
+                ),
+                const SizedBox(width: 6),
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(visualDensity: VisualDensity.compact, minimumSize: const Size(0, 34)),
+                  onPressed: openEdit,
+                  icon: const Icon(Icons.edit_rounded, size: 16),
+                  label: const Text('Edit'),
+                ),
+                if (_isHQManager) ...[
+                  const SizedBox(width: 6),
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact, minimumSize: const Size(0, 34)),
+                    onPressed: openBranchChange,
+                    icon: const Icon(Icons.swap_horiz_rounded, size: 16),
+                    label: Text(context.isUrdu ? 'برانچ تبدیل' : 'Change Branch'),
+                  ),
+                ],
+              ] else ...[
+                IconButton(
+                  icon: Icon(Icons.receipt_long_rounded, color: c.textSecondary),
+                  tooltip: 'Student Fee Ledger & Receipts',
+                  onPressed: openLedger,
+                ),
+                IconButton(
+                  icon: Icon(Icons.edit_rounded, color: c.brand),
+                  tooltip: 'Edit Student Details',
+                  onPressed: openEdit,
+                ),
+                if (_isHQManager)
+                  IconButton(
+                    icon: Icon(Icons.swap_horiz_rounded, color: c.textSecondary),
+                    tooltip: context.isUrdu ? 'طالب علم کی برانچ تبدیل کریں' : 'Change Student Branch',
+                    onPressed: openBranchChange,
+                  ),
+              ],
               StatusActionMenu(
                 student: _data,
                 branchId: _effectiveBranch,
@@ -403,505 +700,69 @@ class _StudentDetailPageState extends State<StudentDetailPage> {
                 username: widget.username,
                 role: widget.role,
               ),
-              IconButton(
-                icon: Icon(Icons.receipt_long_rounded, color: context.adapt(SoftPalette.blue500)),
-                tooltip: 'Student Fee Ledger & Receipts',
-                onPressed: () {
-                  final feeVal = double.tryParse(_data['monthlyFee']?.toString() ?? '0') ?? 0.0;
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => StudentFeeLedgerScreen(
-                        branchId: _effectiveBranch,
-                        studentId: studentId,
-                        studentName: name,
-                        fatherName: _data['fatherName']?.toString(),
-                        rollNumber: rollNumber,
-                        monthlyFee: feeVal,
-                      ),
-                    ),
-                  );
-                },
-              ),
-              IconButton(
-                icon: Icon(Icons.edit_note_rounded, color: context.adapt(SoftPalette.teal550)),
-                tooltip: 'Edit Student Details',
-                onPressed: () => showAddStudentDialog(
-                  context,
-                  _effectiveBranch,
-                  student: _data,
-                  username: widget.username,
-                  role: widget.role,
-                ),
-              ),
-              if (_isHQManager)
-                IconButton(
-                  icon: Icon(Icons.swap_horiz_rounded, color: context.adapt(SoftPalette.indigo500)),
-                  tooltip: context.isUrdu ? 'طالب علم کی برانچ تبدیل کریں' : 'Change Student Branch',
-                  onPressed: () => showChangeStudentBranchDialog(
-                    context,
-                    student: _data,
-                    currentBranch: _effectiveBranch,
-                    username: widget.username,
-                    role: widget.role,
-                    onTransferred: () {
-                      Navigator.pop(context);
-                    },
-                  ),
-                ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 4),
             ],
           ),
           body: SingleChildScrollView(
-            padding: const EdgeInsets.all(20),
+            padding: EdgeInsets.all(narrow ? 12 : 20),
             child: Center(
-              child: Container(
-                constraints: const BoxConstraints(maxWidth: 800),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 980),
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    // Header card
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(20),
-                      decoration: BoxDecoration(
-                        color: cardBg,
-                        borderRadius: MadrassaErp.cardRadius,
-                        border: Border.all(color: borderColor),
-                      ),
+                    // Identity
+                    MadrassaCard(
                       child: Row(
                         children: [
-                          Container(
-                            width: 64,
-                            height: 64,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              border: Border.all(color: borderColor, width: 2),
-                            ),
-                            child: ClipOval(
-                              child: () {
-                                final str = photoUrl?.toString().trim();
-                                final bytes = ImageUploadService.decodeBase64ToBytes(str);
-                                if (bytes != null) {
-                                  return Image.memory(
-                                    bytes,
-                                    fit: BoxFit.cover,
-                                    width: 64,
-                                    height: 64,
-                                    errorBuilder: (_, __, ___) => _buildAvatarFallback(name),
-                                  );
-                                } else if (str != null && str.startsWith('http')) {
-                                  return Image.network(
-                                    str,
-                                    fit: BoxFit.cover,
-                                    width: 64,
-                                    height: 64,
-                                    errorBuilder: (_, __, ___) => _buildAvatarFallback(name),
-                                  );
-                                }
-                                return _buildAvatarFallback(name);
-                              }(),
-                            ),
-                          ),
-                          const SizedBox(width: 16),
+                          avatar,
+                          const SizedBox(width: 14),
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                MadrassaUrduAwareText(
-                                  name,
-                                  color: textPrimary,
-                                  size: 20,
-                                  bold: true,
-                                ),
+                                MadrassaUrduAwareText(name, color: c.textPrimary, size: 18),
                                 const SizedBox(height: 4),
                                 Text(
                                   'Roll #: $rollNumber • Class: $className',
-                                  style: TextStyle(
-                                    color: c.textMuted,
-                                    fontSize: 13,
-                                  ),
+                                  style: TextStyle(color: c.textMuted, fontSize: 12.5, fontFamilyFallback: const ['Noori']),
                                 ),
-                                const SizedBox(height: 8),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                  decoration: BoxDecoration(
-                                    color: c.brandSoft,
-                                    borderRadius: MadrassaErp.radius,
-                                  ),
-                                  child: Text(
-                                    'Status: ${status.toUpperCase()}',
-                                    style: TextStyle(
-                                      color: c.brand,
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 11,
-                                    ),
-                                  ),
-                                ),
+                                const SizedBox(height: 6),
+                                _statusPill(status),
                               ],
                             ),
                           ),
                         ],
                       ),
                     ),
-                    const SizedBox(height: 20),
-
-                    // Progress card
-                    Container(
-                      padding: const EdgeInsets.all(20),
-                      decoration: BoxDecoration(
-                        color: cardBg,
-                        borderRadius: MadrassaErp.cardRadius,
-                        border: Border.all(color: borderColor),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          if (isNazra) ...[
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Row(
-                                  children: [
-                                    Text(
-                                      'Qaida & Nazra Progress',
-                                      style: TextStyle(
-                                        fontSize: 15,
-                                        fontWeight: FontWeight.bold,
-                                        color: textPrimary,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                      decoration: BoxDecoration(
-                                        color: isQaidaComp
-                                            ? context.adapt(SoftPalette.green400).withValues(alpha: 0.15)
-                                            : context.adapt(SoftPalette.teal500).withValues(alpha: 0.15),
-                                        borderRadius: BorderRadius.circular(6),
-                                        border: Border.all(
-                                          color: isQaidaComp
-                                              ? context.adapt(SoftPalette.green400).withValues(alpha: 0.4)
-                                              : context.adapt(SoftPalette.teal500).withValues(alpha: 0.4),
-                                        ),
-                                      ),
-                                      child: Text(
-                                        isQaidaComp ? 'قاعدہ مکمل ✅' : 'سبق نمبر $qaidaLesson / ۲۱',
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.bold,
-                                          color: isQaidaComp ? context.adapt(SoftPalette.green400) : (isDark ? SoftPalette.teal300 : SoftPalette.teal550),
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                Text(
-                                  isQaidaComp ? '100%' : '${((qaidaLesson / 21) * 100).clamp(0, 100).toStringAsFixed(0)}%',
-                                  style: TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.bold,
-                                    color: isQaidaComp ? context.adapt(SoftPalette.green400) : (isDark ? SoftPalette.teal300 : SoftPalette.teal550),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 10),
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(6),
-                              child: LinearProgressIndicator(
-                                value: isQaidaComp ? 1.0 : (qaidaLesson / 21).clamp(0.0, 1.0),
-                                backgroundColor: isDark ? SoftPalette.slate700 : SoftPalette.slate100,
-                                valueColor: AlwaysStoppedAnimation<Color>(isQaidaComp ? context.adapt(SoftPalette.green400) : context.adapt(SoftPalette.teal550)),
-                                minHeight: 10,
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Row(
-                                  children: [
-                                    Text(
-                                      'Qaida Status: ${isQaidaComp ? "Completed / مکمل ✅" : "Lesson $qaidaLesson of 21"}',
-                                      style: TextStyle(fontSize: 12, color: context.adapt(SoftPalette.gray500)),
-                                    ),
-                                    if (isQaidaComp) ...[
-                                      const SizedBox(width: 8),
-                                      InkWell(
-                                        onTap: () => _showRevertQaidaDialog(context, studentId),
-                                        borderRadius: BorderRadius.circular(4),
-                                        child: Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                          decoration: BoxDecoration(
-                                            color: context.adapt(SoftPalette.amber200).withValues(alpha: 0.15),
-                                            borderRadius: BorderRadius.circular(4),
-                                            border: Border.all(color: context.adapt(SoftPalette.amber300).withValues(alpha: 0.5)),
-                                          ),
-                                          child: Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              Icon(Icons.undo_rounded, size: 11, color: context.adapt(SoftPalette.orange350)),
-                                              const SizedBox(width: 3),
-                                              Text(
-                                                'Revert',
-                                                style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: context.adapt(SoftPalette.orange350)),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                                Text(
-                                  'Nazra Sabak: $currentLines lines',
-                                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: textPrimary),
-                                ),
-                              ],
-                            ),
-                          ] else ...[
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Text(
-                                  'Memorization Progress',
-                                  style: TextStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.bold,
-                                    color: textPrimary,
-                                  ),
-                                ),
-                                Text(
-                                  '$pct%',
-                                  style: TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.bold,
-                                    color: isDark ? SoftPalette.teal300 : SoftPalette.teal550,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 10),
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(6),
-                              child: LinearProgressIndicator(
-                                value: (totalLines / maxLines).clamp(0.0, 1.0),
-                                backgroundColor: isDark ? SoftPalette.slate700 : SoftPalette.slate100,
-                                valueColor: AlwaysStoppedAnimation<Color>(context.adapt(SoftPalette.teal550)),
-                                minHeight: 10,
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Text(
-                                  'Current: $currentLines lines',
-                                  style: TextStyle(fontSize: 12, color: context.adapt(SoftPalette.gray500)),
-                                ),
-                                Text(
-                                  'Prior Hifz: $prevLines lines',
-                                  style: TextStyle(fontSize: 12, color: context.adapt(SoftPalette.gray500)),
-                                ),
-                                Text(
-                                  'Total: $totalLines / $maxLines',
-                                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: textPrimary),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ],
-                      ),
+                    gap,
+                    MadrassaCard(
+                      icon: isNazra ? Icons.auto_stories_rounded : Icons.menu_book_rounded,
+                      title: isNazra ? 'Qaida & Nazra Progress' : 'Memorization Progress',
+                      child: progressBody,
                     ),
-                    const SizedBox(height: 20),
-
-                    // Personal info card
-                    Container(
-                      padding: const EdgeInsets.all(20),
-                      decoration: BoxDecoration(
-                        color: cardBg,
-                        borderRadius: MadrassaErp.cardRadius,
-                        border: Border.all(color: borderColor),
+                    gap,
+                    if (narrow) ...[
+                      personal,
+                      gap,
+                      guardian,
+                    ] else
+                      IntrinsicHeight(
+                        child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                          Expanded(child: personal),
+                          gap,
+                          Expanded(child: guardian),
+                        ]),
                       ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Icon(Icons.person_outline_rounded, color: c.brand),
-                              const SizedBox(width: 10),
-                              Text(
-                                'Student Personal Details',
-                                style: TextStyle(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.bold,
-                                  color: textPrimary,
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 12),
-                          Divider(color: borderColor),
-                          _buildDetailRow(
-                            Icons.credit_card_rounded,
-                            'Student CNIC / B-Form #',
-                            _data['studentCnic']?.toString().isNotEmpty == true ? _data['studentCnic'] : 'Not Provided',
-                          ),
-                          _buildDetailRow(
-                            Icons.category_rounded,
-                            'Program / Class',
-                            isNazra ? 'Nazra (ناظرہ قرآن)' : 'Hifz (حفظ قرآن)',
-                          ),
-                          _buildDetailRow(
-                            Icons.schedule_rounded,
-                            'Shift / Session',
-                            (_data['session']?.toString().toLowerCase() == 'evening')
-                                ? '🌅 Evening Shift'
-                                : (_data['session']?.toString().toLowerCase() == 'night')
-                                    ? '🌙 Night Shift'
-                                    : '☀️ Morning Shift',
-                          ),
-                          _buildDetailRow(
-                            Icons.person_rounded,
-                            'Gender',
-                            (_data['gender']?.toString().toLowerCase() == 'female' || _data['gender']?.toString().toLowerCase() == 'girl')
-                                ? '👧 Girl (Female)'
-                                : '👦 Boy (Male)',
-                          ),
-                          _buildDetailRow(
-                            Icons.calendar_today_rounded,
-                            'Join Date',
-                            _data['joinDate'] != null ? DateFormat('dd MMMM yyyy').format(_parseDate(_data['joinDate'])) : 'Not Provided',
-                          ),
-                          if (_data['hasPrevMadrassa'] == true && !isNazra) ...[
-                            _buildDetailRow(
-                              Icons.school_outlined,
-                              'Previous Madrassa',
-                              _data['prevMadrassaName'] ?? 'Not Provided',
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 20),
-
-                    // Guardian info card
-                    Container(
-                      padding: const EdgeInsets.all(20),
-                      decoration: BoxDecoration(
-                        color: cardBg,
-                        borderRadius: MadrassaErp.cardRadius,
-                        border: Border.all(color: borderColor),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Icon(Icons.family_restroom_rounded, color: c.brand),
-                              const SizedBox(width: 10),
-                              Text(
-                                'Guardian / Parent Details',
-                                style: TextStyle(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.bold,
-                                  color: textPrimary,
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 12),
-                          Divider(color: borderColor),
-                          _buildDetailRow(
-                            Icons.badge_outlined,
-                            'Guardian Name',
-                            _data['guardianName'] ?? 'Not Provided',
-                          ),
-                          _buildDetailRow(
-                            Icons.credit_card_outlined,
-                            'Guardian CNIC',
-                            _data['guardianCnic'] ?? 'Not Provided',
-                          ),
-                          _buildDetailRow(
-                            Icons.phone_outlined,
-                            'Contact Phone',
-                            _data['contactPhone'] ?? _data['phone'] ?? 'Not Provided',
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 20),
-
-                    // Documents Card
-                    Container(
-                      padding: const EdgeInsets.all(20),
-                      decoration: BoxDecoration(
-                        color: cardBg,
-                        borderRadius: MadrassaErp.cardRadius,
-                        border: Border.all(color: borderColor),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Icon(Icons.folder_shared_outlined, color: c.brand),
-                              const SizedBox(width: 10),
-                              Text(
-                                'Student & Guardian Documents',
-                                style: TextStyle(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.bold,
-                                  color: textPrimary,
-                                ),
-                              ),
-                              const Spacer(),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                decoration: BoxDecoration(
-                                  color: c.surfaceSunken,
-                                  borderRadius: MadrassaErp.radius,
-                                ),
-                                child: Text(
-                                  'Read Only',
-                                  style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: c.textMuted),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 12),
-                          Divider(color: borderColor),
-                          const SizedBox(height: 8),
-                          ReadOnlyDocumentTile(
-                            label: 'Guardian CNIC Document',
-                            icon: Icons.badge_outlined,
-                            documentUri: guardianCnicUrl,
-                          ),
-                          const SizedBox(height: 12),
-                          ReadOnlyDocumentTile(
-                            label: 'B-Form / Birth Certificate',
-                            icon: Icons.assignment_ind_outlined,
-                            documentUri: bFormUrl,
-                          ),
-                          if (hifzCertificateUrl != null && hifzCertificateUrl.isNotEmpty) ...[
-                            const SizedBox(height: 12),
-                            ReadOnlyDocumentTile(
-                              label: 'Certificate of Hifz Completion',
-                              icon: Icons.workspace_premium_outlined,
-                              documentUri: hifzCertificateUrl,
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 24),
+                    gap,
+                    documents,
+                    const SizedBox(height: 16),
                   ],
                 ),
               ),
             ),
           ),
-        );
+        ));
       },
     );
   }

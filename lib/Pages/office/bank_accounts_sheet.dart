@@ -15,7 +15,7 @@ class BankAccountsSheet extends StatefulWidget {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.transparent,
+      showDragHandle: true,
       builder: (ctx) => BankAccountsSheet(onSaved: onSaved),
     );
   }
@@ -91,24 +91,30 @@ class _BankAccountsSheetState extends State<BankAccountsSheet> {
   Widget build(BuildContext context) {
     final existingAccounts = FinanceLedgerStorage.getOrgBankAccounts();
     final balances = FinanceLedgerStorage.getAllAccountBalancesPaisa();
+    final c = context.comfort;
 
     return Container(
       height: MediaQuery.of(context).size.height * 0.85,
-      decoration: BoxDecoration(
-        color: context.adapt(SoftPalette.gray50),
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      padding: const EdgeInsets.all(24),
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const Icon(Icons.account_balance_rounded, color: SoftPalette.emerald350, size: 28),
+              Container(
+                width: 32,
+                height: 32,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: c.brand.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Icon(Icons.account_balance_rounded, color: c.brand, size: 18),
+              ),
               const SizedBox(width: 12),
               Expanded(
                 child: Text('Organization Bank & Cash Accounts',
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: context.adapt(SoftPalette.slate900))),
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: c.textPrimary)),
               ),
               IconButton(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close)),
             ],
@@ -121,7 +127,7 @@ class _BankAccountsSheetState extends State<BankAccountsSheet> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text('Active Bank & Treasury Accounts',
-                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: context.adapt(SoftPalette.slate900))),
+                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: c.textPrimary)),
                   const SizedBox(height: 12),
 
                   ListView.separated(
@@ -137,9 +143,9 @@ class _BankAccountsSheetState extends State<BankAccountsSheet> {
                       return Container(
                         padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(
-                          color: context.adapt(SoftPalette.gray50),
+                          color: c.surfaceSunken,
                           borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: context.adapt(SoftPalette.slate150)),
+                          border: Border.all(color: c.border),
                         ),
                         child: Row(
                           children: [
@@ -151,15 +157,15 @@ class _BankAccountsSheetState extends State<BankAccountsSheet> {
                                 children: [
                                   Text(acc.accountTitle, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
                                   Text('COA: ${acc.accountCode} • ${acc.accountNumber}',
-                                      style: TextStyle(fontSize: 11, color: context.adapt(SoftPalette.slate550))),
+                                      style: TextStyle(fontSize: 11, color: c.textSecondary)),
                                 ],
                               ),
                             ),
                             Column(
                               crossAxisAlignment: CrossAxisAlignment.end,
                               children: [
-                                Text(balanceStr, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: SoftPalette.emerald350)),
-                                Text('Live Balance', style: TextStyle(fontSize: 10, color: context.adapt(SoftPalette.slate350))),
+                                Text(balanceStr, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: c.success)),
+                                Text('Live Balance', style: TextStyle(fontSize: 10, color: c.textMuted)),
                               ],
                             ),
                           ],
@@ -173,7 +179,7 @@ class _BankAccountsSheetState extends State<BankAccountsSheet> {
                   const SizedBox(height: 12),
 
                   Text('Add New Org Bank / Cash Account',
-                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: context.adapt(SoftPalette.slate900))),
+                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: c.textPrimary)),
                   const SizedBox(height: 16),
 
                   Form(
@@ -182,7 +188,7 @@ class _BankAccountsSheetState extends State<BankAccountsSheet> {
                       children: [
                         DropdownButtonFormField<String>(
                           value: _selectedBankName,
-                          decoration: const InputDecoration(labelText: 'Bank Brand / Type *', border: OutlineInputBorder()),
+                          decoration: const InputDecoration(labelText: 'Bank Brand / Type *'),
                           items: _availableBanks.map((b) => DropdownMenuItem(
                             value: b,
                             child: Row(
@@ -199,7 +205,7 @@ class _BankAccountsSheetState extends State<BankAccountsSheet> {
 
                         TextFormField(
                           controller: _titleCtrl,
-                          decoration: const InputDecoration(labelText: 'Account Title *', hintText: 'e.g. Meezan Main Operating Account', border: OutlineInputBorder()),
+                          decoration: const InputDecoration(labelText: 'Account Title *', hintText: 'e.g. Meezan Main Operating Account'),
                           validator: (v) => (v == null || v.trim().isEmpty) ? 'Required' : null,
                         ),
                         const SizedBox(height: 12),
@@ -209,7 +215,7 @@ class _BankAccountsSheetState extends State<BankAccountsSheet> {
                             Expanded(
                               child: TextFormField(
                                 controller: _codeCtrl,
-                                decoration: const InputDecoration(labelText: 'COA Asset Code *', hintText: 'e.g. 1015', border: OutlineInputBorder()),
+                                decoration: const InputDecoration(labelText: 'COA Asset Code *', hintText: 'e.g. 1015'),
                                 keyboardType: TextInputType.number,
                                 validator: (v) => (v == null || v.trim().isEmpty) ? 'Required' : null,
                               ),
@@ -218,7 +224,7 @@ class _BankAccountsSheetState extends State<BankAccountsSheet> {
                             Expanded(
                               child: TextFormField(
                                 controller: _numCtrl,
-                                decoration: const InputDecoration(labelText: 'Account / IBAN Number *', border: OutlineInputBorder()),
+                                decoration: const InputDecoration(labelText: 'Account / IBAN Number *'),
                                 validator: (v) => (v == null || v.trim().isEmpty) ? 'Required' : null,
                               ),
                             ),
@@ -228,7 +234,7 @@ class _BankAccountsSheetState extends State<BankAccountsSheet> {
 
                         TextFormField(
                           controller: _balanceCtrl,
-                          decoration: const InputDecoration(labelText: 'Opening Balance (PKR)', hintText: '0.00', border: OutlineInputBorder()),
+                          decoration: const InputDecoration(labelText: 'Opening Balance (PKR)', hintText: '0.00'),
                           keyboardType: const TextInputType.numberWithOptions(decimal: true),
                         ),
                         const SizedBox(height: 20),
@@ -236,8 +242,7 @@ class _BankAccountsSheetState extends State<BankAccountsSheet> {
                         SizedBox(
                           width: double.infinity,
                           height: 46,
-                          child: ElevatedButton.icon(
-                            style: ElevatedButton.styleFrom(backgroundColor: SoftPalette.emerald350, foregroundColor: SoftPalette.gray50),
+                          child: FilledButton.icon(
                             icon: const Icon(Icons.add_circle_outline_rounded),
                             label: const Text('Create Org Bank Account', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
                             onPressed: _saveAccount,

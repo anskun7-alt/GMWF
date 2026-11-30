@@ -1,7 +1,6 @@
 // lib/pages/office/xlsx_import_helper.dart
 
 import 'package:excel/excel.dart' hide Border, BorderStyle;
-import 'package:gmwf/design/tokens/soft_palette.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:hive_flutter/hive_flutter.dart';
@@ -11,6 +10,7 @@ import 'dart:typed_data';
 import 'package:archive/archive.dart';
 import 'package:collection/collection.dart';
 import '../../theme/app_theme.dart';
+import 'package:gmwf/design/tokens/comfort_colors.dart';
 import '../../services/finance_local_storage.dart';
 import '../../services/finance_expenses_storage.dart';
 import '../../services/local_storage_service.dart';
@@ -24,7 +24,6 @@ class XlsxImportHelper {
     String? initialType,
     VoidCallback? onImported,
   }) {
-    final t = theme;
     String importType = initialType ?? 'employees';
     List<List<String>> previewRows = [];
     Map<String, List<List<String>>> sheetsMap = {};
@@ -143,92 +142,98 @@ class XlsxImportHelper {
               }
             }
 
+            final c = diagCtx.comfort;
+            final isOk = statusMessage.startsWith('✓');
+            final isErr = statusMessage.startsWith('Error') || statusMessage.startsWith('Import failed');
+            final statusTone = isOk ? c.success : (isErr ? c.danger : c.info);
             return AlertDialog(
-              backgroundColor: t.bgCard,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
               title: Row(
                 children: [
-                  Icon(Icons.upload_file_outlined, color: t.accent, size: 20),
-                  const SizedBox(width: 10),
-                  Text('Import from XLSX', style: TextStyle(color: t.textPrimary, fontWeight: FontWeight.bold, fontSize: 16)),
+                  Container(
+                    width: 32,
+                    height: 32,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: c.brand.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Icon(Icons.upload_file_outlined, color: c.brand, size: 18),
+                  ),
+                  const SizedBox(width: 12),
+                  const Expanded(child: Text('Import from XLSX')),
                 ],
               ),
-              content: SizedBox(
-                width: 600,
+              content: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 600),
                 child: SingleChildScrollView(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       // Type selector
-                      Text('Import Type:', style: TextStyle(color: t.textSecondary, fontSize: 12, fontWeight: FontWeight.bold)),
+                      Text('Import Type:', style: TextStyle(color: c.textSecondary, fontSize: 12, fontWeight: FontWeight.bold)),
                       const SizedBox(height: 8),
                       Wrap(
                         spacing: 8, runSpacing: 8,
                         children: [
-                          _typeChip(label: 'School Students', icon: Icons.school_outlined, selected: importType == 'school_students', theme: t,
+                          _typeChip(label: 'School Students', icon: Icons.school_outlined, selected: importType == 'school_students', c: c,
                             onTap: () => setDiagState(() { importType = 'school_students'; previewRows = []; pickedFileName = null; statusMessage = ''; })),
-                          _typeChip(label: 'Madrassa', icon: Icons.menu_book_outlined, selected: importType == 'madrassa_students', theme: t,
+                          _typeChip(label: 'Madrassa', icon: Icons.menu_book_outlined, selected: importType == 'madrassa_students', c: c,
                             onTap: () => setDiagState(() { importType = 'madrassa_students'; previewRows = []; pickedFileName = null; statusMessage = ''; })),
-                          _typeChip(label: 'Employees', icon: Icons.people_outline, selected: importType == 'employees', theme: t,
+                          _typeChip(label: 'Employees', icon: Icons.people_outline, selected: importType == 'employees', c: c,
                             onTap: () => setDiagState(() { importType = 'employees'; previewRows = []; pickedFileName = null; statusMessage = ''; })),
-                          _typeChip(label: 'Donations', icon: Icons.volunteer_activism_outlined, selected: importType == 'donations', theme: t,
+                          _typeChip(label: 'Donations', icon: Icons.volunteer_activism_outlined, selected: importType == 'donations', c: c,
                             onTap: () => setDiagState(() { importType = 'donations'; previewRows = []; pickedFileName = null; statusMessage = ''; })),
-                          _typeChip(label: 'Attendance', icon: Icons.today_outlined, selected: importType == 'attendance', theme: t,
+                          _typeChip(label: 'Attendance', icon: Icons.today_outlined, selected: importType == 'attendance', c: c,
                             onTap: () => setDiagState(() { importType = 'attendance'; previewRows = []; pickedFileName = null; statusMessage = ''; })),
-                          _typeChip(label: 'Expenses', icon: Icons.receipt_long_outlined, selected: importType == 'expenses', theme: t,
+                          _typeChip(label: 'Expenses', icon: Icons.receipt_long_outlined, selected: importType == 'expenses', c: c,
                             onTap: () => setDiagState(() { importType = 'expenses'; previewRows = []; pickedFileName = null; statusMessage = ''; })),
                         ],
                       ),
                       const SizedBox(height: 16),
 
                       // Format guide
-                      _formatGuide(importType, t),
+                      _formatGuide(importType, c),
                       const SizedBox(height: 16),
 
                       // Pick file button
-                      ElevatedButton.icon(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: t.bgCardAlt, foregroundColor: t.textPrimary,
-                          side: BorderSide(color: t.bgRule),
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                        ),
+                      OutlinedButton.icon(
                         onPressed: isParsing || isImporting ? null : pickAndParseFile,
                         icon: isParsing
-                            ? SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: t.accent))
-                            : Icon(Icons.folder_open_outlined, color: t.accent, size: 18),
+                            ? SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: c.brand))
+                            : Icon(Icons.folder_open_outlined, color: c.brand, size: 18),
                         label: Text(pickedFileName ?? 'Pick XLSX File',
-                          style: TextStyle(color: t.textPrimary, fontSize: 13), overflow: TextOverflow.ellipsis),
+                          style: const TextStyle(fontSize: 13), overflow: TextOverflow.ellipsis),
                       ),
 
                       // Status
                       if (statusMessage.isNotEmpty) ...[
                         const SizedBox(height: 10),
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                           decoration: BoxDecoration(
-                            color: statusMessage.startsWith('✓') ? SoftPalette.green400.withOpacity(0.08)
-                                : (statusMessage.startsWith('Error') || statusMessage.startsWith('Import failed')) ? SoftPalette.red400.withOpacity(0.08)
-                                : t.bgCardAlt,
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: statusMessage.startsWith('✓') ? SoftPalette.green400.withOpacity(0.3)
-                                : (statusMessage.startsWith('Error') || statusMessage.startsWith('Import failed')) ? SoftPalette.red400.withOpacity(0.3)
-                                : t.bgRule),
+                            color: statusTone.withValues(alpha: 0.10),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: statusTone.withValues(alpha: 0.35)),
                           ),
-                          child: Text(statusMessage, style: TextStyle(fontSize: 11,
-                            color: statusMessage.startsWith('✓') ? SoftPalette.green400
-                                : (statusMessage.startsWith('Error') || statusMessage.startsWith('Import failed')) ? SoftPalette.red400
-                                : t.textSecondary)),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Icon(isOk ? Icons.check_circle_outline_rounded : (isErr ? Icons.error_outline_rounded : Icons.info_outline_rounded),
+                                  size: 16, color: statusTone),
+                              const SizedBox(width: 8),
+                              Expanded(child: Text(statusMessage, style: TextStyle(fontSize: 12, color: c.textSecondary))),
+                            ],
+                          ),
                         ),
                       ],
 
                       // Preview table
                       if (previewRows.isNotEmpty) ...[
                         const SizedBox(height: 14),
-                        Text('Preview (first 5 rows):', style: TextStyle(color: t.textSecondary, fontSize: 12, fontWeight: FontWeight.bold)),
+                        Text('Preview (first 5 rows):', style: TextStyle(color: c.textSecondary, fontSize: 12, fontWeight: FontWeight.bold)),
                         const SizedBox(height: 8),
-                        _buildPreviewTable(previewRows.take(6).toList(), t),
+                        _buildPreviewTable(previewRows.take(6).toList(), c),
                       ],
                     ],
                   ),
@@ -237,18 +242,13 @@ class XlsxImportHelper {
               actions: [
                 TextButton(
                   onPressed: isImporting ? null : () => Navigator.pop(ctx),
-                  child: Text('Close', style: TextStyle(color: t.textSecondary)),
+                  child: const Text('Close'),
                 ),
                 if (previewRows.length > 1)
-                  ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: t.accent, foregroundColor: SoftPalette.gray50,
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                    ),
+                  FilledButton.icon(
                     onPressed: isImporting ? null : runImport,
                     icon: isImporting
-                        ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: SoftPalette.gray50))
+                        ? SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: c.onBrand))
                         : const Icon(Icons.upload_outlined, size: 16),
                     label: Text(isImporting ? 'Importing...' : 'Import ${previewRows.length - 1} Records',
                       style: const TextStyle(fontWeight: FontWeight.bold)),
@@ -263,7 +263,7 @@ class XlsxImportHelper {
 
   static Widget _typeChip({
     required String label, required IconData icon, required bool selected,
-    required RoleThemeData theme, required VoidCallback onTap,
+    required GComfortColors c, required VoidCallback onTap,
   }) {
     return InkWell(
       onTap: onTap,
@@ -272,23 +272,23 @@ class XlsxImportHelper {
         duration: const Duration(milliseconds: 200),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         decoration: BoxDecoration(
-          color: selected ? theme.accent.withOpacity(0.15) : theme.bgCardAlt,
+          color: selected ? c.brand.withValues(alpha: 0.12) : c.surfaceSunken,
           borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: selected ? theme.accent : theme.bgRule, width: selected ? 1.5 : 1),
+          border: Border.all(color: selected ? c.brand : c.border, width: selected ? 1.5 : 1),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 16, color: selected ? theme.accent : theme.textSecondary),
+            Icon(icon, size: 16, color: selected ? c.brand : c.textSecondary),
             const SizedBox(width: 6),
-            Text(label, style: TextStyle(color: selected ? theme.accent : theme.textSecondary, fontWeight: FontWeight.bold, fontSize: 13)),
+            Text(label, style: TextStyle(color: selected ? c.brand : c.textSecondary, fontWeight: FontWeight.bold, fontSize: 13)),
           ],
         ),
       ),
     );
   }
 
-  static Widget _formatGuide(String importType, RoleThemeData t) {
+  static Widget _formatGuide(String importType, GComfortColors c) {
     final isEmp = importType == 'employees';
     final isAtt = importType == 'attendance';
     final columns = isEmp
@@ -300,18 +300,18 @@ class XlsxImportHelper {
     return Container(
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: t.accent.withOpacity(0.05),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: t.accent.withOpacity(0.2)),
+        color: c.info.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: c.info.withValues(alpha: 0.35)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Icon(Icons.info_outline, size: 13, color: t.accent),
+              Icon(Icons.info_outline, size: 13, color: c.info),
               const SizedBox(width: 6),
-              Text('Expected Columns (Row 1 = Headers):', style: TextStyle(color: t.accent, fontSize: 11, fontWeight: FontWeight.bold)),
+              Text('Expected Columns (Row 1 = Headers):', style: TextStyle(color: c.info, fontSize: 11, fontWeight: FontWeight.bold)),
             ],
           ),
           const SizedBox(height: 6),
@@ -319,8 +319,8 @@ class XlsxImportHelper {
             spacing: 6, runSpacing: 4,
             children: columns.asMap().entries.map((e) => Container(
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-              decoration: BoxDecoration(color: t.bgCardAlt, borderRadius: BorderRadius.circular(4), border: Border.all(color: t.bgRule)),
-              child: Text('Col ${e.key + 1}: ${e.value}', style: TextStyle(color: t.textSecondary, fontSize: 10)),
+              decoration: BoxDecoration(color: c.surfaceSunken, borderRadius: BorderRadius.circular(4), border: Border.all(color: c.border)),
+              child: Text('Col ${e.key + 1}: ${e.value}', style: TextStyle(color: c.textSecondary, fontSize: 10)),
             )).toList(),
           ),
         ],
@@ -328,23 +328,23 @@ class XlsxImportHelper {
     );
   }
 
-  static Widget _buildPreviewTable(List<List<String>> rows, RoleThemeData t) {
+  static Widget _buildPreviewTable(List<List<String>> rows, GComfortColors c) {
     if (rows.isEmpty) return const SizedBox.shrink();
     final headers = rows.first;
     final dataRows = rows.length > 1 ? rows.sublist(1) : <List<String>>[];
 
     return Container(
-      decoration: BoxDecoration(border: Border.all(color: t.bgRule), borderRadius: BorderRadius.circular(8)),
+      decoration: BoxDecoration(border: Border.all(color: c.border), borderRadius: BorderRadius.circular(8)),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(8),
         child: SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           child: DataTable(
-            headingRowColor: WidgetStateProperty.all(t.bgCardAlt),
-            dataRowColor: WidgetStateProperty.all(t.bgCard),
+            headingRowColor: WidgetStateProperty.all(c.surfaceSunken),
+            dataRowColor: WidgetStateProperty.all(c.surface),
             columnSpacing: 16,
-            headingTextStyle: TextStyle(color: t.accent, fontSize: 11, fontWeight: FontWeight.bold),
-            dataTextStyle: TextStyle(color: t.textPrimary, fontSize: 11),
+            headingTextStyle: TextStyle(color: c.brand, fontSize: 11, fontWeight: FontWeight.bold),
+            dataTextStyle: TextStyle(color: c.textPrimary, fontSize: 11),
             columns: headers.map((h) => DataColumn(label: Text(h.isEmpty ? '—' : h, overflow: TextOverflow.ellipsis))).toList(),
             rows: dataRows.map((row) => DataRow(
               cells: List.generate(headers.length,

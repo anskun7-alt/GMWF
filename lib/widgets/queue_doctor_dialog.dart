@@ -1,6 +1,7 @@
 import 'package:gmwf/utils/debounced_box_listenable.dart';
 import 'dart:async';
 import 'package:gmwf/design/tokens/soft_palette.dart';
+import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf/design/components/app_toast.dart';
 import 'package:hive_flutter/hive_flutter.dart';
@@ -163,7 +164,7 @@ class _QueueDoctorDialogState extends State<QueueDoctorDialog> {
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: SoftPalette.red400),
+            style: FilledButton.styleFrom(backgroundColor: ctx.comfort.danger, foregroundColor: ctx.comfort.onBrand),
             onPressed: () => Navigator.pop(ctx, true),
             child: const Text('Purge'),
           ),
@@ -188,15 +189,14 @@ class _QueueDoctorDialogState extends State<QueueDoctorDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final c = context.comfort;
 
     return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      backgroundColor: isDark ? SoftPalette.slate800 : SoftPalette.gray50,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 580, maxHeight: 680),
         child: Padding(
-          padding: const EdgeInsets.all(24),
+          padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -204,38 +204,35 @@ class _QueueDoctorDialogState extends State<QueueDoctorDialog> {
               Row(
                 children: [
                   Container(
-                    padding: const EdgeInsets.all(10),
+                    width: 32,
+                    height: 32,
+                    alignment: Alignment.center,
                     decoration: BoxDecoration(
-                      color: SoftPalette.teal600.withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(12),
+                      color: c.brand.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(8),
                     ),
-                    child: const Icon(Icons.healing_rounded, color: SoftPalette.teal500, size: 26),
+                    child: Icon(Icons.healing_rounded, color: c.brand, size: 18),
                   ),
-                  const SizedBox(width: 14),
+                  const SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
                           'Queue Doctor & Self-Healing',
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.bold,
-                            color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
-                          ),
+                          style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: c.textPrimary),
                         ),
                         Text(
                           'Diagnose, auto-repair corrupted records, and flush backlogs to Cloud Firestore',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: isDark ? SoftPalette.gray50A60 : SoftPalette.gray900A54,
-                          ),
+                          style: TextStyle(fontSize: 12, color: c.textSecondary),
                         ),
                       ],
                     ),
                   ),
                   IconButton(
-                    icon: const Icon(Icons.close),
+                    tooltip: 'Close',
+                    visualDensity: VisualDensity.compact,
+                    icon: Icon(Icons.close_rounded, size: 20, color: c.textMuted),
                     onPressed: () => Navigator.of(context).pop(),
                   ),
                 ],
@@ -262,9 +259,8 @@ class _QueueDoctorDialogState extends State<QueueDoctorDialog> {
                               child: _statCard(
                                 title: 'Pending Upload',
                                 count: totalPending,
-                                color: totalPending > 0 ? SoftPalette.amber300 : SoftPalette.green400,
+                                color: totalPending > 0 ? c.warning : c.success,
                                 icon: Icons.cloud_upload_outlined,
-                                isDark: isDark,
                               ),
                             ),
                             const SizedBox(width: 12),
@@ -272,9 +268,8 @@ class _QueueDoctorDialogState extends State<QueueDoctorDialog> {
                               child: _statCard(
                                 title: 'Dead Letter / Stalled',
                                 count: deadLetters,
-                                color: deadLetters > 0 ? SoftPalette.red400 : SoftPalette.slate500,
+                                color: deadLetters > 0 ? c.danger : c.textMuted,
                                 icon: Icons.warning_amber_rounded,
-                                isDark: isDark,
                               ),
                             ),
                           ],
@@ -286,20 +281,20 @@ class _QueueDoctorDialogState extends State<QueueDoctorDialog> {
                           Container(
                             padding: const EdgeInsets.all(12),
                             decoration: BoxDecoration(
-                              color: SoftPalette.emerald350.withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(color: SoftPalette.emerald350.withValues(alpha: 0.4)),
+                              color: c.success.withValues(alpha: 0.10),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: c.success.withValues(alpha: 0.35)),
                             ),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                const Row(
+                                Row(
                                   children: [
-                                    Icon(Icons.check_circle, color: SoftPalette.emerald350, size: 18),
-                                    SizedBox(width: 8),
+                                    Icon(Icons.check_circle_rounded, color: c.success, size: 18),
+                                    const SizedBox(width: 8),
                                     Text(
                                       'Self-Healing Sweep Completed',
-                                      style: TextStyle(color: SoftPalette.emerald350, fontWeight: FontWeight.bold, fontSize: 13),
+                                      style: TextStyle(color: c.textPrimary, fontWeight: FontWeight.w700, fontSize: 13),
                                     ),
                                   ],
                                 ),
@@ -308,7 +303,7 @@ class _QueueDoctorDialogState extends State<QueueDoctorDialog> {
                                   '• ${_lastReport!.healedCount} malformed actions repaired (camps/branches resolved)\n'
                                   '• ${_lastReport!.deadLettersRevived} dead-letter items revived back into active queue\n'
                                   '• ${_lastReport!.duplicatesPurged} obsolete duplicates cleaned',
-                                  style: TextStyle(fontSize: 12, color: isDark ? SoftPalette.gray50A70 : SoftPalette.gray900A87),
+                                  style: TextStyle(fontSize: 12, color: c.textSecondary),
                                 ),
                               ],
                             ),
@@ -319,11 +314,7 @@ class _QueueDoctorDialogState extends State<QueueDoctorDialog> {
                         // Breakdown by entity type
                         Text(
                           'Queued Backlog Breakdown',
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                            color: isDark ? SoftPalette.gray50A70 : SoftPalette.gray900A87,
-                          ),
+                          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: c.textPrimary),
                         ),
                         const SizedBox(height: 8),
                         if (typeCounts.isEmpty)
@@ -332,11 +323,11 @@ class _QueueDoctorDialogState extends State<QueueDoctorDialog> {
                             child: Center(
                               child: Column(
                                 children: [
-                                  const Icon(Icons.cloud_done, color: SoftPalette.green400, size: 36),
+                                  Icon(Icons.cloud_done_rounded, color: c.success, size: 36),
                                   const SizedBox(height: 8),
                                   Text(
                                     'All queues are completely clear!',
-                                    style: TextStyle(color: isDark ? SoftPalette.gray50A60 : SoftPalette.gray900A54, fontSize: 13),
+                                    style: TextStyle(color: c.textSecondary, fontSize: 13),
                                   ),
                                 ],
                               ),
@@ -348,16 +339,19 @@ class _QueueDoctorDialogState extends State<QueueDoctorDialog> {
                               margin: const EdgeInsets.only(bottom: 6),
                               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                               decoration: BoxDecoration(
-                                color: isDark ? SoftPalette.slate900 : SoftPalette.gray50,
+                                color: c.surfaceSunken,
                                 borderRadius: BorderRadius.circular(8),
-                                border: Border.all(color: isDark ? SoftPalette.gray50A10 : SoftPalette.gray900A12),
+                                border: Border.all(color: c.border),
                               ),
                               child: Row(
                                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                 children: [
-                                  Text(
-                                    entry.key.replaceAll('_', ' ').toUpperCase(),
-                                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: isDark ? SoftPalette.gray50A70 : SoftPalette.gray900A87),
+                                  Flexible(
+                                    child: Text(
+                                      entry.key.replaceAll('_', ' ').toUpperCase(),
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c.textPrimary),
+                                    ),
                                   ),
                                   Row(
                                     mainAxisSize: MainAxisSize.min,
@@ -365,17 +359,17 @@ class _QueueDoctorDialogState extends State<QueueDoctorDialog> {
                                       Container(
                                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                                         decoration: BoxDecoration(
-                                          color: SoftPalette.teal600.withValues(alpha: 0.15),
+                                          color: c.brand.withValues(alpha: 0.12),
                                           borderRadius: BorderRadius.circular(10),
                                         ),
                                         child: Text(
                                           '${entry.value}',
-                                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: SoftPalette.teal500),
+                                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: c.brand),
                                         ),
                                       ),
                                       const SizedBox(width: 6),
                                       IconButton(
-                                        icon: const Icon(Icons.delete_outline_rounded, size: 18, color: SoftPalette.red400),
+                                        icon: Icon(Icons.delete_outline_rounded, size: 18, color: c.danger),
                                         tooltip: 'Purge all ${entry.value} ${entry.key.replaceAll('_', ' ')} records from queue',
                                         constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
                                         padding: EdgeInsets.zero,
@@ -399,16 +393,12 @@ class _QueueDoctorDialogState extends State<QueueDoctorDialog> {
                   padding: const EdgeInsets.only(bottom: 12),
                   child: Row(
                     children: [
-                      const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: SoftPalette.teal500)),
+                      SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: c.brand)),
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
                           _healingProgressMessage,
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: isDark ? SoftPalette.teal350 : SoftPalette.teal600,
-                          ),
+                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c.brand),
                         ),
                       ),
                     ],
@@ -417,34 +407,22 @@ class _QueueDoctorDialogState extends State<QueueDoctorDialog> {
               ],
 
               // Action Buttons
-              Row(
+              Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 8,
+                runSpacing: 8,
                 children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                      ),
-                      onPressed: _isHealing ? null : _runBroadcast,
-                      icon: const Icon(Icons.broadcast_on_personal_rounded, size: 18),
-                      label: const Text('Universal Force Broadcast'),
-                    ),
+                  OutlinedButton.icon(
+                    onPressed: _isHealing ? null : _runBroadcast,
+                    icon: const Icon(Icons.broadcast_on_personal_rounded, size: 18),
+                    label: const Text('Universal Force Broadcast'),
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: SoftPalette.teal600,
-                        foregroundColor: SoftPalette.gray50,
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                      ),
-                      onPressed: _isHealing ? null : _runHealing,
-                      icon: _isHealing
-                          ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(color: SoftPalette.gray50, strokeWidth: 2))
-                          : const Icon(Icons.auto_fix_high_rounded, size: 18),
-                      label: Text(_isHealing ? 'Healing & Syncing...' : 'Auto-Heal & Flush Now'),
-                    ),
+                  FilledButton.icon(
+                    onPressed: _isHealing ? null : _runHealing,
+                    icon: _isHealing
+                        ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(color: c.onBrand, strokeWidth: 2))
+                        : const Icon(Icons.auto_fix_high_rounded, size: 18),
+                    label: Text(_isHealing ? 'Healing & Syncing...' : 'Auto-Heal & Flush Now'),
                   ),
                 ],
               ),
@@ -460,38 +438,34 @@ class _QueueDoctorDialogState extends State<QueueDoctorDialog> {
     required int count,
     required Color color,
     required IconData icon,
-    required bool isDark,
   }) {
+    final c = context.comfort;
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: color.withValues(alpha: 0.25)),
+        color: color.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: color.withValues(alpha: 0.35)),
       ),
       child: Row(
         children: [
-          Icon(icon, color: color, size: 26),
-          const SizedBox(width: 12),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                '$count',
-                style: TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.bold,
-                  color: color,
+          Icon(icon, color: color, size: 22),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '$count',
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: color),
                 ),
-              ),
-              Text(
-                title,
-                style: TextStyle(
-                  fontSize: 11,
-                  color: isDark ? SoftPalette.gray50A60 : SoftPalette.gray900A54,
+                Text(
+                  title,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11, color: c.textSecondary),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ],
       ),

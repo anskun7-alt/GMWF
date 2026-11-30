@@ -614,7 +614,10 @@ class _GlobalModularDashboardState extends State<GlobalModularDashboard>
     ];
     final isWrapped = wrappedRoles.contains(_role);
     final isExec = _isFullExecutive || _isGlobalExecutive;
-    final selectedBranch = isExec ? _execBranch : null;
+    // "All Branches" reaches only the office pages (finance, users, staff, branches),
+    // which have a consolidated view; desks and other modules keep one real branch.
+    final allowAll = module.category == ModuleCategory.office;
+    final selectedBranch = isExec ? (allowAll ? _execBranch : _execRealBranch) : null;
     final moduleUserData = isExec
         ? {
             ...widget.userData,
@@ -751,29 +754,54 @@ class _GlobalModularDashboardState extends State<GlobalModularDashboard>
 
   String? _selectedExecutiveBranch;
 
-  /// Real branches only (user rule 2026-11-21): "All Branches" is a filter/tab inside a
-  /// screen, never a branch in this picker; no 'global' / 'main' / duplicates / camps.
+  /// "All Branches" first, then the real branches (user, 2026-11-30: the top-bar picker
+  /// offers "All Branches" again; this replaces the 2026-11-21 "real branches only" rule).
+  /// Still no 'global' / 'main' / duplicates / camps.
   List<Map<String, String>> get _availableBranchesForExecutive {
     if (!(_isFullExecutive || _isGlobalExecutive)) return const [];
-    return BranchDirectory.list();
+    return [
+      {'id': 'all', 'name': 'All Branches'},
+      ...BranchDirectory.list(),
+    ];
   }
 
-  /// The branch an executive is looking at: their pick, else their own branch, else the
-  /// first real branch. Never 'all'.
-  String get _execBranch {
+  /// True when an executive picked "All Branches".
+  bool _execAllBranches = false;
+
+  /// The REAL branch an executive is looking at: their pick, else their own branch, else
+  /// the first real branch. Never 'all' (sync and desks always need one branch).
+  String get _execRealBranch {
     final picked = BranchDirectory.canonical(_selectedExecutiveBranch);
     if (picked != null) return picked;
-    final own = BranchDirectory.canonical(widget.userData['branchId']?.toString()) ??
+    final own = BranchDirectory.canonical(widget.userData['realBranchId']?.toString()) ??
+        BranchDirectory.canonical(widget.userData['branchId']?.toString()) ??
         BranchDirectory.canonical(_branchId);
     if (own != null) return own;
     final list = BranchDirectory.list();
     return list.isNotEmpty ? list.first['id']! : 'karachi';
   }
 
+  /// What the top-bar picker shows: 'all' when "All Branches" is picked.
+  String get _execBranch => _execAllBranches ? 'all' : _execRealBranch;
+
   void _onExecutiveBranchChanged(String newBranchId) async {
-    final effective = BranchDirectory.canonical(newBranchId) ?? _execBranch;
+    if (newBranchId.trim().toLowerCase() == 'all') {
+      // Consolidated view: office pages show every branch (they get 'all' through
+      // _moduleDestination). userData keeps the real branch, because sync, desks and
+      // profile saves read it and must never see 'all'.
+      final real = _execRealBranch;
+      setState(() {
+        _execAllBranches = true;
+        _selectedExecutiveBranch = real;
+        widget.userData['realBranchId'] = real;
+      });
+      return;
+    }
+    final effective = BranchDirectory.canonical(newBranchId) ?? _execRealBranch;
     setState(() {
+      _execAllBranches = false;
       _selectedExecutiveBranch = effective;
+      widget.userData['realBranchId'] = effective;
       widget.userData['branchId'] = effective;
       widget.userData['branch'] = effective;
     });
@@ -789,6 +817,7 @@ class _GlobalModularDashboardState extends State<GlobalModularDashboard>
 
   String get _branchLabel {
     if (_isFullExecutive || _isGlobalExecutive) {
+      if (_execAllBranches) return 'All Branches';
       return RecentActivityService.resolveBranchName(_execBranch);
     }
     return RecentActivityService.resolveBranchName(_branchId);

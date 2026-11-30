@@ -1,9 +1,13 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:gmwf_ui/gmwf_ui.dart' show GIcons;
 import '../providers/madrassa_providers.dart';
 import '../madrassa_strings.dart';
 import '../widgets/madrassa_erp.dart';
 import '../../../design/design_system.dart';
+import '../../../services/image_upload_service.dart';
 
 class MadrassaProgressView extends ConsumerStatefulWidget {
   final String branchId;
@@ -26,8 +30,17 @@ class _MadrassaProgressViewState extends ConsumerState<MadrassaProgressView> {
   final TextEditingController _searchCtrl = TextEditingController();
   String _searchQuery = '';
 
+  /// Which band the register shows: all, good, average, slow.
+  String _band = 'all';
+
+  Widget? _publishedSlot;
+
   @override
   void dispose() {
+    // Take our controls out of the hub bar (only if they are still ours).
+    if (_publishedSlot != null && identical(MadrassaHubSlot.toolbar.value, _publishedSlot)) {
+      MadrassaHubSlot.toolbar.value = null;
+    }
     _searchCtrl.dispose();
     super.dispose();
   }
@@ -120,6 +133,16 @@ class _MadrassaProgressViewState extends ConsumerState<MadrassaProgressView> {
     return 0;
   }
 
+  /// The UI font has no Urdu letters: any Urdu text under [child] falls back to
+  /// Noori Nastaliq instead of showing empty boxes.
+  static Widget _urduSafe(Widget child) => Builder(builder: (context) {
+        final theme = Theme.of(context);
+        return Theme(
+          data: theme.copyWith(textTheme: theme.textTheme.apply(fontFamilyFallback: const ['Noori'])),
+          child: DefaultTextStyle.merge(style: const TextStyle(fontFamilyFallback: ['Noori']), child: child),
+        );
+      });
+
   @override
   Widget build(BuildContext context) {
     final c = context.comfort;
@@ -130,13 +153,13 @@ class _MadrassaProgressViewState extends ConsumerState<MadrassaProgressView> {
       loading: () => Center(
         child: CircularProgressIndicator(color: c.brand),
       ),
-      error: (e, st) => Center(child: Text('Error loading students: $e')),
+      error: (e, st) => Center(child: Text('Error loading students: $e', style: GText.body2(c.danger))),
       data: (students) {
         return logsAsync.when(
           loading: () => Center(
             child: CircularProgressIndicator(color: c.brand),
           ),
-          error: (e, st) => Center(child: Text('Error loading logs: $e')),
+          error: (e, st) => Center(child: Text('Error loading logs: $e', style: GText.body2(c.danger))),
           data: (allLogs) {
             // Process students and compute progress
             final List<Map<String, dynamic>> processedStudents = [];
@@ -195,25 +218,19 @@ class _MadrassaProgressViewState extends ConsumerState<MadrassaProgressView> {
             final badProgress = filteredStudents.where((s) => (s['calculatedProgress'] as int) < badThreshold).toList()
               ..sort((a, b) => (b['calculatedProgress'] as int).compareTo(a['calculatedProgress'] as int));
 
-            final c = context.comfort;
-
             return Scaffold(
               backgroundColor: c.background,
-              body: SingleChildScrollView(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _buildTimeframeHeader(),
-                    const SizedBox(height: 24),
-                    _buildInsightsGrid(bestStudents, worstStudents),
-                    const SizedBox(height: 24),
-                    _buildSearchAndFilters(),
-                    const SizedBox(height: 24),
-                    _buildCategorizedLists(goodProgress, avgProgress, badProgress, goodThreshold, badThreshold),
-                  ],
-                ),
-              ),
+              body: _urduSafe(_buildPage(
+                context,
+                processed: processedStudents,
+                best: bestStudents,
+                worst: worstStudents,
+                good: goodProgress,
+                avg: avgProgress,
+                bad: badProgress,
+                goodThreshold: goodThreshold,
+                badThreshold: badThreshold,
+              )),
             );
           },
         );
@@ -221,127 +238,273 @@ class _MadrassaProgressViewState extends ConsumerState<MadrassaProgressView> {
     );
   }
 
-  Widget _buildTimeframeHeader() {
+  String _timeframeLabel(String opt) {
+    if (!context.isUrdu) return opt;
+    const ur = {'Daily': 'روزانہ', 'Weekly': 'ہفتہ وار', 'Monthly': 'ماہانہ', 'Overall': 'مجموعی'};
+    return ur[opt] ?? opt;
+  }
+
+  String _timeframeCaption() {
+    final urdu = context.isUrdu;
+    switch (_selectedTimeframe) {
+      case 'Weekly':
+        return urdu ? 'آخری 7 دن میں نئی لائنیں' : 'New lines in the last 7 days';
+      case 'Monthly':
+        return urdu ? 'آخری 30 دن میں نئی لائنیں' : 'New lines in the last 30 days';
+      case 'Overall':
+        return urdu ? 'کل حفظ شدہ لائنیں' : 'Total lines memorised';
+      default:
+        return urdu ? 'آخری درج شدہ دن کی نئی لائنیں' : 'New lines on the last logged day';
+    }
+  }
+
+  Widget _buildPage(
+    BuildContext context, {
+    required List<Map<String, dynamic>> processed,
+    required List<Map<String, dynamic>> best,
+    required List<Map<String, dynamic>> worst,
+    required List<Map<String, dynamic>> good,
+    required List<Map<String, dynamic>> avg,
+    required List<Map<String, dynamic>> bad,
+    required int goodThreshold,
+    required int badThreshold,
+  }) {
     final c = context.comfort;
-    final options = ['Daily', 'Weekly', 'Monthly', 'Overall'];
-    final optionsUrdu = {
-      'Daily': 'روزانہ',
-      'Weekly': 'ہفتہ وار',
-      'Monthly': 'ماہانہ',
-      'Overall': 'مجموعی',
-    };
+    final urdu = context.isUrdu;
+    final narrow = MadrassaErp.narrow(context);
+    final pad = narrow ? Gsp.sp3 : Gsp.sp5;
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final isMobile = constraints.maxWidth < GBreakpoint.mobile;
-
-        final title = MadrassaUrduAwareText(
-          context.isUrdu ? 'طالب علموں کی کارکردگی' : 'Student Progress Insights',
-          color: c.textPrimary,
-          size: 18,
-          bold: true,
-        );
-
-        final selector = Container(
-          padding: const EdgeInsets.all(4),
-          decoration: BoxDecoration(
-            color: c.surface,
-            borderRadius: MadrassaErp.radius,
-            border: Border.all(color: c.border),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: options.map((opt) {
-              final isSelected = _selectedTimeframe == opt;
-              final label = context.isUrdu ? optionsUrdu[opt]! : opt;
-              return GestureDetector(
-                onTap: () => setState(() => _selectedTimeframe = opt),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 150),
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-                  decoration: BoxDecoration(
-                    color: isSelected ? c.brandSoft : Colors.transparent,
-                    borderRadius: MadrassaErp.radius,
-                    border: isSelected ? Border.all(color: c.brand.withValues(alpha: 0.35)) : null,
-                  ),
-                  child: Text(
-                    label,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-                      color: isSelected ? c.brand : c.textMuted,
-                      fontFamilyFallback: const ['Noori'],
-                    ),
-                  ),
-                ),
-              );
-            }).toList(),
-          ),
-        );
-
-        if (isMobile) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              title,
-              const SizedBox(height: 12),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                physics: const BouncingScrollPhysics(),
-                child: selector,
-              ),
-            ],
-          );
-        } else {
-          return Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              title,
-              selector,
-            ],
-          );
+    // ── Controls: timeframe chips (one header only) ─────────────────────────
+    final timeframes = Wrap(spacing: 6, runSpacing: 6, children: [
+      for (final opt in const ['Daily', 'Weekly', 'Monthly', 'Overall'])
+        _filterChip(_timeframeLabel(opt), _selectedTimeframe == opt, () => setState(() => _selectedTimeframe = opt)),
+    ]);
+    final Widget header;
+    if (MadrassaHubSlot.available(context) && !narrow) {
+      final slot = _urduSafe(Row(children: [
+        timeframes,
+        const SizedBox(width: Gsp.sp3),
+        Flexible(child: Text(_timeframeCaption(), maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.caption(c.textMuted))),
+      ]));
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _publishedSlot = slot;
+          MadrassaHubSlot.toolbar.value = slot;
         }
-      },
+      });
+      header = const SizedBox.shrink();
+    } else {
+      header = MadrassaErpControlBar(
+        leading: [
+          Expanded(child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: timeframes)),
+        ],
+        caption: _timeframeCaption(),
+      );
+    }
+
+    // ── Stats ───────────────────────────────────────────────────────────────
+    final total = processed.length;
+    final totalLines = processed.fold<int>(0, (s, e) => s + (e['calculatedProgress'] as int));
+    final avgLines = total == 0 ? 0 : (totalLines / total).round();
+    final stats = MadrassaErpStatStrip([
+      MadrassaErpStat(label: urdu ? 'فعال طلبہ' : 'Active students', value: '$total', icon: GIcons.student),
+      MadrassaErpStat(
+        label: urdu ? 'اوسط لائنیں' : 'Average lines',
+        value: '$avgLines',
+        icon: GIcons.quran,
+        color: c.info,
+      ),
+      MadrassaErpStat(
+        label: urdu ? 'بہترین' : 'Good',
+        value: '${good.length}',
+        caption: '> $goodThreshold',
+        icon: GIcons.trendUp,
+        color: c.success,
+        onTap: () => setState(() => _band = 'good'),
+      ),
+      MadrassaErpStat(
+        label: urdu ? 'اوسط' : 'Average',
+        value: '${avg.length}',
+        caption: '$badThreshold–$goodThreshold',
+        icon: GIcons.chart,
+        color: c.warning,
+        onTap: () => setState(() => _band = 'average'),
+      ),
+      MadrassaErpStat(
+        label: urdu ? 'کمزور' : 'Slow',
+        value: '${bad.length}',
+        caption: '< $badThreshold',
+        icon: GIcons.trendDown,
+        color: c.danger,
+        onTap: () => setState(() => _band = 'slow'),
+      ),
+    ]);
+
+    // ── Top 5 / needs attention ─────────────────────────────────────────────
+    final bestCard = _buildInsightsCard(
+      title: urdu ? 'بہترین کارکردگی (ٹاپ 5)' : 'Top performers (best 5)',
+      students: best.take(5).toList(),
+      isGood: true,
+    );
+    final worstCard = _buildInsightsCard(
+      title: urdu ? 'توجہ طلب طالب علم (آخری 5)' : 'Needs attention (last 5)',
+      students: worst.take(5).toList(),
+      isGood: false,
+    );
+    final insights = narrow
+        ? Column(children: [bestCard, const SizedBox(height: Gsp.sp3), worstCard])
+        : Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(child: bestCard),
+            const SizedBox(width: Gsp.sp3),
+            Expanded(child: worstCard),
+          ]);
+
+    // ── Register ────────────────────────────────────────────────────────────
+    final rows = <(Map<String, dynamic>, Color, String)>[
+      if (_band == 'all' || _band == 'good') for (final s in good) (s, c.success, urdu ? 'بہترین' : 'Good'),
+      if (_band == 'all' || _band == 'average') for (final s in avg) (s, c.warning, urdu ? 'اوسط' : 'Average'),
+      if (_band == 'all' || _band == 'slow') for (final s in bad) (s, c.danger, urdu ? 'کمزور' : 'Slow'),
+    ];
+    final shownCount = good.length + avg.length + bad.length;
+    var scale = goodThreshold.toDouble();
+    for (final r in rows) {
+      scale = math.max(scale, (r.$1['calculatedProgress'] as int).toDouble());
+    }
+    if (scale <= 0) scale = 1;
+
+    final search = SizedBox(
+      height: 36,
+      width: narrow ? double.infinity : 280,
+      child: TextField(
+        controller: _searchCtrl,
+        style: GText.body2(c.textPrimary),
+        onChanged: (val) => setState(() => _searchQuery = val),
+        decoration: InputDecoration(
+          isDense: true,
+          prefixIcon: Icon(GIcons.search, size: 18, color: c.textMuted),
+          prefixIconConstraints: const BoxConstraints(minWidth: 34),
+          hintText: urdu ? 'نام یا رول نمبر تلاش کریں' : 'Search name or roll no.',
+          hintStyle: GText.body2(c.textMuted),
+          contentPadding: const EdgeInsets.symmetric(horizontal: Gsp.sp2, vertical: 8),
+        ),
+      ),
+    );
+    final bands = Wrap(spacing: 6, runSpacing: 6, children: [
+      _filterChip(urdu ? 'سب' : 'All', _band == 'all', () => setState(() => _band = 'all'), count: shownCount),
+      _filterChip(urdu ? 'بہترین' : 'Good', _band == 'good', () => setState(() => _band = 'good'), count: good.length, tone: c.success),
+      _filterChip(urdu ? 'اوسط' : 'Average', _band == 'average', () => setState(() => _band = 'average'), count: avg.length, tone: c.warning),
+      _filterChip(urdu ? 'کمزور' : 'Slow', _band == 'slow', () => setState(() => _band = 'slow'), count: bad.length, tone: c.danger),
+    ]);
+
+    final register = Container(
+      decoration: BoxDecoration(color: c.surface, borderRadius: MadrassaErp.radius, border: Border.all(color: c.border)),
+      clipBehavior: Clip.antiAlias,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Padding(
+          padding: const EdgeInsets.all(Gsp.sp2 + 2),
+          child: narrow
+              ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  search,
+                  const SizedBox(height: Gsp.sp2),
+                  SingleChildScrollView(scrollDirection: Axis.horizontal, child: bands),
+                ])
+              : Row(children: [search, const SizedBox(width: Gsp.sp3), Expanded(child: bands)]),
+        ),
+        Divider(height: 1, color: c.border),
+        if (!narrow) _tableHeader(),
+        if (rows.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: Gsp.sp6),
+            child: Column(children: [
+              Icon(GIcons.searchOff, size: 30, color: c.textMuted),
+              const SizedBox(height: Gsp.sp2),
+              Text(urdu ? 'اس زمرے میں کوئی طالب علم نہیں ہے' : 'No students in this category', style: GText.body2(c.textMuted)),
+            ]),
+          )
+        else
+          for (final (i, r) in rows.indexed)
+            narrow ? _phoneRow(r.$1, r.$2, scale) : _tableRow(i, r.$1, r.$2, r.$3, scale),
+      ]),
+    );
+
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      header,
+      Expanded(
+        child: ListView(
+          padding: EdgeInsetsDirectional.fromSTEB(pad, Gsp.sp3, pad, Gsp.sp6),
+          children: [
+            stats,
+            const SizedBox(height: Gsp.sp3),
+            insights,
+            const SizedBox(height: Gsp.sp3),
+            register,
+          ],
+        ),
+      ),
+    ]);
+  }
+
+  Widget _filterChip(String label, bool selected, VoidCallback onTap, {int? count, Color? tone}) {
+    final c = context.comfort;
+    return InkWell(
+      borderRadius: BorderRadius.circular(18),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+        decoration: BoxDecoration(
+          color: selected ? c.brandSoft : c.surface,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: selected ? c.brand.withValues(alpha: 0.6) : c.border),
+        ),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          if (tone != null) ...[
+            Container(width: 7, height: 7, decoration: BoxDecoration(color: tone, shape: BoxShape.circle)),
+            const SizedBox(width: 6),
+          ],
+          Text(
+            label,
+            style: GText.label(selected ? c.brand : c.textSecondary).copyWith(
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+              fontFamilyFallback: const ['Noori'],
+            ),
+          ),
+          if (count != null) ...[
+            const SizedBox(width: 6),
+            Text('$count', style: GText.caption(selected ? c.brand : c.textMuted).copyWith(fontWeight: FontWeight.w700)),
+          ],
+        ]),
+      ),
     );
   }
 
-  Widget _buildInsightsGrid(List<Map<String, dynamic>> best, List<Map<String, dynamic>> worst) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final isMobile = constraints.maxWidth < 600;
-        final topPerformers = best.take(5).toList();
-        final struggling = worst.take(5).toList();
+  Widget _pill(String text, Color tone) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(color: tone.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(10)),
+      child: Text(
+        text,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: GText.caption(tone).copyWith(fontWeight: FontWeight.w700, fontFamilyFallback: const ['Noori']),
+      ),
+    );
+  }
 
-        final bestCard = _buildInsightsCard(
-          title: context.isUrdu ? 'بہترین کارکردگی (ٹاپ 5)' : 'Top Performers (Best 5)',
-          students: topPerformers,
-          isGood: true,
-        );
+  String _linesText(int progress) {
+    final unit = context.isUrdu ? 'لائنیں' : 'lines';
+    return _selectedTimeframe == 'Overall' ? '$progress $unit' : '+$progress $unit';
+  }
 
-        final worstCard = _buildInsightsCard(
-          title: context.isUrdu ? 'توجہ طلب طالب علم (آخری 5)' : 'Needs Attention (Worst 5)',
-          students: struggling,
-          isGood: false,
-        );
-
-        if (isMobile) {
-          return Column(
-            children: [
-              bestCard,
-              const SizedBox(height: 16),
-              worstCard,
-            ],
-          );
-        } else {
-          return Row(
-            children: [
-              Expanded(child: bestCard),
-              const SizedBox(width: 20),
-              Expanded(child: worstCard),
-            ],
-          );
-        }
-      },
+  Widget _bar(int progress, double scale, Color tone) {
+    final c = context.comfort;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(4),
+      child: LinearProgressIndicator(
+        value: (progress / scale).clamp(0.0, 1.0),
+        minHeight: 6,
+        color: tone,
+        backgroundColor: c.surfaceSunken,
+      ),
     );
   }
 
@@ -352,330 +515,159 @@ class _MadrassaProgressViewState extends ConsumerState<MadrassaProgressView> {
   }) {
     final c = context.comfort;
     final toneColor = isGood ? c.success : c.danger;
+    final top = students.isEmpty ? 1 : math.max(1, students.map((s) => s['calculatedProgress'] as int).reduce(math.max));
 
     return MadrassaCard(
+      title: title,
+      icon: isGood ? GIcons.star : GIcons.warning,
       tone: toneColor,
-      padding: const EdgeInsets.all(18),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(
-                isGood ? Icons.stars_rounded : Icons.warning_amber_rounded,
-                color: toneColor,
-                size: 20,
-              ),
-              const SizedBox(width: 8),
-              MadrassaUrduAwareText(
-                title,
-                color: c.textPrimary,
-                size: 14,
-                bold: true,
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          if (students.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 20),
+      padding: const EdgeInsets.all(12),
+      child: students.isEmpty
+          ? Padding(
+              padding: const EdgeInsets.symmetric(vertical: Gsp.sp3),
               child: Center(
-                child: Text(
-                  context.isUrdu ? 'کوئی ڈیٹا موجود نہیں' : 'No data available',
-                  style: TextStyle(color: c.textMuted, fontSize: 12),
-                ),
+                child: Text(context.isUrdu ? 'کوئی ڈیٹا موجود نہیں' : 'No data available', style: GText.caption(c.textMuted)),
               ),
             )
-          else
-            ...students.asMap().entries.map((e) {
-              final idx = e.key;
-              final std = e.value;
-              final progress = std['calculatedProgress'] as int;
-
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 10.0),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
+          : Column(children: [
+              for (final (idx, std) in students.indexed)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 3),
+                  child: Row(children: [
+                    SizedBox(
+                      width: 18,
+                      child: Text('${idx + 1}', style: GText.caption(c.textMuted).copyWith(fontWeight: FontWeight.w700)),
+                    ),
+                    _madrassaPhoto(context, std, size: 26),
+                    const SizedBox(width: Gsp.sp2),
                     Expanded(
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 22,
-                            height: 22,
-                            decoration: BoxDecoration(
-                              color: c.surfaceSunken,
-                              shape: BoxShape.circle,
-                            ),
-                            child: Center(
-                              child: Text(
-                                '${idx + 1}',
-                                style: TextStyle(
-                                  color: c.textMuted,
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: MadrassaUrduAwareText(
-                              std['name']?.toString() ?? '',
-                              color: c.textPrimary,
-                              size: 13,
-                              bold: true,
-                            ),
-                          ),
-                        ],
-                      ),
+                      flex: 3,
+                      child: MadrassaUrduAwareText(std['name']?.toString() ?? '', color: c.textPrimary, size: 13),
                     ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: toneColor.withValues(alpha: 0.1),
-                        borderRadius: MadrassaErp.radius,
-                      ),
-                      child: Text(
-                        '+$progress ${context.isUrdu ? 'لائنیں' : 'lines'}',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: toneColor,
-                          fontFamilyFallback: const ['Noori'],
-                        ),
-                      ),
-                    ),
-                  ],
+                    const SizedBox(width: Gsp.sp2),
+                    Expanded(flex: 2, child: _bar(std['calculatedProgress'] as int, top.toDouble(), toneColor)),
+                    const SizedBox(width: Gsp.sp2),
+                    _pill(_linesText(std['calculatedProgress'] as int), toneColor),
+                  ]),
                 ),
-              );
-            }),
-        ],
-      ),
+            ]),
     );
   }
 
-  Widget _buildSearchAndFilters() {
+  Widget _tableHeader() {
     final c = context.comfort;
+    final urdu = context.isUrdu;
+    TextStyle h() => GText.caption(c.textSecondary).copyWith(fontWeight: FontWeight.w700, fontFamilyFallback: const ['Noori']);
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
+      height: MadrassaErp.headerHeight,
+      color: c.surfaceSunken,
+      padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3),
+      child: Row(children: [
+        SizedBox(width: 32, child: Text('#', style: h())),
+        const SizedBox(width: 32 + Gsp.sp3),
+        Expanded(flex: 4, child: Text(context.l.studentName, style: h())),
+        SizedBox(width: 80, child: Text(context.l.rollNumber, style: h(), maxLines: 1, overflow: TextOverflow.ellipsis)),
+        Expanded(flex: 4, child: Text(_timeframeCaption(), style: h(), maxLines: 1, overflow: TextOverflow.ellipsis)),
+        SizedBox(width: 110, child: Text(urdu ? 'لائنیں' : 'Lines', style: h(), textAlign: TextAlign.end)),
+        SizedBox(width: 100, child: Text(urdu ? 'حالت' : 'Status', style: h(), textAlign: TextAlign.end)),
+      ]),
+    );
+  }
+
+  Widget _tableRow(int i, Map<String, dynamic> std, Color tone, String band, double scale) {
+    final c = context.comfort;
+    final progress = std['calculatedProgress'] as int;
+    return Container(
+      height: 48,
+      padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3),
       decoration: BoxDecoration(
-        color: c.surface,
-        borderRadius: MadrassaErp.cardRadius,
-        border: Border.all(color: c.border),
+        color: i.isOdd ? Color.alphaBlend(c.surfaceSunken.withValues(alpha: 0.5), c.surface) : c.surface,
+        border: Border(bottom: BorderSide(color: c.border)),
       ),
-      child: TextField(
-        controller: _searchCtrl,
-        style: TextStyle(color: c.textPrimary),
-        onChanged: (val) {
-          setState(() {
-            _searchQuery = val;
-          });
-        },
-        decoration: InputDecoration(
-          icon: Icon(Icons.search, color: c.textMuted),
-          hintText: context.isUrdu ? 'طالب علم کا نام یا رول نمبر تلاش کریں...' : 'Search student by name or roll number...',
-          hintStyle: TextStyle(
-            fontSize: 13,
-            color: c.textMuted,
-          ),
-          border: InputBorder.none,
+      child: Row(children: [
+        SizedBox(width: 32, child: Text('${i + 1}', style: GText.caption(c.textMuted))),
+        _madrassaPhoto(context, std),
+        const SizedBox(width: Gsp.sp3),
+        Expanded(flex: 4, child: MadrassaUrduAwareText(std['name']?.toString() ?? '', color: c.textPrimary, size: 13.5)),
+        SizedBox(width: 80, child: Text('${std['rollNumber'] ?? '—'}', style: GText.body2(c.textSecondary))),
+        Expanded(
+          flex: 4,
+          child: Padding(padding: const EdgeInsetsDirectional.only(end: Gsp.sp4), child: _bar(progress, scale, tone)),
         ),
-      ),
-    );
-  }
-
-  Widget _buildCategorizedLists(
-    List<Map<String, dynamic>> good,
-    List<Map<String, dynamic>> avg,
-    List<Map<String, dynamic>> bad,
-    int goodThreshold,
-    int badThreshold,
-  ) {
-    final c = context.comfort;
-    return Column(
-      children: [
-        _buildCategorySection(
-          title: context.isUrdu ? 'بہترین ترقی (> $goodThreshold لائنیں)' : 'Good Progress (> $goodThreshold Lines)',
-          count: good.length,
-          students: good,
-          indicatorColor: c.success,
-        ),
-        const SizedBox(height: 16),
-        _buildCategorySection(
-          title: context.isUrdu ? 'اوسط ترقی ($badThreshold سے $goodThreshold لائنیں)' : 'Average Progress ($badThreshold - $goodThreshold Lines)',
-          count: avg.length,
-          students: avg,
-          indicatorColor: c.warning,
-        ),
-        const SizedBox(height: 16),
-        _buildCategorySection(
-          title: context.isUrdu ? 'کمزور ترقی (< $badThreshold لائنیں)' : 'Slow Progress (< $badThreshold Lines)',
-          count: bad.length,
-          students: bad,
-          indicatorColor: c.danger,
-        ),
-      ],
-    );
-  }
-
-  Widget _buildCategorySection({
-    required String title,
-    required int count,
-    required List<Map<String, dynamic>> students,
-    required Color indicatorColor,
-  }) {
-    final c = context.comfort;
-
-    return MadrassaCard(
-      padding: EdgeInsets.zero,
-      child: ExpansionTile(
-        initiallyExpanded: count > 0,
-        shape: const Border(),
-        leading: Container(
-          width: 4,
-          height: 24,
-          decoration: BoxDecoration(
-            color: indicatorColor,
-            borderRadius: BorderRadius.circular(2),
+        SizedBox(
+          width: 110,
+          child: Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: Text(
+              _linesText(progress),
+              style: GText.body2Bold(c.textPrimary).copyWith(fontFeatures: const [FontFeature.tabularFigures()], fontFamilyFallback: const ['Noori']),
+            ),
           ),
         ),
-        title: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Expanded(
-              child: MadrassaUrduAwareText(
-                title,
-                color: c.textPrimary,
-                size: 14,
-                bold: true,
-              ),
-            ),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-              decoration: BoxDecoration(
-                color: indicatorColor.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Text(
-                '$count',
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.bold,
-                  color: indicatorColor,
-                ),
-              ),
-            ),
-          ],
-        ),
-        children: [
-          if (students.isEmpty)
-            Padding(
-              padding: const EdgeInsets.all(20.0),
-              child: Center(
-                child: Text(
-                  context.isUrdu ? 'اس زمرے میں کوئی طالب علم نہیں ہے' : 'No students in this category',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: c.textMuted,
-                  ),
-                ),
-              ),
-            )
-          else
-            ListView.separated(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              itemCount: students.length,
-              separatorBuilder: (context, index) => Divider(color: c.border, height: 1),
-              itemBuilder: (context, index) {
-                final std = students[index];
-                final progress = std['calculatedProgress'] as int;
-
-                return Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 10.0),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        child: Row(
-                          children: [
-                            CircleAvatar(
-                              radius: 16,
-                              backgroundColor: c.surfaceSunken,
-                              child: Text(
-                                (std['rollNumber']?.toString() ?? '#').substring(0, 1),
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.bold,
-                                  color: c.textMuted,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  MadrassaUrduAwareText(
-                                    std['name']?.toString() ?? '',
-                                    color: c.textPrimary,
-                                    size: 13,
-                                    bold: true,
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    '${context.isUrdu ? 'رول نمبر' : 'Roll'}: ${std['rollNumber'] ?? ''}',
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      color: c.textMuted,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: indicatorColor.withValues(alpha: 0.1),
-                          borderRadius: MadrassaErp.radius,
-                          border: Border.all(color: indicatorColor.withValues(alpha: 0.2)),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.add_rounded,
-                              size: 12,
-                              color: indicatorColor,
-                            ),
-                            const SizedBox(width: 2),
-                            Text(
-                              '$progress ${context.isUrdu ? 'لائنیں' : 'lines'}',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: indicatorColor,
-                                fontFamilyFallback: const ['Noori'],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              },
-            ),
-        ],
-      ),
+        SizedBox(width: 100, child: Align(alignment: AlignmentDirectional.centerEnd, child: _pill(band, tone))),
+      ]),
     );
   }
+
+  Widget _phoneRow(Map<String, dynamic> std, Color tone, double scale) {
+    final c = context.comfort;
+    final progress = std['calculatedProgress'] as int;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: 7),
+      decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border))),
+      child: Row(children: [
+        _madrassaPhoto(context, std),
+        const SizedBox(width: Gsp.sp2 + 2),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            MadrassaUrduAwareText(std['name']?.toString() ?? '', color: c.textPrimary, size: 13.5),
+            const SizedBox(height: 3),
+            Row(children: [
+              Text('${context.isUrdu ? 'رول' : 'Roll'} ${std['rollNumber'] ?? '—'}',
+                  style: GText.caption(c.textMuted).copyWith(fontFamilyFallback: const ['Noori'])),
+              const SizedBox(width: Gsp.sp2),
+              Expanded(child: _bar(progress, scale, tone)),
+            ]),
+          ]),
+        ),
+        const SizedBox(width: Gsp.sp2),
+        _pill(_linesText(progress), tone),
+      ]),
+    );
+  }
+}
+
+/// Student photo (base64 or URL) as a circle; no photo → first letter, or a
+/// person icon for Urdu names (adapted from the Daily Log avatar, display only).
+Widget _madrassaPhoto(BuildContext context, Map<String, dynamic> s, {double size = 32}) {
+  final c = context.comfort;
+  final name = (s['name'] ?? '').toString().trim();
+  final raw = (s['photoUrl'] ??
+          s['photo_url'] ??
+          s['photoBase64'] ??
+          s['studentPhotoBase64'] ??
+          s['avatarUrl'] ??
+          s['imageUrl'] ??
+          s['profileImage'])
+      ?.toString()
+      .trim();
+  final bytes = ImageUploadService.decodeBase64ToBytes(raw);
+  final letter = Container(
+    width: size,
+    height: size,
+    alignment: Alignment.center,
+    decoration: BoxDecoration(color: c.brandSoft, shape: BoxShape.circle),
+    child: (name.isEmpty || MadrassaErp.isUrduText(name))
+        ? Icon(Icons.person_rounded, size: size * 0.55, color: c.brand)
+        : Text(name.characters.first.toUpperCase(), style: GText.label(c.brand)),
+  );
+  if (bytes != null) {
+    return ClipOval(
+      child: Image.memory(bytes, width: size, height: size, fit: BoxFit.cover, cacheWidth: 96, gaplessPlayback: true, errorBuilder: (_, _, _) => letter),
+    );
+  }
+  if (raw != null && raw.startsWith('http')) {
+    return ClipOval(child: Image.network(raw, width: size, height: size, fit: BoxFit.cover, cacheWidth: 96, errorBuilder: (_, _, _) => letter));
+  }
+  return letter;
 }

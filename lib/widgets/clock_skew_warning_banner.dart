@@ -29,205 +29,181 @@ class _ClockSkewWarningBannerState extends State<ClockSkewWarningBanner> {
     showDialog(
       context: context,
       barrierDismissible: true,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        backgroundColor: context.adapt(SoftPalette.gray50),
-        titlePadding: const EdgeInsets.fromLTRB(24, 24, 24, 12),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
-        actionsPadding: const EdgeInsets.fromLTRB(16, 16, 24, 20),
-        title: Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: context.adapt(SoftPalette.red100t),
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: context.adapt(SoftPalette.red200)),
-          ),
-          child: Row(
+      builder: (ctx) {
+        final c = ctx.comfort;
+        return AlertDialog(
+          title: Row(
             children: [
               Container(
-                padding: const EdgeInsets.all(8),
-                decoration: const BoxDecoration(
-                  color: SoftPalette.red400,
-                  shape: BoxShape.circle,
+                width: 32,
+                height: 32,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: c.danger.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(8),
                 ),
-                child: const Icon(Icons.warning_amber_rounded, color: SoftPalette.gray50, size: 24),
+                child: Icon(Icons.warning_amber_rounded, color: c.danger, size: 18),
               ),
-              const SizedBox(width: 14),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      'Incorrect Clock / Shift Detected',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w900,
-                        fontSize: 16.5,
-                        color: context.adapt(SoftPalette.red600),
-                        letterSpacing: -0.2,
-                      ),
-                    ),
-                    SizedBox(height: 2),
+                    const Text('Incorrect Clock / Shift Detected'),
+                    const SizedBox(height: 2),
                     Text(
                       'Please verify your Windows date and time',
-                      style: TextStyle(fontSize: 12, color: context.adapt(SoftPalette.red550), fontWeight: FontWeight.w500),
+                      style: TextStyle(fontSize: 12, color: c.textSecondary, fontWeight: FontWeight.w500),
                     ),
                   ],
                 ),
               ),
             ],
           ),
-        ),
-        content: SizedBox(
-          width: 520,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Your computer\'s system clock does not match the real internet/server time. '
-                'This causes tokens to be assigned to the wrong shift (e.g. morning instead of evening). '
-                'The app has automatically calibrated internal timestamps, but you can also re-align existing tokens below.',
-                style: TextStyle(fontSize: 13.5, height: 1.45, color: context.adapt(SoftPalette.slate700)),
-              ),
-              const SizedBox(height: 16),
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: context.adapt(SoftPalette.gray50),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: context.adapt(SoftPalette.slate150)),
-                ),
-                child: Column(
-                  children: [
-                    _infoRow('🖥️ Computer Local Clock:', localTimeStr, SoftPalette.red500, isBold: true),
-                    const Divider(height: 18),
-                    _infoRow('🌐 Authoritative Internet Time:', serverTimeStr, SoftPalette.emerald500, isBold: true),
-                    const Divider(height: 18),
-                    _infoRow('⏱️ Clock Drift Offset:', info.formattedOffset, SoftPalette.orange400),
-                    const Divider(height: 18),
-                    _infoRow('🎯 Active Clinical Shift:', '${info.authoritativeSession.toUpperCase()} SHIFT', context.adapt(SoftPalette.teal600), isBold: true),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 14),
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: context.adapt(SoftPalette.slate100),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: context.adapt(SoftPalette.slate200)),
-                ),
-                child: Row(
-                  children: [
-                    Icon(Icons.lightbulb_outline_rounded, color: context.adapt(SoftPalette.blue550), size: 20),
-                    SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'Tip: Set your Windows Time to "Set time automatically" in Windows Settings so your PC clock stays accurate.',
-                        style: TextStyle(fontSize: 11.5, color: context.adapt(SoftPalette.blue600), fontWeight: FontWeight.w500),
-                      ),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 520),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Your computer\'s system clock does not match the real internet/server time. '
+                    'This causes tokens to be assigned to the wrong shift (e.g. morning instead of evening). '
+                    'The app has automatically calibrated internal timestamps, but you can also re-align existing tokens below.',
+                    style: TextStyle(fontSize: 13.5, height: 1.45, color: c.textSecondary),
+                  ),
+                  const SizedBox(height: 16),
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: c.surfaceSunken,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: c.border),
                     ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () {
-              Navigator.pop(ctx);
-              setState(() => _dismissed = true);
-            },
-            child: Text('Dismiss', style: TextStyle(color: context.adapt(SoftPalette.slate550), fontWeight: FontWeight.w600)),
-          ),
-          if (widget.branchId != null && widget.branchId!.isNotEmpty) ...[
-            ElevatedButton.icon(
-              onPressed: () async {
-                final count = await CampSessionService.realignOrphanedTokens(
-                  branchId: widget.branchId!,
-                  includeCompleted: true,
-                );
-                if (ctx.mounted) {
-                  Navigator.pop(ctx);
-                  AppToast.showSnackBar(context, 
-                    SnackBar(
-                      content: Text('✅ Successfully aligned $count token(s) into current active shift!'),
-                      backgroundColor: SoftPalette.emerald500,
-                      duration: const Duration(seconds: 3),
+                    child: Column(
+                      children: [
+                        _infoRow(ctx, Icons.computer_rounded, 'Computer local clock:', localTimeStr, c.danger, isBold: true),
+                        const Divider(height: 18),
+                        _infoRow(ctx, Icons.public_rounded, 'Internet time:', serverTimeStr, c.success, isBold: true),
+                        const Divider(height: 18),
+                        _infoRow(ctx, Icons.timer_outlined, 'Clock drift:', info.formattedOffset, c.warning),
+                        const Divider(height: 18),
+                        _infoRow(ctx, Icons.schedule_rounded, 'Active shift:', '${info.authoritativeSession.toUpperCase()} SHIFT', c.brand, isBold: true),
+                      ],
                     ),
-                  );
-                }
-              },
-              icon: const Icon(Icons.auto_fix_high_rounded, size: 16),
-              label: const Text('Realign Tokens to Active Shift'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: SoftPalette.teal600,
-                foregroundColor: SoftPalette.gray50,
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                  const SizedBox(height: 14),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: c.info.withValues(alpha: 0.10),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: c.info.withValues(alpha: 0.35)),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(Icons.lightbulb_outline_rounded, color: c.info, size: 18),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Tip: Set your Windows Time to "Set time automatically" in Windows Settings so your PC clock stays accurate.',
+                            style: TextStyle(fontSize: 11.5, color: c.textSecondary),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
             ),
-            TextButton.icon(
-              onPressed: () async {
-                final count = await CampSessionService.restoreRealignedTokens(
-                  branchId: widget.branchId!,
-                );
-                if (ctx.mounted) {
-                  Navigator.pop(ctx);
-                  AppToast.showSnackBar(context, 
-                    SnackBar(
-                      content: Text('🔄 Successfully restored $count token(s) back to original dates!'),
-                      backgroundColor: SoftPalette.sky500,
-                      duration: const Duration(seconds: 4),
-                    ),
-                  );
-                }
-              },
-              icon: const Icon(Icons.history_rounded, size: 16),
-              label: const Text('Undo / Restore Original Dates'),
-              style: TextButton.styleFrom(
-                foregroundColor: SoftPalette.red500,
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-              ),
-            ),
-          ],
-          OutlinedButton.icon(
-            onPressed: () async {
-              final syncTime = await CampSessionService.syncInternetTime();
-              if (ctx.mounted) {
+          ),
+          actionsOverflowButtonSpacing: 8,
+          actions: [
+            TextButton(
+              onPressed: () {
                 Navigator.pop(ctx);
-                if (syncTime != null) {
-                  AppToast.showSnackBar(context, 
-                    SnackBar(
-                      content: Text('🌐 Internet Date & Time synced: ${DateFormat('hh:mm:ss a (dd MMM yyyy)').format(syncTime)}'),
-                      backgroundColor: SoftPalette.teal600,
-                    ),
-                  );
-                } else {
-                  CampSessionService.checkClockSkew();
-                }
-              }
-            },
-            icon: const Icon(Icons.sync_rounded, size: 16),
-            style: OutlinedButton.styleFrom(
-              foregroundColor: context.adapt(SoftPalette.teal600),
-              side: BorderSide(color: context.adapt(SoftPalette.teal600)),
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                setState(() => _dismissed = true);
+              },
+              child: const Text('Dismiss'),
             ),
-            label: const Text('Sync Internet Time'),
-          ),
-        ],
-      ),
+            if (widget.branchId != null && widget.branchId!.isNotEmpty) ...[
+              TextButton.icon(
+                onPressed: () async {
+                  final count = await CampSessionService.restoreRealignedTokens(
+                    branchId: widget.branchId!,
+                  );
+                  if (ctx.mounted) {
+                    Navigator.pop(ctx);
+                    AppToast.showSnackBar(context,
+                      SnackBar(
+                        content: Text('🔄 Successfully restored $count token(s) back to original dates!'),
+                        backgroundColor: SoftPalette.sky500,
+                        duration: const Duration(seconds: 4),
+                      ),
+                    );
+                  }
+                },
+                icon: const Icon(Icons.history_rounded, size: 16),
+                label: const Text('Undo / Restore Original Dates'),
+                style: TextButton.styleFrom(foregroundColor: c.danger),
+              ),
+            ],
+            OutlinedButton.icon(
+              onPressed: () async {
+                final syncTime = await CampSessionService.syncInternetTime();
+                if (ctx.mounted) {
+                  Navigator.pop(ctx);
+                  if (syncTime != null) {
+                    AppToast.showSnackBar(context,
+                      SnackBar(
+                        content: Text('🌐 Internet Date & Time synced: ${DateFormat('hh:mm:ss a (dd MMM yyyy)').format(syncTime)}'),
+                        backgroundColor: SoftPalette.teal600,
+                      ),
+                    );
+                  } else {
+                    CampSessionService.checkClockSkew();
+                  }
+                }
+              },
+              icon: const Icon(Icons.sync_rounded, size: 16),
+              label: const Text('Sync Internet Time'),
+            ),
+            if (widget.branchId != null && widget.branchId!.isNotEmpty)
+              FilledButton.icon(
+                onPressed: () async {
+                  final count = await CampSessionService.realignOrphanedTokens(
+                    branchId: widget.branchId!,
+                    includeCompleted: true,
+                  );
+                  if (ctx.mounted) {
+                    Navigator.pop(ctx);
+                    AppToast.showSnackBar(context,
+                      SnackBar(
+                        content: Text('✅ Successfully aligned $count token(s) into current active shift!'),
+                        backgroundColor: SoftPalette.emerald500,
+                        duration: const Duration(seconds: 3),
+                      ),
+                    );
+                  }
+                },
+                icon: const Icon(Icons.auto_fix_high_rounded, size: 16),
+                label: const Text('Realign Tokens to Active Shift'),
+              ),
+          ],
+        );
+      },
     ).whenComplete(() => _isDialogActive = false);
   }
 
-  Widget _infoRow(String label, String value, Color valueColor, {bool isBold = false}) {
+  Widget _infoRow(BuildContext ctx, IconData icon, String label, String value, Color valueColor, {bool isBold = false}) {
+    final c = ctx.comfort;
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text(label, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: context.adapt(SoftPalette.slate600))),
+        Icon(icon, size: 16, color: c.textMuted),
+        const SizedBox(width: 6),
+        Text(label, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: c.textSecondary)),
         const SizedBox(width: 8),
         Expanded(
           child: Text(
@@ -235,7 +211,7 @@ class _ClockSkewWarningBannerState extends State<ClockSkewWarningBanner> {
             textAlign: TextAlign.end,
             style: TextStyle(
               fontSize: 13,
-              fontWeight: isBold ? FontWeight.w900 : FontWeight.bold,
+              fontWeight: isBold ? FontWeight.w800 : FontWeight.w700,
               color: valueColor,
             ),
           ),

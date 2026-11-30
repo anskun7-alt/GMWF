@@ -310,44 +310,49 @@ class _EditDonationDialogState extends State<EditDonationDialog> {
   @override
   Widget build(BuildContext context) {
     final d = widget.donation;
+    final c = context.comfort;
 
     return Dialog(
-      backgroundColor: Colors.transparent,
       insetPadding: const EdgeInsets.all(16),
-      child: Container(
+      clipBehavior: Clip.antiAlias,
+      child: SizedBox(
         width: 500,
-        constraints: const BoxConstraints(maxHeight: 680),
-        clipBehavior: Clip.hardEdge,
-        decoration: BoxDecoration(
-          color: context.adapt(SoftPalette.gray50),
-          borderRadius: BorderRadius.circular(20),
-          boxShadow: [BoxShadow(color: SoftPalette.gray900.withValues(alpha: 0.12), blurRadius: 24)],
-        ),
+        height: 680,
         child: Column(
           children: [
             // ── Header ──────────────────────────────────────────────────────
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+              padding: const EdgeInsets.fromLTRB(20, 16, 12, 14),
               decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [SoftPalette.orange400, SoftPalette.amber300],
-                ),
+                border: Border(bottom: BorderSide(color: c.border)),
               ),
               child: Row(children: [
-                const Icon(Icons.edit_rounded, color: SoftPalette.gray50, size: 20),
-                const SizedBox(width: 10),
+                Container(
+                  width: 32,
+                  height: 32,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: c.warning.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Icon(Icons.edit_rounded, color: c.warning, size: 18),
+                ),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    const Text('Edit Donation',
-                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: SoftPalette.gray50)),
+                    Text('Edit Donation',
+                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: c.textPrimary)),
                     Text(
                       'Receipt: ${cleanReceiptNumber(d.receiptNo)}  •  ${d.donorName}  •  ${d.branchName.isNotEmpty ? d.branchName : d.branchId}',
-                      style: const TextStyle(fontSize: 11, color: SoftPalette.gray50A70),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 11, color: c.textSecondary),
                     ),
                   ]),
                 ),
                 IconButton(
-                  icon: const Icon(Icons.close_rounded, color: SoftPalette.gray50A70, size: 20),
+                  tooltip: 'Close',
+                  icon: Icon(Icons.close_rounded, color: c.textMuted, size: 20),
                   onPressed: () => Navigator.pop(context),
                 ),
               ]),
@@ -368,15 +373,15 @@ class _EditDonationDialogState extends State<EditDonationDialog> {
                           padding: const EdgeInsets.all(12),
                           margin: const EdgeInsets.only(bottom: 16),
                           decoration: BoxDecoration(
-                            color: context.adapt(SoftPalette.pink100m),
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: context.adapt(SoftPalette.red300)),
+                            color: c.danger.withValues(alpha: 0.10),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: c.danger.withValues(alpha: 0.35)),
                           ),
                           child: Row(children: [
-                            Icon(Icons.error_outline_rounded, color: context.adapt(SoftPalette.red500), size: 16),
+                            Icon(Icons.error_outline_rounded, color: c.danger, size: 16),
                             const SizedBox(width: 8),
                             Expanded(child: Text(_errorMessage!,
-                                style: TextStyle(color: context.adapt(SoftPalette.red550), fontSize: 12))),
+                                style: TextStyle(color: c.textSecondary, fontSize: 12))),
                           ]),
                         ),
                       ],
@@ -390,7 +395,7 @@ class _EditDonationDialogState extends State<EditDonationDialog> {
                         decoration: _inputDecoration(
                           hint: 'e.g. Amount was entered incorrectly, wrong category selected…',
                           icon: Icons.report_problem_rounded,
-                          iconColor: SoftPalette.orange350,
+                          iconColor: c.warning,
                         ),
                         validator: (v) =>
                             (v == null || v.trim().isEmpty) ? 'Reason is required' : null,
@@ -405,7 +410,6 @@ class _EditDonationDialogState extends State<EditDonationDialog> {
                         decoration: _inputDecoration(
                           hint: 'Donor Name',
                           icon: Icons.person_rounded,
-                          iconColor: AppColors.primary,
                         ),
                         validator: (v) =>
                             (v == null || v.trim().isEmpty) ? 'Donor Name is required' : null,
@@ -422,12 +426,11 @@ class _EditDonationDialogState extends State<EditDonationDialog> {
                         decoration: _inputDecoration(
                           hint: 'Donor Phone (e.g. 03001234567)',
                           icon: Icons.phone_rounded,
-                          iconColor: AppColors.primary,
                         ),
                       ),
 
                       const SizedBox(height: 20),
-                      Divider(color: context.adapt(AppColors.gray100)),
+                      Divider(color: c.border),
                       const SizedBox(height: 16),
 
                       // Amount (cash only)
@@ -441,15 +444,15 @@ class _EditDonationDialogState extends State<EditDonationDialog> {
                           inputFormatters: [
                             FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))
                           ],
-                          style: const TextStyle(
+                          style: TextStyle(
                               fontSize: 22,
                               fontWeight: FontWeight.w700,
                               fontFamily: 'DMMono',
-                              color: AppColors.primary),
+                              color: c.brand),
                           decoration: _inputDecoration(
                               hint: '0.00',
                               icon: Icons.payments_rounded,
-                              iconColor: AppColors.primary),
+                              iconColor: c.brand),
                           validator: (v) =>
                               (v == null || v.isEmpty || (double.tryParse(v) ?? 0) <= 0)
                                   ? 'Enter valid amount'
@@ -467,7 +470,7 @@ class _EditDonationDialogState extends State<EditDonationDialog> {
                           decoration: _inputDecoration(
                               hint: 'e.g. 50kg Flour, 2 Fans',
                               icon: Icons.inventory_2_rounded,
-                              iconColor: SoftPalette.blue500),
+                              iconColor: c.info),
                         ),
                         const SizedBox(height: 16),
                         _sectionLabel('Estimated Amount (PKR)'),
@@ -481,7 +484,7 @@ class _EditDonationDialogState extends State<EditDonationDialog> {
                           decoration: _inputDecoration(
                               hint: '0.00',
                               icon: Icons.payments_rounded,
-                              iconColor: SoftPalette.green500),
+                              iconColor: c.success),
                         ),
                         const SizedBox(height: 16),
                       ],
@@ -491,7 +494,7 @@ class _EditDonationDialogState extends State<EditDonationDialog> {
                       const SizedBox(height: 8),
                       Row(
                         children: DonationCategory.values
-                            .where((c) => c != DonationCategory.all)
+                            .where((dc) => dc != DonationCategory.all)
                             .map((cat) {
                           final sel = _selectedCategory == cat;
                           return Expanded(
@@ -505,21 +508,22 @@ class _EditDonationDialogState extends State<EditDonationDialog> {
                                 margin: const EdgeInsets.symmetric(horizontal: 4),
                                 padding: const EdgeInsets.symmetric(vertical: 8),
                                 decoration: BoxDecoration(
-                                  color: sel ? cat.lightColor : context.adapt(SoftPalette.gray50),
+                                  color: sel ? cat.color.withValues(alpha: 0.10) : c.surface,
                                   borderRadius: BorderRadius.circular(8),
                                   border: Border.all(
-                                      color: sel ? cat.color : context.adapt(AppColors.gray200),
+                                      color: sel ? cat.color : c.border,
                                       width: sel ? 2 : 1),
                                 ),
                                 child: Column(children: [
                                   Icon(cat.icon,
-                                      color: sel ? cat.color : context.adapt(AppColors.gray400), size: 20),
+                                      color: sel ? cat.color : c.textMuted, size: 20),
                                   const SizedBox(height: 4),
                                   Text(cat.label,
+                                      textAlign: TextAlign.center,
                                       style: TextStyle(
                                           fontSize: 11,
                                           fontWeight: FontWeight.w700,
-                                          color: sel ? cat.color : context.adapt(AppColors.gray600))),
+                                          color: sel ? cat.color : c.textSecondary)),
                                 ]),
                               ),
                             ),
@@ -543,9 +547,9 @@ class _EditDonationDialogState extends State<EditDonationDialog> {
                                 _selectedGmwfSub = v ? sub : null;
                                 _selectedSubtype = null;
                               }),
-                              selectedColor: sub.lightColor,
+                              selectedColor: sub.color.withValues(alpha: 0.15),
                               labelStyle: TextStyle(
-                                  color: sel ? sub.color : context.adapt(AppColors.gray600),
+                                  color: sel ? sub.color : c.textSecondary,
                                   fontWeight: sel ? FontWeight.w700 : null,
                                   fontSize: 12),
                             );
@@ -568,7 +572,7 @@ class _EditDonationDialogState extends State<EditDonationDialog> {
                           );
                           if (subtypes.isEmpty) {
                             return Text('No subtypes for this selection.',
-                                style: TextStyle(fontSize: 12, color: context.adapt(AppColors.gray400)));
+                                style: TextStyle(fontSize: 12, color: c.textMuted));
                           }
                           return Wrap(
                             spacing: 8, runSpacing: 8,
@@ -581,7 +585,7 @@ class _EditDonationDialogState extends State<EditDonationDialog> {
                                     setState(() => _selectedSubtype = v ? st : null),
                                 selectedColor: st.color.withValues(alpha: 0.15),
                                 labelStyle: TextStyle(
-                                    color: sel ? st.color : context.adapt(AppColors.gray600),
+                                    color: sel ? st.color : c.textSecondary,
                                     fontWeight: sel ? FontWeight.w700 : null,
                                     fontSize: 12),
                               );
@@ -605,22 +609,23 @@ class _EditDonationDialogState extends State<EditDonationDialog> {
                                   padding: const EdgeInsets.symmetric(vertical: 8),
                                   decoration: BoxDecoration(
                                     color: _paymentMethod == m
-                                        ? AppColors.primary
-                                        : context.adapt(SoftPalette.gray50),
-                                    borderRadius: BorderRadius.circular(6),
+                                        ? c.brand
+                                        : c.surface,
+                                    borderRadius: BorderRadius.circular(8),
                                     border: Border.all(
                                         color: _paymentMethod == m
-                                            ? AppColors.primary
-                                            : context.adapt(AppColors.gray200)),
+                                            ? c.brand
+                                            : c.border),
                                   ),
                                   child: Center(
                                     child: Text(m,
+                                        textAlign: TextAlign.center,
                                         style: TextStyle(
                                             fontSize: 12,
                                             fontWeight: FontWeight.w600,
                                             color: _paymentMethod == m
-                                                ? SoftPalette.gray50
-                                                : context.adapt(AppColors.gray600))),
+                                                ? c.onBrand
+                                                : c.textSecondary)),
                                   ),
                                 ),
                               ),
@@ -654,17 +659,20 @@ class _EditDonationDialogState extends State<EditDonationDialog> {
                                   child: Container(
                                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                                     decoration: BoxDecoration(
-                                      color: context.adapt(AppColors.gray50),
+                                      color: c.surfaceSunken,
                                       borderRadius: BorderRadius.circular(10),
-                                      border: Border.all(color: context.adapt(AppColors.gray200)),
+                                      border: Border.all(color: c.border),
                                     ),
                                     child: Row(
                                       children: [
-                                        Icon(Icons.calendar_today_rounded, size: 18, color: context.adapt(AppColors.gray500)),
+                                        Icon(Icons.calendar_today_rounded, size: 18, color: c.textMuted),
                                         const SizedBox(width: 8),
-                                        Text(
-                                          DateFormat('dd MMM yyyy').format(_selectedDate ?? DateTime.now()),
-                                          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                                        Flexible(
+                                          child: Text(
+                                            DateFormat('dd MMM yyyy').format(_selectedDate ?? DateTime.now()),
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: c.textPrimary),
+                                          ),
                                         ),
                                       ],
                                     ),
@@ -686,7 +694,6 @@ class _EditDonationDialogState extends State<EditDonationDialog> {
                                   decoration: _inputDecoration(
                                     hint: 'e.g. B-12345',
                                     icon: Icons.confirmation_number_outlined,
-                                    iconColor: context.adapt(AppColors.gray500),
                                   ),
                                 ),
                               ],
@@ -704,8 +711,7 @@ class _EditDonationDialogState extends State<EditDonationDialog> {
                         maxLines: 2,
                         decoration: _inputDecoration(
                             hint: 'Any notes or clarification…',
-                            icon: Icons.notes_rounded,
-                            iconColor: context.adapt(AppColors.gray500)),
+                            icon: Icons.notes_rounded),
                       ),
                     ],
                   ),
@@ -715,36 +721,25 @@ class _EditDonationDialogState extends State<EditDonationDialog> {
 
             // ── Bottom actions ───────────────────────────────────────────────
             Container(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
               decoration: BoxDecoration(
-                  border: Border(top: BorderSide(color: context.adapt(AppColors.gray100)))),
-              child: Row(children: [
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: _saving ? null : () => Navigator.pop(context),
-                    child: const Text('Cancel'),
-                  ),
+                  border: Border(top: BorderSide(color: c.border))),
+              child: Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+                TextButton(
+                  onPressed: _saving ? null : () => Navigator.pop(context),
+                  child: const Text('Cancel'),
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  flex: 2,
-                  child: ElevatedButton.icon(
-                    onPressed: _saving ? null : _save,
-                    icon: _saving
-                        ? const SizedBox(
-                            width: 14,
-                            height: 14,
-                            child: CircularProgressIndicator(
-                                strokeWidth: 2, color: SoftPalette.gray50))
-                        : const Icon(Icons.save_rounded, size: 18),
-                    label: Text(_saving ? 'Saving…' : 'Save Changes'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: SoftPalette.orange350,
-                      foregroundColor: SoftPalette.gray50,
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10)),
-                    ),
-                  ),
+                const SizedBox(width: 8),
+                FilledButton.icon(
+                  onPressed: _saving ? null : _save,
+                  icon: _saving
+                      ? SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(
+                              strokeWidth: 2, color: c.onBrand))
+                      : const Icon(Icons.save_rounded, size: 18),
+                  label: Text(_saving ? 'Saving…' : 'Save Changes'),
                 ),
               ]),
             ),
@@ -759,28 +754,14 @@ class _EditDonationDialogState extends State<EditDonationDialog> {
         style: TextStyle(
             fontSize: 12,
             fontWeight: FontWeight.w700,
-            color: context.adapt(AppColors.gray700)),
+            color: context.comfort.textSecondary),
       );
 
   InputDecoration _inputDecoration(
       {required String hint, required IconData icon, Color? iconColor}) {
     return InputDecoration(
       hintText: hint,
-      hintStyle: TextStyle(color: context.adapt(AppColors.gray400), fontSize: 13),
-      prefixIcon: Icon(icon, size: 18, color: iconColor ?? context.adapt(AppColors.gray500)),
-      filled: true,
-      fillColor: context.adapt(AppColors.gray50),
-      border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: BorderSide(color: context.adapt(AppColors.gray200))),
-      enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: BorderSide(color: context.adapt(AppColors.gray200))),
-      focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: AppColors.primary, width: 1.5)),
-      contentPadding:
-          const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      prefixIcon: Icon(icon, size: 18, color: iconColor),
     );
   }
 }
@@ -829,6 +810,7 @@ class EditHistoryViewer extends StatelessWidget {
   Widget build(BuildContext context) {
     final history = donation.editHistory ?? [];
     if (history.isEmpty) return const SizedBox.shrink();
+    final tk = context.comfort;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -838,19 +820,21 @@ class EditHistoryViewer extends StatelessWidget {
           margin: const EdgeInsets.only(top: 16, bottom: 10),
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
-            color: context.adapt(SoftPalette.amber100m),
+            color: tk.warning.withValues(alpha: 0.10),
             borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: context.adapt(SoftPalette.amber200)),
+            border: Border.all(color: tk.warning.withValues(alpha: 0.35)),
           ),
           child: Row(children: [
-            Icon(Icons.history_rounded, color: context.adapt(SoftPalette.orange350), size: 16),
+            Icon(Icons.history_rounded, color: tk.warning, size: 16),
             const SizedBox(width: 8),
-            Text(
-              'Edit History (${history.length} edit${history.length > 1 ? 's' : ''})',
-              style: TextStyle(
-                  fontWeight: FontWeight.w700,
-                  fontSize: 13,
-                  color: context.adapt(SoftPalette.orange400)),
+            Expanded(
+              child: Text(
+                'Edit History (${history.length} edit${history.length > 1 ? 's' : ''})',
+                style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13,
+                    color: tk.textPrimary),
+              ),
             ),
           ]),
         ),
@@ -886,13 +870,9 @@ class EditHistoryViewer extends StatelessWidget {
           return Container(
             margin: const EdgeInsets.only(bottom: 12),
             decoration: BoxDecoration(
-              color: context.adapt(SoftPalette.gray50),
+              color: tk.surface,
               borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: context.adapt(SoftPalette.amber150)),
-              boxShadow: [
-                BoxShadow(
-                    color: SoftPalette.amber300.withValues(alpha: 0.05), blurRadius: 8)
-              ],
+              border: Border.all(color: tk.border),
             ),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               // Edit header row
@@ -900,7 +880,7 @@ class EditHistoryViewer extends StatelessWidget {
                 padding:
                     const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                 decoration: BoxDecoration(
-                  color: context.adapt(SoftPalette.amber100m),
+                  color: tk.warning.withValues(alpha: 0.10),
                   borderRadius:
                       const BorderRadius.vertical(top: Radius.circular(10)),
                 ),
@@ -909,11 +889,11 @@ class EditHistoryViewer extends StatelessWidget {
                     padding:
                         const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                     decoration: BoxDecoration(
-                        color: SoftPalette.orange350,
+                        color: tk.warning.withValues(alpha: 0.18),
                         borderRadius: BorderRadius.circular(4)),
                     child: Text('Edit ${idx + 1}',
-                        style: const TextStyle(
-                            color: SoftPalette.gray50,
+                        style: TextStyle(
+                            color: tk.warning,
                             fontSize: 10,
                             fontWeight: FontWeight.w800)),
                   ),
@@ -921,12 +901,15 @@ class EditHistoryViewer extends StatelessWidget {
                   Expanded(
                       child: Text(fmtDate(editedAt),
                           style:
-                              TextStyle(fontSize: 11, color: context.adapt(SoftPalette.orange350)))),
-                  Text('by $editedBy',
-                      style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: context.adapt(SoftPalette.orange400))),
+                              TextStyle(fontSize: 11, color: tk.textSecondary))),
+                  Flexible(
+                    child: Text('by $editedBy',
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: tk.textSecondary)),
+                  ),
                 ]),
               ),
 
@@ -939,19 +922,19 @@ class EditHistoryViewer extends StatelessWidget {
                   Container(
                     padding: const EdgeInsets.all(8),
                     decoration: BoxDecoration(
-                        color: context.adapt(AppColors.gray50),
+                        color: tk.surfaceSunken,
                         borderRadius: BorderRadius.circular(6)),
                     child: Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                       Icon(Icons.chat_bubble_outline_rounded,
-                          size: 13, color: context.adapt(AppColors.gray500)),
+                          size: 13, color: tk.textMuted),
                       const SizedBox(width: 6),
                       Expanded(
                           child: Text(reason,
                               style: TextStyle(
                                   fontSize: 12,
-                                  color: context.adapt(AppColors.gray700),
+                                  color: tk.textSecondary,
                                   fontStyle: FontStyle.italic))),
                     ]),
                   ),
@@ -962,7 +945,7 @@ class EditHistoryViewer extends StatelessWidget {
                         style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w700,
-                            color: context.adapt(AppColors.gray600))),
+                            color: tk.textSecondary)),
                     const SizedBox(height: 6),
                     ...changes.map((ch) => Padding(
                       padding: const EdgeInsets.only(bottom: 5),
@@ -976,7 +959,7 @@ class EditHistoryViewer extends StatelessWidget {
                             style: TextStyle(
                                 fontSize: 9,
                                 fontWeight: FontWeight.w700,
-                                color: context.adapt(AppColors.gray400)),
+                                color: tk.textMuted),
                           ),
                         ),
                         Expanded(
@@ -985,33 +968,33 @@ class EditHistoryViewer extends StatelessWidget {
                               padding: const EdgeInsets.symmetric(
                                   horizontal: 6, vertical: 2),
                               decoration: BoxDecoration(
-                                  color: context.adapt(SoftPalette.pink100m),
+                                  color: tk.danger.withValues(alpha: 0.10),
                                   borderRadius: BorderRadius.circular(4),
                                   border:
-                                      Border.all(color: context.adapt(SoftPalette.red200))),
+                                      Border.all(color: tk.danger.withValues(alpha: 0.35))),
                               child: Text(fmtVal(ch['old']),
                                   style: TextStyle(
                                       fontSize: 11,
-                                      color: context.adapt(SoftPalette.red500),
+                                      color: tk.danger,
                                       decoration: TextDecoration.lineThrough)),
                             ),
                             Padding(
-                              padding: EdgeInsets.symmetric(horizontal: 4),
+                              padding: const EdgeInsets.symmetric(horizontal: 4),
                               child: Icon(Icons.arrow_forward_rounded,
-                                  size: 12, color: context.adapt(AppColors.gray400)),
+                                  size: 12, color: tk.textMuted),
                             ),
                             Container(
                               padding: const EdgeInsets.symmetric(
                                   horizontal: 6, vertical: 2),
                               decoration: BoxDecoration(
-                                  color: context.adapt(SoftPalette.green100m),
+                                  color: tk.success.withValues(alpha: 0.10),
                                   borderRadius: BorderRadius.circular(4),
                                   border:
-                                      Border.all(color: context.adapt(SoftPalette.green200))),
+                                      Border.all(color: tk.success.withValues(alpha: 0.35))),
                               child: Text(fmtVal(ch['new']),
                                   style: TextStyle(
                                       fontSize: 11,
-                                      color: context.adapt(SoftPalette.green500),
+                                      color: tk.success,
                                       fontWeight: FontWeight.w600)),
                             ),
                           ]),

@@ -3315,11 +3315,11 @@ class DashboardFilterDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = RoleThemeScope.dataOf(context);
+    final c = context.comfort;
     final showBranchSelector = branches.length > 1;
 
     return Dialog(
-      backgroundColor: Colors.transparent,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
       child: ValueListenableBuilder<DashboardFilter>(
         valueListenable: controller,
         builder: (context, filter, _) {
@@ -3328,22 +3328,8 @@ class DashboardFilterDialog extends StatelessWidget {
               filter.patientType != null ||
               filter.multiDayMedicineOnly;
 
-          return Container(
-            width: 640,
-            constraints: const BoxConstraints(maxWidth: 700),
-            decoration: BoxDecoration(
-              color: t.bgCard,
-              borderRadius: BorderRadius.circular(22),
-              border: Border.all(color: t.bgRule, width: 1.2),
-              boxShadow: [
-                BoxShadow(
-                  color: SoftPalette.gray900.withValues(alpha: 0.18),
-                  blurRadius: 32,
-                  offset: const Offset(0, 12),
-                ),
-              ],
-            ),
-            clipBehavior: Clip.antiAlias,
+          return ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 640),
             child: SingleChildScrollView(
               padding: const EdgeInsets.all(22),
               child: Column(
@@ -3354,14 +3340,16 @@ class DashboardFilterDialog extends StatelessWidget {
                   Row(
                     children: [
                       Container(
-                        padding: const EdgeInsets.all(8),
+                        width: 32,
+                        height: 32,
+                        alignment: Alignment.center,
                         decoration: BoxDecoration(
-                          color: t.accent.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(10),
+                          color: c.brand.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(8),
                         ),
-                        child: Icon(Icons.tune_rounded, size: 18, color: t.accent),
+                        child: Icon(Icons.tune_rounded, size: 18, color: c.brand),
                       ),
-                      const SizedBox(width: 10),
+                      const SizedBox(width: 12),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -3369,16 +3357,16 @@ class DashboardFilterDialog extends StatelessWidget {
                             Text(
                               'Dashboard Data Filters',
                               style: TextStyle(
-                                color: t.textPrimary,
+                                color: c.textPrimary,
                                 fontSize: 16,
-                                fontWeight: FontWeight.w800,
+                                fontWeight: FontWeight.w700,
                               ),
                             ),
                             const SizedBox(height: 2),
                             Text(
                               GlobalFilterBar.formatRangeLabel(filter),
                               style: TextStyle(
-                                color: t.textSecondary,
+                                color: c.textSecondary,
                                 fontSize: 11,
                                 fontWeight: FontWeight.w500,
                               ),
@@ -3392,20 +3380,20 @@ class DashboardFilterDialog extends StatelessWidget {
                           icon: const Icon(Icons.restart_alt_rounded, size: 15),
                           label: const Text('Reset All', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
                           style: TextButton.styleFrom(
-                            foregroundColor: SoftPalette.red400,
+                            foregroundColor: c.danger,
                             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                             visualDensity: VisualDensity.compact,
                           ),
                         ),
                       IconButton(
                         onPressed: () => Navigator.of(context).pop(),
-                        icon: Icon(Icons.close_rounded, size: 20, color: t.textSecondary),
-                        splashRadius: 20,
+                        icon: Icon(Icons.close_rounded, size: 20, color: c.textMuted),
+                        visualDensity: VisualDensity.compact,
                       ),
                     ],
                   ),
                   const SizedBox(height: 14),
-                  Divider(color: t.bgRule, height: 1),
+                  Divider(color: c.border, height: 1),
                   const SizedBox(height: 16),
 
                   // Section 1: Time Range Presets
@@ -3476,17 +3464,10 @@ class DashboardFilterDialog extends StatelessWidget {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.end,
                     children: [
-                      ElevatedButton.icon(
+                      FilledButton.icon(
                         onPressed: () => Navigator.of(context).pop(),
                         icon: const Icon(Icons.check_rounded, size: 16),
-                        label: const Text('Apply & Close', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: t.accent,
-                          foregroundColor: SoftPalette.gray50,
-                          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                          elevation: 0,
-                        ),
+                        label: const Text('Apply & Close'),
                       ),
                     ],
                   ),
@@ -3500,14 +3481,15 @@ class DashboardFilterDialog extends StatelessWidget {
   }
 
   Widget _buildSectionLabel(BuildContext context, IconData icon, String title, RoleThemeData t) {
+    final c = context.comfort;
     return Row(
       children: [
-        Icon(icon, size: 13, color: context.adapt(DS.neutral)),
+        Icon(icon, size: 13, color: c.textMuted),
         const SizedBox(width: 6),
         Text(
           title,
           style: TextStyle(
-            color: context.adapt(DS.neutral),
+            color: c.textSecondary,
             fontSize: 11,
             fontWeight: FontWeight.bold,
             letterSpacing: 0.3,
@@ -3519,22 +3501,23 @@ class DashboardFilterDialog extends StatelessWidget {
 
   Widget _timeChip(BuildContext context, String label, TimeRange value, TimeRange activeValue, RoleThemeData t) {
     final active = value == activeValue;
+    final c = context.comfort;
     return InkWell(
       onTap: () => controller.setTimeRange(value),
       borderRadius: BorderRadius.circular(10),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
         decoration: BoxDecoration(
-          color: active ? t.accent : context.adapt(DS.neutralBg),
+          color: active ? c.brand : c.surfaceSunken,
           borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: active ? t.accent : context.adapt(DS.border)),
+          border: Border.all(color: active ? c.brand : c.border),
         ),
         child: Text(
           label,
           style: TextStyle(
             fontSize: 11,
-            fontWeight: active ? FontWeight.w800 : FontWeight.w600,
-            color: active ? SoftPalette.gray50 : context.adapt(DS.neutral),
+            fontWeight: active ? FontWeight.w700 : FontWeight.w600,
+            color: active ? c.onBrand : c.textSecondary,
           ),
         ),
       ),
@@ -3543,9 +3526,10 @@ class DashboardFilterDialog extends StatelessWidget {
 
   Widget _customDateChip(BuildContext context, DashboardFilter filter, RoleThemeData t) {
     final active = filter.timeRange == TimeRange.custom;
+    final c = context.comfort;
     final label = active && filter.customRange != null
-        ? 'Custom (${filter.customRange!.end.difference(filter.customRange!.start).inDays + 1}d) 📅'
-        : 'Custom Range 📅';
+        ? 'Custom (${filter.customRange!.end.difference(filter.customRange!.start).inDays + 1}d)'
+        : 'Custom Range';
 
     return InkWell(
       onTap: () async {
@@ -3566,17 +3550,24 @@ class DashboardFilterDialog extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
         decoration: BoxDecoration(
-          color: active ? t.accent : context.adapt(DS.neutralBg),
+          color: active ? c.brand : c.surfaceSunken,
           borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: active ? t.accent : context.adapt(DS.border)),
+          border: Border.all(color: active ? c.brand : c.border),
         ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 11,
-            fontWeight: active ? FontWeight.w800 : FontWeight.w600,
-            color: active ? SoftPalette.gray50 : context.adapt(DS.neutral),
-          ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.date_range_rounded, size: 12, color: active ? c.onBrand : c.textMuted),
+            const SizedBox(width: 5),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: active ? FontWeight.w700 : FontWeight.w600,
+                color: active ? c.onBrand : c.textSecondary,
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -3585,27 +3576,28 @@ class DashboardFilterDialog extends StatelessWidget {
   Widget _branchChip(BuildContext context, String branchId, String branchName, String activeBranchId, RoleThemeData t) {
     final active = (branchId == 'all' && (activeBranchId.isEmpty || activeBranchId == 'all' || activeBranchId == 'global')) ||
         (branchId != 'all' && branchId.toLowerCase().trim() == activeBranchId.toLowerCase().trim());
+    final c = context.comfort;
     return InkWell(
       onTap: () => controller.setBranch(branchId),
       borderRadius: BorderRadius.circular(10),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
         decoration: BoxDecoration(
-          color: active ? DS.blue : context.adapt(DS.neutralBg),
+          color: active ? c.info : c.surfaceSunken,
           borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: active ? DS.blue : context.adapt(DS.border)),
+          border: Border.all(color: active ? c.info : c.border),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.location_on_rounded, size: 12, color: active ? SoftPalette.gray50 : context.adapt(DS.neutral)),
+            Icon(Icons.location_on_rounded, size: 12, color: active ? c.onBrand : c.textMuted),
             const SizedBox(width: 5),
             Text(
               branchName,
               style: TextStyle(
                 fontSize: 11,
-                fontWeight: active ? FontWeight.w800 : FontWeight.w600,
-                color: active ? SoftPalette.gray50 : context.adapt(DS.neutral),
+                fontWeight: active ? FontWeight.w700 : FontWeight.w600,
+                color: active ? c.onBrand : c.textSecondary,
               ),
             ),
           ],
@@ -3616,22 +3608,23 @@ class DashboardFilterDialog extends StatelessWidget {
 
   Widget _typeChip(BuildContext context, String label, String? value, String? activeValue, Color color) {
     final active = value == activeValue;
+    final c = context.comfort;
     return InkWell(
       onTap: () => controller.setPatientType(value),
       borderRadius: BorderRadius.circular(10),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
         decoration: BoxDecoration(
-          color: active ? color : Colors.transparent,
+          color: active ? color.withValues(alpha: 0.12) : Colors.transparent,
           borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: active ? color : context.adapt(DS.border)),
+          border: Border.all(color: active ? color.withValues(alpha: 0.55) : c.border),
         ),
         child: Text(
           label,
           style: TextStyle(
-            color: active ? SoftPalette.gray50 : context.adapt(DS.neutral),
+            color: active ? c.textPrimary : c.textSecondary,
             fontSize: 11,
-            fontWeight: active ? FontWeight.w800 : FontWeight.w600,
+            fontWeight: active ? FontWeight.w700 : FontWeight.w600,
           ),
         ),
       ),
@@ -3640,17 +3633,18 @@ class DashboardFilterDialog extends StatelessWidget {
 
   Widget _buildMultiDayCourseChip(DashboardFilter filter, RoleThemeData t) {
     final active = filter.multiDayMedicineOnly;
-    return InkWell(
+    return Builder(builder: (context) {
+     final c = context.comfort;
+     return InkWell(
       onTap: controller.toggleMultiDayMedicineOnly,
       borderRadius: BorderRadius.circular(10),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
         decoration: BoxDecoration(
-          color: active ? SoftPalette.sky500 : SoftPalette.sky500.withValues(alpha: 0.08),
+          color: active ? c.info : c.info.withValues(alpha: 0.10),
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
-            color: active ? SoftPalette.sky500 : SoftPalette.sky500.withValues(alpha: 0.3),
-            width: 1.2,
+            color: active ? c.info : c.info.withValues(alpha: 0.35),
           ),
         ),
         child: Row(
@@ -3659,21 +3653,22 @@ class DashboardFilterDialog extends StatelessWidget {
             Icon(
               active ? Icons.check_circle_rounded : Icons.medication_rounded,
               size: 14,
-              color: active ? SoftPalette.gray50 : SoftPalette.sky500,
+              color: active ? c.onBrand : c.info,
             ),
             const SizedBox(width: 6),
             Text(
               'Multi-Day Course (2+ Days)',
               style: TextStyle(
-                color: active ? SoftPalette.gray50 : SoftPalette.sky500,
+                color: active ? c.onBrand : c.info,
                 fontSize: 11,
-                fontWeight: active ? FontWeight.w800 : FontWeight.w600,
+                fontWeight: active ? FontWeight.w700 : FontWeight.w600,
               ),
             ),
           ],
         ),
       ),
-    );
+     );
+    });
   }
 }
 

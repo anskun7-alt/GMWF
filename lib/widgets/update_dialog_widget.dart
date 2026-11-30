@@ -1,12 +1,11 @@
 // lib/widgets/update_dialog_widget.dart
 
 import 'dart:math' as math;
-import 'package:gmwf/design/tokens/soft_palette.dart';
+import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf/design/components/app_toast.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import '../services/auto_update_service.dart';
-import '../theme/role_theme_provider.dart';
 
 class UpdateDialogWidget extends StatefulWidget {
   final UpdateInfo updateInfo;
@@ -56,7 +55,6 @@ class UpdateDialogWidget extends StatefulWidget {
       await showDialog(
         context: context,
         barrierDismissible: false,
-        barrierColor: SoftPalette.gray900.withValues(alpha: 0.65),
         builder: (ctx) => UpdateDialogWidget(updateInfo: updateInfo),
       );
     } catch (e) {
@@ -74,15 +72,6 @@ class _UpdateDialogWidgetState extends State<UpdateDialogWidget> {
   bool _isDownloading = false;
   double _downloadProgress = 0.0;
   String _statusMessage = '';
-
-  // ── GMWF Brand Identity Colors ──────────────────────────────────────────────
-  // Locked to organization teal regardless of user role, so the update dialog
-  // always presents consistent brand identity.
-  static const Color _brandTeal       = SoftPalette.teal600;
-  static const Color _brandTealLight  = SoftPalette.teal500;
-  static const Color _brandTealDark   = SoftPalette.teal700;
-  static const Color _brandTealMuted  = SoftPalette.teal150m;
-  static const Color _brandGold       = SoftPalette.amber500;
 
   Future<void> _startInAppDownload() async {
     if (_isDownloading) return;
@@ -141,7 +130,7 @@ class _UpdateDialogWidgetState extends State<UpdateDialogWidget> {
 
   @override
   Widget build(BuildContext context) {
-    final t = RoleThemeScope.dataOf(context);
+    final c = context.comfort;
 
     final media = MediaQuery.sizeOf(context);
     final maxCardWidth = math.min(480.0, media.width * 0.92);
@@ -150,40 +139,19 @@ class _UpdateDialogWidgetState extends State<UpdateDialogWidget> {
     return PopScope(
       canPop: false,
       child: Dialog(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
         insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
-        child: Container(
-          width: maxCardWidth,
+        clipBehavior: Clip.antiAlias,
+        child: ConstrainedBox(
           constraints: BoxConstraints(
             maxWidth: maxCardWidth,
             maxHeight: maxCardHeight,
           ),
-          decoration: BoxDecoration(
-            color: t.bgCard,
-            borderRadius: BorderRadius.circular(24),
-            border: Border.all(color: _brandTeal.withValues(alpha: 0.28), width: 1.5),
-            boxShadow: [
-              BoxShadow(
-                color: SoftPalette.gray900.withValues(alpha: 0.25),
-                blurRadius: 36,
-                spreadRadius: 4,
-                offset: const Offset(0, 14),
-              ),
-              BoxShadow(
-                color: _brandTeal.withValues(alpha: 0.12),
-                blurRadius: 42,
-                spreadRadius: 6,
-              ),
-            ],
-          ),
-          clipBehavior: Clip.antiAlias,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // 1. FIXED HEADER — GMWF Brand Identity
-              _buildFixedHeader(t),
+              // 1. FIXED HEADER — logo, title, version
+              _buildFixedHeader(c),
 
               // 2. SCROLLABLE CONTENT BODY (Release notes + Status/Progress)
               Flexible(
@@ -191,37 +159,19 @@ class _UpdateDialogWidgetState extends State<UpdateDialogWidget> {
                   thumbVisibility: true,
                   radius: const Radius.circular(8),
                   child: SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(22, 12, 22, 16),
-                    physics: const BouncingScrollPhysics(),
+                    padding: const EdgeInsets.fromLTRB(24, 4, 24, 16),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         // Mandatory update banner if required
                         if (widget.updateInfo.forceUpdate) ...[
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-                            decoration: BoxDecoration(
-                              color: _brandGold.withValues(alpha: 0.10),
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(color: _brandGold.withValues(alpha: 0.35)),
-                            ),
-                            child: Row(
-                              children: [
-                                Icon(Icons.warning_amber_rounded, size: 18, color: _brandGold),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Text(
-                                    'This is a required update to ensure continued database sync and system security.',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w600,
-                                      color: t.isDarkCanvas ? _brandGold : SoftPalette.amber550m,
-                                      height: 1.3,
-                                    ),
-                                  ),
-                                ),
-                              ],
+                          _tintedPanel(
+                            tone: c.warning,
+                            icon: Icons.warning_amber_rounded,
+                            child: Text(
+                              'This is a required update to ensure continued database sync and system security.',
+                              style: TextStyle(fontSize: 12, color: c.textSecondary, height: 1.3),
                             ),
                           ),
                           const SizedBox(height: 14),
@@ -230,37 +180,22 @@ class _UpdateDialogWidgetState extends State<UpdateDialogWidget> {
                         // Release Notes Section
                         Container(
                           width: double.infinity,
-                          padding: const EdgeInsets.all(15),
+                          padding: const EdgeInsets.all(14),
                           decoration: BoxDecoration(
-                            color: t.isDarkCanvas
-                                ? _brandTeal.withValues(alpha: 0.06)
-                                : _brandTealMuted.withValues(alpha: 0.35),
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(
-                              color: t.isDarkCanvas
-                                  ? _brandTeal.withValues(alpha: 0.18)
-                                  : _brandTeal.withValues(alpha: 0.12),
-                            ),
+                            color: c.surfaceSunken,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: c.border),
                           ),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Row(
                                 children: [
-                                  const Icon(
-                                    Icons.auto_awesome_rounded,
-                                    size: 16,
-                                    color: _brandTeal,
-                                  ),
+                                  Icon(Icons.auto_awesome_rounded, size: 16, color: c.brand),
                                   const SizedBox(width: 7),
                                   Text(
                                     'What\'s New in this Release:',
-                                    style: TextStyle(
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w700,
-                                      color: t.textSecondary,
-                                      letterSpacing: 0.2,
-                                    ),
+                                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: c.textSecondary),
                                   ),
                                 ],
                               ),
@@ -269,12 +204,7 @@ class _UpdateDialogWidgetState extends State<UpdateDialogWidget> {
                                 widget.updateInfo.releaseNotes.trim().isNotEmpty
                                     ? widget.updateInfo.releaseNotes.trim()
                                     : 'Performance optimizations, database sync enhancements, and general user experience improvements.',
-                                style: TextStyle(
-                                  fontSize: 13.5,
-                                  color: t.textPrimary,
-                                  height: 1.48,
-                                  fontWeight: FontWeight.w400,
-                                ),
+                                style: TextStyle(fontSize: 13.5, color: c.textPrimary, height: 1.48),
                               ),
                             ],
                           ),
@@ -283,7 +213,7 @@ class _UpdateDialogWidgetState extends State<UpdateDialogWidget> {
                         // Progress bar or Error hints when active
                         if (_isDownloading || _statusMessage.isNotEmpty) ...[
                           const SizedBox(height: 16),
-                          _buildProgressOrErrorView(t),
+                          _buildProgressOrErrorView(c),
                         ],
                       ],
                     ),
@@ -292,7 +222,7 @@ class _UpdateDialogWidgetState extends State<UpdateDialogWidget> {
               ),
 
               // 3. FIXED BOTTOM ACTION BUTTONS FOOTER
-              _buildFixedFooter(t),
+              _buildFixedFooter(c),
             ],
           ),
         ),
@@ -300,164 +230,82 @@ class _UpdateDialogWidgetState extends State<UpdateDialogWidget> {
     );
   }
 
-  /// Fixed Top Header with GMWF brand identity, logo, title, and version transition pill.
-  Widget _buildFixedHeader(dynamic t) {
+  Widget _tintedPanel({required Color tone, required IconData icon, required Widget child}) {
     return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(20, 20, 20, 14),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [
-            _brandTeal.withValues(alpha: 0.14),
-            _brandTealLight.withValues(alpha: 0.05),
-            t.bgCard as Color,
-          ],
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-        ),
-        border: Border(
-          bottom: BorderSide(color: _brandTeal.withValues(alpha: 0.15), width: 1),
-        ),
+        color: tone.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: tone.withValues(alpha: 0.35)),
       ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 18, color: tone),
+          const SizedBox(width: 10),
+          Expanded(child: child),
+        ],
+      ),
+    );
+  }
+
+  /// Fixed top header: logo, title and version transition pill.
+  Widget _buildFixedHeader(GComfortColors c) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 20, 24, 14),
       child: Column(
         children: [
-          // Logo Header with Branded Glow Ring
-          Stack(
-            alignment: Alignment.center,
-            clipBehavior: Clip.none,
-            children: [
-              Container(
-                width: 76,
-                height: 76,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: RadialGradient(
-                    colors: [
-                      _brandTeal.withValues(alpha: 0.22),
-                      _brandTeal.withValues(alpha: 0.0),
-                    ],
-                  ),
-                ),
-              ),
-              Container(
-                width: 66,
-                height: 66,
-                padding: const EdgeInsets.all(9),
-                decoration: BoxDecoration(
-                  color: t.bgCard as Color,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: _brandTeal.withValues(alpha: 0.40), width: 2.5),
-                  boxShadow: [
-                    BoxShadow(
-                      color: _brandTeal.withValues(alpha: 0.20),
-                      blurRadius: 16,
-                      spreadRadius: 2,
-                    ),
-                  ],
-                ),
-                child: Image.asset(
-                  'assets/logo/gmwf-1.webp',
-                  fit: BoxFit.contain,
-                  errorBuilder: (_, e, s) => const Icon(Icons.system_update_rounded, color: _brandTeal, size: 30),
-                ),
-              ),
-              Positioned(
-                right: -2,
-                bottom: -2,
-                child: Container(
-                  padding: const EdgeInsets.all(5),
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                      colors: [_brandTeal, _brandTealLight],
-                    ),
-                    shape: BoxShape.circle,
-                    border: Border.all(color: t.bgCard as Color, width: 2),
-                    boxShadow: [
-                      BoxShadow(
-                        color: _brandTeal.withValues(alpha: 0.45),
-                        blurRadius: 6,
-                      ),
-                    ],
-                  ),
-                  child: const Icon(
-                    Icons.system_update_rounded,
-                    color: SoftPalette.gray50,
-                    size: 13,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-
-          // GMWF Brand Name
-          Text(
-            'GMWF',
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w900,
-              letterSpacing: 3.5,
-              color: _brandTeal.withValues(alpha: t.isDarkCanvas ? 0.85 : 1.0),
+          Container(
+            width: 56,
+            height: 56,
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: c.surface,
+              shape: BoxShape.circle,
+              border: Border.all(color: c.border),
+            ),
+            child: Image.asset(
+              'assets/logo/gmwf-1.webp',
+              fit: BoxFit.contain,
+              errorBuilder: (_, e, s) => Icon(Icons.system_update_rounded, color: c.brand, size: 28),
             ),
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: 12),
 
           // Title
           Text(
-            widget.updateInfo.forceUpdate ? 'Mandatory Update Required' : 'New Version Available!',
-            style: TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.w800,
-              letterSpacing: -0.3,
-              color: t.textPrimary as Color,
-            ),
+            widget.updateInfo.forceUpdate ? 'Mandatory Update Required' : 'New Version Available',
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: c.textPrimary),
             textAlign: TextAlign.center,
           ),
           const SizedBox(height: 8),
 
-          // Version Transition Pill — teal branded
+          // Version transition pill
           FutureBuilder<String>(
             future: AutoUpdateService.getAppVersion(),
             builder: (context, snapshot) {
               final currentVer = snapshot.data ?? AutoUpdateService.currentVersion;
               return Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                 decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [
-                      _brandTeal.withValues(alpha: 0.12),
-                      _brandTealLight.withValues(alpha: 0.06),
-                    ],
-                  ),
+                  color: c.brand.withValues(alpha: 0.10),
                   borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: _brandTeal.withValues(alpha: 0.25), width: 1),
+                  border: Border.all(color: c.brand.withValues(alpha: 0.35)),
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
                       'v$currentVer',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: t.textSecondary as Color,
-                      ),
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c.textSecondary),
                     ),
-                    const Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 7),
-                      child: Icon(
-                        Icons.east_rounded,
-                        size: 13,
-                        color: _brandTeal,
-                      ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 7),
+                      child: Icon(Icons.east_rounded, size: 13, color: c.brand),
                     ),
                     Text(
                       'v${widget.updateInfo.latestVersion}',
-                      style: const TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w800,
-                        color: _brandTeal,
-                      ),
+                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: c.brand),
                     ),
                   ],
                 ),
@@ -469,15 +317,15 @@ class _UpdateDialogWidgetState extends State<UpdateDialogWidget> {
     );
   }
 
-  /// Live Download Progress or Error State View — brand teal themed
-  Widget _buildProgressOrErrorView(dynamic t) {
+  /// Live download progress or error state view.
+  Widget _buildProgressOrErrorView(GComfortColors c) {
     if (_isDownloading) {
       return Container(
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
-          color: _brandTeal.withValues(alpha: 0.06),
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: _brandTeal.withValues(alpha: 0.18)),
+          color: c.brand.withValues(alpha: 0.10),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: c.brand.withValues(alpha: 0.35)),
         ),
         child: Column(
           children: [
@@ -486,26 +334,11 @@ class _UpdateDialogWidgetState extends State<UpdateDialogWidget> {
               children: [
                 Text(
                   _downloadProgress >= 1.0 ? 'Finalizing Setup...' : 'Downloading Assets...',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: t.textSecondary as Color,
-                  ),
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c.textSecondary),
                 ),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: _brandTeal.withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    '${(_downloadProgress * 100).toInt()}%',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w800,
-                      color: _brandTeal,
-                    ),
-                  ),
+                Text(
+                  '${(_downloadProgress * 100).toInt()}%',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: c.brand),
                 ),
               ],
             ),
@@ -514,19 +347,15 @@ class _UpdateDialogWidgetState extends State<UpdateDialogWidget> {
               borderRadius: BorderRadius.circular(8),
               child: LinearProgressIndicator(
                 value: _downloadProgress > 0 ? _downloadProgress : null,
-                backgroundColor: _brandTeal.withValues(alpha: 0.12),
-                color: _brandTeal,
-                minHeight: 8,
+                backgroundColor: c.brand.withValues(alpha: 0.12),
+                color: c.brand,
+                minHeight: 6,
               ),
             ),
             const SizedBox(height: 8),
             Text(
               _statusMessage,
-              style: TextStyle(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w600,
-                color: t.isDarkCanvas ? _brandTealLight : _brandTeal,
-              ),
+              style: TextStyle(fontSize: 11.5, color: c.textSecondary),
               textAlign: TextAlign.center,
             ),
           ],
@@ -537,84 +366,37 @@ class _UpdateDialogWidgetState extends State<UpdateDialogWidget> {
         _statusMessage.contains('Denied') ||
         _statusMessage.contains('Timeout') ||
         _statusMessage.contains('Could not open installer')) {
-      return Container(
-        width: double.infinity,
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: SoftPalette.red700.withValues(alpha: 0.10),
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: SoftPalette.red500.withValues(alpha: 0.35), width: 1.0),
-        ),
+      return _tintedPanel(
+        tone: c.danger,
+        icon: Icons.error_outline_rounded,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Row(
-              children: [
-                Icon(Icons.error_outline_rounded, color: SoftPalette.red500, size: 17),
-                SizedBox(width: 8),
-                Text(
-                  'Installation Notice',
-                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: SoftPalette.red500),
-                ),
-              ],
+            Text(
+              'Installation Notice',
+              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: c.textPrimary),
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 4),
             Text(
               _statusMessage,
-              style: TextStyle(
-                fontSize: 11.5,
-                color: t.isDarkCanvas ? SoftPalette.red300 : SoftPalette.red600,
-                height: 1.35,
-              ),
+              style: TextStyle(fontSize: 11.5, color: c.textSecondary, height: 1.35),
             ),
             const SizedBox(height: 10),
             Wrap(
               spacing: 8,
               runSpacing: 8,
               children: [
-                InkWell(
-                  onTap: _startInAppDownload,
-                  borderRadius: BorderRadius.circular(8),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                    decoration: BoxDecoration(
-                      color: _brandTeal,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.refresh_rounded, color: SoftPalette.gray50, size: 15),
-                        SizedBox(width: 6),
-                        Text(
-                          'Retry',
-                          style: TextStyle(color: SoftPalette.gray50, fontSize: 11.5, fontWeight: FontWeight.bold),
-                        ),
-                      ],
-                    ),
-                  ),
+                FilledButton.icon(
+                  onPressed: _startInAppDownload,
+                  style: FilledButton.styleFrom(visualDensity: VisualDensity.compact),
+                  icon: const Icon(Icons.refresh_rounded, size: 15),
+                  label: const Text('Retry'),
                 ),
-                InkWell(
-                  onTap: () => AutoUpdateService.launchUpdateUrl(widget.updateInfo.downloadUrl),
-                  borderRadius: BorderRadius.circular(8),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                    decoration: BoxDecoration(
-                      color: _brandTealDark,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.open_in_browser_rounded, color: SoftPalette.gray50, size: 15),
-                        SizedBox(width: 6),
-                        Text(
-                          'Download via Browser',
-                          style: TextStyle(color: SoftPalette.gray50, fontSize: 11.5, fontWeight: FontWeight.bold),
-                        ),
-                      ],
-                    ),
-                  ),
+                OutlinedButton.icon(
+                  onPressed: () => AutoUpdateService.launchUpdateUrl(widget.updateInfo.downloadUrl),
+                  style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
+                  icon: const Icon(Icons.open_in_browser_rounded, size: 15),
+                  label: const Text('Download via Browser'),
                 ),
               ],
             ),
@@ -624,74 +406,28 @@ class _UpdateDialogWidgetState extends State<UpdateDialogWidget> {
     } else {
       return Text(
         _statusMessage,
-        style: TextStyle(
-          fontSize: 12,
-          fontWeight: FontWeight.w600,
-          color: t.isDarkCanvas ? _brandTealLight : _brandTeal,
-        ),
+        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c.brand),
         textAlign: TextAlign.center,
       );
     }
   }
 
-  /// Fixed Bottom Footer with Action Buttons — brand teal themed
-  Widget _buildFixedFooter(dynamic t) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(20, 14, 20, 16),
-      decoration: BoxDecoration(
-        color: t.bgCard as Color,
-        border: Border(
-          top: BorderSide(color: _brandTeal.withValues(alpha: 0.12), width: 1),
+  /// Fixed bottom footer with the main action.
+  Widget _buildFixedFooter(GComfortColors c) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 8, 24, 20),
+      child: FilledButton.icon(
+        onPressed: _isDownloading ? null : _startInAppDownload,
+        style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 13)),
+        icon: Icon(
+          _isDownloading ? Icons.hourglass_top_rounded : Icons.system_update_alt_rounded,
+          size: 18,
         ),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Container(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(14),
-                boxShadow: _isDownloading
-                    ? []
-                    : [
-                        BoxShadow(
-                          color: _brandTeal.withValues(alpha: 0.35),
-                          blurRadius: 14,
-                          offset: const Offset(0, 4),
-                        ),
-                      ],
-              ),
-              child: ElevatedButton(
-                onPressed: _isDownloading ? null : _startInAppDownload,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: _brandTeal,
-                  foregroundColor: SoftPalette.gray50,
-                  disabledBackgroundColor: _brandTeal.withValues(alpha: 0.5),
-                  disabledForegroundColor: SoftPalette.gray50A70,
-                  padding: const EdgeInsets.symmetric(vertical: 13),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                  elevation: 0,
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(
-                      _isDownloading ? Icons.hourglass_top_rounded : Icons.system_update_alt_rounded,
-                      size: 18,
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      _isDownloading
-                          ? (_downloadProgress >= 1.0 ? 'Installing...' : 'Downloading...')
-                          : 'Update Now',
-                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5, letterSpacing: 0.2),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ],
+        label: Text(
+          _isDownloading
+              ? (_downloadProgress >= 1.0 ? 'Installing...' : 'Downloading...')
+              : 'Update Now',
+        ),
       ),
     );
   }

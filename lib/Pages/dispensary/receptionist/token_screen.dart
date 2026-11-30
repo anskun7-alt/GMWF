@@ -251,9 +251,9 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
         final myPId       = _patientData?['patientId']?.toString();
         final myCleanCnic = _getRestrictionId(_patientData ?? {});
 
-        final normPid = patientId?.replaceAll(RegExp(r'[^\w]'), '').toLowerCase() ?? '';
-        final normMyPid = myPId?.replaceAll(RegExp(r'[^\w]'), '').toLowerCase() ?? '';
-        final normMyClean = myCleanCnic.replaceAll(RegExp(r'[^\w]'), '').toLowerCase();
+        final normPid = patientId?.replaceAll(LocalStorageService.nonIdChars, '').toLowerCase() ?? '';
+        final normMyPid = myPId?.replaceAll(LocalStorageService.nonIdChars, '').toLowerCase() ?? '';
+        final normMyClean = myCleanCnic.replaceAll(LocalStorageService.nonIdChars, '').toLowerCase();
 
         if (normPid.isNotEmpty && (normMyPid == normPid || normMyClean == normPid)) {
           _issuedTokenKeysThisSession.clear();
@@ -560,12 +560,12 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
   }
 
   Map<String, dynamic>? _getPatientTodayToken(Map<String, dynamic> patient, {bool? isVitalsOnly}) {
-    String norm(dynamic v) => (v ?? '').toString().toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '').trim();
+    String norm(dynamic v) => (v ?? '').toString().toLowerCase().replaceAll(LocalStorageService.nonNameChars, '').trim();
 
     final pId = (patient['patientId'] ?? patient['id'] ?? '').toString().trim();
-    final cleanId = pId.replaceAll(RegExp(r'[^\w]'), '').toLowerCase();
+    final cleanId = pId.replaceAll(LocalStorageService.nonIdChars, '').toLowerCase();
     final resolvedPId = LocalStorageService.resolveIndividualPatientId(patient).trim();
-    final cleanResolvedPId = resolvedPId.replaceAll(RegExp(r'[^\w]'), '').toLowerCase();
+    final cleanResolvedPId = resolvedPId.replaceAll(LocalStorageService.nonIdChars, '').toLowerCase();
 
     final pNameNorm = norm(LocalStorageService.resolveCanonicalPatientName(patient));
     final pCnicNorm = norm(patient['cnic'] ?? patient['patientCnic']);
@@ -578,7 +578,7 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
     final targetDate = shiftInfo.dateKey;
 
     final rId = _getRestrictionId(patient);
-    final cleanRId = rId.replaceAll(RegExp(r'[^\w]'), '').toLowerCase();
+    final cleanRId = rId.replaceAll(LocalStorageService.nonIdChars, '').toLowerCase();
 
     // EXCEPTION PASS: If Doctor approved a token exception today, consider patient available
     if (LocalStorageService.hasApprovedTokenException(widget.branchId, pId, dateKey: targetDate) ||
@@ -610,9 +610,9 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
       }
 
       final eId = (e['patientId'] ?? e['id'] ?? '').toString().trim();
-      final cleanEId = eId.replaceAll(RegExp(r'[^\w]'), '').toLowerCase();
+      final cleanEId = eId.replaceAll(LocalStorageService.nonIdChars, '').toLowerCase();
       final resolvedEId = LocalStorageService.resolveIndividualPatientId(e).trim();
-      final cleanResolvedEId = resolvedEId.replaceAll(RegExp(r'[^\w]'), '').toLowerCase();
+      final cleanResolvedEId = resolvedEId.replaceAll(LocalStorageService.nonIdChars, '').toLowerCase();
 
       final eNameNorm = norm(e['patientName'] ?? e['name'] ?? e['fullName']);
       final eCnicNorm = norm(e['patientCnic'] ?? e['cnic']);
@@ -720,7 +720,7 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
     }
     final shiftInfo  = CampSessionService.resolveShiftAndDateKey(null, widget.branchId);
     final targetDate = shiftInfo.dateKey;
-    final cleanId    = patientId.replaceAll(RegExp(r'[^\w]'), '').toLowerCase();
+    final cleanId    = patientId.replaceAll(LocalStorageService.nonIdChars, '').toLowerCase();
 
     if (LocalStorageService.hasApprovedTokenException(widget.branchId, patientId, dateKey: targetDate) ||
         LocalStorageService.hasApprovedTokenException(widget.branchId, cleanId, dateKey: targetDate)) {
@@ -753,8 +753,8 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
         continue;
       }
 
-      final resolvedEPid = LocalStorageService.resolveIndividualPatientId(e).replaceAll(RegExp(r'[^\w]'), '').toLowerCase();
-      final ePid   = (e['patientId'] ?? '').toString().replaceAll(RegExp(r'[^\w]'), '').toLowerCase();
+      final resolvedEPid = LocalStorageService.resolveIndividualPatientId(e).replaceAll(LocalStorageService.nonIdChars, '').toLowerCase();
+      final ePid   = (e['patientId'] ?? '').toString().replaceAll(LocalStorageService.nonIdChars, '').toLowerCase();
       if (cleanId.isNotEmpty && (resolvedEPid == cleanId || ePid == cleanId)) {
         if (status == 'skipped') {
           skippedCount++;
@@ -1025,14 +1025,14 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
       if (pid.contains('_child_')) {
         final parts = pid.split('_child_');
         final g = parts[0].replaceAll(RegExp(r'\D'), '');
-        final child = parts.sublist(1).join('_child_').replaceAll(RegExp(r'[^a-zA-Z0-9]'), '').toLowerCase().trim();
+        final child = parts.sublist(1).join('_child_').replaceAll(LocalStorageService.nonNameChars, '').toLowerCase().trim();
         final gDash = g.length == 13 ? '${g.substring(0, 5)}-${g.substring(5, 12)}-${g.substring(12, 13)}' : g;
         effectiveKey = '${gDash}_child_$child';
       } else if (isChild) {
         final g = cleanGuard.isNotEmpty ? cleanGuard : cleanCnic;
         final gDash = g.length == 13 ? '${g.substring(0, 5)}-${g.substring(5, 12)}-${g.substring(12, 13)}' : g;
         final childName = LocalStorageService.resolveCanonicalPatientName(healed)
-            .replaceAll(RegExp(r'[^a-zA-Z0-9]'), '')
+            .replaceAll(LocalStorageService.nonNameChars, '')
             .toLowerCase();
         effectiveKey = '${gDash}_child_${childName.isNotEmpty ? childName : 'child'}';
       } else if (cleanCnic.length == 13) {
@@ -1044,16 +1044,11 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
       if (!grouped.containsKey(effectiveKey)) {
         grouped[effectiveKey] = healed;
       } else {
+        // Merge for display only. This used to delete the "duplicate" from the patients
+        // box, and since Urdu-named siblings all got the same effective key, a simple
+        // search permanently erased all but one child of a family. Never delete here.
         final merged = LocalStorageService.mergePatientMaps(grouped[effectiveKey]!, healed);
         grouped[effectiveKey] = merged;
-        // Actively clean up duplicate keys from patientsBox so they don't linger
-        if (Hive.isBoxOpen(LocalStorageService.patientsBox)) {
-          final box = Hive.box(LocalStorageService.patientsBox);
-          final rawId = (raw['patientId'] ?? raw['id'])?.toString();
-          if (rawId != null && rawId.isNotEmpty && rawId != effectiveKey) {
-            unawaited(box.delete(rawId));
-          }
-        }
       }
     }
     final result = grouped.values.toList();
@@ -1076,7 +1071,7 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
       final lower = s.toLowerCase();
       return s.isEmpty || s == '0' || lower == 'null' || s == '-' || lower == 'unknown' || lower == 'unknown patient';
     }
-    String normAlnum(dynamic v) => (v ?? '').toString().toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+    String normAlnum(dynamic v) => (v ?? '').toString().toLowerCase().replaceAll(LocalStorageService.nonNameChars, '');
 
     final healed = Map<String, dynamic>.from(p);
     bool changed = LocalStorageService.normalizePatientRecordIdentity(healed);
@@ -1089,7 +1084,7 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
       if (s.contains('_child_')) {
         final parts = s.split('_child_');
         final g = parts[0].replaceAll(RegExp(r'\D'), '');
-        final c = parts.sublist(1).join('_child_').replaceAll(RegExp(r'[^a-z0-9]'), '');
+        final c = parts.sublist(1).join('_child_').replaceAll(LocalStorageService.nonNameChars, '');
         return '${g}_child_$c';
       }
       return s.replaceAll(RegExp(r'[-\s]'), '');
@@ -1504,7 +1499,7 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
 
     final resolvedPid = LocalStorageService.resolveIndividualPatientId(_patientData);
     final effectivePid = resolvedPid.isNotEmpty ? resolvedPid : patientId;
-    final cleanPid = effectivePid.replaceAll(RegExp(r'[^\w]'), '').toLowerCase();
+    final cleanPid = effectivePid.replaceAll(LocalStorageService.nonIdChars, '').toLowerCase();
 
     final now = CampSessionService.getAuthoritativeTime();
     final shiftInfo = CampSessionService.resolveShiftAndDateKey(now, widget.branchId);
@@ -1593,6 +1588,18 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
         queueType = 'zakat';
       }
 
+      // Records from the cloud often carry only a date of birth; `age ?? 0` then put age 0
+      // on the token and the age vanished on the doctor / dispenser screens.
+      final rawTokenAge = _patientData!['age'] ?? _patientData!['patientAge'];
+      var tokenAge = rawTokenAge is num
+          ? rawTokenAge.toInt()
+          : (int.tryParse(rawTokenAge?.toString() ?? '') ?? 0);
+      final tokenDob = _patientData!['dob'] ?? _patientData!['dateOfBirth'];
+      if (tokenAge <= 0 && tokenDob != null) {
+        final fromDob = LocalStorageService.calculateAgeFromDob(tokenDob);
+        if (fromDob > 0) tokenAge = fromDob;
+      }
+
       final hasVitals = bp.isNotEmpty || temp.isNotEmpty || weight.isNotEmpty || sugar.isNotEmpty;
       final Map<String, dynamic>? vitals = hasVitals
           ? <String, dynamic>{
@@ -1601,7 +1608,7 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
               'tempUnit': 'C',
               'weight': weight.isNotEmpty ? weight : 'N/A',
               'sugar': sugar.isNotEmpty ? sugar : 'N/A',
-              'age':        _patientData!['age']        ?? 0,
+              'age':        tokenAge,
               'gender':     _patientData!['gender']     ?? 'Unknown',
               'bloodGroup': _patientData!['bloodGroup'] ?? 'N/A',
               'receptionistVitals': {
@@ -1666,8 +1673,8 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
         'name':          patientName,
         'fullName':      patientName,
         'isAdult':       !isChildPatient,
-        'age':           _patientData!['age'] ?? 0,
-        'patientAge':    _patientData!['age'] ?? 0,
+        'age':           tokenAge,
+        'patientAge':    tokenAge,
         'gender':        _patientData!['gender'] ?? 'Unknown',
         'patientGender': _patientData!['gender'] ?? 'Unknown',
         'bloodGroup':    _patientData!['bloodGroup'] ?? 'N/A',

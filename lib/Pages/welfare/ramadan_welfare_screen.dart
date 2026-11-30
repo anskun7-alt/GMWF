@@ -2,6 +2,7 @@ import 'package:gmwf/utils/debounced_box_listenable.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf/pages/home/home_module_host.dart';
 import 'package:gmwf/design/tokens/soft_palette.dart';
+import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:gmwf/design/components/app_toast.dart';
 import 'package:flutter/services.dart';
 import 'package:hive_flutter/hive_flutter.dart';
@@ -140,39 +141,53 @@ class _RamadanWelfareScreenState extends State<RamadanWelfareScreen>
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Row(
+        title: Row(
           children: [
-            Icon(Icons.qr_code_scanner_rounded, color: SoftPalette.blue400),
-            SizedBox(width: 10),
-            Text('Scan CNIC 2D Barcode', style: TextStyle(fontSize: 16)),
+            Container(
+              width: 32,
+              height: 32,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: ctx.comfort.info.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Icon(Icons.qr_code_scanner_rounded, color: ctx.comfort.info, size: 18),
+            ),
+            const SizedBox(width: 12),
+            const Expanded(child: Text('Scan CNIC 2D Barcode')),
           ],
         ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Point hardware USB 2D barcode scanner at card back or paste PDF417 payload:',
-              style: TextStyle(fontSize: 13, color: SoftPalette.gray900A87),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 440),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Point hardware USB 2D barcode scanner at card back or paste PDF417 payload:',
+                  style: TextStyle(fontSize: 13, color: ctx.comfort.textSecondary),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: scanInputCtrl,
+                  autofocus: true,
+                  maxLines: 3,
+                  decoration: const InputDecoration(
+                    labelText: 'Barcode payload',
+                    hintText: 'e.g. 3410112345671|MUHAMMAD ZEESHAN|ALLAH DITTA...',
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: scanInputCtrl,
-              autofocus: true,
-              maxLines: 3,
-              decoration: const InputDecoration(
-                hintText: 'e.g. 3410112345671|MUHAMMAD ZEESHAN|ALLAH DITTA...',
-                border: OutlineInputBorder(),
-              ),
-            ),
-          ],
+          ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
             child: const Text('Cancel'),
           ),
-          ElevatedButton.icon(
+          FilledButton.icon(
             onPressed: () {
               final parsed = CnicParserUtil.parsePdf417Barcode(scanInputCtrl.text);
               if (parsed.cnic.isNotEmpty) {
@@ -313,23 +328,37 @@ class _RamadanWelfareScreenState extends State<RamadanWelfareScreen>
       builder: (ctx) => AlertDialog(
         title: Row(
           children: [
-            Icon(Icons.casino_rounded, color: SoftPalette.purple400),
-            const SizedBox(width: 10),
-            const Text('Confirm Lucky Draw'),
+            Container(
+              width: 32,
+              height: 32,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: ctx.comfort.brand.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Icon(Icons.casino_rounded, color: ctx.comfort.brand, size: 18),
+            ),
+            const SizedBox(width: 12),
+            const Expanded(child: Text('Confirm Lucky Draw')),
           ],
         ),
-        content: Text(
-          'Run automated lucky draw for campaign [${_drawCampaign.toUpperCase()}]?\n\n'
-          '• Total Eligible Pool: ${eligible.length} applicants\n'
-          '• Winners to Pick: $count\n\n'
-          'This action is provably fair and will generate official winning passes.',
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 440),
+          child: SingleChildScrollView(
+            child: Text(
+              'Run automated lucky draw for campaign [${_drawCampaign.toUpperCase()}]?\n\n'
+              '• Total Eligible Pool: ${eligible.length} applicants\n'
+              '• Winners to Pick: $count\n\n'
+              'This action is provably fair and will generate official winning passes.',
+              style: TextStyle(fontSize: 13.5, height: 1.5, color: ctx.comfort.textSecondary),
+            ),
+          ),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: SoftPalette.purple400),
+          FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Start Lucky Draw', style: TextStyle(color: SoftPalette.gray50, fontWeight: FontWeight.bold)),
+            child: const Text('Start Lucky Draw'),
           ),
         ],
       ),

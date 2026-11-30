@@ -1002,7 +1002,7 @@ class _BranchSelectorPill extends StatelessWidget {
           child: Row(
             children: [
               Icon(
-                bId == 'all' ? Icons.public_rounded : Icons.storefront_rounded,
+                bId == 'all' ? GIcons.globe : GIcons.branch,
                 size: 16,
                 color: isSel ? c.brand : c.textSecondary,
               ),
@@ -1016,7 +1016,7 @@ class _BranchSelectorPill extends StatelessWidget {
                 ),
               ),
               if (isSel)
-                Icon(Icons.check_rounded, size: 16, color: c.brand),
+                Icon(GIcons.check, size: 16, color: c.brand),
             ],
           ),
         );
@@ -1037,7 +1037,7 @@ class _BranchSelectorPill extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Icon(
-                  selectedBranchId == 'all' ? Icons.public_rounded : Icons.storefront_rounded,
+                  selectedBranchId == 'all' ? GIcons.globe : GIcons.branch,
                   size: 16,
                   color: c.brand,
                 ),
@@ -1052,7 +1052,7 @@ class _BranchSelectorPill extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 4),
-                Icon(Icons.keyboard_arrow_down_rounded, size: 16, color: c.textSecondary),
+                Icon(GIcons.chevronDown, size: 16, color: c.textSecondary),
               ],
             ),
           ),

@@ -7,16 +7,12 @@
 // Imports palette constants from cook_dialog.dart
 
 import 'package:flutter/material.dart';
-import 'package:gmwf/design/tokens/soft_palette.dart';
 import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../../models/stock_item.dart';
 import '../../../widgets/app_feedback.dart';
 import '../../../services/cloud/cloud_db.dart';
-import 'cook_dialog.dart' show
-    kPrimary, kAccent, kSuccess, kWarning, kInfo, kPurple,
-    kSurface, kCardBg, kTextDark, kTextMid, kTextLight,
-    kInputDeco, kLabel, kSheetHandle;
+import 'cook_dialog.dart' show kInputDeco;
 
 // ════════════════════════════════════════════════════════════════════════════
 // ADD / EDIT STOCK ITEM
@@ -43,37 +39,38 @@ void showAddStockDialog(
   showModalBottomSheet(
     context: context,
     isScrollControlled: true,
-    backgroundColor: Colors.transparent,
+    showDragHandle: true,
     builder: (_) => StatefulBuilder(
       builder: (ctx, setModal) => Padding(
         padding:
             EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
-        child: Container(
-          decoration: BoxDecoration(
-            color: ctx.adapt(kCardBg),
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-          ),
-          padding: const EdgeInsets.fromLTRB(24, 12, 24, 36),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(24, 0, 24, 32),
           child: Form(
             key: formKey,
             child: Column(mainAxisSize: MainAxisSize.min, children: [
-              kSheetHandle(kInfo),
               Row(children: [
                 Container(
-                  padding: const EdgeInsets.all(10),
+                  width: 32,
+                  height: 32,
+                  alignment: Alignment.center,
                   decoration: BoxDecoration(
-                      color: kInfo.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(12)),
+                      color: ctx.comfort.brand.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(8)),
                   child: Icon(
                     isEdit ? Icons.edit_rounded : Icons.add_box_rounded,
-                    color: kInfo,
-                    size: 22,
+                    color: ctx.comfort.brand,
+                    size: 18,
                   ),
                 ),
                 const SizedBox(width: 12),
-                Text(isEdit ? 'Edit Stock Item' : 'Add Stock Item',
-                    style: const TextStyle(
-                        fontSize: 20, fontWeight: FontWeight.w900)),
+                Expanded(
+                  child: Text(isEdit ? 'Edit Stock Item' : 'Add Stock Item',
+                      style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                          color: ctx.comfort.textPrimary)),
+                ),
               ]),
               const SizedBox(height: 20),
 
@@ -124,11 +121,7 @@ void showAddStockDialog(
                   controller: nameCtrl,
                   readOnly: true,
                   decoration:
-                      kInputDeco('Item Name', Icons.inventory_2_outlined, ctx)
-                          .copyWith(
-                    filled: true,
-                    fillColor: ctx.adapt(SoftPalette.gray100),
-                  ),
+                      kInputDeco('Item Name', Icons.inventory_2_outlined, ctx),
                 ),
 
               const SizedBox(height: 14),
@@ -165,27 +158,13 @@ void showAddStockDialog(
                 Expanded(
                   child: TextButton(
                     onPressed: () => Navigator.pop(ctx),
-                    style: TextButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(vertical: 16),
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14)),
-                    ),
-                    child: Text('Cancel',
-                        style: TextStyle(color: ctx.adapt(kTextLight), fontSize: 15)),
+                    child: const Text('Cancel'),
                   ),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
                   flex: 2,
-                  child: ElevatedButton(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: kInfo,
-                      foregroundColor: SoftPalette.gray50,
-                      padding: const EdgeInsets.symmetric(vertical: 16),
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14)),
-                      elevation: 0,
-                    ),
+                  child: FilledButton(
                     onPressed: () async {
                       if (!formKey.currentState!.validate()) return;
                       final name = nameCtrl.text.trim();
@@ -230,9 +209,7 @@ void showAddStockDialog(
                         subtitle: isEdit ? 'Stock values updated' : 'Added $qty $unit to local inventory',
                       );
                     },
-                    child: Text(isEdit ? 'Update Stock' : 'Add to Stock',
-                        style: const TextStyle(
-                            fontSize: 15, fontWeight: FontWeight.w700)),
+                    child: Text(isEdit ? 'Update Stock' : 'Add to Stock'),
                   ),
                 ),
               ]),
@@ -257,64 +234,68 @@ void showAdjustStockDialog(
 }) {
   final formKey = GlobalKey<FormState>();
   final qtyCtrl = TextEditingController(text: '1.0');
-  final Color actionColor = isAdd ? kSuccess : kAccent;
+  final c = context.comfort;
+  final Color actionColor = isAdd ? c.success : c.danger;
 
   showModalBottomSheet(
     context: context,
     isScrollControlled: true,
-    backgroundColor: Colors.transparent,
+    showDragHandle: true,
     builder: (_) => Padding(
       padding:
           EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
-      child: Container(
-        decoration: BoxDecoration(
-          color: context.adapt(kCardBg),
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-        ),
-        padding: const EdgeInsets.fromLTRB(24, 12, 24, 36),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(24, 0, 24, 32),
         child: Form(
           key: formKey,
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            kSheetHandle(actionColor),
             Row(children: [
               Container(
-                padding: const EdgeInsets.all(10),
+                width: 32,
+                height: 32,
+                alignment: Alignment.center,
                 decoration: BoxDecoration(
                     color: actionColor.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(12)),
+                    borderRadius: BorderRadius.circular(8)),
                 child: Icon(
                   isAdd
                       ? Icons.add_circle_outline_rounded
                       : Icons.remove_circle_outline_rounded,
                   color: actionColor,
-                  size: 22,
+                  size: 18,
                 ),
               ),
               const SizedBox(width: 12),
-              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(isAdd ? 'Add Stock' : 'Remove Stock',
-                    style: const TextStyle(
-                        fontSize: 20, fontWeight: FontWeight.w900)),
-                Text(item.name,
-                    style: TextStyle(color: context.adapt(kTextMid), fontSize: 13)),
-              ]),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(isAdd ? 'Add Stock' : 'Remove Stock',
+                      style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                          color: c.textPrimary)),
+                  Text(item.name,
+                      style: TextStyle(color: c.textSecondary, fontSize: 13)),
+                ]),
+              ),
             ]),
             const SizedBox(height: 16),
 
             // Current stock display
             Container(
-              padding: const EdgeInsets.all(14),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
               decoration: BoxDecoration(
-                  color: context.adapt(kSurface), borderRadius: BorderRadius.circular(12)),
+                  color: c.surfaceSunken,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: c.border)),
               child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                 Text('Current Stock',
-                    style: TextStyle(color: context.adapt(kTextMid), fontSize: 13)),
+                    style: TextStyle(color: c.textSecondary, fontSize: 13)),
                 Text('${item.quantity} ${item.unit}',
                     style: TextStyle(
-                        fontWeight: FontWeight.w800,
-                        color: context.adapt(kTextDark),
+                        fontWeight: FontWeight.w700,
+                        color: c.textPrimary,
                         fontSize: 15)),
               ]),
             ),
@@ -340,27 +321,19 @@ void showAdjustStockDialog(
               Expanded(
                 child: TextButton(
                   onPressed: () => Navigator.pop(context),
-                  style: TextButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 16),
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14)),
-                  ),
-                  child: Text('Cancel',
-                      style: TextStyle(color: context.adapt(kTextLight), fontSize: 15)),
+                  child: const Text('Cancel'),
                 ),
               ),
               const SizedBox(width: 12),
               Expanded(
                 flex: 2,
-                child: ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: actionColor,
-                    foregroundColor: SoftPalette.gray50,
-                    padding: const EdgeInsets.symmetric(vertical: 16),
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14)),
-                    elevation: 0,
-                  ),
+                child: FilledButton(
+                  style: isAdd
+                      ? null
+                      : FilledButton.styleFrom(
+                          backgroundColor: c.danger,
+                          foregroundColor: c.onBrand,
+                        ),
                   onPressed: () async {
                     if (!formKey.currentState!.validate()) return;
                     final qty = double.parse(qtyCtrl.text);
@@ -372,9 +345,7 @@ void showAdjustStockDialog(
                       subtitle: 'Inventory adjusted successfully',
                     );
                   },
-                  child: Text(isAdd ? 'Add Stock' : 'Remove',
-                      style: const TextStyle(
-                          fontSize: 15, fontWeight: FontWeight.w700)),
+                  child: Text(isAdd ? 'Add Stock' : 'Remove'),
                 ),
               ),
             ]),

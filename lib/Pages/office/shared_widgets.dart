@@ -1,18 +1,24 @@
 // lib/pages/office/shared_widgets.dart
+//
+// Shared form fields, pills, metric tiles, avatars and list rows for the
+// Finance & HR screens. Restyled 2026-11-30 for the Office ERP look: theme
+// tokens only (gmwf_ui `context.comfort`), so they follow GMWF / Nexus /
+// Twilight in light and dark. Every public function keeps its signature (the
+// `theme` parameters stay for the callers; colours now come from the app theme).
 
 import 'dart:io';
-import 'package:gmwf/design/tokens/soft_palette.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:flutter/services.dart';
+import 'package:gmwf_ui/gmwf_ui.dart' hide AppFeedback;
+import 'package:hive_flutter/hive_flutter.dart';
 import 'package:intl/intl.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/formatters.dart';
 import '../../services/image_upload_service.dart';
+import '../../services/local_storage_service.dart';
 import '../../widgets/bank_logo_widget.dart';
 import '../../widgets/app_feedback.dart';
-
 
 Widget buildFormField({
   required TextEditingController controller,
@@ -25,13 +31,10 @@ Widget buildFormField({
   ValueChanged<String>? onChanged,
   bool enabled = true,
 }) {
-  return Container(
-    margin: const EdgeInsets.only(bottom: 10),
-    decoration: BoxDecoration(
-      color: enabled ? theme.bgCardAlt : theme.bgCardAlt.withOpacity(0.5),
-      borderRadius: BorderRadius.circular(10),
-      border: Border.all(color: theme.bgRule),
-    ),
+  // Dialog/sheet form field: the app theme's inputDecorationTheme supplies the
+  // fill, border, corners and label colours (follows GMWF / Nexus / Twilight).
+  return Padding(
+    padding: const EdgeInsets.only(bottom: Gsp.sp2 + 2),
     child: TextField(
       controller: controller,
       maxLines: maxLines,
@@ -39,14 +42,10 @@ Widget buildFormField({
       inputFormatters: inputFormatters,
       onChanged: onChanged,
       enabled: enabled,
-      style: TextStyle(color: enabled ? theme.textPrimary : theme.textSecondary, fontSize: 13),
+      style: const TextStyle(fontSize: 13),
       decoration: InputDecoration(
         labelText: label,
-        labelStyle: TextStyle(color: theme.textTertiary, fontSize: 12),
-        prefixIcon: Icon(icon, color: theme.textTertiary, size: 18),
-        border: InputBorder.none,
-        filled: false,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        prefixIcon: Icon(icon, size: 18),
       ),
     ),
   );
@@ -60,13 +59,8 @@ Widget buildDatePickerField({
   required RoleThemeData theme,
   VoidCallback? onChanged,
 }) {
-  return Container(
-    margin: const EdgeInsets.only(bottom: 10),
-    decoration: BoxDecoration(
-      color: theme.bgCardAlt,
-      borderRadius: BorderRadius.circular(10),
-      border: Border.all(color: theme.bgRule),
-    ),
+  return Padding(
+    padding: const EdgeInsets.only(bottom: Gsp.sp2 + 2),
     child: TextField(
       controller: controller,
       readOnly: false,
@@ -76,13 +70,12 @@ Widget buildDatePickerField({
         LengthLimitingTextInputFormatter(10),
         DateInputFormatter(),
       ],
-      style: TextStyle(color: theme.textPrimary, fontSize: 13),
+      style: const TextStyle(fontSize: 13),
       decoration: InputDecoration(
         labelText: label,
-        labelStyle: TextStyle(color: theme.textTertiary, fontSize: 12),
-        prefixIcon: Icon(icon, color: theme.textTertiary, size: 18),
+        prefixIcon: Icon(icon, size: 18),
         suffixIcon: IconButton(
-          icon: Icon(Icons.calendar_today, color: theme.textTertiary, size: 18),
+          icon: const Icon(GIcons.calendar, size: 18),
           onPressed: () async {
             final initial = controller.text.isNotEmpty ? DateTime.tryParse(controller.text) ?? DateTime.now() : DateTime.now();
             final picked = await showDatePicker(
@@ -97,9 +90,6 @@ Widget buildDatePickerField({
             }
           },
         ),
-        border: InputBorder.none,
-        filled: false,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       ),
       onChanged: (_) {
         if (onChanged != null) onChanged();
@@ -145,25 +135,13 @@ Widget buildDropdownField({
   required ValueChanged<String?> onChanged,
   required RoleThemeData theme,
 }) {
-  return Container(
-    margin: const EdgeInsets.only(bottom: 10),
-    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-    decoration: BoxDecoration(
-      color: theme.bgCardAlt,
-      borderRadius: BorderRadius.circular(10),
-      border: Border.all(color: theme.bgRule),
-    ),
+  return Padding(
+    padding: const EdgeInsets.only(bottom: Gsp.sp2 + 2),
     child: DropdownButtonFormField<String>(
+      // ignore: deprecated_member_use
       value: value,
       isExpanded: true,
-      dropdownColor: theme.bgCard,
-      decoration: InputDecoration(
-        labelText: label,
-        labelStyle: TextStyle(color: theme.textTertiary, fontSize: 11),
-        border: InputBorder.none,
-        filled: false,
-      ),
-      style: TextStyle(color: theme.textPrimary, fontSize: 13),
+      decoration: InputDecoration(labelText: label),
       items: items.map((i) {
         final isBank = label.toLowerCase().contains('bank') && !i.startsWith('+');
         return DropdownMenuItem(
@@ -173,7 +151,7 @@ Widget buildDropdownField({
             children: [
               if (isBank) ...[
                 BankLogoWidget(bankName: i, size: 20),
-                const SizedBox(width: 8),
+                const SizedBox(width: Gsp.sp2),
               ],
               Flexible(child: Text(i, overflow: TextOverflow.ellipsis)),
             ],
@@ -184,7 +162,6 @@ Widget buildDropdownField({
     ),
   );
 }
-
 
 void showAddCustomDialog({
   required BuildContext context,
@@ -198,32 +175,27 @@ void showAddCustomDialog({
     context: context,
     builder: (ctx) {
       return AlertDialog(
-        backgroundColor: theme.bgCard,
-        title: Text(title, style: TextStyle(color: theme.textPrimary, fontSize: 16, fontWeight: FontWeight.bold)),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          style: TextStyle(color: theme.textPrimary),
-          decoration: InputDecoration(
-            hintText: hint,
-            hintStyle: TextStyle(color: theme.textTertiary),
-            enabledBorder: UnderlineInputBorder(borderSide: BorderSide(color: theme.bgRule)),
-            focusedBorder: UnderlineInputBorder(borderSide: BorderSide(color: theme.accent)),
+        title: Text(title),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 400),
+          child: TextField(
+            controller: controller,
+            autofocus: true,
+            decoration: InputDecoration(labelText: title, hintText: hint),
           ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: Text('Cancel', style: TextStyle(color: theme.textSecondary)),
+            child: const Text('Cancel'),
           ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: theme.accent),
+          FilledButton(
             onPressed: () {
               final text = controller.text.trim();
               Navigator.pop(ctx);
               onAdded(text);
             },
-            child: const Text('Add', style: TextStyle(color: SoftPalette.gray50)),
+            child: const Text('Add'),
           ),
         ],
       );
@@ -239,53 +211,91 @@ void showCustomSnackBar(BuildContext context, String msg, {bool error = false}) 
   }
 }
 
+// ── Readable names ──────────────────────────────────────────────────────────
+
+final Map<String, String> _userNameCache = {};
+int _userNameCacheBoxLen = -1;
+
+/// Turns a stored "created by / performed by" value into a person's name.
+/// Values that are already names are returned as they are; user ids / uids
+/// are looked up in the local users box. Never shows a raw uid when a name
+/// is known.
+String financeUserName(String? raw) {
+  final v = (raw ?? '').trim();
+  if (v.isEmpty) return '—';
+  if (!Hive.isBoxOpen(LocalStorageService.usersBox)) return v;
+  try {
+    final box = Hive.box(LocalStorageService.usersBox);
+    if (box.length != _userNameCacheBoxLen) {
+      _userNameCache.clear();
+      _userNameCacheBoxLen = box.length;
+    }
+    final cached = _userNameCache[v];
+    if (cached != null) return cached;
+
+    String? nameOf(dynamic u) {
+      if (u is! Map) return null;
+      for (final k in const ['name', 'fullName', 'displayName', 'username', 'userName']) {
+        final n = (u[k] ?? '').toString().trim();
+        if (n.isNotEmpty) return n;
+      }
+      return null;
+    }
+
+    String? found = nameOf(box.get(v)) ?? nameOf(box.get('user:$v'));
+    if (found == null && !v.contains(' ')) {
+      for (final u in box.values) {
+        if (u is! Map) continue;
+        final id = (u['uid'] ?? u['id'] ?? u['userId'] ?? '').toString().trim();
+        final email = (u['email'] ?? '').toString().trim().toLowerCase();
+        if (id == v || (email.isNotEmpty && email == v.toLowerCase())) {
+          found = nameOf(u);
+          break;
+        }
+      }
+    }
+    return _userNameCache[v] = found ?? v;
+  } catch (_) {
+    return v;
+  }
+}
+
 // ═══════════════════════════════════════════════════════════════════════════
 // SHARED REDESIGN COMPONENTS
-// Build once, reuse everywhere — see "Finance & HR UI Redesign Plan" §4.
 // These back Attendance, Payroll, Employees, and Audit Trail so status
 // colors, metric styling, and row layout stay identical across screens.
 // ═══════════════════════════════════════════════════════════════════════════
 
 // ── Status vocabulary ───────────────────────────────────────────────────────
-// Fixed 5-color semantic vocabulary. Every status pill anywhere in the app
-// (attendance, payroll, audit trail actions) should map to one of these —
-// never a bespoke color. See Core Design Principles #1 and #3.
-//
-// Suggested mapping (adjust per screen, but keep consistent once chosen):
+// Fixed 5-tone semantic vocabulary, mapped onto the theme's status colours:
 //   success -> present / paid / created / approved
 //   warning -> leave / unpaid / pending
-//   accent  -> holiday / off / info
-//   pro     -> transfer / update / informational secondary actions
+//   accent  -> holiday / off / info (brand)
+//   pro     -> transfer / update / informational secondary actions (info)
 //   danger  -> absent / void / delete
 enum StatusPillVariant { success, warning, accent, pro, danger }
 
-Color _statusPillColor(StatusPillVariant variant, RoleThemeData theme) {
+Color _statusPillColor(StatusPillVariant variant, GComfortColors c) {
   switch (variant) {
     case StatusPillVariant.success:
-      return theme.isDarkCanvas ? SoftPalette.green300 : SoftPalette.green500;
+      return c.success;
     case StatusPillVariant.warning:
-      return theme.isDarkCanvas ? SoftPalette.amber300 : SoftPalette.orange350;
+      return c.warning;
     case StatusPillVariant.accent:
-      return theme.accent;
+      return c.brand;
     case StatusPillVariant.pro:
-      return theme.isDarkCanvas ? SoftPalette.sky350 : SoftPalette.blue500;
+      return c.info;
     case StatusPillVariant.danger:
-      // NOTE: assumes RoleThemeData exposes `danger` (already referenced as
-      // `t.danger` in employees_tab.dart's leave-quota screen). If your
-      // theme class does not define this getter, replace the line below with:
-      //   return theme.isDarkCanvas ? SoftPalette.red400 : SoftPalette.red500;
-      return theme.danger;
+      return c.danger;
   }
 }
 
-/// A small colored pill for status/state — replaces bespoke banner text,
-/// ad hoc badges, and one-off `Container(decoration: BoxDecoration(color: ...))`
-/// blocks scattered across Payroll/Employees/Audit Trail.
+/// A small coloured pill for status/state.
 ///
-/// `filled: false` (default) = outline/muted chip, used for row-level status
+/// `filled: false` (default) = tinted chip, used for row-level status
 /// (e.g. "Unpaid", "Archived", audit action tags).
 /// `filled: true` = solid chip, used for the "active" state in a segmented
-/// control (e.g. the Attendance 5-icon status group).
+/// control (e.g. the Attendance status group).
 Widget buildStatusPill({
   required String label,
   required StatusPillVariant variant,
@@ -293,39 +303,40 @@ Widget buildStatusPill({
   IconData? icon,
   bool filled = false,
 }) {
-  final color = _statusPillColor(variant, theme);
-  return Container(
-    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-    decoration: BoxDecoration(
-      color: filled ? color : color.withOpacity(0.12),
-      borderRadius: BorderRadius.circular(20),
-      border: Border.all(color: color.withOpacity(filled ? 1 : 0.3), width: 1),
-    ),
-    child: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (icon != null) ...[
-          Icon(icon, size: 11, color: filled ? SoftPalette.gray50 : color),
-          const SizedBox(width: 4),
-        ],
-        Text(
-          label,
-          style: TextStyle(
-            color: filled ? SoftPalette.gray50 : color,
-            fontSize: 10,
-            fontWeight: FontWeight.bold,
-            letterSpacing: 0.3,
+  return Builder(builder: (context) {
+    final c = context.comfort;
+    final color = _statusPillColor(variant, c);
+    final fg = filled ? c.onBrand : color;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: Gsp.sp2, vertical: 2),
+      decoration: BoxDecoration(
+        color: filled ? color : color.withValues(alpha: 0.12),
+        borderRadius: Gr.chip,
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) ...[
+            Icon(icon, size: 11, color: fg),
+            const SizedBox(width: Gsp.sp1),
+          ],
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: GText.caption(fg).copyWith(fontSize: 10.5, fontWeight: FontWeight.w600),
+            ),
           ),
-        ),
-      ],
-    ),
-  );
+        ],
+      ),
+    );
+  });
 }
 
 // ── Metric card ──────────────────────────────────────────────────────────────
-/// Label (small, muted) above, number (large, w500) below, flat surface,
-/// no gradient. Replaces the gradient-background summary strip on the
-/// Payroll board and any other "dashboard tile" pattern.
+/// Compact figure tile: small muted label above, number below, flat bordered
+/// surface. (New screens use OfficeErpStatStrip; this stays for callers.)
 Widget buildMetricCard({
   required String label,
   required String value,
@@ -333,55 +344,53 @@ Widget buildMetricCard({
   Color? valueColor,
   String? caption,
 }) {
-  return Container(
-    padding: const EdgeInsets.all(12),
-    decoration: BoxDecoration(
-      color: theme.bgCardAlt,
-      borderRadius: BorderRadius.circular(12),
-      border: Border.all(color: theme.bgRule),
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          label.toUpperCase(),
-          style: TextStyle(color: theme.textTertiary, fontSize: 9, fontWeight: FontWeight.bold, letterSpacing: 0.6),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          value,
-          style: TextStyle(color: valueColor ?? theme.textPrimary, fontSize: 18, fontWeight: FontWeight.w500),
-        ),
-        if (caption != null) ...[
+  return Builder(builder: (context) {
+    final c = context.comfort;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: Gsp.sp2),
+      decoration: BoxDecoration(
+        color: c.surface,
+        borderRadius: BorderRadius.circular(Gr.r3),
+        border: Border.all(color: c.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.caption(c.textMuted)),
           const SizedBox(height: 2),
-          Text(caption, style: TextStyle(color: theme.textTertiary, fontSize: 9)),
+          Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: GText.body1Bold(valueColor ?? c.textPrimary).copyWith(fontSize: 17, fontFeatures: const [FontFeature.tabularFigures()]),
+          ),
+          if (caption != null) Text(caption, maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.caption(c.textMuted)),
         ],
-      ],
-    ),
-  );
+      ),
+    );
+  });
 }
 
-/// Convenience row of metric cards separated by a thin rule, matching the
-/// "Month Disbursement / Disbursed Total / Pending Total" strip pattern —
-/// use this instead of hand-rolling `Row` + `Container(width: 0.5)` dividers.
+/// Row of metric cards separated by a thin rule.
 Widget buildMetricCardRow({
   required List<Widget> cards,
   required RoleThemeData theme,
 }) {
-  final children = <Widget>[];
-  for (var i = 0; i < cards.length; i++) {
-    children.add(Expanded(child: cards[i]));
-    if (i != cards.length - 1) {
-      children.add(Container(width: 1, height: 40, margin: const EdgeInsets.symmetric(horizontal: 10), color: theme.bgRule));
+  return Builder(builder: (context) {
+    final c = context.comfort;
+    final children = <Widget>[];
+    for (var i = 0; i < cards.length; i++) {
+      children.add(Expanded(child: cards[i]));
+      if (i != cards.length - 1) {
+        children.add(Container(width: 1, height: 40, margin: const EdgeInsets.symmetric(horizontal: Gsp.sp2), color: c.border));
+      }
     }
-  }
-  return Row(crossAxisAlignment: CrossAxisAlignment.start, children: children);
+    return Row(crossAxisAlignment: CrossAxisAlignment.start, children: children);
+  });
 }
 
 // ── Initials avatar ──────────────────────────────────────────────────────────
-/// Extracted since `CircleAvatar(backgroundColor: accentMuted, child: Text(initial))`
-/// is currently duplicated in Employees, Payroll, and Employee Report.
 Widget buildInitialsAvatar({
   required BuildContext context,
   required String name,
@@ -391,6 +400,7 @@ Widget buildInitialsAvatar({
   String? imagePath,
   String? gender,
 }) {
+  final c = context.comfort;
   bool hasLocal = false;
   if (!kIsWeb && imagePath != null && imagePath.isNotEmpty) {
     try {
@@ -407,27 +417,22 @@ Widget buildInitialsAvatar({
 
   final isFemale = gender?.toLowerCase() == 'female';
   final isMale = gender?.toLowerCase() == 'male';
+  final bg = isFemale ? c.accentSoft : (isMale ? c.infoBg : c.brandSoft);
 
   Widget buildGenderFallback() {
-    if (isFemale) {
+    if (isFemale || isMale) {
       return CircleAvatar(
         radius: radius,
-        backgroundColor: context.adapt(SoftPalette.pink100),
-        child: Icon(Icons.face_3_rounded, size: radius * 1.25, color: SoftPalette.pink500),
-      );
-    } else if (isMale) {
-      return CircleAvatar(
-        radius: radius,
-        backgroundColor: context.adapt(SoftPalette.slate100),
-        child: Icon(Icons.face_6_rounded, size: radius * 1.25, color: SoftPalette.sky500),
+        backgroundColor: bg,
+        child: Icon(GIcons.profile, size: radius * 1.1, color: isFemale ? c.accent : c.info),
       );
     }
     return CircleAvatar(
       radius: radius,
-      backgroundColor: theme.accentMuted,
+      backgroundColor: c.brandSoft,
       child: Text(
         (name.isNotEmpty && name.trim() != '.') ? name.trim()[0].toUpperCase() : '?',
-        style: TextStyle(color: theme.accent, fontWeight: FontWeight.bold, fontSize: radius * 0.77),
+        style: TextStyle(color: c.brand, fontWeight: FontWeight.bold, fontSize: radius * 0.77, fontFamilyFallback: const ['Noori']),
       ),
     );
   }
@@ -447,7 +452,7 @@ Widget buildInitialsAvatar({
       child: Container(
         width: radius * 2,
         height: radius * 2,
-        color: isFemale ? context.adapt(SoftPalette.pink100) : (isMale ? context.adapt(SoftPalette.slate100) : theme.accentMuted),
+        color: bg,
         child: Image(
           image: imageProvider,
           fit: BoxFit.cover,
@@ -461,14 +466,9 @@ Widget buildInitialsAvatar({
 }
 
 // ── List row ─────────────────────────────────────────────────────────────────
-/// Bordered (bottom rule), not boxed — no shadow, no card background.
-/// avatar/leading + title/subtitle on the left, one key metric on the
-/// right, an optional muted secondary-detail line underneath, and an
-/// optional status pill next to the title.
-///
-/// This is THE row pattern for Payroll, Employees, and Audit Trail —
-/// dense lists over heavy cards (Core Design Principle #4). Wrap a list of
-/// these directly in a Column or ListView; no extra margin/elevation needed.
+/// Dense bordered row (bottom rule, no card): leading + title/subtitle on the
+/// left, one key figure on the right, optional muted detail line and status
+/// pill next to the title.
 Widget buildListRow({
   required RoleThemeData theme,
   required String title,
@@ -479,47 +479,51 @@ Widget buildListRow({
   Widget? statusPill,
   VoidCallback? onTap,
 }) {
-  return InkWell(
-    onTap: onTap,
-    child: Container(
-      padding: const EdgeInsets.symmetric(vertical: 12),
-      decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: theme.bgRule, width: 0.5)),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          if (leading != null) ...[leading, const SizedBox(width: 12)],
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        title,
-                        style: TextStyle(color: theme.textPrimary, fontWeight: FontWeight.bold, fontSize: 14),
-                        overflow: TextOverflow.ellipsis,
+  return Builder(builder: (context) {
+    final c = context.comfort;
+    return InkWell(
+      onTap: onTap,
+      hoverColor: c.textPrimary.withValues(alpha: 0.04),
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: Gsp.sp2 + 2, horizontal: Gsp.sp1),
+        decoration: BoxDecoration(
+          border: Border(bottom: BorderSide(color: c.border)),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            if (leading != null) ...[leading, const SizedBox(width: Gsp.sp3)],
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          title,
+                          style: GText.body2Bold(c.textPrimary).copyWith(fontFamilyFallback: const ['Noori']),
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
-                    ),
-                    if (statusPill != null) ...[const SizedBox(width: 8), statusPill],
+                      if (statusPill != null) ...[const SizedBox(width: Gsp.sp2), statusPill],
+                    ],
+                  ),
+                  if (subtitle != null) ...[
+                    const SizedBox(height: 2),
+                    Text(subtitle, style: GText.caption(c.textSecondary)),
                   ],
-                ),
-                if (subtitle != null) ...[
-                  const SizedBox(height: 2),
-                  Text(subtitle, style: TextStyle(color: theme.textSecondary, fontSize: 12)),
+                  if (secondaryDetail != null) ...[
+                    const SizedBox(height: 2),
+                    Text(secondaryDetail, style: GText.caption(c.textMuted)),
+                  ],
                 ],
-                if (secondaryDetail != null) ...[
-                  const SizedBox(height: 4),
-                  Text(secondaryDetail, style: TextStyle(color: theme.textTertiary, fontSize: 11)),
-                ],
-              ],
+              ),
             ),
-          ),
-          if (trailing != null) ...[const SizedBox(width: 12), trailing],
-        ],
+            if (trailing != null) ...[const SizedBox(width: Gsp.sp3), trailing],
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  });
 }

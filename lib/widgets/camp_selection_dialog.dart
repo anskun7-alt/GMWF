@@ -1,6 +1,7 @@
 // lib/widgets/camp_selection_dialog.dart
 
 import 'package:flutter/material.dart';
+import 'package:gmwf/design/tokens/comfort_colors.dart';
 
 class CampSelectionDialog extends StatelessWidget {
   final List<String> assignedCamps;
@@ -32,10 +33,10 @@ class CampSelectionDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
+    final c = context.comfort;
 
     final content = Container(
-      padding: const EdgeInsets.all(24),
+      padding: const EdgeInsets.fromLTRB(24, 20, 16, 20),
       constraints: const BoxConstraints(maxWidth: 480),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -44,30 +45,28 @@ class CampSelectionDialog extends StatelessWidget {
           Row(
             children: [
               Container(
-                padding: const EdgeInsets.all(12),
+                width: 32,
+                height: 32,
+                alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: colorScheme.primary.withValues(alpha: 0.1),
-                  shape: BoxShape.circle,
+                  color: c.brand.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(8),
                 ),
-                child: Icon(Icons.local_hospital_rounded, color: colorScheme.primary, size: 28),
+                child: Icon(Icons.local_hospital_rounded, color: c.brand, size: 18),
               ),
-              const SizedBox(width: 16),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
                       'Select Active Facility',
-                      style: theme.textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      ),
+                      style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: c.textPrimary),
                     ),
                     const SizedBox(height: 4),
                     Text(
                       'Which camp facility are you working at right now?',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.textTheme.bodySmall?.color?.withValues(alpha: 0.7),
-                      ),
+                      style: TextStyle(fontSize: 13, color: c.textSecondary),
                     ),
                   ],
                 ),
@@ -75,11 +74,12 @@ class CampSelectionDialog extends StatelessWidget {
               if (isDismissible)
                 IconButton(
                   onPressed: () => Navigator.of(context).pop(),
-                  icon: const Icon(Icons.close_rounded),
+                  tooltip: 'Close',
+                  icon: Icon(Icons.close_rounded, size: 20, color: c.textMuted),
                 ),
             ],
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 20),
           Flexible(
             child: SingleChildScrollView(
               child: Column(
@@ -88,18 +88,16 @@ class CampSelectionDialog extends StatelessWidget {
                   final label = getLabel(campId);
 
                   return Container(
-                    margin: const EdgeInsets.only(bottom: 12),
+                    margin: const EdgeInsets.only(bottom: 8),
                     child: Material(
                       color: isSelected
-                          ? colorScheme.primary.withValues(alpha: 0.12)
-                          : theme.cardColor,
+                          ? c.brand.withValues(alpha: 0.12)
+                          : c.surface,
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16),
+                        borderRadius: BorderRadius.circular(10),
                         side: BorderSide(
-                          color: isSelected
-                              ? colorScheme.primary
-                              : colorScheme.outline.withValues(alpha: 0.2),
-                          width: isSelected ? 2 : 1,
+                          color: isSelected ? c.brand : c.border,
+                          width: isSelected ? 1.6 : 1,
                         ),
                       ),
                       child: InkWell(
@@ -109,28 +107,29 @@ class CampSelectionDialog extends StatelessWidget {
                             Navigator.of(context).pop();
                           }
                         },
-                        borderRadius: BorderRadius.circular(16),
+                        borderRadius: BorderRadius.circular(10),
                         child: Padding(
-                          padding: const EdgeInsets.all(16),
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                           child: Row(
                             children: [
                               Icon(
                                 Icons.location_on_rounded,
-                                color: isSelected ? colorScheme.primary : colorScheme.onSurfaceVariant,
-                                size: 24,
+                                color: isSelected ? c.brand : c.textMuted,
+                                size: 20,
                               ),
-                              const SizedBox(width: 16),
+                              const SizedBox(width: 12),
                               Expanded(
                                 child: Text(
                                   label,
-                                  style: theme.textTheme.titleMedium?.copyWith(
-                                    fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-                                    color: isSelected ? colorScheme.primary : theme.textTheme.titleMedium?.color,
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                                    color: isSelected ? c.brand : c.textPrimary,
                                   ),
                                 ),
                               ),
                               if (isSelected)
-                                Icon(Icons.check_circle_rounded, color: colorScheme.primary, size: 24),
+                                Icon(Icons.check_circle_rounded, color: c.brand, size: 20),
                             ],
                           ),
                         ),
@@ -147,7 +146,7 @@ class CampSelectionDialog extends StatelessWidget {
 
     if (isDismissible) {
       return Dialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
         child: content,
       );
     }

@@ -145,22 +145,17 @@ class _ExpensesTabState extends State<ExpensesTab> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.transparent,
+      showDragHandle: true,
       builder: (ctx) {
         return RoleThemeScope(
           role: RoleTheme.admin,
           child: StatefulBuilder(
             builder: (dialogCtx, setDialogState) {
-              return Container(
+              return Padding(
               padding: EdgeInsets.only(
-                top: 20,
                 left: 20,
                 right: 20,
                 bottom: MediaQuery.of(dialogCtx).viewInsets.bottom + 20,
-              ),
-              decoration: BoxDecoration(
-                color: t.bgCard,
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
               ),
               child: SingleChildScrollView(
                 child: Column(
@@ -170,12 +165,14 @@ class _ExpensesTabState extends State<ExpensesTab> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text(
-                          'Log Daily Expense',
-                          style: TextStyle(color: t.textPrimary, fontSize: 16, fontWeight: FontWeight.bold),
+                        Expanded(
+                          child: Text(
+                            'Log Daily Expense',
+                            style: Theme.of(dialogCtx).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                          ),
                         ),
                         IconButton(
-                          icon: Icon(Icons.close, color: t.textSecondary),
+                          icon: const Icon(Icons.close),
                           onPressed: () => Navigator.pop(dialogCtx),
                         ),
                       ],
@@ -202,29 +199,19 @@ class _ExpensesTabState extends State<ExpensesTab> {
                     ),
 
                     // Category Dropdown Container
-                    Container(
-                      margin: const EdgeInsets.only(bottom: 10),
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: t.bgCardAlt,
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: t.bgRule),
-                      ),
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
                       child: DropdownButtonHideUnderline(
                         child: DropdownButtonFormField<String>(
                           value: selectedCategory,
-                          dropdownColor: t.bgCard,
-                          style: TextStyle(color: t.textPrimary, fontSize: 13),
                           decoration: InputDecoration(
                             labelText: 'Category',
-                            labelStyle: TextStyle(color: t.textTertiary, fontSize: 11),
                             prefixIcon: Icon(_getCategoryIcon(selectedCategory), color: _getCategoryColor(selectedCategory, t), size: 18),
-                            border: InputBorder.none,
                           ),
                           items: _categories.map((cat) {
                             return DropdownMenuItem<String>(
                               value: cat,
-                              child: Text(cat, style: TextStyle(color: t.textPrimary)),
+                              child: Text(cat),
                             );
                           }).toList(),
                           onChanged: (val) {
@@ -261,12 +248,7 @@ class _ExpensesTabState extends State<ExpensesTab> {
                     SizedBox(
                       width: double.infinity,
                       height: 48,
-                      child: ElevatedButton(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: t.accent,
-                          foregroundColor: SoftPalette.gray50,
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                        ),
+                      child: FilledButton(
                         onPressed: () async {
                           final amt = double.tryParse(amountCtrl.text);
                           final desc = descCtrl.text.trim();
@@ -349,36 +331,53 @@ class _ExpensesTabState extends State<ExpensesTab> {
     showDialog(
       context: context,
       builder: (ctx) {
+        final c = ctx.comfort;
         return AlertDialog(
-          backgroundColor: t.bgCard,
-          title: Text(
-            'Void Expense',
-            style: TextStyle(color: t.textPrimary, fontWeight: FontWeight.bold, fontSize: 16),
-          ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
+          title: Row(
             children: [
-              Text(
-                'Are you sure you want to void this expense of PKR ${expense['amount']}?',
-                style: TextStyle(color: t.textSecondary, fontSize: 13),
+              Container(
+                width: 32,
+                height: 32,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: c.danger.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Icon(Icons.block_rounded, color: c.danger, size: 18),
               ),
-              const SizedBox(height: 12),
-              buildFormField(
-                controller: reasonCtrl,
-                label: 'Void Reason',
-                icon: Icons.comment_bank_outlined,
-                theme: t,
-              ),
+              const SizedBox(width: 12),
+              const Expanded(child: Text('Void Expense')),
             ],
+          ),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Are you sure you want to void this expense of PKR ${expense['amount']}?',
+                    style: TextStyle(color: c.textSecondary, fontSize: 13.5, height: 1.5),
+                  ),
+                  const SizedBox(height: 12),
+                  buildFormField(
+                    controller: reasonCtrl,
+                    label: 'Void Reason',
+                    icon: Icons.comment_bank_outlined,
+                    theme: t,
+                  ),
+                ],
+              ),
+            ),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx),
-              child: Text('Cancel', style: TextStyle(color: t.textSecondary)),
+              child: const Text('Cancel'),
             ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: t.danger, foregroundColor: SoftPalette.gray50),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: c.danger, foregroundColor: c.onBrand),
               onPressed: () async {
                 final reason = reasonCtrl.text.trim();
                 if (reason.isEmpty) {

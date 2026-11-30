@@ -659,8 +659,7 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
     showDialog(
       context: context,
       builder: (ctx) => Dialog(
-        backgroundColor: Colors.transparent,
-        insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 40),
+        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
         child: _ExportDialog(
           initialType: type,
           onExport: (selectedType, donations) {
@@ -1298,71 +1297,49 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
             updateDialog = setStateDialog;
             final percent = total > 0 ? ((imported + skipped) / total * 100).toStringAsFixed(0) : '0';
 
+            final c = context.comfort;
             return PopScope(
               canPop: false,
-              child: Center(
-                child: Card(
-                  margin: const EdgeInsets.symmetric(horizontal: 40),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                  child: Padding(
-                    padding: const EdgeInsets.all(32.0),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const CircularProgressIndicator(color: AppColors.primary),
-                        const SizedBox(height: 24),
-                        Text(
-                          'Importing $targetBranchName Donations',
-                          style: GoogleFonts.inter(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w800,
-                            color: context.adapt(AppColors.gray900),
-                          ),
+              child: AlertDialog(
+                title: Text('Importing $targetBranchName Donations'),
+                content: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 400),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      LinearProgressIndicator(
+                        value: total > 0 ? (imported + skipped) / total : 0,
+                        backgroundColor: c.surfaceSunken,
+                        color: c.brand,
+                      ),
+                      const SizedBox(height: 16),
+                      Text(
+                        'Imported: $imported  •  Skipped: $skipped  of  $total',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: c.textPrimary,
                         ),
-                        const SizedBox(height: 12),
-                        LinearProgressIndicator(
-                          value: total > 0 ? (imported + skipped) / total : 0,
-                          backgroundColor: context.adapt(AppColors.gray100),
-                          color: AppColors.primary,
-                        ),
-                        const SizedBox(height: 16),
-                        Text(
-                          'Imported: $imported  •  Skipped: $skipped  of  $total',
-                          style: GoogleFonts.inter(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                            color: context.adapt(AppColors.gray700),
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          statusMessage,
-                          style: GoogleFonts.inter(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w500,
-                            color: context.adapt(AppColors.gray400),
-                          ),
-                          textAlign: TextAlign.center,
-                        ),
-                        const SizedBox(height: 24),
-                        OutlinedButton.icon(
-                          onPressed: () {
-                            importCancelled = true;
-                            progressOpen = false;
-                            Navigator.of(dialogCtx).pop();
-                          },
-                          icon: const Icon(Icons.cancel_outlined, color: SoftPalette.red400, size: 16),
-                          label: const Text('Cancel Import', style: TextStyle(color: SoftPalette.red400, fontSize: 13, fontWeight: FontWeight.bold)),
-                          style: OutlinedButton.styleFrom(
-                            side: const BorderSide(color: SoftPalette.red400),
-                            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                          ),
-                        ),
-                      ],
-                    ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        statusMessage,
+                        style: TextStyle(fontSize: 12, color: c.textSecondary),
+                      ),
+                    ],
                   ),
                 ),
+                actions: [
+                  TextButton(
+                    onPressed: () {
+                      importCancelled = true;
+                      progressOpen = false;
+                      Navigator.of(dialogCtx).pop();
+                    },
+                    child: const Text('Cancel Import'),
+                  ),
+                ],
               ),
             );
           },
@@ -1463,27 +1440,22 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
     showDialog(
       context: context,
       barrierDismissible: false,
-      builder: (ctx) => Center(
-        child: Card(
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          child: Padding(
-            padding: const EdgeInsets.all(24.0),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const CircularProgressIndicator(color: AppColors.primary),
-                const SizedBox(height: 24),
-                Text(message,
-                    style: const TextStyle(
-                        fontWeight: FontWeight.w700, fontSize: 15)),
-                const SizedBox(height: 8),
-                Text('Communicating with Firestore...',
-                    style: TextStyle(
-                        color: ctx.adapt(AppColors.gray500), fontSize: 13)),
-              ],
-            ),
-          ),
+      builder: (ctx) => AlertDialog(
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            CircularProgressIndicator(color: ctx.comfort.brand),
+            const SizedBox(height: 24),
+            Text(message,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 15,
+                    color: ctx.comfort.textPrimary)),
+            const SizedBox(height: 8),
+            Text('Communicating with Firestore...',
+                style: TextStyle(color: ctx.comfort.textSecondary, fontSize: 13)),
+          ],
         ),
       ),
     );
@@ -1736,34 +1708,20 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
   }
 
   void _showSortDialog() {
-    final t = RoleThemeScope.dataOf(context);
     showModalBottomSheet(
       context: context,
-      backgroundColor: Colors.transparent,
-      builder: (_) => Container(
-        decoration: BoxDecoration(
-          color: t.bgCard,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-        ),
-        padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
+      showDragHandle: true,
+      builder: (sheetCtx) => Padding(
+        padding: const EdgeInsets.fromLTRB(24, 0, 24, 32),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Center(
-              child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                      color: t.bgRule,
-                      borderRadius: BorderRadius.circular(2))),
-            ),
-            const SizedBox(height: 20),
             Text('Sort By',
                 style: TextStyle(
                     fontSize: 17,
-                    fontWeight: FontWeight.w900,
-                    color: t.textPrimary)),
+                    fontWeight: FontWeight.w700,
+                    color: sheetCtx.comfort.textPrimary)),
             const SizedBox(height: 16),
             _sortOption(Icons.arrow_downward_rounded, 'Newest First',
                 () { setState(() => _sortMode = 'newestFirst'); Navigator.pop(context); }, isActive: _sortMode == 'newestFirst'),
@@ -1780,28 +1738,29 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
   }
 
   Widget _sortOption(IconData icon, String label, VoidCallback onTap, {bool isActive = false}) {
+    final c = context.comfort;
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(10),
       child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
+        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
         decoration: BoxDecoration(
-          color: isActive ? AppColors.primary.withValues(alpha: 0.06) : null,
+          color: isActive ? c.brand.withValues(alpha: 0.10) : null,
           borderRadius: BorderRadius.circular(10),
         ),
         child: Row(
           children: [
-            Icon(icon, size: 20, color: isActive ? AppColors.primary : context.adapt(AppColors.gray500)),
+            Icon(icon, size: 20, color: isActive ? c.brand : c.textMuted),
             const SizedBox(width: 14),
             Expanded(
               child: Text(label,
                   style: TextStyle(
                       fontSize: 15,
-                      fontWeight: isActive ? FontWeight.w800 : FontWeight.w600,
-                      color: isActive ? AppColors.primary : context.adapt(AppColors.gray800))),
+                      fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
+                      color: isActive ? c.brand : c.textPrimary)),
             ),
             if (isActive)
-              const Icon(Icons.check_rounded, size: 18, color: AppColors.primary),
+              Icon(Icons.check_rounded, size: 18, color: c.brand),
           ],
         ),
       ),
@@ -1809,18 +1768,12 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
   }
 
   void _showAdvancedFilterDialog() {
-    final t = RoleThemeScope.dataOf(context);
+    final c = context.comfort;
     showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setLocalState) => AlertDialog(
-          backgroundColor: t.bgCard,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(18),
-            side: BorderSide(color: t.bgRule),
-          ),
-          title: Text('Filter Records',
-              style: TextStyle(fontWeight: FontWeight.w900, color: t.textPrimary)),
+          title: const Text('Filter Records'),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -1829,8 +1782,8 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
                 Text('Date Range',
                     style: TextStyle(
                         fontSize: 12,
-                        fontWeight: FontWeight.w800,
-                        color: t.textSecondary)),
+                        fontWeight: FontWeight.w700,
+                        color: c.textSecondary)),
                 const SizedBox(height: 8),
                 InkWell(
                   onTap: () async {
@@ -1854,18 +1807,18 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
                     padding: const EdgeInsets.symmetric(
                         horizontal: 12, vertical: 10),
                     decoration: BoxDecoration(
-                        color: t.bgCardAlt,
-                        border: Border.all(color: t.bgRule),
+                        color: c.surfaceSunken,
+                        border: Border.all(color: c.border),
                         borderRadius: BorderRadius.circular(8)),
                     child: Row(children: [
                       Icon(Icons.calendar_today_rounded,
-                          size: 16, color: t.accent),
+                          size: 16, color: c.brand),
                       const SizedBox(width: 8),
                       Text(
                         _startDate != null
                             ? '${DateFormat('MMM d').format(_startDate!)} - ${DateFormat('MMM d').format(_endDate!)}'
                             : 'Select Dates',
-                        style: TextStyle(fontSize: 13, color: t.textPrimary),
+                        style: TextStyle(fontSize: 13, color: c.textPrimary),
                       ),
                     ]),
                   ),
@@ -1874,8 +1827,8 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
                 Text('Category',
                     style: TextStyle(
                         fontSize: 12,
-                        fontWeight: FontWeight.w800,
-                        color: t.textSecondary)),
+                        fontWeight: FontWeight.w700,
+                        color: c.textSecondary)),
                 const SizedBox(height: 8),
                 // ── FIX: safe dropdown with validated value ────────────────
                 _dropdownFilter(
@@ -1898,8 +1851,8 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
                 Text('Status',
                     style: TextStyle(
                         fontSize: 12,
-                        fontWeight: FontWeight.w800,
-                        color: t.textSecondary)),
+                        fontWeight: FontWeight.w700,
+                        color: c.textSecondary)),
                 const SizedBox(height: 8),
                 // ── FIX: safe dropdown ─────────────────────────────────────
                 _dropdownFilter(
@@ -1913,8 +1866,8 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
                 Text('Payment Method',
                     style: TextStyle(
                         fontSize: 12,
-                        fontWeight: FontWeight.w800,
-                        color: t.textSecondary)),
+                        fontWeight: FontWeight.w700,
+                        color: c.textSecondary)),
                 const SizedBox(height: 8),
                 // ── FIX: safe dropdown ─────────────────────────────────────
                 _dropdownFilter(
@@ -1928,8 +1881,8 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
                 Text('Donation Entry Type',
                     style: TextStyle(
                         fontSize: 12,
-                        fontWeight: FontWeight.w800,
-                        color: t.textSecondary)),
+                        fontWeight: FontWeight.w700,
+                        color: c.textSecondary)),
                 const SizedBox(height: 8),
                 _dropdownFilter(
                   value: _safeDropdownValue(
@@ -1942,21 +1895,16 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
                 Text('Amount Range (PKR)',
                     style: TextStyle(
                         fontSize: 12,
-                        fontWeight: FontWeight.w800,
-                        color: t.textSecondary)),
+                        fontWeight: FontWeight.w700,
+                        color: c.textSecondary)),
                 const SizedBox(height: 8),
                 Row(
                   children: [
                     Expanded(
                       child: TextField(
                         keyboardType: TextInputType.number,
-                        style: TextStyle(color: t.textPrimary),
-                        decoration: InputDecoration(
-                            labelText: 'Min',
-                            labelStyle: TextStyle(color: t.textTertiary),
-                            isDense: true,
-                            enabledBorder: OutlineInputBorder(borderSide: BorderSide(color: t.bgRule)),
-                            focusedBorder: OutlineInputBorder(borderSide: BorderSide(color: t.accent))),
+                        decoration: const InputDecoration(
+                            labelText: 'Min', isDense: true),
                         onChanged: (v) => _minAmount = double.tryParse(v),
                         controller: TextEditingController(
                             text: _minAmount?.toString() ?? ''),
@@ -1966,13 +1914,8 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
                     Expanded(
                       child: TextField(
                         keyboardType: TextInputType.number,
-                        style: TextStyle(color: t.textPrimary),
-                        decoration: InputDecoration(
-                            labelText: 'Max',
-                            labelStyle: TextStyle(color: t.textTertiary),
-                            isDense: true,
-                            enabledBorder: OutlineInputBorder(borderSide: BorderSide(color: t.bgRule)),
-                            focusedBorder: OutlineInputBorder(borderSide: BorderSide(color: t.accent))),
+                        decoration: const InputDecoration(
+                            labelText: 'Max', isDense: true),
                         onChanged: (v) => _maxAmount = double.tryParse(v),
                         controller: TextEditingController(
                             text: _maxAmount?.toString() ?? ''),
@@ -1998,19 +1941,14 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
                 });
                 Navigator.pop(ctx);
               },
-              child:
-                  const Text('Reset', style: TextStyle(color: SoftPalette.red400)),
+              child: Text('Reset', style: TextStyle(color: c.danger)),
             ),
-            ElevatedButton(
+            FilledButton(
               onPressed: () {
                 setState(() {});
                 Navigator.pop(ctx);
               },
-              style: ElevatedButton.styleFrom(
-                  backgroundColor: t.accent,
-                  foregroundColor: SoftPalette.gray50,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8))),
-              child: const Text('Apply', style: TextStyle(fontWeight: FontWeight.bold)),
+              child: const Text('Apply'),
             ),
           ],
         ),
@@ -2102,11 +2040,12 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
   }) {
     // Guard: if value not in items, fall back to first item
     final safeValue = items.contains(value) ? value : items.first;
+    final c = context.comfort;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12),
       decoration: BoxDecoration(
-        color: context.adapt(SoftPalette.gray50),
-        border: Border.all(color: context.adapt(AppColors.gray200)),
+        color: c.surfaceSunken,
+        border: Border.all(color: c.border),
         borderRadius: BorderRadius.circular(8),
       ),
       child: DropdownButtonHideUnderline(
@@ -2114,7 +2053,7 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
           value: safeValue,
           isExpanded: true,
           icon: const Icon(Icons.arrow_drop_down_rounded),
-          style: TextStyle(fontSize: 14, color: context.adapt(AppColors.gray900)),
+          style: TextStyle(fontSize: 14, color: c.textPrimary),
           onChanged: onChanged,
           items: List.generate(
               items.length,
@@ -2337,91 +2276,70 @@ class _ExportDialogState extends State<_ExportDialog> {
 
   @override
   Widget build(BuildContext context) {
-    const excelColor = SoftPalette.emerald550;
-    const pdfColor = SoftPalette.red550;
+    final c = context.comfort;
+    final excelColor = c.success;
+    final pdfColor = c.danger;
+    final tone = _selectedType == 'EXCEL' ? excelColor : pdfColor;
 
-    return Container(
+    return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 480),
-      decoration: BoxDecoration(
-        color: context.adapt(SoftPalette.gray50),
-        borderRadius: BorderRadius.circular(24),
-        boxShadow: [
-          BoxShadow(
-              color: SoftPalette.gray900.withValues(alpha: 0.15),
-              blurRadius: 40,
-              offset: const Offset(0, 12)),
-        ],
-      ),
-      child: Column(
+      child: SingleChildScrollView(
+       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           // ── Header ──────────────────────────────────────────────────────────
-          Container(
-            padding: const EdgeInsets.fromLTRB(24, 24, 24, 20),
-            decoration: BoxDecoration(
-              color: context.adapt(SoftPalette.gray50),
-              borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-              border: Border(
-                  bottom:
-                      BorderSide(color: context.adapt(SoftPalette.slate150))),
-            ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 20, 12, 12),
             child: Row(
               children: [
                 Container(
-                  padding: const EdgeInsets.all(10),
+                  width: 32,
+                  height: 32,
+                  alignment: Alignment.center,
                   decoration: BoxDecoration(
-                    color: (_selectedType == 'EXCEL' ? excelColor : pdfColor)
-                        .withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(12),
+                    color: tone.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(8),
                   ),
                   child: Icon(
                     _selectedType == 'EXCEL'
                         ? Icons.table_view_rounded
                         : Icons.picture_as_pdf_rounded,
-                    color:
-                        _selectedType == 'EXCEL' ? excelColor : pdfColor,
-                    size: 22,
+                    color: tone,
+                    size: 18,
                   ),
                 ),
-                const SizedBox(width: 14),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text('Export Report',
                           style: TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w900,
-                              color: context.adapt(SoftPalette.slate900),
-                              letterSpacing: -0.4)),
+                              fontSize: 17,
+                              fontWeight: FontWeight.w700,
+                              color: c.textPrimary)),
                       const SizedBox(height: 2),
                       Text(
                         _selectedType == 'EXCEL'
                             ? 'Exports as .xlsx spreadsheet'
                             : 'Exports as printable PDF',
-                        style: TextStyle(
-                            fontSize: 12, color: context.adapt(SoftPalette.slate550)),
+                        style: TextStyle(fontSize: 12, color: c.textSecondary),
                       ),
                     ],
                   ),
                 ),
                 IconButton(
                   onPressed: () => Navigator.pop(context),
-                  icon: Icon(Icons.close_rounded,
-                      color: context.adapt(SoftPalette.slate350), size: 20),
-                  style: IconButton.styleFrom(
-                    backgroundColor: context.adapt(SoftPalette.slate150),
-                    padding: const EdgeInsets.all(6),
-                    minimumSize: const Size(32, 32),
-                  ),
+                  icon: Icon(Icons.close_rounded, color: c.textMuted, size: 20),
+                  tooltip: 'Close',
                 ),
               ],
             ),
           ),
 
           Padding(
-            padding: const EdgeInsets.all(20),
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -2430,14 +2348,15 @@ class _ExportDialogState extends State<_ExportDialog> {
                     style: TextStyle(
                         fontSize: 10,
                         fontWeight: FontWeight.w800,
-                        color: context.adapt(SoftPalette.slate350),
+                        color: c.textMuted,
                         letterSpacing: 1.2)),
                 const SizedBox(height: 10),
                 Container(
                   padding: const EdgeInsets.all(4),
                   decoration: BoxDecoration(
-                    color: context.adapt(SoftPalette.slate100),
-                    borderRadius: BorderRadius.circular(14),
+                    color: c.surfaceSunken,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: c.border),
                   ),
                   child: Row(
                     children: [
@@ -2467,7 +2386,7 @@ class _ExportDialogState extends State<_ExportDialog> {
                     style: TextStyle(
                         fontSize: 10,
                         fontWeight: FontWeight.w800,
-                        color: context.adapt(SoftPalette.slate350),
+                        color: c.textMuted,
                         letterSpacing: 1.2)),
                 const SizedBox(height: 10),
                 GridView.count(
@@ -2485,6 +2404,7 @@ class _ExportDialogState extends State<_ExportDialog> {
             ),
           ),
         ],
+       ),
       ),
     );
   }
@@ -2496,6 +2416,7 @@ class _ExportDialogState extends State<_ExportDialog> {
     required bool isSelected,
     required VoidCallback onTap,
   }) {
+    final c = context.comfort;
     return Expanded(
       child: GestureDetector(
         onTap: onTap,
@@ -2503,30 +2424,24 @@ class _ExportDialogState extends State<_ExportDialog> {
           duration: const Duration(milliseconds: 180),
           padding: const EdgeInsets.symmetric(vertical: 10),
           decoration: BoxDecoration(
-            color: isSelected ? context.adapt(SoftPalette.gray50) : Colors.transparent,
-            borderRadius: BorderRadius.circular(10),
-            boxShadow: isSelected
-                ? [
-                    BoxShadow(
-                        color: SoftPalette.gray900.withValues(alpha: 0.06),
-                        blurRadius: 8,
-                        offset: const Offset(0, 2)),
-                  ]
-                : [],
+            color: isSelected ? c.surface : Colors.transparent,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(
+                color: isSelected ? c.border : Colors.transparent),
           ),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Icon(icon,
                   size: 16,
-                  color: isSelected ? color : context.adapt(SoftPalette.slate350)),
+                  color: isSelected ? color : c.textMuted),
               const SizedBox(width: 7),
               Text(
                 label,
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w700,
-                  color: isSelected ? color : context.adapt(SoftPalette.slate350),
+                  color: isSelected ? color : c.textMuted,
                 ),
               ),
             ],
@@ -2537,28 +2452,28 @@ class _ExportDialogState extends State<_ExportDialog> {
   }
 
   Widget _rangeCard(_RangeOption opt) {
-    final activeColor =
-        _selectedType == 'EXCEL' ? SoftPalette.emerald550 : SoftPalette.red550;
+    final c = context.comfort;
+    final activeColor = _selectedType == 'EXCEL' ? c.success : c.danger;
 
     return Material(
       color: Colors.transparent,
       child: InkWell(
         onTap: () => _handleRange(opt),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(10),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 150),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           decoration: BoxDecoration(
-            color: context.adapt(SoftPalette.gray50),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: context.adapt(SoftPalette.slate150)),
+            color: c.surfaceSunken,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: c.border),
           ),
           child: Row(
             children: [
               Container(
                 padding: const EdgeInsets.all(6),
                 decoration: BoxDecoration(
-                  color: activeColor.withValues(alpha: 0.08),
+                  color: activeColor.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Icon(opt.icon, size: 15, color: activeColor),
@@ -2570,20 +2485,21 @@ class _ExportDialogState extends State<_ExportDialog> {
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     Text(opt.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w700,
-                            color: context.adapt(SoftPalette.slate800))),
+                            color: c.textPrimary)),
                     Text(opt.sublabel,
-                        style: TextStyle(
-                            fontSize: 10, color: context.adapt(SoftPalette.slate350)),
+                        style: TextStyle(fontSize: 10, color: c.textMuted),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis),
                   ],
                 ),
               ),
               Icon(Icons.arrow_forward_ios_rounded,
-                  size: 11, color: context.adapt(SoftPalette.slate200)),
+                  size: 11, color: c.textMuted),
             ],
           ),
         ),

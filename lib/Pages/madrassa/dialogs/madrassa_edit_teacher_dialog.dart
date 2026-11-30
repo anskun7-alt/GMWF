@@ -3,18 +3,20 @@
 // Allows Madrassa Principals to edit any teacher's details:
 // full name, email, phone, CNIC, address, teaching specialization,
 // shift/sessions, active status, profile picture, ID doc, and optional password reset.
+//
+// Look (2026-11-27): theme tokens only, radius 14, compact fields,
+// title · content · actions. Urdu text falls back to Noori Nastaliq.
 
-import 'dart:convert';
-import 'package:gmwf/design/tokens/soft_palette.dart';
-import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:flutter/material.dart';
-import 'package:gmwf/design/components/app_toast.dart';
 import 'package:flutter/services.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:gmwf_ui/gmwf_ui.dart' show GIcons;
 
+import '../../../design/design_system.dart';
 import '../../../services/image_upload_service.dart';
 import '../../../services/offline_auth_service.dart';
 import '../../../services/local_storage_service.dart';
+import '../madrassa_strings.dart';
 import '../utils/madrassa_local_storage.dart';
 
 /// Shows the Edit Teacher dialog. Returns `true` if changes were saved.
@@ -51,8 +53,7 @@ class MadrassaEditTeacherDialog extends StatefulWidget {
   State<MadrassaEditTeacherDialog> createState() => _MadrassaEditTeacherDialogState();
 }
 
-class _MadrassaEditTeacherDialogState extends State<MadrassaEditTeacherDialog>
-    with SingleTickerProviderStateMixin {
+class _MadrassaEditTeacherDialogState extends State<MadrassaEditTeacherDialog> {
   final _formKey = GlobalKey<FormState>();
 
   late final TextEditingController _nameCtrl;
@@ -74,18 +75,9 @@ class _MadrassaEditTeacherDialogState extends State<MadrassaEditTeacherDialog>
   bool _obscurePass = true;
   bool _saving = false;
 
-  late final AnimationController _anim;
-  late final Animation<double> _fade;
-
-  static const _emerald = SoftPalette.teal550;
-  static const _danger = SoftPalette.red400;
-
   @override
   void initState() {
     super.initState();
-    _anim = AnimationController(vsync: this, duration: const Duration(milliseconds: 300));
-    _fade = CurvedAnimation(parent: _anim, curve: Curves.easeOut);
-    _anim.forward();
 
     final t = widget.teacher;
     var initialName = (t['displayName'] ?? t['name'] ?? t['username'] ?? '').toString();
@@ -126,7 +118,6 @@ class _MadrassaEditTeacherDialogState extends State<MadrassaEditTeacherDialog>
 
   @override
   void dispose() {
-    _anim.dispose();
     _nameCtrl.dispose();
     _usernameCtrl.dispose();
     _emailCtrl.dispose();
@@ -137,12 +128,7 @@ class _MadrassaEditTeacherDialogState extends State<MadrassaEditTeacherDialog>
     super.dispose();
   }
 
-  bool _isDark(BuildContext ctx) => Theme.of(ctx).brightness == Brightness.dark;
-  Color _bg(BuildContext ctx) => _isDark(ctx) ? SoftPalette.slate900 : SoftPalette.gray50;
-  Color _card(BuildContext ctx) => _isDark(ctx) ? SoftPalette.slate800 : SoftPalette.gray50;
-  Color _bord(BuildContext ctx) => _isDark(ctx) ? SoftPalette.slate700 : SoftPalette.slate150;
-  Color _text(BuildContext ctx) => _isDark(ctx) ? SoftPalette.slate100 : SoftPalette.slate900;
-  Color _muted(BuildContext ctx) => _isDark(ctx) ? SoftPalette.slate350 : SoftPalette.slate550;
+  String _t(String en, String ur) => context.isUrdu ? ur : en;
 
   Future<void> _pickPhoto() async {
     try {
@@ -177,19 +163,20 @@ class _MadrassaEditTeacherDialogState extends State<MadrassaEditTeacherDialog>
 
   void _snack(String msg, {bool error = false, bool success = false}) {
     if (!mounted) return;
+    final c = context.comfort;
     AppToast.showSnackBar(context, SnackBar(
       content: Row(children: [
         Icon(
-          error ? Icons.error_outline : success ? Icons.check_circle_outline : Icons.info_outline,
-          color: SoftPalette.gray50,
+          error ? GIcons.error : success ? GIcons.checkCircle : GIcons.info,
+          color: c.onBrand,
           size: 17,
         ),
         const SizedBox(width: 9),
-        Expanded(child: Text(msg, style: const TextStyle(fontSize: 13))),
+        Expanded(child: Text(msg, style: GText.body2(c.onBrand))),
       ]),
-      backgroundColor: error ? _danger : success ? _emerald : SoftPalette.slate700,
+      backgroundColor: error ? c.danger : success ? c.success : c.info,
       behavior: SnackBarBehavior.floating,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       margin: const EdgeInsets.all(16),
       duration: const Duration(seconds: 3),
     ));
@@ -287,325 +274,231 @@ class _MadrassaEditTeacherDialogState extends State<MadrassaEditTeacherDialog>
     }
   }
 
+  /// Urdu letters fall back to Noori Nastaliq everywhere in the dialog.
+  static Widget _urduSafe(Widget child) => Builder(builder: (context) {
+        final theme = Theme.of(context);
+        return Theme(
+          data: theme.copyWith(textTheme: theme.textTheme.apply(fontFamilyFallback: const ['Noori'])),
+          child: DefaultTextStyle.merge(style: const TextStyle(fontFamilyFallback: ['Noori']), child: child),
+        );
+      });
+
   @override
   Widget build(BuildContext context) {
-    final dark = _isDark(context);
-    final bg = _bg(context);
-    final card = _card(context);
-    final bord = _bord(context);
-    final text = _text(context);
-    final muted = _muted(context);
+    final c = context.comfort;
 
-    return FadeTransition(
-      opacity: _fade,
-      child: Dialog(
-        backgroundColor: bg,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 560, maxHeight: 820),
-          child: Stack(
-            children: [
-              Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _buildHeader(dark, bord),
-                  Flexible(
-                    child: SingleChildScrollView(
-                      physics: const BouncingScrollPhysics(),
-                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-                      child: Form(
-                        key: _formKey,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            const SizedBox(height: 16),
-                            _buildPhotoSection(dark, bord),
-                            const SizedBox(height: 16),
-                            _buildSection(
-                              dark: dark,
-                              card: card,
-                              bord: bord,
-                              text: text,
-                              muted: muted,
-                              icon: Icons.person_outline_rounded,
-                              accent: _emerald,
-                              title: 'Basic Info & Credentials',
-                              child: Column(
-                                children: [
-                                  _field(
-                                    dark: dark,
-                                    bord: bord,
-                                    text: text,
-                                    muted: muted,
-                                    ctrl: _nameCtrl,
-                                    label: 'Full Name *',
-                                    icon: Icons.badge_outlined,
-                                    validator: (v) => (v?.trim().isEmpty ?? true) ? 'Required' : null,
-                                  ),
-                                  const SizedBox(height: 12),
-                                  _field(
-                                    dark: dark,
-                                    bord: bord,
-                                    text: text,
-                                    muted: muted,
-                                    ctrl: _usernameCtrl,
-                                    label: 'Username *',
-                                    icon: Icons.alternate_email_rounded,
-                                    validator: (v) => (v?.trim().isEmpty ?? true) ? 'Required' : null,
-                                  ),
-                                  const SizedBox(height: 12),
-                                  _field(
-                                    dark: dark,
-                                    bord: bord,
-                                    text: text,
-                                    muted: muted,
-                                    ctrl: _emailCtrl,
-                                    label: 'Email *',
-                                    icon: Icons.mail_outline_rounded,
-                                    keyboardType: TextInputType.emailAddress,
-                                    validator: (v) {
-                                      if (v == null || v.trim().isEmpty) return 'Required';
-                                      if (!v.contains('@')) return 'Invalid email';
-                                      return null;
-                                    },
-                                  ),
-                                  const SizedBox(height: 12),
-                                  _passwordField(dark: dark, bord: bord, text: text, muted: muted),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(height: 14),
-                            _buildSection(
-                              dark: dark,
-                              card: card,
-                              bord: bord,
-                              text: text,
-                              muted: muted,
-                              icon: Icons.contact_phone_outlined,
-                              accent: context.adapt(SoftPalette.violet550),
-                              title: 'Personal Details & Contact',
-                              child: Column(
-                                children: [
-                                  _field(
-                                    dark: dark,
-                                    bord: bord,
-                                    text: text,
-                                    muted: muted,
-                                    ctrl: _cnicCtrl,
-                                    label: 'CNIC / National ID',
-                                    icon: Icons.credit_card_outlined,
-                                    hint: '42101-1234567-8',
-                                    keyboardType: TextInputType.number,
-                                    inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[\d-]'))],
-                                  ),
-                                  const SizedBox(height: 12),
-                                  _field(
-                                    dark: dark,
-                                    bord: bord,
-                                    text: text,
-                                    muted: muted,
-                                    ctrl: _phoneCtrl,
-                                    label: 'Phone Number',
-                                    icon: Icons.phone_outlined,
-                                    hint: '03001234567',
-                                    keyboardType: TextInputType.phone,
-                                  ),
-                                  const SizedBox(height: 12),
-                                  _field(
-                                    dark: dark,
-                                    bord: bord,
-                                    text: text,
-                                    muted: muted,
-                                    ctrl: _addressCtrl,
-                                    label: 'Residential Address',
-                                    icon: Icons.home_outlined,
-                                    maxLines: 2,
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(height: 14),
-                            _buildSection(
-                              dark: dark,
-                              card: card,
-                              bord: bord,
-                              text: text,
-                              muted: muted,
-                              icon: Icons.menu_book_rounded,
-                              accent: context.adapt(SoftPalette.teal500),
-                              title: 'Teaching Specialization',
-                              child: _teachingTypeSelector(dark, bord, text, muted),
-                            ),
-                            const SizedBox(height: 14),
-                            _buildSection(
-                              dark: dark,
-                              card: card,
-                              bord: bord,
-                              text: text,
-                              muted: muted,
-                              icon: Icons.access_time_rounded,
-                              accent: context.adapt(SoftPalette.sky500),
-                              title: 'Teaching Shift',
-                              child: _sessionSelector(dark, bord, text, muted),
-                            ),
-                            const SizedBox(height: 14),
-                            _buildSection(
-                              dark: dark,
-                              card: card,
-                              bord: bord,
-                              text: text,
-                              muted: muted,
-                              icon: Icons.toggle_on_outlined,
-                              accent: _isActive ? context.adapt(SoftPalette.green400) : context.adapt(SoftPalette.gray350),
-                              title: 'Account Status',
-                              child: SwitchListTile(
-                                contentPadding: EdgeInsets.zero,
-                                title: Text(
-                                  _isActive ? 'Teacher Active & Teaching' : 'Teacher Inactive (Suspended)',
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.bold,
-                                    color: _isActive ? context.adapt(SoftPalette.green400) : context.adapt(SoftPalette.red400),
-                                  ),
-                                ),
-                                subtitle: Text(
-                                  _isActive
-                                      ? 'Teacher can login, take attendance, and manage student logs.'
-                                      : 'Teacher account is paused and cannot submit daily entries.',
-                                  style: TextStyle(fontSize: 11.5, color: muted),
-                                ),
-                                value: _isActive,
-                                activeThumbColor: _emerald,
-                                onChanged: (val) => setState(() => _isActive = val),
-                              ),
-                            ),
-                            const SizedBox(height: 14),
-                            _buildSection(
-                              dark: dark,
-                              card: card,
-                              bord: bord,
-                              text: text,
-                              muted: muted,
-                              icon: Icons.folder_outlined,
-                              accent: context.adapt(SoftPalette.orange400),
-                              title: 'Documents & CNIC Attachment',
-                              child: _docTile(dark, bord, text, muted),
-                            ),
-                            const SizedBox(height: 24),
-                            SizedBox(
-                              height: 50,
-                              child: ElevatedButton.icon(
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: _emerald,
-                                  foregroundColor: SoftPalette.gray50,
-                                  elevation: 2,
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                                ),
-                                onPressed: _saving ? null : _save,
-                                icon: _saving
-                                    ? const SizedBox(
-                                        width: 18,
-                                        height: 18,
-                                        child: CircularProgressIndicator(color: SoftPalette.gray50, strokeWidth: 2),
-                                      )
-                                    : const Icon(Icons.check_circle_rounded, size: 20),
-                                label: Text(
-                                  _saving ? 'Saving Changes...' : 'Save Teacher Changes',
-                                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-                                ),
-                              ),
-                            ),
-                          ],
+    return _urduSafe(Dialog(
+      backgroundColor: c.surface,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(14))),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      clipBehavior: Clip.antiAlias,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 540, maxHeight: 780),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _buildHeader(c),
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(Gsp.sp5, Gsp.sp4, Gsp.sp5, Gsp.sp4),
+                child: Form(
+                  key: _formKey,
+                  child: LayoutBuilder(builder: (context, box) {
+                    final wide = box.maxWidth >= 420;
+                    Widget pair(Widget a, Widget b) => wide
+                        ? Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Expanded(child: a),
+                            const SizedBox(width: Gsp.sp3),
+                            Expanded(child: b),
+                          ])
+                        : Column(children: [a, const SizedBox(height: Gsp.sp3), b]);
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _buildPhotoSection(c),
+                        const SizedBox(height: Gsp.sp4),
+                        _sectionTitle(c, GIcons.lock, _t('Basic info & credentials', 'بنیادی معلومات اور لاگ اِن')),
+                        pair(
+                          _field(
+                            ctrl: _nameCtrl,
+                            label: _t('Full name *', 'پورا نام *'),
+                            icon: GIcons.profile,
+                            validator: (v) => (v?.trim().isEmpty ?? true) ? 'Required' : null,
+                          ),
+                          _field(
+                            ctrl: _usernameCtrl,
+                            label: _t('Username *', 'یوزرنیم *'),
+                            icon: GIcons.contact,
+                            validator: (v) => (v?.trim().isEmpty ?? true) ? 'Required' : null,
+                          ),
                         ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              Positioned(
-                top: 14,
-                right: 14,
-                child: IconButton(
-                  icon: Icon(Icons.close_rounded, color: muted),
-                  onPressed: () => Navigator.of(context).pop(),
+                        const SizedBox(height: Gsp.sp3),
+                        _field(
+                          ctrl: _emailCtrl,
+                          label: _t('Email *', 'ای میل *'),
+                          icon: GIcons.email,
+                          keyboardType: TextInputType.emailAddress,
+                          validator: (v) {
+                            if (v == null || v.trim().isEmpty) return 'Required';
+                            if (!v.contains('@')) return 'Invalid email';
+                            return null;
+                          },
+                        ),
+                        const SizedBox(height: Gsp.sp3),
+                        _passwordField(c),
+                        const SizedBox(height: Gsp.sp4),
+                        _sectionTitle(c, GIcons.phone, _t('Personal details & contact', 'ذاتی تفصیلات اور رابطہ')),
+                        pair(
+                          _field(
+                            ctrl: _cnicCtrl,
+                            label: _t('CNIC / National ID', 'شناختی کارڈ'),
+                            icon: GIcons.fingerprint,
+                            hint: '42101-1234567-8',
+                            keyboardType: TextInputType.number,
+                            inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[\d-]'))],
+                          ),
+                          _field(
+                            ctrl: _phoneCtrl,
+                            label: _t('Phone number', 'فون نمبر'),
+                            icon: GIcons.phone,
+                            hint: '03001234567',
+                            keyboardType: TextInputType.phone,
+                          ),
+                        ),
+                        const SizedBox(height: Gsp.sp3),
+                        _field(
+                          ctrl: _addressCtrl,
+                          label: _t('Residential address', 'رہائشی پتہ'),
+                          icon: GIcons.location,
+                          maxLines: 2,
+                        ),
+                        const SizedBox(height: Gsp.sp4),
+                        _sectionTitle(c, GIcons.quran, _t('Teaching specialization', 'تدریسی شعبہ')),
+                        _teachingTypeSelector(c),
+                        const SizedBox(height: Gsp.sp4),
+                        _sectionTitle(c, GIcons.time, _t('Teaching shift', 'شفٹ')),
+                        _sessionSelector(c),
+                        const SizedBox(height: Gsp.sp4),
+                        _sectionTitle(c, GIcons.shield, _t('Account status', 'اکاؤنٹ کی حالت')),
+                        _statusTile(c),
+                        const SizedBox(height: Gsp.sp4),
+                        _sectionTitle(c, GIcons.upload, _t('Documents & CNIC attachment', 'دستاویزات اور شناختی کارڈ')),
+                        _docTile(c),
+                      ],
+                    );
+                  }),
                 ),
               ),
-            ],
-          ),
+            ),
+            _buildActions(c),
+          ],
         ),
       ),
-    );
+    ));
   }
 
-  Widget _buildHeader(bool dark, Color bord) {
+  Widget _buildHeader(GComfortColors c) {
     return Container(
-      padding: const EdgeInsets.fromLTRB(24, 20, 48, 16),
-      decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: bord)),
-      ),
+      padding: const EdgeInsetsDirectional.fromSTEB(Gsp.sp5, Gsp.sp3, Gsp.sp2, Gsp.sp3),
+      decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border))),
       child: Row(
         children: [
           Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: _emerald.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: const Icon(Icons.edit_note_rounded, color: _emerald, size: 22),
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(color: c.brandSoft, borderRadius: BorderRadius.circular(8)),
+            child: Icon(GIcons.edit, color: c.brand, size: 18),
           ),
-          const SizedBox(width: 14),
+          const SizedBox(width: Gsp.sp3),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'Edit Teacher Details',
-                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 2),
+                Text(_t('Edit teacher details', 'استاد کی تفصیلات میں ترمیم'), style: GText.body1Bold(c.textPrimary)),
                 Text(
-                  'Branch: ${widget.branchId.toUpperCase()} • Edit profile & settings',
-                  style: TextStyle(fontSize: 12, color: _muted(context)),
+                  '${_t('Branch', 'برانچ')}: ${widget.branchId.toUpperCase()} • ${_t('Edit profile & settings', 'پروفائل اور ترتیبات')}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GText.caption(c.textMuted),
                 ),
               ],
             ),
           ),
+          IconButton(
+            tooltip: _t('Close', 'بند کریں'),
+            icon: Icon(GIcons.close, size: 20, color: c.textMuted),
+            onPressed: () => Navigator.of(context).pop(),
+          ),
         ],
       ),
     );
   }
 
-  Widget _buildPhotoSection(bool dark, Color bord) {
+  Widget _buildActions(GComfortColors c) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(Gsp.sp4, Gsp.sp2 + 2, Gsp.sp4, Gsp.sp2 + 2),
+      decoration: BoxDecoration(border: Border(top: BorderSide(color: c.border))),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          TextButton(
+            onPressed: _saving ? null : () => Navigator.of(context).pop(),
+            child: Text(_t('Cancel', 'منسوخ')),
+          ),
+          const SizedBox(width: Gsp.sp2),
+          FilledButton.icon(
+            onPressed: _saving ? null : _save,
+            icon: _saving
+                ? SizedBox(width: 14, height: 14, child: CircularProgressIndicator(color: c.onBrand, strokeWidth: 2))
+                : const Icon(GIcons.save, size: 16),
+            label: Text(_saving ? _t('Saving changes...', 'محفوظ ہو رہا ہے...') : _t('Save changes', 'تبدیلیاں محفوظ کریں')),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// The current photo: freshly picked bytes, a stored base64 string, or a URL.
+  ImageProvider? _photoProvider() {
+    if (_profileBytes != null) return MemoryImage(_profileBytes!);
+    final raw = _profileBase64?.trim();
+    if (raw == null || raw.isEmpty) return null;
+    if (raw.startsWith('http')) return NetworkImage(raw);
+    final bytes = ImageUploadService.decodeBase64ToBytes(raw);
+    return bytes == null ? null : MemoryImage(bytes);
+  }
+
+  Widget _buildPhotoSection(GComfortColors c) {
+    final image = _photoProvider();
     return Center(
       child: Stack(
+        clipBehavior: Clip.none,
         children: [
-          CircleAvatar(
-            radius: 46,
-            backgroundColor: _card(context),
-            backgroundImage: _profileBytes != null
-                ? MemoryImage(_profileBytes!)
-                : (_profileBase64 != null && _profileBase64!.isNotEmpty)
-                    ? MemoryImage(base64Decode(_profileBase64!)) as ImageProvider
-                    : null,
-            child: (_profileBytes == null && (_profileBase64 == null || _profileBase64!.isEmpty))
-                ? const Icon(Icons.person_rounded, size: 48, color: _emerald)
-                : null,
+          InkWell(
+            customBorder: const CircleBorder(),
+            onTap: _pickPhoto,
+            child: CircleAvatar(
+              radius: 36,
+              backgroundColor: c.brandSoft,
+              backgroundImage: image,
+              child: image == null ? Icon(Icons.person_rounded, size: 34, color: c.brand) : null,
+            ),
           ),
-          Positioned(
-            bottom: 0,
-            right: 0,
+          PositionedDirectional(
+            bottom: -2,
+            end: -2,
             child: InkWell(
               onTap: _pickPhoto,
-              borderRadius: BorderRadius.circular(20),
+              customBorder: const CircleBorder(),
               child: Container(
-                padding: const EdgeInsets.all(7),
+                padding: const EdgeInsets.all(5),
                 decoration: BoxDecoration(
-                  color: _emerald,
+                  color: c.brand,
                   shape: BoxShape.circle,
-                  border: Border.all(color: _bg(context), width: 2),
+                  border: Border.all(color: c.surface, width: 2),
                 ),
-                child: const Icon(Icons.camera_alt_rounded, size: 16, color: SoftPalette.gray50),
+                child: Icon(GIcons.image, size: 13, color: c.onBrand),
               ),
             ),
           ),
@@ -614,49 +507,18 @@ class _MadrassaEditTeacherDialogState extends State<MadrassaEditTeacherDialog>
     );
   }
 
-  Widget _buildSection({
-    required bool dark,
-    required Color card,
-    required Color bord,
-    required Color text,
-    required Color muted,
-    required IconData icon,
-    required Color accent,
-    required String title,
-    required Widget child,
-  }) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: card,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: bord),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(icon, size: 17, color: accent),
-              const SizedBox(width: 8),
-              Text(
-                title,
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: text),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          child,
-        ],
-      ),
+  Widget _sectionTitle(GComfortColors c, IconData icon, String title) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: Gsp.sp2),
+      child: Row(children: [
+        Icon(icon, size: 15, color: c.brand),
+        const SizedBox(width: 6),
+        Flexible(child: Text(title, style: GText.label(c.textSecondary).copyWith(fontWeight: FontWeight.w700))),
+      ]),
     );
   }
 
   Widget _field({
-    required bool dark,
-    required Color bord,
-    required Color text,
-    required Color muted,
     required TextEditingController ctrl,
     required String label,
     required IconData icon,
@@ -666,148 +528,155 @@ class _MadrassaEditTeacherDialogState extends State<MadrassaEditTeacherDialog>
     List<TextInputFormatter>? inputFormatters,
     String? Function(String?)? validator,
   }) {
+    final c = context.comfort;
     return TextFormField(
       controller: ctrl,
       maxLines: maxLines,
       keyboardType: keyboardType,
       inputFormatters: inputFormatters,
       validator: validator,
-      style: TextStyle(color: text, fontSize: 13),
+      style: GText.body2(c.textPrimary),
       decoration: InputDecoration(
+        isDense: true,
         labelText: label,
         hintText: hint,
-        prefixIcon: Icon(icon, size: 18, color: muted),
-        filled: true,
-        fillColor: dark ? SoftPalette.slate900 : SoftPalette.gray50,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: bord),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: bord),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: _emerald, width: 1.5),
-        ),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        prefixIcon: Icon(icon, size: 18, color: c.textMuted),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       ),
     );
   }
 
-  Widget _passwordField({
-    required bool dark,
-    required Color bord,
-    required Color text,
-    required Color muted,
-  }) {
+  Widget _passwordField(GComfortColors c) {
     return TextFormField(
       controller: _passwordCtrl,
       obscureText: _obscurePass,
-      style: TextStyle(color: text, fontSize: 13),
+      style: GText.body2(c.textPrimary),
       decoration: InputDecoration(
-        labelText: 'Change Password (leave empty to keep unchanged)',
-        hintText: 'Min 6 characters',
-        prefixIcon: Icon(Icons.lock_outline_rounded, size: 18, color: muted),
+        isDense: true,
+        labelText: _t('Change password (leave empty to keep unchanged)', 'نیا پاس ورڈ (نہ بدلنا ہو تو خالی چھوڑیں)'),
+        hintText: _t('Min 6 characters', 'کم از کم 6 حروف'),
+        prefixIcon: Icon(GIcons.lock, size: 18, color: c.textMuted),
         suffixIcon: IconButton(
-          icon: Icon(_obscurePass ? Icons.visibility_off : Icons.visibility, size: 18, color: muted),
+          icon: Icon(_obscurePass ? GIcons.visibilityOff : GIcons.visibility, size: 18, color: c.textMuted),
           onPressed: () => setState(() => _obscurePass = !_obscurePass),
         ),
-        filled: true,
-        fillColor: dark ? SoftPalette.slate900 : SoftPalette.gray50,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: bord),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: bord),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: _emerald, width: 1.5),
-        ),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       ),
     );
   }
 
-  Widget _teachingTypeSelector(bool dark, Color bord, Color text, Color muted) {
-    return Row(
-      children: [
-        _chip('hifz', '🕋 Hifz', _teachingType == 'hifz', (v) => setState(() => _teachingType = 'hifz')),
-        const SizedBox(width: 8),
-        _chip('nazra', '📖 Nazra', _teachingType == 'nazra', (v) => setState(() => _teachingType = 'nazra')),
-        const SizedBox(width: 8),
-        _chip('both', '✨ Both', _teachingType == 'both', (v) => setState(() => _teachingType = 'both')),
-      ],
+  /// A compact choice chip: soft brand tint when selected.
+  Widget _chip(String label, bool selected, VoidCallback onTap) {
+    final c = context.comfort;
+    return InkWell(
+      borderRadius: BorderRadius.circular(16),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(
+          color: selected ? c.brandSoft : c.surface,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: selected ? c.brand.withValues(alpha: 0.6) : c.border),
+        ),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          if (selected) ...[Icon(GIcons.check, size: 14, color: c.brand), const SizedBox(width: 4)],
+          Text(label, style: GText.label(selected ? c.brand : c.textSecondary)),
+        ]),
+      ),
     );
   }
 
-  Widget _sessionSelector(bool dark, Color bord, Color text, Color muted) {
+  Widget _teachingTypeSelector(GComfortColors c) {
     return Wrap(
-      spacing: 8,
-      runSpacing: 8,
+      spacing: Gsp.sp2,
+      runSpacing: Gsp.sp2,
       children: [
-        _chip('morning', '☀️ Morning', _session == 'morning', (v) => setState(() => _session = 'morning')),
-        _chip('evening', '🌅 Evening', _session == 'evening', (v) => setState(() => _session = 'evening')),
-        _chip('night', '🌙 Night', _session == 'night', (v) => setState(() => _session = 'night')),
-        _chip('all', '🕒 Full Day', _session == 'all', (v) => setState(() => _session = 'all')),
+        _chip(_t('Hifz', 'حفظ'), _teachingType == 'hifz', () => setState(() => _teachingType = 'hifz')),
+        _chip(_t('Nazra', 'ناظرہ'), _teachingType == 'nazra', () => setState(() => _teachingType = 'nazra')),
+        _chip(_t('Both', 'دونوں'), _teachingType == 'both', () => setState(() => _teachingType = 'both')),
       ],
     );
   }
 
-  Widget _chip(String key, String label, bool selected, ValueChanged<bool> onSelected) {
-    return ChoiceChip(
-      label: Text(label),
-      selected: selected,
-      selectedColor: _emerald,
-      backgroundColor: _isDark(context) ? SoftPalette.slate900 : SoftPalette.gray50,
-      labelStyle: TextStyle(
-        color: selected ? SoftPalette.gray50 : _text(context),
-        fontWeight: selected ? FontWeight.bold : FontWeight.normal,
-        fontSize: 12,
-      ),
-      onSelected: onSelected,
+  Widget _sessionSelector(GComfortColors c) {
+    return Wrap(
+      spacing: Gsp.sp2,
+      runSpacing: Gsp.sp2,
+      children: [
+        _chip(_t('Morning', 'صبح'), _session == 'morning', () => setState(() => _session = 'morning')),
+        _chip(_t('Evening', 'شام'), _session == 'evening', () => setState(() => _session = 'evening')),
+        _chip(_t('Night', 'رات'), _session == 'night', () => setState(() => _session = 'night')),
+        _chip(_t('Full day', 'پورا دن'), _session == 'all', () => setState(() => _session = 'all')),
+      ],
     );
   }
 
-  Widget _docTile(bool dark, Color bord, Color text, Color muted) {
+  Widget _statusTile(GComfortColors c) {
+    final tone = _isActive ? c.success : c.danger;
+    return Container(
+      padding: const EdgeInsetsDirectional.fromSTEB(Gsp.sp3, Gsp.sp2, Gsp.sp1, Gsp.sp2),
+      decoration: BoxDecoration(color: c.surfaceSunken, borderRadius: BorderRadius.circular(10)),
+      child: Row(children: [
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(
+              _isActive
+                  ? _t('Teacher active & teaching', 'استاد فعال ہے')
+                  : _t('Teacher inactive (suspended)', 'استاد غیر فعال (معطل)'),
+              style: GText.body2Bold(tone),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              _isActive
+                  ? _t('Teacher can login, take attendance, and manage student logs.',
+                      'استاد لاگ اِن، حاضری اور طلباء کا روزنامچہ چلا سکتا ہے۔')
+                  : _t('Teacher account is paused and cannot submit daily entries.',
+                      'اکاؤنٹ رکا ہوا ہے، روزانہ اندراج نہیں ہو سکتا۔'),
+              style: GText.caption(c.textMuted),
+            ),
+          ]),
+        ),
+        Switch(
+          value: _isActive,
+          onChanged: (val) => setState(() => _isActive = val),
+        ),
+      ]),
+    );
+  }
+
+  Widget _docTile(GComfortColors c) {
     final hasDoc = _idDocBase64 != null && _idDocBase64!.isNotEmpty;
     return InkWell(
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(10),
       onTap: _pickIdDoc,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        padding: const EdgeInsetsDirectional.fromSTEB(Gsp.sp3, Gsp.sp2, Gsp.sp1, Gsp.sp2),
         decoration: BoxDecoration(
-          color: dark ? SoftPalette.slate900 : SoftPalette.gray50,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: bord),
+          color: hasDoc ? c.brandSoft : c.surfaceSunken,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: hasDoc ? c.brand.withValues(alpha: 0.6) : c.border),
         ),
         child: Row(
           children: [
-            Icon(
-              hasDoc ? Icons.check_circle_rounded : Icons.file_upload_outlined,
-              color: hasDoc ? _emerald : muted,
-              size: 20,
-            ),
-            const SizedBox(width: 12),
+            Icon(hasDoc ? GIcons.checkCircle : GIcons.upload, color: hasDoc ? c.success : c.textSecondary, size: 18),
+            const SizedBox(width: Gsp.sp3),
             Expanded(
               child: Text(
-                hasDoc ? 'ID Document Attached (Tap to replace)' : 'Attach CNIC / ID Document',
-                style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: hasDoc ? FontWeight.bold : FontWeight.normal,
-                  color: hasDoc ? _emerald : muted,
-                ),
+                hasDoc
+                    ? _t('ID document attached (tap to replace)', 'شناختی دستاویز منسلک (بدلنے کے لیے دبائیں)')
+                    : _t('Attach CNIC / ID document', 'شناختی کارڈ / دستاویز لگائیں'),
+                style: hasDoc ? GText.body2Bold(c.textPrimary) : GText.body2(c.textSecondary),
               ),
             ),
             if (hasDoc)
               IconButton(
-                icon: Icon(Icons.close_rounded, size: 16, color: context.adapt(SoftPalette.gray350)),
+                tooltip: _t('Remove', 'ہٹائیں'),
+                visualDensity: VisualDensity.compact,
+                icon: Icon(GIcons.close, size: 16, color: c.danger),
                 onPressed: () => setState(() => _idDocBase64 = null),
-              ),
+              )
+            else
+              const SizedBox(height: 36),
           ],
         ),
       ),

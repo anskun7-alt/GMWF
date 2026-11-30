@@ -1524,23 +1524,23 @@ void _showPdfLoadingDialog(BuildContext context, String message) {
     barrierDismissible: false,
     builder: (ctx) => WillPopScope(
       onWillPop: () async => false,
-      child: Center(
-        child: Container(
-          padding: const EdgeInsets.all(24),
-          decoration: BoxDecoration(
-            color: ctx.adapt(SoftPalette.gray50),
-            borderRadius: BorderRadius.circular(16),
-            boxShadow: [BoxShadow(color: SoftPalette.gray900.withValues(alpha: 0.1), blurRadius: 20)],
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const CircularProgressIndicator(color: AppColors.primary, strokeWidth: 3),
-              const SizedBox(height: 20),
-              Text(message, style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: ctx.adapt(AppColors.gray900))),
-              const SizedBox(height: 8),
-              Text('Please wait a moment...', style: TextStyle(fontSize: 13, color: ctx.adapt(AppColors.gray500))),
-            ],
+      child: Dialog(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 320),
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                CircularProgressIndicator(color: ctx.comfort.brand, strokeWidth: 3),
+                const SizedBox(height: 20),
+                Text(message,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: ctx.comfort.textPrimary)),
+                const SizedBox(height: 8),
+                Text('Please wait a moment...', style: TextStyle(fontSize: 13, color: ctx.comfort.textSecondary)),
+              ],
+            ),
           ),
         ),
       ),
@@ -2546,7 +2546,7 @@ Future<void> directWhatsAppPdf(BuildContext context, Map<String, dynamic> donati
   showDialog(
     context: context,
     barrierDismissible: false,
-    builder: (ctx) => const Center(child: CircularProgressIndicator(color: AppColors.primary)),
+    builder: (ctx) => Center(child: CircularProgressIndicator(color: ctx.comfort.brand)),
   );
 
   try {
@@ -2583,7 +2583,7 @@ void showReceiptShareSheet(
   showModalBottomSheet(
     context: context,
     isScrollControlled: true,
-    backgroundColor: Colors.transparent,
+    showDragHandle: true,
     builder: (_) => StatefulBuilder(
       builder: (context, setModalState) {
         bool generating = false;
@@ -2651,75 +2651,75 @@ void showReceiptShareSheet(
           }
         }
 
-        return Container(
-          decoration: BoxDecoration(
-            color: context.adapt(SoftPalette.gray50),
-            borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
-          ),
-          padding: EdgeInsets.fromLTRB(24, 12, 24, MediaQuery.of(context).padding.bottom + 24),
+        final c = context.comfort;
+        return SingleChildScrollView(
+          padding: EdgeInsets.fromLTRB(24, 0, 24, MediaQuery.of(context).padding.bottom + 24),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Container(
-                width: 40, height: 4,
-                margin: const EdgeInsets.only(bottom: 24),
-                decoration: BoxDecoration(color: context.adapt(AppColors.gray200), borderRadius: BorderRadius.circular(2)),
-              ),
               Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Image.asset('assets/logo/gmwf-1.webp', height: 32),
-                  Text('Share Receipt', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: context.adapt(AppColors.gray900))),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text('Share Receipt',
+                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: c.textPrimary)),
+                  ),
                   IconButton(
                     onPressed: () => Navigator.pop(context),
-                    icon: Icon(Icons.close_rounded, color: context.adapt(AppColors.gray400)),
-                    style: IconButton.styleFrom(backgroundColor: context.adapt(AppColors.gray100)),
+                    icon: Icon(Icons.close_rounded, color: c.textMuted),
+                    tooltip: 'Close',
                   ),
                 ],
               ),
-              const SizedBox(height: 24),
-              
+              const SizedBox(height: 20),
+
               // Amount Card
               Container(
                 width: double.infinity,
-                padding: const EdgeInsets.symmetric(vertical: 20),
+                padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 12),
                 decoration: BoxDecoration(
-                  color: context.adapt(AppColors.gray50),
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: context.adapt(AppColors.gray100)),
+                  color: c.surfaceSunken,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: c.border),
                 ),
                 child: Column(
                   children: [
-                    Text(donorName.toUpperCase(), 
-                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: context.adapt(AppColors.gray500), letterSpacing: 1)),
+                    Text(donorName.toUpperCase(),
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: c.textMuted, letterSpacing: 1)),
                     const SizedBox(height: 8),
                     if (isGoods)
                       Text(goodsItem.isNotEmpty ? goodsItem : 'Goods Donation',
-                          style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: context.adapt(AppColors.gray900)))
+                          textAlign: TextAlign.center,
+                          style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: c.textPrimary))
                     else
-                      Text('PKR ${NumberFormat('#,##0').format(amount)}',
-                          style: GoogleFonts.inter(fontFeatures: const [FontFeature.tabularFigures()], fontSize: 32, fontWeight: FontWeight.w900, color: context.adapt(AppColors.gray900))),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text('PKR ${NumberFormat('#,##0').format(amount)}',
+                            style: GoogleFonts.inter(fontFeatures: const [FontFeature.tabularFigures()], fontSize: 32, fontWeight: FontWeight.w900, color: c.textPrimary)),
+                      ),
                     const SizedBox(height: 4),
-                    Text('Receipt #$receiptNo', style: GoogleFonts.inter(fontFeatures: const [FontFeature.tabularFigures()], fontSize: 12, color: AppColors.primary, fontWeight: FontWeight.w700)),
+                    Text('Receipt #$receiptNo', style: GoogleFonts.inter(fontFeatures: const [FontFeature.tabularFigures()], fontSize: 12, color: c.brand, fontWeight: FontWeight.w700)),
                   ],
                 ),
               ),
 
-              const SizedBox(height: 24),
-              
+              const SizedBox(height: 20),
+
               Container(
-                padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 12),
+                padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 8),
                 decoration: BoxDecoration(
-                  color: context.adapt(AppColors.gray50).withValues(alpha: 0.5),
-                  borderRadius: BorderRadius.circular(24),
-                  border: Border.all(color: context.adapt(AppColors.gray100)),
+                  color: c.surfaceSunken,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: c.border),
                 ),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                   children: [
                     _premiumShareBtn(
                       label: 'WhatsApp',
-                      color: SoftPalette.green350,
+                      color: c.success,
                       asset: 'assets/icons/WA.webp',
                       onTap: () async {
                         final msg = buildThankYouMessage(
@@ -2742,7 +2742,7 @@ void showReceiptShareSheet(
                     ),
                     _premiumShareBtn(
                       label: 'SMS',
-                      color: SoftPalette.blue500,
+                      color: c.info,
                       icon: Icons.chat_bubble_rounded,
                       onTap: () async {
                         final body = buildThankYouMessage(
@@ -2764,14 +2764,14 @@ void showReceiptShareSheet(
                     ),
                     _premiumShareBtn(
                       label: 'Print',
-                      color: SoftPalette.indigo500,
+                      color: c.brand,
                       icon: Icons.print_rounded,
                       onTap: printPdf,
                       isLoading: generating,
                     ),
                     _premiumShareBtn(
                       label: 'Copy',
-                      color: SoftPalette.slate550,
+                      color: c.textSecondary,
                       icon: Icons.content_copy_rounded,
                       onTap: () async {
                         final msg = buildThankYouMessage(
@@ -2799,7 +2799,7 @@ void showReceiptShareSheet(
                 Padding(
                   padding: const EdgeInsets.only(top: 20),
                   child: Text('Add a phone number to enable messaging',
-                      style: TextStyle(fontSize: 11, color: context.adapt(AppColors.gray400), fontWeight: FontWeight.w600)),
+                      style: TextStyle(fontSize: 11, color: c.textMuted, fontWeight: FontWeight.w600)),
                 ),
             ],
           ),
@@ -2854,17 +2854,21 @@ void _showLoading(BuildContext context, String title) {
   showDialog(
     context: context,
     barrierDismissible: false,
-    builder: (ctx) => Center(
-      child: Container(
-        padding: const EdgeInsets.all(24),
-        decoration: BoxDecoration(color: ctx.adapt(SoftPalette.gray50), borderRadius: BorderRadius.circular(16)),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const CircularProgressIndicator(color: SoftPalette.emerald550),
-            const SizedBox(height: 20),
-            Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
-          ],
+    builder: (ctx) => Dialog(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 320),
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              CircularProgressIndicator(color: ctx.comfort.brand),
+              const SizedBox(height: 20),
+              Text(title,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontWeight: FontWeight.bold, color: ctx.comfort.textPrimary)),
+            ],
+          ),
         ),
       ),
     ),
@@ -2881,14 +2885,15 @@ Widget _premiumShareBtn({
 }) {
   return InkWell(
     onTap: onTap != null && !isLoading ? onTap : null,
-    borderRadius: BorderRadius.circular(20),
+    borderRadius: BorderRadius.circular(12),
     child: Opacity(
       opacity: onTap == null ? 0.5 : 1.0,
       child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
         decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.05),
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: color.withValues(alpha: 0.1)),
+          color: color.withValues(alpha: 0.10),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: color.withValues(alpha: 0.35)),
         ),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,

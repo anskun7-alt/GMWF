@@ -121,138 +121,118 @@ class _DasterkhwaanStockState extends State<DasterkhwaanStock> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.transparent,
+      showDragHandle: true,
       builder: (context) => StatefulBuilder(
-        builder: (context, setModal) => Padding(
-          padding: EdgeInsets.only(
-              bottom: MediaQuery.of(context).viewInsets.bottom),
-          child: Container(
-            decoration: BoxDecoration(
-              color: context.adapt(SoftPalette.gray50),
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-            ),
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
-            child: Form(
-              key: formKey,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Center(
-                    child: Container(
-                        width: 40,
-                        height: 4,
-                        margin: const EdgeInsets.only(bottom: 20),
+        builder: (context, setModal) {
+          final c = context.comfort;
+          return Padding(
+            padding: EdgeInsets.only(
+                bottom: MediaQuery.of(context).viewInsets.bottom),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+              child: Form(
+                key: formKey,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(children: [
+                      Container(
+                        width: 32,
+                        height: 32,
+                        alignment: Alignment.center,
                         decoration: BoxDecoration(
-                            color: context.adapt(SoftPalette.gray150),
-                            borderRadius: BorderRadius.circular(2))),
-                  ),
-                  Row(children: [
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                          color: _primary.withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(12)),
-                      child: Icon(Icons.add_box_rounded,
-                          color: _primary, size: 22),
-                    ),
-                    const SizedBox(width: 12),
-                    const Text("Add Charity Stock Item",
-                        style: TextStyle(
-                            fontSize: 18, fontWeight: FontWeight.w800)),
-                  ]),
-                  const SizedBox(height: 20),
-                  TextFormField(
-                    controller: nameController,
-                    decoration: _inputDeco(
-                        label: "Item Name *",
-                        icon: Icons.inventory_2_outlined),
-                    textCapitalization: TextCapitalization.words,
-                    validator: (v) =>
-                        v?.trim().isEmpty ?? true ? "Required" : null,
-                  ),
-                  const SizedBox(height: 14),
-                  DropdownButtonFormField<String>(
-                    initialValue: unit,
-                    decoration:
-                        _inputDeco(label: "Unit", icon: Icons.straighten),
-                    items: units
-                        .map((e) =>
-                            DropdownMenuItem(value: e, child: Text(e)))
-                        .toList(),
-                    onChanged: (v) => setModal(() => unit = v!),
-                  ),
-                  const SizedBox(height: 24),
-                  Row(children: [
-                    Expanded(
-                      child: TextButton(
-                        onPressed: () => Navigator.pop(context),
-                        style: TextButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                          shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14)),
-                        ),
-                        child: Text("Cancel",
-                            style: TextStyle(color: context.adapt(SoftPalette.gray350), fontSize: 15)),
+                            color: c.brand.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(8)),
+                        child: Icon(Icons.add_box_rounded,
+                            color: c.brand, size: 18),
                       ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      flex: 2,
-                      child: ElevatedButton(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: _primary,
-                          foregroundColor: SoftPalette.gray50,
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                          shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14)),
-                          elevation: 0,
-                        ),
-                        onPressed: () async {
-                          if (!formKey.currentState!.validate()) return;
-                          final name = nameController.text.trim();
-                          if (_allStockItems.any((i) => i.name == name)) {
-                            _showSnack("Item already exists", isError: true);
-                            return;
-                          }
-                          final ref = FirebaseFirestore.instance
-                              .collection('branches')
-                              .doc(_branchId)
-                              .collection('dasterkhwaan_stock')
-                              .doc(name);
-                          await CloudDb.instance.ref(ref).set({
-                            'name': name,
-                            'quantity': 0.0,
-                            'unit': unit,
-                            'lastUpdated': FieldValue.serverTimestamp(),
-                          });
-
-                          // Log creation
-                          await _writeAuditLog(
-                            itemName: name,
-                            changeType: 'received',
-                            qtyChanged: 0.0,
-                            prevQty: 0.0,
-                            newQty: 0.0,
-                            unit: unit,
-                            notes: 'Item created in Dasterkhwaan Stock Registry',
-                          );
-
-                          if (context.mounted) Navigator.pop(context);
-                          await _loadStockItems();
-                          _showSnack("$name added to stock");
-                        },
-                        child: const Text("Add Item",
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text("Add Charity Stock Item",
                             style: TextStyle(
-                                fontSize: 15, fontWeight: FontWeight.w700)),
+                                fontSize: 18,
+                                fontWeight: FontWeight.w700,
+                                color: c.textPrimary)),
                       ),
+                    ]),
+                    const SizedBox(height: 20),
+                    TextFormField(
+                      controller: nameController,
+                      decoration: _inputDeco(
+                          label: "Item Name *",
+                          icon: Icons.inventory_2_outlined),
+                      textCapitalization: TextCapitalization.words,
+                      validator: (v) =>
+                          v?.trim().isEmpty ?? true ? "Required" : null,
                     ),
-                  ]),
-                ],
+                    const SizedBox(height: 14),
+                    DropdownButtonFormField<String>(
+                      initialValue: unit,
+                      decoration:
+                          _inputDeco(label: "Unit", icon: Icons.straighten),
+                      items: units
+                          .map((e) =>
+                              DropdownMenuItem(value: e, child: Text(e)))
+                          .toList(),
+                      onChanged: (v) => setModal(() => unit = v!),
+                    ),
+                    const SizedBox(height: 24),
+                    Row(children: [
+                      Expanded(
+                        child: TextButton(
+                          onPressed: () => Navigator.pop(context),
+                          child: const Text("Cancel"),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        flex: 2,
+                        child: FilledButton(
+                          onPressed: () async {
+                            if (!formKey.currentState!.validate()) return;
+                            final name = nameController.text.trim();
+                            if (_allStockItems.any((i) => i.name == name)) {
+                              _showSnack("Item already exists", isError: true);
+                              return;
+                            }
+                            final ref = FirebaseFirestore.instance
+                                .collection('branches')
+                                .doc(_branchId)
+                                .collection('dasterkhwaan_stock')
+                                .doc(name);
+                            await CloudDb.instance.ref(ref).set({
+                              'name': name,
+                              'quantity': 0.0,
+                              'unit': unit,
+                              'lastUpdated': FieldValue.serverTimestamp(),
+                            });
+
+                            // Log creation
+                            await _writeAuditLog(
+                              itemName: name,
+                              changeType: 'received',
+                              qtyChanged: 0.0,
+                              prevQty: 0.0,
+                              newQty: 0.0,
+                              unit: unit,
+                              notes: 'Item created in Dasterkhwaan Stock Registry',
+                            );
+
+                            if (context.mounted) Navigator.pop(context);
+                            await _loadStockItems();
+                            _showSnack("$name added to stock");
+                          },
+                          child: const Text("Add Item"),
+                        ),
+                      ),
+                    ]),
+                  ],
+                ),
               ),
             ),
-          ),
-        ),
+          );
+        },
       ),
     );
   }
@@ -280,194 +260,181 @@ class _DasterkhwaanStockState extends State<DasterkhwaanStock> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.transparent,
+      showDragHandle: true,
       builder: (context) => StatefulBuilder(
-        builder: (context, setModal) => Padding(
-          padding:
-              EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
-          child: Container(
-            decoration: BoxDecoration(
-              color: context.adapt(SoftPalette.gray50),
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-            ),
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
-            child: Form(
-              key: formKey,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Center(
-                    child: Container(
-                        width: 40,
-                        height: 4,
-                        margin: const EdgeInsets.only(bottom: 20),
+        builder: (context, setModal) {
+          final c = context.comfort;
+          final tone = isIncrement ? c.success : c.danger;
+          return Padding(
+            padding:
+                EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+              child: Form(
+                key: formKey,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(children: [
+                      Container(
+                        width: 32,
+                        height: 32,
+                        alignment: Alignment.center,
                         decoration: BoxDecoration(
-                            color: context.adapt(SoftPalette.gray150),
-                            borderRadius: BorderRadius.circular(2))),
-                  ),
-                  Row(children: [
+                          color: tone.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Icon(
+                          isIncrement
+                              ? Icons.add_circle_outline_rounded
+                              : Icons.remove_circle_outline_rounded,
+                          color: tone,
+                          size: 18,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              isIncrement ? "Add Stock / Received" : "Deduct / Record Usage & Waste",
+                              style: TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w700,
+                                  color: c.textPrimary),
+                            ),
+                            Text(item.name,
+                                style: TextStyle(
+                                    color: c.textSecondary, fontSize: 13)),
+                          ],
+                        ),
+                      ),
+                    ]),
+                    const SizedBox(height: 14),
+
+                    // Current stock indicator
                     Container(
-                      padding: const EdgeInsets.all(10),
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                       decoration: BoxDecoration(
-                        color: isIncrement
-                            ? SoftPalette.emerald500.withValues(alpha: 0.12)
-                            : SoftPalette.red400.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(12),
+                        color: c.warning.withValues(alpha: 0.10),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: c.warning.withValues(alpha: 0.35)),
                       ),
-                      child: Icon(
-                        isIncrement
-                            ? Icons.add_circle_outline_rounded
-                            : Icons.remove_circle_outline_rounded,
-                        color: isIncrement
-                            ? SoftPalette.emerald500
-                            : SoftPalette.red500,
-                        size: 22,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          isIncrement ? "Add Stock / Received" : "Deduct / Record Usage & Waste",
-                          style: const TextStyle(
-                              fontSize: 18, fontWeight: FontWeight.w800),
-                        ),
-                        Text(item.name,
+                      child: Row(
+                        children: [
+                          Icon(Icons.inventory_2_outlined, color: c.warning, size: 18),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text("Current Stock Level",
+                                style: TextStyle(
+                                    color: c.textSecondary, fontSize: 13, fontWeight: FontWeight.w500)),
+                          ),
+                          Text(
+                            "${item.quantity} ${item.unit}",
                             style: TextStyle(
-                                color: context.adapt(SoftPalette.gray500), fontSize: 13)),
-                      ],
-                    ),
-                  ]),
-                  const SizedBox(height: 14),
-
-                  // Current stock indicator
-                  Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: context.adapt(SoftPalette.yellow100),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: context.adapt(SoftPalette.yellow150)),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text("Current Stock Level",
-                            style: TextStyle(
-                                color: context.adapt(SoftPalette.orange350), fontSize: 13, fontWeight: FontWeight.w500)),
-                        Text(
-                          "${item.quantity} ${item.unit}",
-                          style: TextStyle(
-                              fontWeight: FontWeight.w800,
-                              color: context.adapt(SoftPalette.orange350),
-                              fontSize: 15),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-
-                  TextFormField(
-                    controller: qtyController,
-                    keyboardType:
-                        const TextInputType.numberWithOptions(decimal: true),
-                    decoration: _inputDeco(
-                        label: "Quantity (${item.unit}) *",
-                        icon: Icons.scale_rounded),
-                    validator: (v) {
-                      final parsed = double.tryParse(v ?? '');
-                      if (parsed == null || parsed <= 0) return "Must be > 0";
-                      if (!isIncrement && parsed > item.quantity) {
-                        return "Cannot exceed current stock (${item.quantity} ${item.unit})";
-                      }
-                      return null;
-                    },
-                  ),
-                  const SizedBox(height: 14),
-
-                  DropdownButtonFormField<String>(
-                    initialValue: reason,
-                    decoration: _inputDeco(
-                        label: "Deduction / Stock Reason *",
-                        icon: Icons.category_rounded),
-                    items: reasonLabels.entries
-                        .map((e) => DropdownMenuItem(
-                              value: e.key,
-                              child: Text(e.value, style: const TextStyle(fontSize: 13)),
-                            ))
-                        .toList(),
-                    onChanged: (v) => setModal(() => reason = v!),
-                  ),
-                  const SizedBox(height: 14),
-
-                  TextFormField(
-                    controller: notesController,
-                    decoration: _inputDeco(
-                        label: "Audit Notes / Reason Details (Optional)",
-                        icon: Icons.notes_rounded),
-                    maxLines: 2,
-                  ),
-                  const SizedBox(height: 24),
-
-                  Row(children: [
-                    Expanded(
-                      child: TextButton(
-                        onPressed: () => Navigator.pop(context),
-                        style: TextButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                          shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14)),
-                        ),
-                        child: Text("Cancel",
-                            style: TextStyle(color: context.adapt(SoftPalette.gray350), fontSize: 15)),
+                                fontWeight: FontWeight.w700,
+                                color: c.textPrimary,
+                                fontSize: 15),
+                          ),
+                        ],
                       ),
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      flex: 2,
-                      child: ElevatedButton(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: isIncrement
-                              ? SoftPalette.emerald500
-                              : SoftPalette.red500,
-                          foregroundColor: SoftPalette.gray50,
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                          shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14)),
-                          elevation: 0,
-                        ),
-                        onPressed: () async {
-                          if (!formKey.currentState!.validate()) return;
-                          final qty = double.parse(qtyController.text);
-                          final delta = isIncrement ? qty : -qty;
-                          final notes = notesController.text.trim();
+                    const SizedBox(height: 16),
 
-                          await _updateStockWithAudit(
-                            item: item,
-                            delta: delta,
-                            reason: reason,
-                            notes: notes,
-                          );
+                    TextFormField(
+                      controller: qtyController,
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
+                      decoration: _inputDeco(
+                          label: "Quantity (${item.unit}) *",
+                          icon: Icons.scale_rounded),
+                      validator: (v) {
+                        final parsed = double.tryParse(v ?? '');
+                        if (parsed == null || parsed <= 0) return "Must be > 0";
+                        if (!isIncrement && parsed > item.quantity) {
+                          return "Cannot exceed current stock (${item.quantity} ${item.unit})";
+                        }
+                        return null;
+                      },
+                    ),
+                    const SizedBox(height: 14),
 
-                          if (context.mounted) Navigator.pop(context);
-                          _showSnack(isIncrement
-                              ? "Added $qty ${item.unit} to ${item.name}"
-                              : "Deducted $qty ${item.unit} from ${item.name}");
-                        },
-                        child: Text(
-                          isIncrement ? "Add Stock" : "Deduct & Record Log",
-                          style: const TextStyle(
-                              fontSize: 15, fontWeight: FontWeight.w700),
+                    DropdownButtonFormField<String>(
+                      initialValue: reason,
+                      isExpanded: true,
+                      decoration: _inputDeco(
+                          label: "Deduction / Stock Reason *",
+                          icon: Icons.category_rounded),
+                      items: reasonLabels.entries
+                          .map((e) => DropdownMenuItem(
+                                value: e.key,
+                                child: Text(e.value,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(fontSize: 13)),
+                              ))
+                          .toList(),
+                      onChanged: (v) => setModal(() => reason = v!),
+                    ),
+                    const SizedBox(height: 14),
+
+                    TextFormField(
+                      controller: notesController,
+                      decoration: _inputDeco(
+                          label: "Audit Notes / Reason Details (Optional)",
+                          icon: Icons.notes_rounded),
+                      maxLines: 2,
+                    ),
+                    const SizedBox(height: 24),
+
+                    Row(children: [
+                      Expanded(
+                        child: TextButton(
+                          onPressed: () => Navigator.pop(context),
+                          child: const Text("Cancel"),
                         ),
                       ),
-                    ),
-                  ]),
-                ],
+                      const SizedBox(width: 12),
+                      Expanded(
+                        flex: 2,
+                        child: FilledButton(
+                          style: isIncrement
+                              ? null
+                              : FilledButton.styleFrom(
+                                  backgroundColor: c.danger,
+                                  foregroundColor: c.onBrand,
+                                ),
+                          onPressed: () async {
+                            if (!formKey.currentState!.validate()) return;
+                            final qty = double.parse(qtyController.text);
+                            final delta = isIncrement ? qty : -qty;
+                            final notes = notesController.text.trim();
+
+                            await _updateStockWithAudit(
+                              item: item,
+                              delta: delta,
+                              reason: reason,
+                              notes: notes,
+                            );
+
+                            if (context.mounted) Navigator.pop(context);
+                            _showSnack(isIncrement
+                                ? "Added $qty ${item.unit} to ${item.name}"
+                                : "Deducted $qty ${item.unit} from ${item.name}");
+                          },
+                          child: Text(
+                            isIncrement ? "Add Stock" : "Deduct & Record Log",
+                          ),
+                        ),
+                      ),
+                    ]),
+                  ],
+                ),
               ),
             ),
-          ),
-        ),
+          );
+        },
       ),
     );
   }
@@ -565,21 +532,7 @@ class _DasterkhwaanStockState extends State<DasterkhwaanStock> {
       {required String label, required IconData icon}) {
     return InputDecoration(
       labelText: label,
-      prefixIcon: Icon(icon, color: _primary, size: 20),
-      filled: true,
-      fillColor: context.adapt(SoftPalette.gray50),
-      border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: context.adapt(SoftPalette.gray150))),
-      enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: context.adapt(SoftPalette.gray150))),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: _primary, width: 2),
-      ),
-      contentPadding:
-          const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
+      prefixIcon: Icon(icon, size: 20),
     );
   }
 

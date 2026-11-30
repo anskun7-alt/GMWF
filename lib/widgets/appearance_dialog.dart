@@ -6,7 +6,7 @@
 // Appearance, so the choice follows the user everywhere.
 
 import 'package:flutter/material.dart';
-import 'package:gmwf/design/tokens/soft_palette.dart';
+import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' as ui show GTheme, GThemeChoice;
 import 'package:hive_flutter/hive_flutter.dart';
 
@@ -34,16 +34,15 @@ abstract final class AppearanceDialog {
         final current = UserThemeService.getThemeChoice(userKey);
         final brightness = dark ? Brightness.dark : Brightness.light;
         final activeColors = ui.GTheme.colors(brightness, family: current.family);
-        final strong = dark ? SoftPalette.gray50 : SoftPalette.slate800;
-        final muted = dark ? SoftPalette.slate350 : SoftPalette.slate550;
-        final rule = dark ? SoftPalette.slate700 : SoftPalette.slate150;
+        final tk = ctx.comfort;
+        final strong = tk.textPrimary;
+        final muted = tk.textSecondary;
+        final rule = tk.border;
         final double currentScale = Hive.isBoxOpen('app_settings')
             ? ((Hive.box('app_settings').get('font_scale', defaultValue: 1.0) as num).toDouble())
             : 1.0;
 
         return Dialog(
-          backgroundColor: dark ? SoftPalette.slate800 : SoftPalette.gray50,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 420),
             child: Padding(
@@ -126,7 +125,7 @@ abstract final class AppearanceDialog {
                 Container(
                   padding: const EdgeInsets.all(4),
                   decoration: BoxDecoration(
-                    color: dark ? SoftPalette.slate900 : SoftPalette.slate50,
+                    color: tk.surfaceSunken,
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(color: rule),
                   ),
@@ -161,7 +160,7 @@ abstract final class AppearanceDialog {
                               style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                                color: selected ? (dark ? SoftPalette.gray50 : activeColors.brand) : muted,
+                                color: selected ? (dark ? strong : activeColors.brand) : muted,
                               ),
                             ),
                           ),

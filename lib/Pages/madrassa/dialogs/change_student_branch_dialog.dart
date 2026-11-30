@@ -36,12 +36,17 @@ void showChangeStudentBranchDialog(
       builder: (context, setDs) {
         final c = context.comfort;
 
-        return AlertDialog(
+        final theme = Theme.of(context);
+        return Theme(
+          // Urdu names and labels fall back to Noori Nastaliq.
+          data: theme.copyWith(textTheme: theme.textTheme.apply(fontFamilyFallback: const ['Noori'])),
+          child: AlertDialog(
           backgroundColor: c.surface,
-          shape: const RoundedRectangleBorder(borderRadius: MadrassaErp.cardRadius),
-          titlePadding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
-          contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-          actionsPadding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+          surfaceTintColor: Colors.transparent,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: c.border)),
+          titlePadding: const EdgeInsetsDirectional.fromSTEB(18, 18, 18, 10),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
+          actionsPadding: const EdgeInsetsDirectional.fromSTEB(18, 10, 18, 14),
           title: Row(
             children: [
               Container(
@@ -101,30 +106,21 @@ void showChangeStudentBranchDialog(
                   child: Row(
                     children: [
                       CircleAvatar(
-                        radius: 20,
+                        radius: 18,
                         backgroundColor: c.brandSoft,
-                        child: Text(
-                          studentName.isNotEmpty ? studentName[0].toUpperCase() : 'S',
-                          style: TextStyle(
-                            color: c.brand,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 16,
-                          ),
-                        ),
+                        child: (studentName.isEmpty || MadrassaErp.isUrduText(studentName))
+                            ? Icon(Icons.person_rounded, size: 20, color: c.brand)
+                            : Text(
+                                studentName[0].toUpperCase(),
+                                style: TextStyle(color: c.brand, fontWeight: FontWeight.bold, fontSize: 15),
+                              ),
                       ),
                       const SizedBox(width: 12),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              studentName,
-                              style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 14,
-                                color: c.textPrimary,
-                              ),
-                            ),
+                            MadrassaUrduAwareText(studentName, color: c.textPrimary, size: 14),
                             const SizedBox(height: 2),
                             Text(
                               'Roll #: $rollNumber • ${student['class'] ?? 'Hifz'}',
@@ -137,8 +133,7 @@ void showChangeStudentBranchDialog(
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                         decoration: BoxDecoration(
                           color: c.warning.withValues(alpha: 0.12),
-                          borderRadius: MadrassaErp.radius,
-                          border: Border.all(color: c.warning.withValues(alpha: 0.3)),
+                          borderRadius: BorderRadius.circular(20),
                         ),
                         child: Text(
                           initialBranch.toUpperCase(),
@@ -263,20 +258,16 @@ void showChangeStudentBranchDialog(
             ),
           ),
           actions: [
-            TextButton(
+            OutlinedButton(
+              style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact, minimumSize: const Size(0, 36)),
               onPressed: isTransferring ? null : () => Navigator.pop(ctx),
-              child: Text(
-                context.l.cancel,
-                style: TextStyle(color: c.textMuted),
-              ),
+              child: Text(context.l.cancel, style: context.urduStyle()),
             ),
-            ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: c.brand,
-                foregroundColor: c.onBrand,
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                shape: const RoundedRectangleBorder(borderRadius: MadrassaErp.radius),
-                elevation: 0,
+            FilledButton.icon(
+              style: FilledButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                minimumSize: const Size(0, 36),
+                padding: const EdgeInsets.symmetric(horizontal: 14),
               ),
               onPressed: isTransferring
                   ? null
@@ -329,7 +320,7 @@ void showChangeStudentBranchDialog(
                       height: 16,
                       child: CircularProgressIndicator(strokeWidth: 2, color: c.onBrand),
                     )
-                  : const Icon(Icons.check_circle_outline_rounded, size: 18),
+                  : const Icon(Icons.check_circle_outline_rounded, size: 16),
               label: Text(
                 context.isUrdu ? 'برانچ تبدیل کریں' : 'Transfer Student',
                 style: context.urduStyle(
@@ -338,6 +329,7 @@ void showChangeStudentBranchDialog(
               ),
             ),
           ],
+          ),
         );
       },
     ),

@@ -1,16 +1,16 @@
 // lib/pages/office/shared_finance_components.dart
+//
+// Small finance building blocks (account picker, filter bar, void dialog,
+// department / branch chips). Restyled 2026-11-30 for the Office ERP look:
+// theme tokens only (gmwf_ui), so they follow GMWF / Nexus / Twilight, light
+// or dark. Public names and constructors are unchanged.
 
 import 'package:flutter/material.dart';
-import 'package:gmwf/design/design_system.dart';
+import 'package:gmwf_ui/gmwf_ui.dart';
 import 'package:intl/intl.dart';
 import '../../services/finance_ledger_storage.dart';
+import '../../services/finance_local_storage.dart';
 import '../../widgets/bank_logo_widget.dart';
-
-const _kAccent = SoftPalette.emerald350;
-const _kBgCard = SoftPalette.gray50;
-const _kBorder = SoftPalette.slate150;
-const _kTextPrimary = SoftPalette.slate900;
-const _kTextSecondary = SoftPalette.slate550;
 
 // ── 1. AccountPicker Component ───────────────────────────────────────────────
 
@@ -32,6 +32,7 @@ class AccountPicker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.comfort;
     final accounts = FinanceLedgerStorage.getOrgBankAccounts();
     final balances = FinanceLedgerStorage.getAllAccountBalancesPaisa();
     OrgBankAccount? selectedAcc;
@@ -46,25 +47,26 @@ class AccountPicker extends StatelessWidget {
         if (label != null) ...[
           Row(
             children: [
-              Text(label!, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: context.adapt(_kTextPrimary))),
-              if (isRequired) const Text(' *', style: TextStyle(color: SoftPalette.red400, fontWeight: FontWeight.bold)),
+              Text(label!, style: GText.label(c.textPrimary)),
+              if (isRequired) Text(' *', style: GText.label(c.danger)),
             ],
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: Gsp.sp1 + 2),
         ],
         Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+          padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: 2),
           decoration: BoxDecoration(
-            color: context.adapt(SoftPalette.gray50),
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: context.adapt(_kBorder), width: 1.2),
+            color: c.surfaceSunken,
+            borderRadius: BorderRadius.circular(Gr.r3),
+            border: Border.all(color: c.border),
           ),
           child: DropdownButtonHideUnderline(
             child: DropdownButton<OrgBankAccount>(
               value: selectedAcc,
-              hint: Text(hint!, style: TextStyle(fontSize: 13, color: context.adapt(_kTextSecondary))),
+              hint: Text(hint!, style: GText.body2(c.textMuted)),
               isExpanded: true,
-              icon: Icon(Icons.keyboard_arrow_down_rounded, color: context.adapt(_kTextSecondary)),
+              dropdownColor: c.surfaceRaised,
+              icon: Icon(GIcons.chevronDown, color: c.textSecondary),
               items: accounts.map((acc) {
                 final balancePaisa = balances[acc.accountCode] ?? 0;
                 final balancePkr = NumberFormat.currency(symbol: 'PKR ', decimalDigits: 0).format(balancePaisa / 100);
@@ -74,21 +76,15 @@ class AccountPicker extends StatelessWidget {
                   child: Row(
                     children: [
                       BankLogoWidget(bankName: acc.bankName, size: 24),
-                      const SizedBox(width: 10),
+                      const SizedBox(width: Gsp.sp2 + 2),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Text(
-                              acc.accountTitle,
-                              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: context.adapt(_kTextPrimary)),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            Text(
-                              '${acc.accountNumber} • Balance: $balancePkr',
-                              style: TextStyle(fontSize: 11, color: context.adapt(_kTextSecondary)),
-                            ),
+                            Text(acc.accountTitle, style: GText.body2Bold(c.textPrimary), overflow: TextOverflow.ellipsis),
+                            Text('${acc.accountNumber} • Balance: $balancePkr',
+                                style: GText.caption(c.textMuted), overflow: TextOverflow.ellipsis),
                           ],
                         ),
                       ),
@@ -131,6 +127,7 @@ class GlobalFilterBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.comfort;
     final depts = FinanceLedgerStorage.getDepartments();
 
     final uniqueBranches = <String, Map<String, dynamic>>{};
@@ -141,11 +138,11 @@ class GlobalFilterBar extends StatelessWidget {
       }
     }
     final branchItems = [
-      const DropdownMenuItem(value: 'all', child: Text('All Branches', style: TextStyle(fontSize: 11))),
+      const DropdownMenuItem(value: 'all', child: Text('All Branches')),
       ...uniqueBranches.values.map((b) => DropdownMenuItem(
-        value: b['id']?.toString() ?? '',
-        child: Text(b['name']?.toString() ?? b['id']?.toString() ?? '', style: const TextStyle(fontSize: 11)),
-      )),
+            value: b['id']?.toString() ?? '',
+            child: Text(b['name']?.toString() ?? b['id']?.toString() ?? '', overflow: TextOverflow.ellipsis),
+          )),
     ];
     final safeBranchValue = branchItems.any((it) => it.value == selectedBranchId) ? selectedBranchId : 'all';
 
@@ -157,60 +154,58 @@ class GlobalFilterBar extends StatelessWidget {
       }
     }
     final deptItems = [
-      const DropdownMenuItem(value: 'ALL', child: Text('All Departments', style: TextStyle(fontSize: 11))),
+      const DropdownMenuItem(value: 'ALL', child: Text('All Departments')),
       ...uniqueDepts.values.map((d) => DropdownMenuItem(
-        value: d['id']?.toString().toUpperCase() ?? '',
-        child: Text(d['name']?.toString() ?? '', style: const TextStyle(fontSize: 11)),
-      )),
+            value: d['id']?.toString().toUpperCase() ?? '',
+            child: Text(d['name']?.toString() ?? '', overflow: TextOverflow.ellipsis),
+          )),
     ];
     final safeDeptValue = deptItems.any((it) => it.value == selectedDeptId.toUpperCase()) ? selectedDeptId.toUpperCase() : 'ALL';
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: Gsp.sp4, vertical: Gsp.sp2),
       decoration: BoxDecoration(
-        color: context.adapt(_kBgCard),
-        border: Border(bottom: BorderSide(color: context.adapt(_kBorder))),
+        color: c.surface,
+        border: Border(bottom: BorderSide(color: c.border)),
       ),
-      child: Row(
+      child: Wrap(
+        spacing: Gsp.sp3,
+        runSpacing: Gsp.sp2,
+        crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          const Icon(Icons.filter_list_rounded, size: 18, color: _kAccent),
-          const SizedBox(width: 8),
-          Text('Filters:', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12, color: context.adapt(_kTextPrimary))),
-          const SizedBox(width: 16),
-
-          // Branch Filter
-          if (branches.isNotEmpty) ...[
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(GIcons.filter, size: 16, color: c.textMuted),
+            const SizedBox(width: Gsp.sp2),
+            Text('Filters', style: GText.label(c.textSecondary)),
+          ]),
+          if (branches.isNotEmpty)
             _buildDropdown<String>(
               context: context,
               label: 'Branch',
               value: safeBranchValue,
               items: branchItems,
-              onChanged: (v) { if (v != null) onBranchChanged(v); },
+              onChanged: (v) {
+                if (v != null) onBranchChanged(v);
+              },
             ),
-            const SizedBox(width: 12),
-          ],
-
-          // Department Filter
           _buildDropdown<String>(
             context: context,
             label: 'Department',
             value: safeDeptValue,
             items: deptItems,
-            onChanged: (v) { if (v != null) onDeptChanged(v); },
+            onChanged: (v) {
+              if (v != null) onDeptChanged(v);
+            },
           ),
-
-          const Spacer(),
-
           if (selectedBranchId != 'all' || selectedDeptId.toUpperCase() != 'ALL')
             TextButton.icon(
               style: TextButton.styleFrom(
-                foregroundColor: SoftPalette.red400,
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                minimumSize: Size.zero,
+                foregroundColor: c.danger,
+                visualDensity: VisualDensity.compact,
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
-              icon: const Icon(Icons.clear_rounded, size: 14),
-              label: const Text('Reset Filters', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+              icon: const Icon(GIcons.close, size: 14),
+              label: const Text('Reset Filters'),
               onPressed: onReset,
             ),
         ],
@@ -225,6 +220,7 @@ class GlobalFilterBar extends StatelessWidget {
     required List<DropdownMenuItem<T>> items,
     required ValueChanged<T?> onChanged,
   }) {
+    final c = context.comfort;
     final uniqueItems = <T, DropdownMenuItem<T>>{};
     for (final it in items) {
       if (it.value != null && !uniqueItems.containsKey(it.value)) {
@@ -237,21 +233,22 @@ class GlobalFilterBar extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(label, style: TextStyle(fontSize: 11, color: context.adapt(_kTextSecondary), fontWeight: FontWeight.w600)),
-        const SizedBox(width: 6),
+        Text(label, style: GText.caption(c.textMuted)),
+        const SizedBox(width: Gsp.sp1 + 2),
         Container(
           height: 32,
-          padding: const EdgeInsets.symmetric(horizontal: 10),
+          padding: const EdgeInsets.symmetric(horizontal: Gsp.sp2 + 2),
           decoration: BoxDecoration(
-            color: context.adapt(SoftPalette.gray50),
-            borderRadius: BorderRadius.circular(6),
-            border: Border.all(color: context.adapt(_kBorder)),
+            color: c.surfaceSunken,
+            borderRadius: BorderRadius.circular(Gr.r2),
+            border: Border.all(color: c.border),
           ),
           child: DropdownButtonHideUnderline(
             child: DropdownButton<T>(
               value: safeValue,
-              dropdownColor: context.adapt(SoftPalette.gray50),
-              style: TextStyle(color: context.adapt(_kTextPrimary), fontSize: 11, fontWeight: FontWeight.bold),
+              dropdownColor: c.surfaceRaised,
+              icon: Icon(GIcons.chevronDown, size: 16, color: c.textSecondary),
+              style: GText.label(c.textPrimary),
               items: dedupedItems,
               onChanged: onChanged,
             ),
@@ -299,50 +296,57 @@ class _VoidableRecordDialogState extends State<VoidableRecordDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.comfort;
     return AlertDialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       title: Row(
         children: [
-          const Icon(Icons.warning_amber_rounded, color: SoftPalette.red400, size: 24),
-          const SizedBox(width: 10),
-          Text(widget.title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+          Container(
+            width: 32,
+            height: 32,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: c.danger.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(Gr.r3),
+            ),
+            child: Icon(GIcons.warning, color: c.danger, size: 18),
+          ),
+          const SizedBox(width: Gsp.sp3),
+          Expanded(child: Text(widget.title)),
         ],
       ),
-      content: Form(
-        key: _formKey,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Are you sure you want to void/reverse "${widget.entityDescription}"? This action will generate a balancing reversal entry in the double-entry ledger.',
-                style: TextStyle(fontSize: 12, color: context.adapt(_kTextSecondary))),
-            const SizedBox(height: 16),
-            TextFormField(
-              controller: _reasonCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Reason for Voiding *',
-                border: OutlineInputBorder(),
-                isDense: true,
-              ),
-              validator: (v) => (v == null || v.trim().isEmpty) ? 'Please provide a valid reason' : null,
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: SingleChildScrollView(
+          child: Form(
+            key: _formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                    'Are you sure you want to void/reverse "${widget.entityDescription}"? This action will generate a balancing reversal entry in the double-entry ledger.',
+                    style: GText.body2(c.textSecondary)),
+                const SizedBox(height: Gsp.sp4),
+                TextFormField(
+                  controller: _reasonCtrl,
+                  decoration: const InputDecoration(labelText: 'Reason for Voiding *', isDense: true),
+                  validator: (v) => (v == null || v.trim().isEmpty) ? 'Please provide a valid reason' : null,
+                ),
+                const SizedBox(height: Gsp.sp3),
+                TextFormField(
+                  controller: _approverCtrl,
+                  decoration: const InputDecoration(labelText: 'Approved By (Manager / Admin) *', isDense: true),
+                  validator: (v) => (v == null || v.trim().isEmpty) ? 'Approver name is required' : null,
+                ),
+              ],
             ),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: _approverCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Approved By (Manager / Admin) *',
-                border: OutlineInputBorder(),
-                isDense: true,
-              ),
-              validator: (v) => (v == null || v.trim().isEmpty) ? 'Approver name is required' : null,
-            ),
-          ],
+          ),
         ),
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-        ElevatedButton(
-          style: ElevatedButton.styleFrom(backgroundColor: SoftPalette.red400, foregroundColor: SoftPalette.gray50),
+        FilledButton(
+          style: FilledButton.styleFrom(backgroundColor: c.danger, foregroundColor: c.onBrand),
           onPressed: () {
             if (_formKey.currentState!.validate()) {
               Navigator.pop(context, {
@@ -365,29 +369,41 @@ class DepartmentChip extends StatelessWidget {
 
   const DepartmentChip({super.key, required this.department});
 
+  /// Fixed (theme-independent) department colour, kept for callers that need
+  /// a plain Color. The chip itself uses [toneOf], which follows the theme.
   static Color getDeptColor(String dept) {
     final d = dept.toLowerCase();
-    if (d.contains('dispensary')) return SoftPalette.sky500;
-    if (d.contains('madrassa')) return SoftPalette.emerald500;
-    if (d.contains('school')) return SoftPalette.violet550;
-    if (d.contains('dasterkhwaan')) return SoftPalette.orange400;
-    if (d.contains('office') || d.contains('admin')) return SoftPalette.slate600;
-    return SoftPalette.slate550;
+    if (d.contains('dispensary')) return GPalette.cerulean500;
+    if (d.contains('madrassa')) return GPalette.emerald500;
+    if (d.contains('school')) return GPalette.violet500;
+    if (d.contains('dasterkhwaan')) return GPalette.gold500;
+    if (d.contains('office') || d.contains('admin')) return GPalette.graphite500;
+    return GPalette.stone500;
+  }
+
+  /// Theme-aware department tone.
+  static Color toneOf(BuildContext context, String dept) {
+    final c = context.comfort;
+    final d = dept.toLowerCase();
+    if (d.contains('dispensary')) return c.info;
+    if (d.contains('madrassa')) return c.brand;
+    if (d.contains('school')) return c.chart3;
+    if (d.contains('dasterkhwaan')) return c.warning;
+    if (d.contains('office') || d.contains('admin')) return c.textSecondary;
+    return c.textMuted;
   }
 
   @override
   Widget build(BuildContext context) {
-    final col = context.adapt(getDeptColor(department));
+    final col = toneOf(context, department);
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: col.withOpacity(0.12),
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: col.withOpacity(0.3), width: 0.8),
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: Gsp.sp2, vertical: 2),
+      decoration: BoxDecoration(color: col.withValues(alpha: 0.12), borderRadius: Gr.chip),
       child: Text(
         department.toUpperCase(),
-        style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: col),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: GText.caption(col).copyWith(fontWeight: FontWeight.w700, fontSize: 10),
       ),
     );
   }
@@ -400,21 +416,28 @@ class BranchChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.comfort;
+    // Show the branch name, not the raw id.
+    String name = branchId;
+    try {
+      final n = FinanceLocalStorage.getBranchName(branchId);
+      if (n.trim().isNotEmpty) name = n;
+    } catch (_) {}
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: context.adapt(SoftPalette.slate100),
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: context.adapt(SoftPalette.slate200), width: 0.8),
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: Gsp.sp2, vertical: 2),
+      decoration: BoxDecoration(color: c.surfaceSunken, borderRadius: Gr.chip, border: Border.all(color: c.border)),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.storefront_rounded, size: 11, color: context.adapt(SoftPalette.slate600)),
-          const SizedBox(width: 4),
-          Text(
-            branchId.toUpperCase(),
-            style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: context.adapt(SoftPalette.slate700)),
+          Icon(GIcons.branch, size: 11, color: c.textMuted),
+          const SizedBox(width: Gsp.sp1),
+          Flexible(
+            child: Text(
+              name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: GText.caption(c.textSecondary).copyWith(fontWeight: FontWeight.w600, fontSize: 10),
+            ),
           ),
         ],
       ),

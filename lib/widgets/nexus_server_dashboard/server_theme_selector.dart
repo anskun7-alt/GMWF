@@ -89,14 +89,18 @@ class ServerThemeSelectorDialog extends StatelessWidget {
       builder: (context, _) {
         final activeTheme = ServerThemeController.instance.currentTheme;
 
+        // Server dashboard has its own theme (NexusColors), so the dialog uses it.
         return Dialog(
           backgroundColor: NexusColors.cardBg,
+          surfaceTintColor: Colors.transparent,
+          insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
             side: BorderSide(color: NexusColors.cardBorder),
           ),
-          child: Container(
-            width: 560,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: SingleChildScrollView(
             padding: const EdgeInsets.all(24),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -106,12 +110,14 @@ class ServerThemeSelectorDialog extends StatelessWidget {
                 Row(
                   children: [
                     Container(
-                      padding: const EdgeInsets.all(8),
+                      width: 32,
+                      height: 32,
+                      alignment: Alignment.center,
                       decoration: BoxDecoration(
-                        color: NexusColors.primaryMuted,
-                        borderRadius: BorderRadius.circular(10),
+                        color: NexusColors.primary.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(8),
                       ),
-                      child: Icon(Icons.palette_rounded, size: 20, color: NexusColors.primary),
+                      child: Icon(Icons.palette_rounded, size: 18, color: NexusColors.primary),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
@@ -185,13 +191,11 @@ class ServerThemeSelectorDialog extends StatelessWidget {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.end,
                   children: [
-                    ElevatedButton(
+                    FilledButton(
                       onPressed: () => Navigator.of(context).pop(),
-                      style: ElevatedButton.styleFrom(
+                      style: FilledButton.styleFrom(
                         backgroundColor: NexusColors.primary,
                         foregroundColor: NexusColors.onPrimary,
-                        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                       ),
                       child: Text(
                         'Done',
@@ -201,6 +205,7 @@ class ServerThemeSelectorDialog extends StatelessWidget {
                   ],
                 ),
               ],
+            ),
             ),
           ),
         );
@@ -225,7 +230,7 @@ class ServerThemeSelectorDialog extends StatelessWidget {
         decoration: BoxDecoration(
           color: isSelected
               ? NexusColors.primary.withValues(alpha: 0.08)
-              : (NexusColors.isDark ? tokens.sidebarBg.withValues(alpha: 0.5) : const Color(0xFFFAFAFC)),
+              : NexusColors.mutedBg,
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
             color: isSelected ? NexusColors.primary : NexusColors.cardBorder,
@@ -311,7 +316,7 @@ class ServerThemeSelectorDialog extends StatelessWidget {
             Container(
               padding: const EdgeInsets.all(4),
               decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.05),
+                color: NexusColors.mutedBg,
                 borderRadius: BorderRadius.circular(8),
                 border: Border.all(color: NexusColors.cardBorder),
               ),
@@ -342,7 +347,7 @@ class ServerThemeSelectorDialog extends StatelessWidget {
         decoration: BoxDecoration(
           color: color,
           shape: BoxShape.circle,
-          border: Border.all(color: Colors.black.withValues(alpha: 0.15), width: 0.8),
+          border: Border.all(color: NexusColors.cardBorder, width: 0.8),
         ),
       ),
     );

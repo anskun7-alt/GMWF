@@ -21,7 +21,6 @@ import '../../../services/offline_auth_service.dart';
 import '../../../services/local_storage_service.dart';
 import '../../../services/image_upload_service.dart';
 import '../../../widgets/read_only_document_tile.dart';
-import 'package:lottie/lottie.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import '../../../widgets/appearance_dialog.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' as ui show GTheme, GThemeChoice;
@@ -32,13 +31,6 @@ import '../../../design/design_system.dart';
 import '../theme/madrassa_theme_scope.dart';
 import 'madrassa_erp.dart';
 
-
-Map<String, dynamic>? _asStringMap(dynamic raw) {
-  if (raw == null) return null;
-  if (raw is Map<String, dynamic>) return raw;
-  if (raw is Map) return Map<String, dynamic>.from(raw);
-  return null;
-}
 
 DateTime _parseDateTime(dynamic val, [DateTime? fallback]) {
   if (val == null) return fallback ?? DateTime.now();
@@ -99,7 +91,6 @@ class _ParentReportCardState extends State<ParentReportCard> {
 
   String _attendanceFilter = 'all'; // 'all', 'present', 'absent', 'leave', 'ptm', 'holiday'
   String _quranProgressFilter = 'all'; // 'all', 'sabak', 'sabki', 'manzil'
-  String _feeFilter = 'all'; // 'all', 'unpaid', 'paid'
 
   void _changeTab(int tabIndex) {
     setState(() {
@@ -316,6 +307,7 @@ class _ParentReportCardState extends State<ParentReportCard> {
     }
   }
 
+  // ignore: unused_element
   Future<void> _submitParentReply(BuildContext context, String branchId, String dateStr, String studentId) async {
     final effBranch = _effectiveBranch;
     try {
@@ -631,8 +623,9 @@ class _ParentReportCardState extends State<ParentReportCard> {
                         }
                       },
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: ParentReportCard.primaryColor,
-                  foregroundColor: SoftPalette.gray50,
+                  backgroundColor: context.comfort.brand,
+                  foregroundColor: context.comfort.onBrand,
+                  elevation: 0,
                 ),
                 child: isSaving
                     ? const SizedBox(
@@ -763,8 +756,9 @@ class _ParentReportCardState extends State<ParentReportCard> {
                   if (ctx.mounted) Navigator.pop(ctx);
                 },
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: ParentReportCard.primaryColor,
-                  foregroundColor: SoftPalette.gray50,
+                  backgroundColor: context.comfort.brand,
+                  foregroundColor: context.comfort.onBrand,
+                  elevation: 0,
                 ),
                 child: Text(context.t('Submit Request'), style: TextStyle(fontFamily: context.isUrdu ? 'Noori' : null)),
               ),
@@ -913,13 +907,15 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
     String? newPwError;
     String? confirmPwError;
     bool isSaving = false;
+    final successColor = context.comfort.success;
+    final dangerColor = context.comfort.danger;
 
     await showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (context, setDs) {
           return AlertDialog(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
             title: Text(
               context.t('Change Password'),
               style: TextStyle(
@@ -1064,7 +1060,7 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
                             AppToast.fromSnackBar(
                               SnackBar(
                                 content: Text(successMsg),
-                                backgroundColor: SoftPalette.green400,
+                                backgroundColor: successColor,
                               ),
                             );
                           }
@@ -1076,7 +1072,7 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
                             AppToast.fromSnackBar(
                               SnackBar(
                                 content: Text(e.message ?? failedMsg),
-                                backgroundColor: SoftPalette.red400,
+                                backgroundColor: dangerColor,
                               ),
                             );
                           }
@@ -1086,20 +1082,21 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
                           AppToast.fromSnackBar(
                             SnackBar(
                               content: Text('Error: $e'),
-                              backgroundColor: SoftPalette.red400,
+                              backgroundColor: dangerColor,
                             ),
                           );
                         }
                       },
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: ParentReportCard.primaryColor,
-                  foregroundColor: SoftPalette.gray50,
+                  backgroundColor: context.comfort.brand,
+                  foregroundColor: context.comfort.onBrand,
+                  elevation: 0,
                 ),
                 child: isSaving
-                    ? const SizedBox(
+                    ? SizedBox(
                         width: 20,
                         height: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2, color: SoftPalette.gray50),
+                        child: CircularProgressIndicator(strokeWidth: 2, color: context.comfort.onBrand),
                       )
                     : Text(
                         context.t('Confirm'),
@@ -1122,7 +1119,7 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
       builder: (ctx) => StatefulBuilder(
         builder: (context, setDs) {
           return AlertDialog(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
             title: Row(
               children: [
                 Icon(Icons.reply_rounded, color: context.comfort.brand),
@@ -1139,7 +1136,7 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
               children: [
                 Text(
                   context.isUrdu ? '$dateStr کی حاضری کا جواب:' : 'Send a response for $dateStr:',
-                  style: TextStyle(fontSize: 12, color: context.adapt(SoftPalette.gray500), fontFamily: context.isUrdu ? 'Noori' : null),
+                  style: TextStyle(fontSize: 12, color: context.comfort.textMuted, fontFamily: context.isUrdu ? 'Noori' : null),
                 ),
                 const SizedBox(height: 12),
                 TextField(
@@ -1232,11 +1229,12 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
                         }
                       },
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: ParentReportCard.primaryColor,
-                  foregroundColor: SoftPalette.gray50,
+                  backgroundColor: context.comfort.brand,
+                  foregroundColor: context.comfort.onBrand,
+                  elevation: 0,
                 ),
                 child: isSaving
-                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: SoftPalette.gray50))
+                    ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: context.comfort.onBrand))
                     : Text(context.isUrdu ? 'بھیجیں' : 'Send Reply', style: TextStyle(fontFamily: context.isUrdu ? 'Noori' : null)),
               ),
             ],
@@ -1247,14 +1245,15 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
   }
 
   Widget _buildParentReplyStatusRow(BuildContext context, String dateStr, Map<String, dynamic>? statusData) {
+    final c = context.comfort;
+    final urdu = context.isUrdu;
     final hasReplied = statusData?['parentReplied'] == true;
     final replyText = statusData?['parentReplyText']?.toString() ?? statusData?['parentReplyMessage']?.toString();
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final cardBg = isDark ? SoftPalette.slate800 : SoftPalette.gray50;
-    final textPrimary = isDark ? SoftPalette.gray50 : SoftPalette.slate800;
+    final tone = hasReplied ? c.success : c.warning;
 
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
       children: [
         Wrap(
           alignment: WrapAlignment.spaceBetween,
@@ -1262,59 +1261,31 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
           spacing: 8,
           runSpacing: 8,
           children: [
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  hasReplied ? Icons.check_circle_rounded : Icons.pending_actions_rounded,
-                  size: 16,
-                  color: hasReplied ? SoftPalette.green400 : SoftPalette.red500,
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  hasReplied
-                      ? (context.isUrdu ? 'جواب: بھیج دیا گیا' : 'Parent Reply: Sent')
-                      : (context.isUrdu ? 'جواب: زیر التواء (Pending)' : 'Parent Reply: Pending'),
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                    color: hasReplied ? SoftPalette.green400 : SoftPalette.red500,
-                    fontFamily: context.isUrdu ? 'Noori' : null,
-                  ),
-                ),
-              ],
+            _tonePill(
+              hasReplied ? (urdu ? 'جواب: بھیج دیا گیا' : 'Parent Reply: Sent') : (urdu ? 'جواب: باقی ہے' : 'Parent Reply: Pending'),
+              tone,
+              icon: hasReplied ? Icons.check_circle_rounded : Icons.pending_actions_rounded,
             ),
             if (widget.isParentView && !hasReplied && (studentData['status']?.toString() ?? 'active') == 'active')
-              ElevatedButton.icon(
+              FilledButton.icon(
                 onPressed: () => _showSendReplyDialog(context, dateStr),
-                icon: const Icon(Icons.reply_rounded, size: 14),
-                label: Text(
-                  context.isUrdu ? 'جواب دیں' : 'Reply to Teacher',
-                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, fontFamily: context.isUrdu ? 'Noori' : null),
-                ),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: ParentReportCard.primaryColor,
-                  foregroundColor: SoftPalette.gray50,
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                ),
+                icon: const Icon(Icons.reply_rounded, size: 16),
+                label: Text(urdu ? 'جواب دیں' : 'Reply to Teacher', style: TextStyle(fontFamily: urdu ? 'Noori' : null)),
+                style: FilledButton.styleFrom(backgroundColor: c.brand, foregroundColor: c.onBrand, visualDensity: VisualDensity.compact),
               ),
           ],
         ),
         if (hasReplied && replyText != null && replyText.isNotEmpty) ...[
           const SizedBox(height: 6),
           Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(8),
+            padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
-              color: cardBg,
+              color: c.surfaceSunken,
               borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: SoftPalette.green400.withValues(alpha: 0.4)),
             ),
             child: Text(
               '"$replyText"',
-              style: TextStyle(fontSize: 11, fontStyle: FontStyle.italic, color: textPrimary, fontFamily: context.isUrdu ? 'Noori' : null),
+              style: TextStyle(fontSize: 12.5, fontStyle: FontStyle.italic, color: c.textSecondary, fontFamily: urdu ? 'Noori' : null, fontFamilyFallback: const ['Noori']),
             ),
           ),
         ],
@@ -1341,7 +1312,7 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
       builder: (ctx) => StatefulBuilder(
         builder: (context, setDs) {
           return AlertDialog(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
             title: Row(
               children: [
                 Icon(Icons.edit_note_rounded, color: context.comfort.brand),
@@ -1361,7 +1332,7 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
                 children: [
                   Text(
                     context.t('Update your account, contact, and security details below:'),
-                    style: TextStyle(fontSize: 12, color: context.adapt(SoftPalette.gray500), fontFamily: context.isUrdu ? 'Noori' : null),
+                    style: TextStyle(fontSize: 12, color: context.comfort.textMuted, fontFamily: context.isUrdu ? 'Noori' : null),
                   ),
                   const SizedBox(height: 16),
                   TextField(
@@ -1562,7 +1533,7 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
                             AppToast.showSnackBar(context, 
                               SnackBar(
                                 content: Text(context.isUrdu ? 'معلومات کامیابی سے اپ ڈیٹ ہو گئیں!' : 'Account details updated successfully!'),
-                                backgroundColor: SoftPalette.green400,
+                                backgroundColor: context.comfort.success,
                               ),
                             );
                           }
@@ -1573,7 +1544,7 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
                           } else {
                             if (ctx.mounted) {
                               AppToast.showSnackBar(context, 
-                                SnackBar(content: Text(e.message ?? 'Failed to update account'), backgroundColor: SoftPalette.red400),
+                                SnackBar(content: Text(e.message ?? 'Failed to update account'), backgroundColor: context.comfort.danger),
                               );
                             }
                           }
@@ -1581,17 +1552,18 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
                           setDs(() => isSaving = false);
                           if (ctx.mounted) {
                             AppToast.showSnackBar(context, 
-                              SnackBar(content: Text('Error: $e'), backgroundColor: SoftPalette.red400),
+                              SnackBar(content: Text('Error: $e'), backgroundColor: context.comfort.danger),
                             );
                           }
                         }
                       },
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: ParentReportCard.primaryColor,
-                  foregroundColor: SoftPalette.gray50,
+                  backgroundColor: context.comfort.brand,
+                  foregroundColor: context.comfort.onBrand,
+                  elevation: 0,
                 ),
                 child: isSaving
-                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: SoftPalette.gray50))
+                    ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: context.comfort.onBrand))
                     : Text(context.t('Save Changes'), style: TextStyle(fontFamily: context.isUrdu ? 'Noori' : null)),
               ),
             ],
@@ -1660,6 +1632,7 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
     }
   }
 
+  // ignore: unused_element
   Future<void> _showReplyTextDialog(BuildContext context, String todayStr) async {
     final replyCtrl = TextEditingController();
     String? replyError;
@@ -1770,8 +1743,9 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
                         }
                       },
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: ParentReportCard.primaryColor,
-                  foregroundColor: SoftPalette.gray50,
+                  backgroundColor: context.comfort.brand,
+                  foregroundColor: context.comfort.onBrand,
+                  elevation: 0,
                 ),
                 child: isSaving
                     ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: SoftPalette.gray50))
@@ -1983,238 +1957,6 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
     );
   }
 
-  Widget _buildQuickActions({
-    required BuildContext context,
-    required Map<String, dynamic> selectedDateLog,
-    required String currentStatus,
-    required bool isPtmToday,
-    required bool needsReply,
-  }) {
-    final selectedDateStr = DateFormat('yyyy-MM-dd').format(_selectedDate);
-    final selectedAtt = selectedDateLog['attendance']?.toString().toLowerCase().trim() ?? '';
-    final rawLeaveStatus = selectedDateLog['leaveStatus']?.toString().toLowerCase().trim();
-    final leaveStatus = rawLeaveStatus == 'declined'
-        ? 'denied'
-        : ((rawLeaveStatus == null || rawLeaveStatus.isEmpty)
-            ? (selectedAtt == 'leave' ? 'approved' : 'pending')
-            : rawLeaveStatus);
-    final hasRequestedLeave = selectedAtt == 'leave_requested' || selectedAtt == 'leave';
-    final selectedDateReplied = selectedDateLog['parentReplied'] == true;
-    final ptmRequestStatus = selectedDateLog['ptmRequestStatus'];
-    final ptmJoined = selectedDateLog['ptm'] == true;
-    final ptmMissed = selectedDateLog['ptm'] == false;
-
-    final primaryActions = <Widget>[];
-    final secondaryActions = <Widget>[];
-
-    // Disable all interactive actions for hifz_completed or archived students
-    final studentStatus = (studentData['status']?.toString() ?? 'active').toLowerCase().trim();
-    final bool isReadOnly = studentStatus == 'hifz_completed' ||
-        studentStatus == 'nazra_completed' ||
-        studentStatus == 'archived' ||
-        studentStatus == 'left' ||
-        studentStatus == 'dropped' ||
-        studentStatus == 'dropped_out' ||
-        studentStatus == 'inactive';
-
-    if (!isReadOnly && widget.isParentView && currentStatus != 'present' && currentStatus != 'leave' && !hasRequestedLeave) {
-      primaryActions.add(
-        _quickActionButton(
-          label: context.t('Request Leave'),
-          icon: Icons.email_rounded,
-          color: SoftPalette.amber300,
-          onTap: () {
-            final now = DateTime.now();
-            final today = DateTime(now.year, now.month, now.day);
-            final target = _selectedDate.isBefore(today) ? today : _selectedDate;
-            _showLeaveReasonDialog(context, widget.branchId, DateFormat('yyyy-MM-dd').format(target), widget.studentId);
-          },
-        ),
-      );
-    } else if (selectedAtt == 'leave_requested' && leaveStatus == 'pending') {
-      primaryActions.add(
-        _quickActionStatus(
-          label: context.t('Leave Pending Approval'),
-          icon: Icons.hourglass_empty_rounded,
-          color: SoftPalette.orange350,
-        ),
-      );
-    } else if (selectedAtt == 'leave' && leaveStatus == 'approved') {
-      primaryActions.add(
-        _quickActionStatus(
-          label: context.isUrdu ? 'رخصت منظور شدہ' : 'Leave Approved',
-          icon: Icons.check_circle_rounded,
-          color: SoftPalette.green400,
-        ),
-      );
-    }
-
-    if (!isReadOnly && widget.isParentView && !selectedDateReplied) {
-      primaryActions.add(
-        _quickActionButton(
-          label: context.isUrdu ? 'استاد کو جواب دیں' : 'Reply to Teacher',
-          icon: Icons.reply_rounded,
-          color: SoftPalette.indigo550,
-          onTap: () => _showSendReplyDialog(context, selectedDateStr),
-        ),
-      );
-    } else if (selectedDateReplied) {
-      primaryActions.add(
-        _quickActionStatus(
-          label: context.isUrdu ? 'جواب بھیج دیا گیا' : 'Reply Sent',
-          icon: Icons.check_circle_rounded,
-          color: SoftPalette.green400,
-        ),
-      );
-    }
-
-    if (!isReadOnly && isPtmToday) {
-      if (!ptmJoined && !ptmMissed && ptmRequestStatus == null) {
-        secondaryActions.add(
-          _quickActionButton(
-            label: context.t('Claim PTM Join'),
-            icon: Icons.people_rounded,
-            color: SoftPalette.teal500,
-            onTap: () => _claimPtmJoin(context),
-          ),
-        );
-      } else if (ptmRequestStatus == 'claimed') {
-        secondaryActions.add(
-          _quickActionStatus(
-            label: context.t('PTM Claim Pending'),
-            icon: Icons.hourglass_empty_rounded,
-            color: SoftPalette.teal550,
-          ),
-        );
-      } else if (ptmJoined) {
-        secondaryActions.add(
-          _quickActionStatus(
-            label: context.t('PTM Joined'),
-            icon: Icons.check_circle_rounded,
-            color: SoftPalette.green400,
-          ),
-        );
-      } else if (ptmMissed) {
-        secondaryActions.add(
-          _quickActionStatus(
-            label: context.t('PTM Missed'),
-            icon: Icons.cancel_rounded,
-            color: SoftPalette.red400,
-          ),
-        );
-      }
-    }
-
-    final bool isMobile = GBreakpoint.isMobile(context);
-
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: cardBg,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: borderColor),
-        boxShadow: [
-          BoxShadow(color: isDarkMode ? SoftPalette.gray900A26 : SoftPalette.gray900.withOpacity(0.02), blurRadius: 10, offset: const Offset(0, 4))
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _SectionTitle(label: context.t('Quick Actions'), icon: Icons.bolt),
-          const SizedBox(height: 12),
-          if (primaryActions.isNotEmpty) ...[
-            _buildActionGroup(primaryActions, isMobile),
-            if (secondaryActions.isNotEmpty) const SizedBox(height: 8),
-          ],
-          if (secondaryActions.isNotEmpty) _buildActionGroup(secondaryActions, isMobile),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildActionGroup(List<Widget> actions, bool isMobile) {
-    if (actions.isEmpty) return const SizedBox();
-    if (isMobile) {
-      return Column(
-        children: actions.map((a) => Padding(
-          padding: const EdgeInsets.only(bottom: 8.0),
-          child: a,
-        )).toList(),
-      );
-    }
-
-    if (actions.length == 1) {
-      return actions.first;
-    }
-
-    return Row(
-      children: actions.map((a) => Expanded(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6.0),
-          child: a,
-        ),
-      )).toList(),
-    );
-  }
-
-  Widget _quickActionButton({
-    required String label,
-    required IconData icon,
-    required Color color,
-    required VoidCallback onTap,
-  }) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
-        decoration: BoxDecoration(
-          color: color.withOpacity(0.1),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: color.withOpacity(0.25), width: 1.5),
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(icon, color: color, size: 18),
-            const SizedBox(width: 8),
-            Text(
-              label,
-              style: TextStyle(color: color, fontWeight: FontWeight.bold, fontSize: 13, fontFamily: context.isUrdu ? 'Noori' : null),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _quickActionStatus({
-    required String label,
-    required IconData icon,
-    required Color color,
-  }) {
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
-      decoration: BoxDecoration(
-        color: color.withOpacity(0.05),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: color.withOpacity(0.12)),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(icon, color: color, size: 16),
-          const SizedBox(width: 8),
-          Text(
-            label,
-            style: TextStyle(color: color, fontWeight: FontWeight.w600, fontSize: 12, fontFamily: context.isUrdu ? 'Noori' : null),
-          ),
-        ],
-      ),
-    );
-  }
-
   void _updateSelectedDateForNewMonth() {
     final now = DateTime.now();
     if (_selectedYear == now.year && _selectedMonth == now.month) {
@@ -2235,6 +1977,7 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
     }
   }
 
+  // ignore: unused_element
   String _formatRemainingTime(double days) {
     if (days.isInfinite || days.isNaN || days <= 0) {
       return context.isUrdu ? 'رخصت / بغیر رفتار کے' : 'Paused (On Leave)';
@@ -2342,280 +2085,97 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
     required String studentName,
     VoidCallback? onDismiss,
   }) {
+    final c = context.comfort;
+    final urdu = context.isUrdu;
+    final noori = urdu ? 'Noori' : null;
     final durationStr = _formatDuration(joinDate, completionDate);
-    final joinDateStr = context.isUrdu 
-        ? DateFormat('dd-MM-yyyy').format(joinDate)
-        : DateFormat('MMMM d, yyyy').format(joinDate);
-    final compDateStr = context.isUrdu
-        ? DateFormat('dd-MM-yyyy').format(completionDate)
-        : DateFormat('MMMM d, yyyy').format(completionDate);
+    final joinDateStr = urdu ? DateFormat('dd-MM-yyyy').format(joinDate) : DateFormat('MMMM d, yyyy').format(joinDate);
+    final compDateStr = urdu ? DateFormat('dd-MM-yyyy').format(completionDate) : DateFormat('MMMM d, yyyy').format(completionDate);
 
-    return Container(
-      width: double.infinity,
-      margin: const EdgeInsets.only(bottom: 20),
-      padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [SoftPalette.emerald700, SoftPalette.blue500], // Emerald to Royal Blue
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(24),
-        boxShadow: [
-          BoxShadow(
-            color: SoftPalette.emerald700.withValues(alpha: 0.3),
-            blurRadius: 20,
-            offset: const Offset(0, 8),
-          ),
-        ],
-        border: Border.all(color: SoftPalette.gray50.withValues(alpha: 0.2), width: 1.5),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: SoftPalette.gray50.withValues(alpha: 0.2),
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(
-                  Icons.stars_rounded,
-                  color: SoftPalette.amber200,
-                  size: 32,
-                ),
+    Widget line(String label, String value, {bool bold = false}) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          child: Row(children: [
+            Expanded(child: Text(label, style: TextStyle(fontSize: 12.5, color: c.textMuted, fontFamily: noori))),
+            Text(value, style: TextStyle(fontSize: 12.5, fontWeight: bold ? FontWeight.w700 : FontWeight.w600, color: c.textPrimary, fontFamily: noori)),
+          ]),
+        );
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: MadrassaCard(
+        tone: c.success,
+        icon: Icons.stars_rounded,
+        title: urdu ? 'الحمدللہ!' : 'Alhamdulillah!',
+        subtitle: isNazraStudent
+            ? (urdu ? 'ناظرہ قرآن کریم کامیابی سے مکمل' : 'Nazra Completed Successfully')
+            : context.t('Hifz Completed Successfully'),
+        trailing: onDismiss == null
+            ? null
+            : IconButton(
+                icon: Icon(Icons.close_rounded, color: c.textMuted, size: 20),
+                visualDensity: VisualDensity.compact,
+                tooltip: urdu ? 'پیغام بند کریں' : 'Close message for this month',
+                onPressed: onDismiss,
               ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Alhamdulillah! 🎉',
-                      style: TextStyle(
-                        color: SoftPalette.amber200,
-                        fontSize: 22,
-                        fontWeight: FontWeight.bold,
-                        letterSpacing: 0.5,
-                        fontFamily: context.isUrdu ? 'Noori' : null,
-                      ),
-                    ),
-                    Text(
-                      isNazraStudent
-                          ? (context.isUrdu ? 'ناظرہ قرآن کریم کامیابی سے مکمل' : 'Nazra Completed Successfully')
-                          : context.t('Hifz Completed Successfully'),
-                      style: TextStyle(
-                        color: SoftPalette.gray50A70,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w500,
-                        fontFamily: context.isUrdu ? 'Noori' : null,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              if (onDismiss != null)
-                IconButton(
-                  icon: const Icon(Icons.close_rounded, color: SoftPalette.gray50A70, size: 22),
-                  tooltip: context.isUrdu ? 'پیغام بند کریں' : 'Close message for this month',
-                  onPressed: onDismiss,
-                ),
-            ],
-          ),
-          const SizedBox(height: 20),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
           Text(
-            context.isUrdu
+            urdu
                 ? (isNazraStudent
                     ? 'محترم والدین، ہم آپ کو اور آپ کے خاندان کو دلی مبارکباد پیش کرتے ہیں! اللہ تعالیٰ کے فضل و کرم سے، $studentName نے ناظرہ قرآن پاک (8,640 لائنیں) مکمل کر لیا ہے۔'
                     : 'محترم والدین، ہم آپ کو اور آپ کے خاندان کو دلی مبارکباد پیش کرتے ہیں! اللہ تعالیٰ کے فضل و کرم سے، $studentName نے قرآن پاک کا حفظ (8,640 لائنیں) مکمل کر لیا ہے۔')
                 : (isNazraStudent
                     ? 'Dear Parents, we offer our warmest congratulations to you and your family! By the grace of Almighty Allah, $studentName has completed the full Nazra reading of the Holy Quran Majeed (8,640 lines).'
                     : 'Dear Parents, we offer our warmest congratulations to you and your family! By the grace of Almighty Allah, $studentName has completed the memorization of the Holy Quran Majeed (8,640 lines).'),
-            style: TextStyle(
-              color: SoftPalette.gray50,
-              fontSize: 14,
-              height: 1.5,
-              fontWeight: FontWeight.w500,
-              fontFamily: context.isUrdu ? 'Noori' : null,
-            ),
+            style: TextStyle(fontSize: 13, height: 1.5, color: c.textSecondary, fontFamily: noori, fontFamilyFallback: const ['Noori']),
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 10),
           Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: SoftPalette.gray50.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: Column(
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      context.t('Time Taken:'),
-                      style: TextStyle(
-                        color: SoftPalette.gray50A70,
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                        fontFamily: context.isUrdu ? 'Noori' : null,
-                      ),
-                    ),
-                    Text(
-                      durationStr,
-                      style: TextStyle(
-                        color: SoftPalette.gray50,
-                        fontSize: 13,
-                        fontWeight: FontWeight.bold,
-                        fontFamily: context.isUrdu ? 'Noori' : null,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      isNazraStudent
-                          ? (context.isUrdu ? 'ناظرہ کا آغاز:' : 'Started Nazra:')
-                          : context.t('Started Hifz:'),
-                      style: TextStyle(
-                        color: SoftPalette.gray50A70,
-                        fontSize: 12,
-                        fontFamily: context.isUrdu ? 'Noori' : null,
-                      ),
-                    ),
-                    Text(
-                      joinDateStr,
-                      style: TextStyle(
-                        color: SoftPalette.gray50,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                        fontFamily: context.isUrdu ? 'Noori' : null,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      isNazraStudent
-                          ? (context.isUrdu ? 'ناظرہ کی تکمیل:' : 'Completed Nazra:')
-                          : context.t('Completed Hifz:'),
-                      style: TextStyle(
-                        color: SoftPalette.gray50A70,
-                        fontSize: 12,
-                        fontFamily: context.isUrdu ? 'Noori' : null,
-                      ),
-                    ),
-                    Text(
-                      compDateStr,
-                      style: TextStyle(
-                        color: SoftPalette.gray50,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                        fontFamily: context.isUrdu ? 'Noori' : null,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(color: c.surfaceSunken, borderRadius: BorderRadius.circular(10)),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              line(context.t('Time Taken:'), durationStr, bold: true),
+              line(isNazraStudent ? (urdu ? 'ناظرہ کا آغاز:' : 'Started Nazra:') : context.t('Started Hifz:'), joinDateStr),
+              line(isNazraStudent ? (urdu ? 'ناظرہ کی تکمیل:' : 'Completed Nazra:') : context.t('Completed Hifz:'), compDateStr),
+            ]),
           ),
-          const SizedBox(height: 16),
-          Center(
-            child: ElevatedButton.icon(
+          const SizedBox(height: 10),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: FilledButton.icon(
+              style: FilledButton.styleFrom(backgroundColor: c.success, foregroundColor: c.onBrand, visualDensity: VisualDensity.compact),
               onPressed: () => _showHifzTargetCongratulationsDialog(context, studentName),
-              icon: const Icon(Icons.emoji_events_rounded, color: SoftPalette.orange700, size: 18),
-              label: Text(
-                context.isUrdu ? '🏆 اعزازی ٹرافی اور جشن دیکھیں' : '🏆 View Grand Honor Trophy & Celebration',
-                style: const TextStyle(
-                  color: SoftPalette.orange700,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 13,
-                ),
-              ),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: SoftPalette.yellow150,
-                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-              ),
+              icon: const Icon(Icons.emoji_events_rounded, size: 18),
+              label: Text(urdu ? 'اعزازی ٹرافی اور جشن دیکھیں' : 'View Grand Honor Trophy & Celebration', style: TextStyle(fontFamily: noori)),
             ),
           ),
-        ],
+        ]),
       ),
     );
   }
 
-  Widget _buildForecastTile({
-    required IconData icon,
-    required String label,
-    required String value,
-    required String sub,
-    required Color color,
-    bool isLongValue = false,
-  }) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.06),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: color.withValues(alpha: 0.12)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(icon, size: 16, color: color),
-              const SizedBox(width: 6),
-              Text(
-                label,
-                style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: context.adapt(SoftPalette.gray500)),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            value,
-            style: TextStyle(
-              fontSize: isLongValue ? 15 : 18, 
-              fontWeight: FontWeight.bold, 
-              color: color,
-            ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            sub,
-            style: TextStyle(fontSize: 10, color: context.adapt(SoftPalette.gray900A87), fontWeight: FontWeight.w500),
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ],
-      ),
-    );
-  }
-
+  /// One label · value line inside an account card.
   Widget _buildDetailRow(IconData icon, String label, String value) {
+    final c = context.comfort;
+    final noori = context.isUrdu ? 'Noori' : null;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8.0),
+      padding: const EdgeInsets.symmetric(vertical: 9),
       child: Row(
         children: [
-          Icon(icon, size: 18, color: context.comfort.brand),
-          const SizedBox(width: 12),
-          Text(
-            '$label: ',
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: textPrimary, fontFamily: context.isUrdu ? 'Noori' : null),
-          ),
+          Icon(icon, size: 17, color: c.textMuted),
+          const SizedBox(width: 10),
           Expanded(
+            flex: 2,
+            child: Text(label, style: TextStyle(fontSize: 12.5, color: c.textMuted, fontFamily: noori)),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            flex: 3,
             child: Text(
               value,
-              style: TextStyle(fontSize: 13, color: textMuted, fontFamily: context.isUrdu ? 'Noori' : null),
+              textAlign: TextAlign.end,
+              maxLines: 2,
               overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: c.textPrimary, fontFamily: noori, fontFamilyFallback: const ['Noori']),
             ),
           ),
         ],
@@ -2624,120 +2184,84 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
   }
 
   Widget _buildStatusChip(String status) {
+    final c = context.comfort;
     Color color;
     String label;
 
     switch (status) {
       case 'active':
-        color = ParentReportCard.successColor;
+        color = c.success;
         label = 'Active';
         break;
       case 'left':
-        color = ParentReportCard.errorColor;
+        color = c.danger;
         label = 'Left';
         break;
       case 'archived':
-        color = SoftPalette.amber300;
+        color = c.warning;
         label = 'Archived';
         break;
       case 'hifz_completed':
-        color = context.comfort.brand;
+        color = c.brand;
         label = 'Hifz Completed';
         break;
       case 'nazra_completed':
-        color = isDarkMode ? SoftPalette.teal300 : SoftPalette.teal500;
+        color = c.info;
         label = 'Nazra Completed';
         break;
       default:
-        color = context.adapt(SoftPalette.gray350);
+        color = c.textMuted;
         label = status.toUpperCase();
     }
 
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: isDarkMode ? 0.18 : 0.1),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: color.withValues(alpha: isDarkMode ? 0.35 : 0.3)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 8,
-            height: 8,
-            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-          ),
-          const SizedBox(width: 8),
-          Text(
-            context.t(label),
-            style: TextStyle(fontWeight: FontWeight.bold, color: color, fontSize: 13, fontFamily: context.isUrdu ? 'Noori' : null),
-          ),
-        ],
-      ),
-    );
+    return _tonePill(context.t(label), color, icon: Icons.circle);
   }
 
   Widget _buildRejoinUI(String status, String? rejoinRequestStatus, String? rejoinReason, DateTime? rejoinDate) {
+    final c = context.comfort;
+    final urdu = context.isUrdu;
+    final noori = urdu ? 'Noori' : null;
+
+    Widget pendingCard(String title, String? reasonText) => MadrassaCard(
+          tone: c.warning,
+          icon: Icons.hourglass_empty_rounded,
+          title: title,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            if (reasonText != null)
+              Text(reasonText, style: TextStyle(fontSize: 12.5, color: c.textSecondary, fontFamily: noori, fontFamilyFallback: const ['Noori'])),
+            if (rejoinDate != null) ...[
+              const SizedBox(height: 4),
+              Text(
+                urdu
+                    ? 'درخواست کی تاریخ: ${DateFormat('yyyy-MM-dd HH:mm').format(rejoinDate)}'
+                    : 'Requested on: ${DateFormat('yyyy-MM-dd HH:mm').format(rejoinDate)}',
+                style: TextStyle(fontSize: 11.5, color: c.textMuted, fontFamily: noori),
+              ),
+            ],
+          ]),
+        );
+
+    Widget actionButton(IconData icon, String label, VoidCallback onPressed) => FilledButton.icon(
+          style: FilledButton.styleFrom(
+            backgroundColor: c.brand,
+            foregroundColor: c.onBrand,
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            shape: const RoundedRectangleBorder(borderRadius: MadrassaErp.radius),
+          ),
+          onPressed: onPressed,
+          icon: Icon(icon, size: 18),
+          label: Text(label, style: TextStyle(fontFamily: noori)),
+        );
+
     // ── Archived students: show unarchive request ──
     if (status == 'archived') {
       if (rejoinRequestStatus == 'pending') {
-        return Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: isDarkMode ? SoftPalette.amber800 : SoftPalette.yellow50,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: isDarkMode ? SoftPalette.orange400.withValues(alpha: 0.4) : SoftPalette.yellow150),
-          ),
-          child: Column(
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(Icons.hourglass_empty_rounded, color: context.adapt(SoftPalette.orange350), size: 18),
-                  const SizedBox(width: 8),
-                  Text(
-                    context.t('Unarchive Request Pending'),
-                    style: TextStyle(fontWeight: FontWeight.bold, color: isDarkMode ? SoftPalette.amber200 : SoftPalette.orange350, fontFamily: context.isUrdu ? 'Noori' : null),
-                  ),
-                ],
-              ),
-              if (rejoinReason != null && rejoinReason.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                Text(
-                  context.isUrdu
-                      ? 'وجہ: "$rejoinReason"'
-                      : 'Reason: "$rejoinReason"',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 12, color: isDarkMode ? SoftPalette.yellow150 : SoftPalette.orange350, fontFamily: context.isUrdu ? 'Noori' : null),
-                ),
-              ],
-              if (rejoinDate != null) ...[
-                const SizedBox(height: 4),
-                Text(
-                  context.isUrdu
-                      ? 'درخواست کی تاریخ: ${DateFormat('yyyy-MM-dd HH:mm').format(rejoinDate)}'
-                      : 'Requested on: ${DateFormat('yyyy-MM-dd HH:mm').format(rejoinDate)}',
-                  style: TextStyle(fontSize: 10, color: isDarkMode ? SoftPalette.yellow200 : SoftPalette.amber300, fontFamily: context.isUrdu ? 'Noori' : null),
-                ),
-              ],
-            ],
-          ),
+        return pendingCard(
+          context.t('Unarchive Request Pending'),
+          (rejoinReason != null && rejoinReason.isNotEmpty) ? (urdu ? 'وجہ: "$rejoinReason"' : 'Reason: "$rejoinReason"') : null,
         );
       }
-      return SizedBox(
-        width: double.infinity,
-        child: ElevatedButton.icon(
-          onPressed: () => _showUnarchiveDialog(context),
-          icon: const Icon(Icons.unarchive_rounded, color: SoftPalette.gray50),
-          label: Text(context.t('Request Unarchive'), style: TextStyle(color: SoftPalette.gray50, fontFamily: context.isUrdu ? 'Noori' : null)),
-          style: ElevatedButton.styleFrom(
-            backgroundColor: SoftPalette.amber300,
-            padding: const EdgeInsets.symmetric(vertical: 16),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          ),
-        ),
-      );
+      return actionButton(Icons.unarchive_rounded, context.t('Request Unarchive'), () => _showUnarchiveDialog(context));
     }
 
     // ── Hifz / Nazra completed: no rejoin action ──
@@ -2746,186 +2270,109 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
     if (status != 'left') return const SizedBox();
 
     if (rejoinRequestStatus == 'pending') {
-      return Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: isDarkMode ? SoftPalette.amber800 : SoftPalette.yellow50,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: isDarkMode ? SoftPalette.orange400.withValues(alpha: 0.4) : SoftPalette.yellow150),
-        ),
-        child: Column(
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(Icons.hourglass_empty_rounded, color: isDarkMode ? SoftPalette.amber200 : SoftPalette.orange350, size: 18),
-                const SizedBox(width: 8),
-                Text(
-                  context.t('Rejoin Request Pending'),
-                  style: TextStyle(fontWeight: FontWeight.bold, color: isDarkMode ? SoftPalette.amber200 : SoftPalette.orange350, fontFamily: context.isUrdu ? 'Noori' : null),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Text(
-              context.isUrdu 
-                  ? 'وجہ: "${rejoinReason ?? 'وجہ درج نہیں ہے'}"'
-                  : 'Reason: "${rejoinReason ?? 'No reason specified'}"',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 12, color: isDarkMode ? SoftPalette.yellow150 : SoftPalette.orange350, fontFamily: context.isUrdu ? 'Noori' : null),
-            ),
-            if (rejoinDate != null) ...[
-              const SizedBox(height: 4),
-              Text(
-                context.isUrdu
-                    ? 'درخواست کی تاریخ: ${DateFormat('yyyy-MM-dd HH:mm').format(rejoinDate)}'
-                    : 'Requested on: ${DateFormat('yyyy-MM-dd HH:mm').format(rejoinDate)}',
-                style: TextStyle(fontSize: 10, color: isDarkMode ? SoftPalette.yellow200 : SoftPalette.amber300, fontFamily: context.isUrdu ? 'Noori' : null),
-              ),
-            ],
-          ],
-        ),
-      );
-    } else {
-      return SizedBox(
-        width: double.infinity,
-        child: ElevatedButton.icon(
-          onPressed: () => _showRejoinDialog(context),
-          icon: const Icon(Icons.keyboard_return_rounded, color: SoftPalette.gray50),
-          label: Text(context.t('Request Rejoining'), style: TextStyle(color: SoftPalette.gray50, fontFamily: context.isUrdu ? 'Noori' : null)),
-          style: ElevatedButton.styleFrom(
-            backgroundColor: ParentReportCard.primaryColor,
-            padding: const EdgeInsets.symmetric(vertical: 16),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          ),
-        ),
+      return pendingCard(
+        context.t('Rejoin Request Pending'),
+        urdu ? 'وجہ: "${rejoinReason ?? 'وجہ درج نہیں ہے'}"' : 'Reason: "${rejoinReason ?? 'No reason specified'}"',
       );
     }
+    return actionButton(Icons.keyboard_return_rounded, context.t('Request Rejoining'), () => _showRejoinDialog(context));
   }
 
+  /// Status history as a compact timeline (the card around it has the title).
   Widget _buildTimeline(List<Map<String, dynamic>> auditList) {
+    final c = context.comfort;
+    final noori = context.isUrdu ? 'Noori' : null;
     if (auditList.isEmpty) {
-      return Center(
-        child: Text(
-          context.t('No history records found.'),
-          style: TextStyle(color: textMuted, fontFamily: context.isUrdu ? 'Noori' : null),
-        ),
+      return Text(
+        context.t('No history records found.'),
+        style: TextStyle(fontSize: 13, color: c.textMuted, fontFamily: noori),
       );
     }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          context.t('Status History Timeline'),
-          style: TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.bold,
-            color: textPrimary,
-            fontFamily: context.isUrdu ? 'Noori' : null,
-          ),
-        ),
-        const SizedBox(height: 16),
-        ListView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          itemCount: auditList.length,
-          itemBuilder: (context, idx) {
-            final log = auditList[idx];
-            final logStatus = log['status'] ?? 'unknown';
-            final logType = log['type'] ?? 'info';
-            final logDate = _parseDateTime(log['date']);
-            final logReason = log['reason'] ?? '';
+    return ListView.builder(
+      shrinkWrap: true,
+      padding: EdgeInsets.zero,
+      physics: const NeverScrollableScrollPhysics(),
+      itemCount: auditList.length,
+      itemBuilder: (context, idx) {
+        final log = auditList[idx];
+        final logStatus = log['status'] ?? 'unknown';
+        final logType = log['type'] ?? 'info';
+        final logDate = _parseDateTime(log['date']);
+        final logReason = log['reason'] ?? '';
 
-            Color dotColor = context.adapt(SoftPalette.gray350);
-            IconData icon = Icons.circle;
-            if (logStatus == 'active' || logType == 'enrollment' || logType == 'rejoin_approval') {
-              dotColor = ParentReportCard.successColor;
-              icon = Icons.check_circle_outline;
-            } else if (logStatus == 'left' || logType == 'rejoin_rejection') {
-              dotColor = ParentReportCard.errorColor;
-              icon = Icons.error_outline;
-            } else if (logStatus == 'archived') {
-              dotColor = SoftPalette.amber300;
-              icon = Icons.archive_outlined;
-            } else if (logStatus == 'hifz_completed') {
-              dotColor = context.comfort.brand;
-              icon = Icons.stars_outlined;
-            } else if (logStatus == 'nazra_completed') {
-              dotColor = isDarkMode ? SoftPalette.teal300 : SoftPalette.teal500;
-              icon = Icons.menu_book_rounded;
-            }
+        Color dotColor = c.textMuted;
+        IconData icon = Icons.circle_outlined;
+        if (logStatus == 'active' || logType == 'enrollment' || logType == 'rejoin_approval') {
+          dotColor = c.success;
+          icon = Icons.check_circle_outline_rounded;
+        } else if (logStatus == 'left' || logType == 'rejoin_rejection') {
+          dotColor = c.danger;
+          icon = Icons.error_outline_rounded;
+        } else if (logStatus == 'archived') {
+          dotColor = c.warning;
+          icon = Icons.archive_outlined;
+        } else if (logStatus == 'hifz_completed') {
+          dotColor = c.brand;
+          icon = Icons.stars_outlined;
+        } else if (logStatus == 'nazra_completed') {
+          dotColor = c.info;
+          icon = Icons.menu_book_rounded;
+        }
 
-            String displayStatus = context.t(logStatus);
-            if (displayStatus == logStatus) {
-              displayStatus = logStatus.toUpperCase();
-            }
-            String displayType = context.t(logType);
-            if (displayType == logType) {
-              displayType = logType.replaceAll('_', ' ');
-            }
+        String displayStatus = context.t(logStatus);
+        if (displayStatus == logStatus) {
+          displayStatus = logStatus.toUpperCase();
+        }
+        String displayType = context.t(logType);
+        if (displayType == logType) {
+          displayType = logType.replaceAll('_', ' ');
+        }
 
-            return IntrinsicHeight(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+        return IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Column(
                 children: [
-                  Column(
-                    children: [
-                      Icon(icon, color: dotColor, size: 20),
-                      if (idx < auditList.length - 1)
-                        Expanded(
-                          child: Container(
-                            width: 2,
-                            color: borderColor,
-                            margin: const EdgeInsets.symmetric(vertical: 4),
-                          ),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.only(bottom: 16.0),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            '$displayStatus ($displayType)',
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 12,
-                              color: dotColor,
-                              fontFamily: context.isUrdu ? 'Noori' : null,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            logReason,
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: textPrimary,
-                              fontFamily: context.isUrdu ? 'Noori' : null,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            context.isUrdu
-                                ? DateFormat('dd-MM-yyyy, hh:mm a').format(logDate)
-                                : DateFormat('dd MMMM yyyy, hh:mm a').format(logDate),
-                            style: TextStyle(
-                              color: textMuted,
-                              fontSize: 10,
-                            ),
-                          ),
-                        ],
+                  Icon(icon, color: dotColor, size: 18),
+                  if (idx < auditList.length - 1)
+                    Expanded(
+                      child: Container(
+                        width: 2,
+                        color: c.border,
+                        margin: const EdgeInsets.symmetric(vertical: 3),
                       ),
                     ),
-                  ),
                 ],
               ),
-            );
-          },
-        ),
-      ],
+              const SizedBox(width: 10),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '$displayStatus ($displayType)',
+                        style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5, color: dotColor, fontFamily: noori),
+                      ),
+                      if (logReason.toString().isNotEmpty)
+                        Text(
+                          logReason.toString(),
+                          style: TextStyle(fontSize: 12.5, color: c.textPrimary, fontFamily: noori, fontFamilyFallback: const ['Noori']),
+                        ),
+                      Text(
+                        context.isUrdu ? DateFormat('dd-MM-yyyy, hh:mm a').format(logDate) : DateFormat('dd MMM yyyy, hh:mm a').format(logDate),
+                        style: TextStyle(color: c.textMuted, fontSize: 11),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 
@@ -3055,16 +2502,17 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
   }
 
   Widget _buildDailyDetailsCard(List<dynamic> allLogs, List<Map<String, dynamic>> holidaysData, MadrassaConfig config) {
+    final c = context.comfort;
+    final urdu = context.isUrdu;
+    final noori = urdu ? 'Noori' : null;
     final joinDate = _studentJoinDate;
-    
+
     final selectedZero = DateTime(_selectedDate.year, _selectedDate.month, _selectedDate.day);
     final joinZero = joinDate != null ? DateTime(joinDate.year, joinDate.month, joinDate.day) : null;
     final now = DateTime.now();
     final nowZero = DateTime(now.year, now.month, now.day);
-    final isSelectedToday = _selectedDate.year == now.year && _selectedDate.month == now.month && _selectedDate.day == now.day;
-    final todayStr = DateFormat('yyyy-MM-dd').format(now);
-    
-    final dateStrFormatted = context.isUrdu
+
+    final dateStrFormatted = urdu
         ? '${_selectedDate.day} ${_formatMonth(_selectedDate)} ${_selectedDate.year}'
         : DateFormat('d MMMM yyyy').format(_selectedDate);
 
@@ -3097,101 +2545,74 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
         _selectedDate.day == ptmDate.day;
     final isSelectedPast = _selectedDate.isBefore(nowZero);
 
+    // A tinted inner panel (tone at ~8 %, radius 10) for one state of the day.
+    Widget tonePanel(Color tone, Widget child) => Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: tone.withValues(alpha: 0.08),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: child,
+        );
+
     Widget? ptmBanner;
     if (isSelectedPtm) {
       final ptmAttended = statusData?['ptm'] == true;
       final isFutureOrToday = !isSelectedPast;
-      
+
       Color bannerColor;
       IconData bannerIcon;
       String bannerTitle;
       String bannerSubtitle;
-      
+
       if (isFutureOrToday) {
-        bannerColor = ParentReportCard.accentColor;
+        bannerColor = c.info;
         bannerIcon = Icons.people_rounded;
-        bannerTitle = context.isUrdu ? 'پی ٹی ایم میٹنگ (آج/عنقریب)' : 'PTM Meeting (Today/Upcoming)';
-        bannerSubtitle = context.isUrdu 
-            ? 'سرپرست اور اساتذہ کی میٹنگ شیڈول ہے۔' 
-            : 'Scheduled Parent Teacher Meeting.';
+        bannerTitle = urdu ? 'پی ٹی ایم میٹنگ (آج/عنقریب)' : 'PTM Meeting (Today/Upcoming)';
+        bannerSubtitle = urdu ? 'سرپرست اور اساتذہ کی میٹنگ شیڈول ہے۔' : 'Scheduled Parent Teacher Meeting.';
       } else {
         if (ptmAttended) {
-          bannerColor = context.adapt(SoftPalette.emerald750);
+          bannerColor = c.success;
           bannerIcon = Icons.people_rounded;
-          bannerTitle = context.isUrdu ? 'پی ٹی ایم: شامل ہوئے' : 'PTM: Joined';
-          bannerSubtitle = context.isUrdu 
-              ? 'آپ کامیابی کے ساتھ میٹنگ میں شامل ہوئے تھے۔' 
-              : 'You successfully attended this meeting.';
+          bannerTitle = urdu ? 'پی ٹی ایم: شامل ہوئے' : 'PTM: Joined';
+          bannerSubtitle = urdu ? 'آپ کامیابی کے ساتھ میٹنگ میں شامل ہوئے تھے۔' : 'You successfully attended this meeting.';
         } else {
-          bannerColor = context.adapt(SoftPalette.red500);
+          bannerColor = c.danger;
           bannerIcon = Icons.people_outline_rounded;
-          bannerTitle = context.isUrdu ? 'پی ٹی ایم: شامل نہیں ہوئے' : 'PTM: Missed';
-          bannerSubtitle = context.isUrdu 
-              ? 'آپ اس میٹنگ میں شامل نہیں ہو سکے۔' 
-              : 'You missed this meeting.';
+          bannerTitle = urdu ? 'پی ٹی ایم: شامل نہیں ہوئے' : 'PTM: Missed';
+          bannerSubtitle = urdu ? 'آپ اس میٹنگ میں شامل نہیں ہو سکے۔' : 'You missed this meeting.';
         }
       }
-      
-      ptmBanner = Container(
-        margin: const EdgeInsets.only(bottom: 16),
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: bannerColor.withValues(alpha: 0.08),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: bannerColor.withValues(alpha: 0.25), width: 1.5),
-        ),
-        child: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: bannerColor.withValues(alpha: 0.15),
-                shape: BoxShape.circle,
-              ),
-              child: Icon(bannerIcon, color: bannerColor, size: 20),
-            ),
-            const SizedBox(width: 14),
+
+      ptmBanner = Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: tonePanel(
+          bannerColor,
+          Row(children: [
+            Icon(bannerIcon, color: bannerColor, size: 20),
+            const SizedBox(width: 10),
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    bannerTitle,
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 14,
-                      color: bannerColor,
-                      fontFamily: context.isUrdu ? 'Noori' : null,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    bannerSubtitle,
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: bannerColor.withValues(alpha: 0.8),
-                      fontWeight: FontWeight.w500,
-                      fontFamily: context.isUrdu ? 'Noori' : null,
-                    ),
-                  ),
-                ],
-              ),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                Text(bannerTitle, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5, color: bannerColor, fontFamily: noori)),
+                Text(bannerSubtitle, style: TextStyle(fontSize: 12, color: c.textSecondary, fontFamily: noori)),
+              ]),
             ),
-          ],
+          ]),
         ),
       );
     }
-    
+
     Widget content;
-    
+
     if (joinZero != null && selectedZero.isBefore(joinZero)) {
       content = Column(
         children: [
-          if (ptmBanner != null) ptmBanner,
+          ?ptmBanner,
           _buildStatusInfoRow(
             icon: Icons.info_outline_rounded,
-            color: context.adapt(SoftPalette.slate500),
-            title: context.isUrdu ? '$dateStrFormatted کا کوئی ریکارڈ نہیں' : "No data for $dateStrFormatted",
+            color: c.textMuted,
+            title: urdu ? '$dateStrFormatted کا کوئی ریکارڈ نہیں' : "No data for $dateStrFormatted",
             subtitle: context.t("Student was not enrolled in the Madrassa yet."),
           ),
         ],
@@ -3199,11 +2620,11 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
     } else if (selectedZero.isAfter(nowZero)) {
       content = Column(
         children: [
-          if (ptmBanner != null) ptmBanner,
+          ?ptmBanner,
           _buildStatusInfoRow(
             icon: Icons.hourglass_empty_rounded,
-            color: SoftPalette.blue400,
-            title: context.isUrdu ? '$dateStrFormatted کا کوئی ریکارڈ نہیں' : "No data for $dateStrFormatted",
+            color: c.info,
+            title: urdu ? '$dateStrFormatted کا کوئی ریکارڈ نہیں' : "No data for $dateStrFormatted",
             subtitle: context.t("This is a future date."),
           ),
         ],
@@ -3211,11 +2632,11 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
     } else if (_selectedDate.weekday == DateTime.sunday) {
       content = Column(
         children: [
-          if (ptmBanner != null) ptmBanner,
+          ?ptmBanner,
           _buildStatusInfoRow(
             icon: Icons.weekend_rounded,
-            color: context.adapt(SoftPalette.gray350),
-            title: context.isUrdu ? 'اتوار ($dateStrFormatted)' : "Sunday ($dateStrFormatted)",
+            color: c.textMuted,
+            title: urdu ? 'اتوار ($dateStrFormatted)' : "Sunday ($dateStrFormatted)",
             subtitle: context.t("Madrassa is closed on Sundays."),
           ),
         ],
@@ -3233,17 +2654,17 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
       if (holidayDoc != null || (islamicEvent != null && islamicEvent.isOfficialHoliday)) {
         final holidayName = holidayDoc != null
             ? holidayDoc['name']?.toString() ?? 'Holiday'
-            : (context.isUrdu ? islamicEvent!.titleUr : islamicEvent!.titleEn);
+            : (urdu ? islamicEvent!.titleUr : islamicEvent!.titleEn);
         final holidayDesc = holidayDoc != null
-            ? (context.isUrdu ? 'مدرسہ بند ہے: ${holidayDoc['name']}. خوشی سے چھٹی منائیں!' : "Madrassa Closed: ${holidayDoc['name']}. Enjoy your holiday!")
-            : (context.isUrdu ? '${islamicEvent!.descriptionUr} - مبارک ہو!' : '${islamicEvent!.descriptionEn} - Mubarak!');
+            ? (urdu ? 'مدرسہ بند ہے: ${holidayDoc['name']}. خوشی سے چھٹی منائیں!' : "Madrassa Closed: ${holidayDoc['name']}. Enjoy your holiday!")
+            : (urdu ? '${islamicEvent!.descriptionUr} - مبارک ہو!' : '${islamicEvent!.descriptionEn} - Mubarak!');
         content = Column(
           children: [
-            if (ptmBanner != null) ptmBanner,
+            ?ptmBanner,
             _buildStatusInfoRow(
               icon: islamicEvent != null ? Icons.nightlight_round : Icons.flag_rounded,
-              color: islamicEvent != null ? SoftPalette.yellow300 : SoftPalette.green400,
-              title: context.isUrdu ? 'تعطیل: $holidayName' : "Holiday: $holidayName",
+              color: c.info,
+              title: urdu ? 'تعطیل: $holidayName' : "Holiday: $holidayName",
               subtitle: holidayDesc,
             ),
           ],
@@ -3252,11 +2673,11 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
         if (statusData == null) {
           content = Column(
             children: [
-              if (ptmBanner != null) ptmBanner,
+              ?ptmBanner,
               _buildStatusInfoRow(
                 icon: Icons.warning_amber_rounded,
-                color: SoftPalette.amber300,
-                title: context.isUrdu ? '$dateStrFormatted کا کوئی ریکارڈ نہیں' : "No data for $dateStrFormatted",
+                color: c.warning,
+                title: urdu ? '$dateStrFormatted کا کوئی ریکارڈ نہیں' : "No data for $dateStrFormatted",
                 subtitle: context.t("No records found for this active day."),
               ),
             ],
@@ -3272,39 +2693,39 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
                   ? (att == 'leave' ? 'approved' : 'pending')
                   : rawLeaveStatus);
           final currentLines = (statusData['currentLines'] as num?)?.toInt() ?? int.tryParse(statusData['currentLines']?.toString() ?? '') ?? 0;
-          
+
           final linesRead = getLinesCompletedOnDate(_selectedDate, allLogs, widget.studentId);
-          
+
           final int sabkiParaVal = statusData['sabkiPara'] is int ? statusData['sabkiPara'] as int : (int.tryParse(statusData['sabkiPara']?.toString() ?? '') ?? 0);
           final String? sabkiRatioVal = statusData['sabkiRatio']?.toString();
           final int manzilParaVal = statusData['manzilPara'] is int ? statusData['manzilPara'] as int : (int.tryParse(statusData['manzilPara']?.toString() ?? '') ?? 0);
           final String? manzilRatioVal = statusData['manzilRatio']?.toString();
 
           String formatRatio(String? ratio) {
-            if (ratio == '1/4') return context.isUrdu ? 'پاؤ (1/4)' : 'Pao (1/4)';
-            if (ratio == '1/2') return context.isUrdu ? 'نصف (1/2)' : 'Nisf (1/2)';
-            if (ratio == '3/4') return context.isUrdu ? 'ثلاثہ (3/4)' : 'Salasa (3/4)';
-            if (ratio == '1') return context.isUrdu ? 'پارہ (1)' : 'Para (1)';
-            if (ratio == 'nahi_sunaya') return context.isUrdu ? 'نہیں سنایا' : 'Nahi Sunaya';
+            if (ratio == '1/4') return urdu ? 'پاؤ (1/4)' : 'Pao (1/4)';
+            if (ratio == '1/2') return urdu ? 'نصف (1/2)' : 'Nisf (1/2)';
+            if (ratio == '3/4') return urdu ? 'ثلاثہ (3/4)' : 'Salasa (3/4)';
+            if (ratio == '1') return urdu ? 'پارہ (1)' : 'Para (1)';
+            if (ratio == 'nahi_sunaya') return urdu ? 'نہیں سنایا' : 'Nahi Sunaya';
             return ratio ?? '';
           }
 
           String sabkiText = context.t('No test today');
           if (sabkiParaVal > 0 && sabkiRatioVal != null && sabkiRatioVal.isNotEmpty && sabkiRatioVal != '-') {
-            sabkiText = context.isUrdu
+            sabkiText = urdu
                 ? 'پارہ $sabkiParaVal • ${formatRatio(sabkiRatioVal)}'
                 : 'Para $sabkiParaVal • ${formatRatio(sabkiRatioVal)}';
           } else if (sabkiRatioVal == 'nahi_sunaya') {
-            sabkiText = context.isUrdu ? 'نہیں سنایا' : 'Nahi Sunaya';
+            sabkiText = urdu ? 'نہیں سنایا' : 'Nahi Sunaya';
           }
 
           String manzilText = context.t('No test today');
           if (manzilParaVal > 0 && manzilRatioVal != null && manzilRatioVal.isNotEmpty && manzilRatioVal != '-') {
-            manzilText = context.isUrdu
+            manzilText = urdu
                 ? 'پارہ $manzilParaVal • ${formatRatio(manzilRatioVal)}'
                 : 'Para $manzilParaVal • ${formatRatio(manzilRatioVal)}';
           } else if (manzilRatioVal == 'nahi_sunaya') {
-            manzilText = context.isUrdu ? 'نہیں سنایا' : 'Nahi Sunaya';
+            manzilText = urdu ? 'نہیں سنایا' : 'Nahi Sunaya';
           }
 
           final int rukuParaVal = statusData['rukuPara'] is int ? statusData['rukuPara'] as int : (int.tryParse(statusData['rukuPara']?.toString() ?? '') ?? 0);
@@ -3316,304 +2737,186 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
 
           String rukuText = context.t('No test today');
           if (rukuVal == 'nahi_sunaya') {
-            rukuText = context.isUrdu ? 'نہیں سنایا' : 'Nahi Sunaya';
+            rukuText = urdu ? 'نہیں سنایا' : 'Nahi Sunaya';
           } else if (rukuVal != null && rukuVal.isNotEmpty && rukuVal != '-') {
             if (rukuParaVal > 0) {
-              rukuText = context.isUrdu ? 'پارہ $rukuParaVal • $rukuVal رُكوع' : 'Para $rukuParaVal • $rukuVal Ruku';
+              rukuText = urdu ? 'پارہ $rukuParaVal • $rukuVal رُكوع' : 'Para $rukuParaVal • $rukuVal Ruku';
             } else {
-              rukuText = context.isUrdu ? '$rukuVal رُكوع' : '$rukuVal Ruku';
+              rukuText = urdu ? '$rukuVal رُكوع' : '$rukuVal Ruku';
             }
           }
 
           String qaidaText = isQaidaDone
-              ? (context.isUrdu ? 'قاعدہ مکمل ✅' : 'Qaida Completed ✅')
+              ? (urdu ? 'قاعدہ مکمل' : 'Qaida Completed')
               : (qaidaSabakVal != null && qaidaSabakVal.isNotEmpty && qaidaSabakVal != '-'
-                  ? (context.isUrdu ? 'سبق نمبر $qaidaSabakVal / ۲۱' : 'Lesson $qaidaSabakVal / 21')
-                  : (context.isUrdu ? 'جاری' : 'In Progress'));
+                  ? (urdu ? 'سبق نمبر $qaidaSabakVal / ۲۱' : 'Lesson $qaidaSabakVal / 21')
+                  : (urdu ? 'جاری' : 'In Progress'));
+
+          // label ........ value
+          Widget lessonRow(String label, String value, {Color? color}) => Padding(
+                padding: const EdgeInsets.symmetric(vertical: 3),
+                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Expanded(
+                    flex: 2,
+                    child: Text(label, style: TextStyle(fontSize: 12.5, color: c.textMuted, fontFamily: noori)),
+                  ),
+                  Expanded(
+                    flex: 3,
+                    child: Text(value,
+                        textAlign: TextAlign.end,
+                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: color ?? c.textPrimary, fontFamily: noori)),
+                  ),
+                ]),
+              );
 
           content = Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (ptmBanner != null) ...[
-                ptmBanner,
-                const SizedBox(height: 12),
-              ],
+              ?ptmBanner,
               if (att == 'present') ...[
                 // Lesson Progress Section for Present days
                 Container(
                   width: double.infinity,
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: context.comfort.brand.withValues(alpha: 0.05),
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: context.comfort.brand.withValues(alpha: 0.12)),
-                  ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(color: c.surfaceSunken, borderRadius: BorderRadius.circular(10)),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: context.comfort.brand.withValues(alpha: 0.1),
-                          shape: BoxShape.circle,
+                      Row(children: [
+                        Icon(Icons.menu_book_rounded, color: c.brand, size: 18),
+                        const SizedBox(width: 8),
+                        Text(
+                          context.t("Lesson Progress"),
+                          style: TextStyle(fontSize: 13, color: c.textPrimary, fontWeight: FontWeight.w700, fontFamily: noori),
                         ),
-                        child: Icon(Icons.menu_book_rounded, color: context.comfort.brand, size: 22),
+                      ]),
+                      const SizedBox(height: 6),
+                      lessonRow(
+                        isNazraStudent ? (urdu ? 'سبق (ناظرہ)' : 'Sabak (Nazra)') : context.t('Sabak'),
+                        linesRead > 0 ? (urdu ? "$linesRead لائنیں" : "$linesRead lines") : context.t("No lines recorded"),
+                        color: c.brand,
                       ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              context.t("Lesson Progress"),
-                              style: TextStyle(fontSize: 12, color: context.comfort.textMuted, fontWeight: FontWeight.bold, fontFamily: context.isUrdu ? 'Noori' : null),
-                            ),
-                            const SizedBox(height: 8),
-                            // Sabak
-                            Row(
-                              children: [
-                                Text(
-                                  isNazraStudent
-                                      ? (context.isUrdu ? 'سبق (ناظرہ): ' : 'Sabak (Nazra): ')
-                                      : '${context.t('Sabak')}: ',
-                                  style: TextStyle(fontSize: 13, color: context.comfort.textMuted, fontWeight: FontWeight.bold, fontFamily: context.isUrdu ? 'Noori' : null),
-                                ),
-                                Expanded(
-                                  child: Text(
-                                    linesRead > 0
-                                        ? (context.isUrdu ? "$linesRead لائنیں" : "$linesRead lines")
-                                        : context.t("No lines recorded"),
-                                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: context.comfort.brand, fontFamily: context.isUrdu ? 'Noori' : null),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            if (!isNazraStudent) ...[
-                              const SizedBox(height: 6),
-                              // Sabki
-                              Row(
-                                children: [
-                                  Text(
-                                    '${context.t('Sabki')}: ',
-                                    style: TextStyle(fontSize: 13, color: context.comfort.textMuted, fontWeight: FontWeight.bold, fontFamily: context.isUrdu ? 'Noori' : null),
-                                  ),
-                                  Expanded(
-                                    child: Text(
-                                      sabkiText,
-                                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: context.adapt(SoftPalette.orange400), fontFamily: context.isUrdu ? 'Noori' : null),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 6),
-                              // Manzil
-                              Row(
-                                children: [
-                                  Text(
-                                    '${context.t('Manzil')}: ',
-                                    style: TextStyle(fontSize: 13, color: context.comfort.textMuted, fontWeight: FontWeight.bold, fontFamily: context.isUrdu ? 'Noori' : null),
-                                  ),
-                                  Expanded(
-                                    child: Text(
-                                      manzilText,
-                                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: context.adapt(SoftPalette.indigo550), fontFamily: context.isUrdu ? 'Noori' : null),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ] else ...[
-                              const SizedBox(height: 6),
-                              // Ruku (replaces Sabki for Nazra)
-                              Row(
-                                children: [
-                                  Text(
-                                    context.isUrdu ? 'رُكوع: ' : 'Ruku (رُكوع): ',
-                                    style: TextStyle(fontSize: 13, color: context.comfort.textMuted, fontWeight: FontWeight.bold, fontFamily: context.isUrdu ? 'Noori' : null),
-                                  ),
-                                  Expanded(
-                                    child: Text(
-                                      rukuText,
-                                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: context.adapt(SoftPalette.orange400), fontFamily: context.isUrdu ? 'Noori' : null),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 6),
-                              // Qaida Sabak (replaces Manzil for Nazra)
-                              Row(
-                                children: [
-                                  Text(
-                                    context.isUrdu ? 'قاعدہ سبق: ' : 'Qaida Sabak: ',
-                                    style: TextStyle(fontSize: 13, color: context.comfort.textMuted, fontWeight: FontWeight.bold, fontFamily: context.isUrdu ? 'Noori' : null),
-                                  ),
-                                  Expanded(
-                                    child: Text(
-                                      qaidaText,
-                                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: isQaidaDone ? context.adapt(SoftPalette.green400) : context.adapt(SoftPalette.indigo550), fontFamily: context.isUrdu ? 'Noori' : null),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
-                            const SizedBox(height: 10),
-                            const Divider(),
-                            const SizedBox(height: 6),
-                            Text(
-                              context.isUrdu ? "مجموعی: لائن $currentLines" : "Cumulative: Line $currentLines",
-                              style: TextStyle(fontSize: 11, color: context.comfort.textMuted, fontFamily: context.isUrdu ? 'Noori' : null),
-                            ),
-                            const SizedBox(height: 12),
-                            Divider(color: context.comfort.brand.withValues(alpha: 0.15)),
-                            const SizedBox(height: 8),
-                            _buildParentReplyStatusRow(context, dateStr, statusData),
-                          ],
-                        ),
+                      if (!isNazraStudent) ...[
+                        lessonRow(context.t('Sabki'), sabkiText),
+                        lessonRow(context.t('Manzil'), manzilText),
+                      ] else ...[
+                        lessonRow(urdu ? 'رُكوع' : 'Ruku (رُكوع)', rukuText),
+                        lessonRow(urdu ? 'قاعدہ سبق' : 'Qaida Sabak', qaidaText, color: isQaidaDone ? c.success : null),
+                      ],
+                      Divider(height: 16, color: c.border),
+                      Text(
+                        urdu ? "مجموعی: لائن $currentLines" : "Cumulative: Line $currentLines",
+                        style: TextStyle(fontSize: 11.5, color: c.textMuted, fontFamily: noori),
                       ),
                     ],
                   ),
                 ),
+                const SizedBox(height: 10),
+                _buildParentReplyStatusRow(context, dateStr, statusData),
               ] else if (att == 'leave' || att == 'leave_requested') ...[
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: context.adapt(SoftPalette.amber100m),
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: context.adapt(SoftPalette.amber200)),
-                  ),
-                  child: Column(
+                tonePanel(
+                  c.warning,
+                  Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
                     children: [
                       Row(
                         children: [
                           Icon(
-                            (att == 'leave_requested' && leaveStatus == 'pending')
-                                ? Icons.hourglass_empty_rounded
-                                : Icons.event_busy_rounded,
-                            color: context.adapt(SoftPalette.amber300),
-                            size: 22,
+                            (att == 'leave_requested' && leaveStatus == 'pending') ? Icons.hourglass_empty_rounded : Icons.event_busy_rounded,
+                            color: c.warning,
+                            size: 20,
                           ),
-                          const SizedBox(width: 10),
-                          Text(
-                            (att == 'leave_requested' && leaveStatus == 'pending')
-                                ? (context.isUrdu ? 'رخصت کی درخواست زیر التوا ہے' : 'Leave Request Pending')
-                                : (context.isUrdu ? 'طالب علم رخصت پر تھا' : 'Student was on Leave'),
-                            style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: context.adapt(SoftPalette.orange400), fontFamily: context.isUrdu ? 'Noori' : null),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              (att == 'leave_requested' && leaveStatus == 'pending')
+                                  ? (urdu ? 'رخصت کی درخواست زیر التوا ہے' : 'Leave Request Pending')
+                                  : (urdu ? 'طالب علم رخصت پر تھا' : 'Student was on Leave'),
+                              style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: c.textPrimary, fontFamily: noori),
+                            ),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 10),
                       if (leaveReason.isNotEmpty) ...[
-                        Text(context.t("Leave Reason:"), style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: context.adapt(SoftPalette.gray550), fontFamily: context.isUrdu ? 'Noori' : null)),
+                        const SizedBox(height: 8),
+                        Text(context.t("Leave Reason:"), style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: c.textMuted, fontFamily: noori)),
                         const SizedBox(height: 4),
                         Container(
                           width: double.infinity,
                           padding: const EdgeInsets.all(10),
                           decoration: BoxDecoration(
-                            color: context.adapt(SoftPalette.gray50),
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: context.adapt(SoftPalette.amber150)),
+                            color: c.surface,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: c.border),
                           ),
                           child: Text(
                             leaveReason,
-                            style: TextStyle(fontSize: 12, fontStyle: FontStyle.italic, color: context.adapt(SoftPalette.gray700), fontFamily: context.isUrdu ? 'Noori' : null),
+                            style: TextStyle(fontSize: 12.5, color: c.textSecondary, fontFamily: noori, fontFamilyFallback: const ['Noori']),
                           ),
                         ),
-                        const SizedBox(height: 10),
                       ],
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          Row(
-                            children: [
-                              Text(context.t("Approval Status: "), style: TextStyle(fontSize: 12, color: context.adapt(SoftPalette.gray550), fontFamily: context.isUrdu ? 'Noori' : null)),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                decoration: BoxDecoration(
-                                  color: (leaveStatus == 'approved' ? SoftPalette.green400 : (leaveStatus == 'denied' ? SoftPalette.red400 : SoftPalette.amber200)).withValues(alpha: 0.15),
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                child: Text(
-                                  context.t(leaveStatus).toUpperCase(),
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.bold,
-                                    color: leaveStatus == 'approved' ? SoftPalette.green400 : (leaveStatus == 'denied' ? SoftPalette.red400 : SoftPalette.orange350),
-                                    fontFamily: context.isUrdu ? 'Noori' : null,
-                                  ),
-                                ),
-                              ),
-                            ],
+                          Text(context.t("Approval Status: "), style: TextStyle(fontSize: 12, color: c.textMuted, fontFamily: noori)),
+                          _tonePill(
+                            context.t(leaveStatus).toUpperCase(),
+                            leaveStatus == 'approved' ? c.success : (leaveStatus == 'denied' ? c.danger : c.warning),
                           ),
-                          if (statusData?['isParentRequested'] == true)
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                              decoration: BoxDecoration(
-                                color: SoftPalette.amber300.withValues(alpha: 0.15),
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Text(
-                                context.isUrdu ? 'والدین کی درخواست' : 'Parent Requested',
-                                style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: SoftPalette.orange400, fontFamily: context.isUrdu ? 'Noori' : null),
-                              ),
-                            ),
+                          if (statusData['isParentRequested'] == true)
+                            _tonePill(urdu ? 'والدین کی درخواست' : 'Parent Requested', c.info),
                         ],
                       ),
-                      const SizedBox(height: 12),
-                      Divider(color: context.adapt(SoftPalette.amber200)),
-                      const SizedBox(height: 8),
-                      _buildParentReplyStatusRow(context, dateStr, statusData),
                     ],
                   ),
                 ),
+                const SizedBox(height: 10),
+                _buildParentReplyStatusRow(context, dateStr, statusData),
               ] else ...[
                 // ABSENT CARD
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: isDarkMode ? SoftPalette.red900 : SoftPalette.pink100m,
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: SoftPalette.red500.withValues(alpha: isDarkMode ? 0.4 : 0.3)),
-                  ),
-                  child: Column(
+                tonePanel(
+                  c.danger,
+                  Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
-                        children: [
-                          Icon(Icons.cancel_rounded, color: context.adapt(SoftPalette.red500), size: 22),
-                          const SizedBox(width: 10),
+                      Icon(Icons.cancel_rounded, color: c.danger, size: 20),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
                           Text(
-                            context.isUrdu ? 'طالب علم غیر حاضر تھا (Absent)' : 'Student Marked ABSENT',
-                            style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: context.adapt(SoftPalette.red500), fontFamily: context.isUrdu ? 'Noori' : null),
+                            urdu ? 'طالب علم غیر حاضر تھا' : 'Student Marked ABSENT',
+                            style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: c.danger, fontFamily: noori),
                           ),
-                        ],
+                          const SizedBox(height: 2),
+                          Text(
+                            leaveStatus == 'denied'
+                                ? (urdu
+                                    ? 'رخصت کی درخواست مسترد کر دی گئی تھی۔ طالب علم غیر حاضر شمار ہوگا۔'
+                                    : 'Leave request was denied. Student is marked absent on this date.')
+                                : (urdu ? 'طالب علم اس تاریخ کو مدرسہ میں غیر حاضر تھا۔' : 'Child did not attend Madrassa on this date.'),
+                            style: TextStyle(fontSize: 12, color: c.textSecondary, fontFamily: noori),
+                          ),
+                        ]),
                       ),
-                      const SizedBox(height: 6),
-                      Text(
-                        leaveStatus == 'denied'
-                            ? (context.isUrdu
-                                ? 'رخصت کی درخواست مسترد کر دی گئی تھی۔ طالب علم غیر حاضر شمار ہوگا۔'
-                                : 'Leave request was denied. Student is marked absent on this date.')
-                            : (context.isUrdu ? 'طالب علم اس تاریخ کو مدرسہ میں غیر حاضر تھا۔' : 'Child did not attend Madrassa on this date.'),
-                        style: TextStyle(fontSize: 12, color: isDarkMode ? SoftPalette.red300 : SoftPalette.red550, fontFamily: context.isUrdu ? 'Noori' : null),
-                      ),
-                      const SizedBox(height: 12),
-                      Divider(color: context.adapt(SoftPalette.red500).withValues(alpha: 0.3)),
-                      const SizedBox(height: 8),
-                      _buildParentReplyStatusRow(context, dateStr, statusData),
                     ],
                   ),
                 ),
+                const SizedBox(height: 10),
+                _buildParentReplyStatusRow(context, dateStr, statusData),
               ],
             ],
           );
         }
       }
     }
-    
-    final hijri = IslamicCalendarHelper.fromGregorian(_selectedDate).format(isUrdu: context.isUrdu);
-    final dayText = context.isUrdu ? '${_selectedDate.day} ${_formatMonth(_selectedDate)}' : DateFormat('EEE d MMM').format(_selectedDate);
+
+    final hijri = IslamicCalendarHelper.fromGregorian(_selectedDate).format(isUrdu: urdu);
+    final dayText = urdu ? '${_selectedDate.day} ${_formatMonth(_selectedDate)}' : DateFormat('EEE d MMM').format(_selectedDate);
     return MadrassaCard(
       icon: Icons.event_note_rounded,
       title: context.t('Daily Details'),
@@ -3623,21 +2926,25 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
   }
 
   Widget _buildStatusInfoRow({required IconData icon, required Color color, required String title, required String subtitle}) {
+    final c = context.comfort;
+    final noori = context.isUrdu ? 'Noori' : null;
     return Row(
       children: [
         Container(
-          padding: const EdgeInsets.all(10),
-          decoration: BoxDecoration(color: color.withValues(alpha: 0.1), shape: BoxShape.circle),
-          child: Icon(icon, color: color, size: 24),
+          width: 36,
+          height: 36,
+          decoration: BoxDecoration(color: color.withValues(alpha: 0.12), shape: BoxShape.circle),
+          child: Icon(icon, color: color, size: 19),
         ),
         const SizedBox(width: 12),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Text(title, style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: color, fontFamily: context.isUrdu ? 'Noori' : null)),
+              Text(title, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: c.textPrimary, fontFamily: noori, fontFamilyFallback: const ['Noori'])),
               const SizedBox(height: 2),
-              Text(subtitle, style: TextStyle(fontSize: 12, color: context.adapt(SoftPalette.gray350), fontFamily: context.isUrdu ? 'Noori' : null)),
+              Text(subtitle, style: TextStyle(fontSize: 12, color: c.textMuted, fontFamily: noori, fontFamilyFallback: const ['Noori'])),
             ],
           ),
         ),
@@ -3686,7 +2993,7 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
             ? 'مدرسہ آج "$holidayName" کے باعث بند رہے گا۔'
             : 'Madrassa is closed today due to "$holidayName".',
         icon: Icons.beach_access_rounded,
-        color: SoftPalette.teal500,
+        color: context.comfort.info,
         isUrgent: true,
       ));
     }
@@ -3700,7 +3007,7 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
             ? 'مدرسہ کل "$holidayName" کے باعث بند رہے گا۔'
             : 'Madrassa will remain closed tomorrow due to "$holidayName".',
         icon: Icons.event_busy_rounded,
-        color: SoftPalette.orange400,
+        color: context.comfort.warning,
         isUrgent: true,
       ));
     }
@@ -3718,7 +3025,7 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
             ? 'مدرسہ $dateFormatted کو "$holidayName" کے باعث بند رہے گا۔'
             : 'Madrassa will be closed on $dateFormatted due to "$holidayName".',
         icon: Icons.campaign_rounded,
-        color: SoftPalette.sky500,
+        color: context.comfort.info,
       ));
     }
 
@@ -3730,7 +3037,7 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
             ? 'آج پی ٹی ایم ہے۔ اپنے بچے کی حفظ و تعلیم کی پیشرفت کے لیے مدرسہ ضرور تشریف لائیں۔'
             : 'Today is PTM day. Please visit the Madrassa to discuss your child\'s Quranic progress.',
         icon: Icons.groups_rounded,
-        color: SoftPalette.orange400,
+        color: context.comfort.warning,
         isUrgent: true,
       ));
     }
@@ -3743,7 +3050,7 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
             ? 'بچے کی روزانہ کی پڑھائی اور حاضری پر استاد کو جوابی تاثرات بھیجیں۔'
             : 'Please send your reply/feedback to the teacher\'s daily report message.',
         icon: Icons.mark_chat_unread_rounded,
-        color: SoftPalette.violet550,
+        color: context.comfort.brand,
         actionLabel: context.isUrdu ? 'جواب دیں' : 'Reply Now',
         onAction: dateStr != null ? () => _showSendReplyDialog(context, dateStr) : null,
       ));
@@ -3762,7 +3069,7 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
             ? '${studentData['name'] ?? 'طالب علم'} کی رخصت کی درخواست منظور نہیں ہو سکی۔ وہ غائب شمار ہوں گے۔'
             : 'Your leave request for ${studentData['name'] ?? 'the student'} was not approved. Marked absent.',
         icon: Icons.error_outline_rounded,
-        color: SoftPalette.red500,
+        color: context.comfort.danger,
       ));
     }
 
@@ -4092,6 +3399,7 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
     };
   }
 
+  // ignore: unused_element
   void _showAccountMenu(BuildContext context) {
     showModalBottomSheet(
       context: context,
@@ -4216,611 +3524,27 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
 
   // ── New Helper Methods for Redesigned Layout ──────────────────────────────
 
-  Widget _buildHeroBanner({
-    required bool isDesktop,
-    bool isAccountView = false,
-    MadrassaConfig? displayConfig,
-    List<dynamic>? monthLogs,
-    List<DateTime>? holidays,
-  }) {
-    final c = context.comfort;
-    final name = (studentData['name'] ?? studentData['fullName'] ?? 'Student').toString().trim();
-    final photoUrl = (studentData['photoBase64'] ??
-            studentData['photoUrl'] ??
-            studentData['photo'] ??
-            studentData['image'] ??
-            studentData['studentPhotoBase64'])
-        ?.toString();
-    final rollNo = (studentData['rollNo'] ?? studentData['roll'] ?? '').toString().trim();
-    final guardianDisplay = (studentData['guardianName'] ??
-            studentData['guardianFullName'] ??
-            studentData['fatherName'] ??
-            studentData['guardianEmail'] ??
-            '')
-        .toString()
-        .trim();
-
-    return Container(
-      width: double.infinity,
-      padding: EdgeInsets.symmetric(horizontal: isDesktop ? 16 : 14, vertical: isDesktop ? 14 : 12),
-      decoration: BoxDecoration(
-        color: c.surface,
-        borderRadius: MadrassaErp.cardRadius,
-        border: Border.all(color: c.border, width: 1),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          GestureDetector(
-            onTap: () => _showEnlargedPhotoDialog(context, photoUrl, name),
-            child: Container(
-              width: 48,
-              height: 48,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: c.brandSoft,
-                border: Border.all(color: c.border, width: 1.5),
-              ),
-              child: ClipOval(
-                child: () {
-                  final str = photoUrl?.toString().trim();
-                  final bytes = ImageUploadService.decodeBase64ToBytes(str);
-                  if (bytes != null) {
-                    return Image.memory(
-                      bytes,
-                      fit: BoxFit.cover,
-                      width: 48,
-                      height: 48,
-                      errorBuilder: (_, __, ___) => Container(
-                        color: c.brandSoft,
-                        alignment: Alignment.center,
-                        child: Text(
-                          name.isNotEmpty ? name[0] : '?',
-                          style: TextStyle(color: c.brand, fontSize: 20, fontWeight: FontWeight.bold),
-                        ),
-                      ),
-                    );
-                  } else if (str != null && str.startsWith('http')) {
-                    return Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        Container(
-                          color: c.brandSoft,
-                          alignment: Alignment.center,
-                          child: Text(
-                            name.isNotEmpty ? name[0] : '?',
-                            style: TextStyle(color: c.brand, fontSize: 20, fontWeight: FontWeight.bold),
-                          ),
-                        ),
-                        Image.network(
-                          str,
-                          fit: BoxFit.cover,
-                          width: 48,
-                          height: 48,
-                          errorBuilder: (_, __, ___) => const SizedBox.shrink(),
-                        ),
-                      ],
-                    );
-                  }
-                  return Container(
-                    color: c.brandSoft,
-                    alignment: Alignment.center,
-                    child: Text(
-                      name.isNotEmpty ? name[0] : '?',
-                      style: TextStyle(color: c.brand, fontSize: 20, fontWeight: FontWeight.bold),
-                    ),
-                  );
-                }(),
-              ),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Flexible(
-                      child: Text(
-                        name,
-                        style: TextStyle(
-                          color: c.textPrimary,
-                          fontSize: isDesktop ? 17 : 15,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 0.2,
-                          fontFamily: context.isUrdu ? 'Noori' : null,
-                          fontFamilyFallback: const ['Noori'],
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    if (rollNo.isNotEmpty) ...[
-                      const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: c.surfaceSunken,
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: c.border),
-                        ),
-                        child: Text(
-                          '#$rollNo',
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: c.textSecondary,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-                const SizedBox(height: 5),
-                Wrap(
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 6,
-                  runSpacing: 4,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: c.brandSoft,
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(color: c.brand.withValues(alpha: 0.25)),
-                      ),
-                      child: Text(
-                        isNazraStudent ? (context.isUrdu ? '📖 ناظرہ' : '📖 Nazra') : (context.isUrdu ? '🕋 حفظ' : '🕋 Hifz'),
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: c.brand,
-                          fontWeight: FontWeight.bold,
-                          fontFamily: context.isUrdu ? 'Noori' : null,
-                          fontFamilyFallback: const ['Noori'],
-                        ),
-                      ),
-                    ),
-                    if (guardianDisplay.isNotEmpty) ...[
-                      Text(
-                        '·',
-                        style: TextStyle(color: c.textMuted, fontSize: 13, fontWeight: FontWeight.bold),
-                      ),
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.person_outline_rounded, size: 14, color: c.textMuted),
-                          const SizedBox(width: 4),
-                          Text(
-                            context.isUrdu ? 'سرپرست: $guardianDisplay' : 'Guardian: $guardianDisplay',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: c.textSecondary,
-                              fontWeight: FontWeight.w500,
-                              fontFamily: context.isUrdu ? 'Noori' : null,
-                              fontFamilyFallback: const ['Noori'],
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ],
-                      ),
-                    ],
-                  ],
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 10),
-          if (isAccountView) ...[
-            ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: c.brandSoft,
-                foregroundColor: c.brand,
-                elevation: 0,
-                shadowColor: Colors.transparent,
-                side: BorderSide(color: c.brand.withValues(alpha: 0.35)),
-                padding: EdgeInsets.symmetric(horizontal: isDesktop ? 14 : 10, vertical: isDesktop ? 10 : 8),
-                shape: RoundedRectangleBorder(borderRadius: MadrassaErp.radius),
-              ),
-              onPressed: () => _showEditGuardianInfoDialog(context),
-              icon: Icon(Icons.edit_note_rounded, size: 17, color: c.brand),
-              label: Text(
-                context.isUrdu ? 'پروفائل' : 'Edit Profile',
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 12,
-                  color: c.brand,
-                  fontFamily: context.isUrdu ? 'Noori' : null,
-                  fontFamilyFallback: const ['Noori'],
-                ),
-              ),
-            ),
-          ] else ...[
-            ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: c.surfaceSunken,
-                foregroundColor: c.textPrimary,
-                elevation: 0,
-                shadowColor: Colors.transparent,
-                side: BorderSide(color: c.border),
-                padding: EdgeInsets.symmetric(horizontal: isDesktop ? 12 : 9, vertical: isDesktop ? 9 : 7),
-                shape: RoundedRectangleBorder(borderRadius: MadrassaErp.radius),
-              ),
-              onPressed: () {
-                _showDownloadReportDialog(
-                  context,
-                  displayConfig ?? MadrassaConfig(id: widget.branchId, year: _selectedYear, month: _selectedMonth),
-                  studentData,
-                  monthLogs ?? [],
-                  holidays ?? [],
-                );
-              },
-              icon: Icon(Icons.file_download_rounded, size: 17, color: c.textSecondary),
-              label: Text(
-                context.isUrdu ? 'رپورٹ' : 'Report',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.bold,
-                  color: c.textPrimary,
-                  fontFamily: context.isUrdu ? 'Noori' : null,
-                  fontFamilyFallback: const ['Noori'],
-                ),
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _headerBadge({required IconData icon, required Color iconColor, required String label}) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(
-        color: SoftPalette.gray50.withValues(alpha: 0.85),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: SoftPalette.teal550.withValues(alpha: 0.2)),
-        boxShadow: const [
-          BoxShadow(color: SoftPalette.slate800A6, blurRadius: 4, offset: Offset(0, 2)),
-        ],
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, color: iconColor, size: 12),
-          const SizedBox(width: 6),
-          Text(
-            label,
-            style: const TextStyle(color: SoftPalette.teal750m, fontSize: 11, fontWeight: FontWeight.bold),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _heroChip(String label) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: SoftPalette.gray50.withValues(alpha: 0.15),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Text(label, style: const TextStyle(color: SoftPalette.gray50, fontSize: 11, fontWeight: FontWeight.bold)),
-    );
-  }
-
   Widget _buildNearingCompletionBanner(int currentTotalLines, String studentName) {
     final remaining = 8640 - currentTotalLines;
     if (currentTotalLines < 8000 || currentTotalLines >= 8640) return const SizedBox();
-    return Container(
-      width: double.infinity,
-      margin: const EdgeInsets.only(bottom: 16),
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [SoftPalette.amber350, SoftPalette.amber300],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
+    final c = context.comfort;
+    final urdu = context.isUrdu;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: MadrassaCard(
+        tone: c.success,
+        icon: Icons.auto_awesome_rounded,
+        title: urdu ? 'ماشاء اللہ!' : 'MashaAllah!',
+        child: Text(
+          urdu
+              ? (isNazraStudent
+                  ? '$studentName ناظرہ مکمل ہونے کے قریب ہیں — صرف $remaining لائنیں باقی ہیں!'
+                  : '$studentName حفظ مکمل ہونے کے قریب ہیں — صرف $remaining لائنیں باقی ہیں!')
+              : (isNazraStudent
+                  ? '$studentName is nearing Nazra completion — only $remaining lines remaining!'
+                  : '$studentName is nearing Hifz completion — only $remaining lines remaining!'),
+          style: TextStyle(fontSize: 13, height: 1.45, color: c.textSecondary, fontFamily: urdu ? 'Noori' : null, fontFamilyFallback: const ['Noori']),
         ),
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(color: SoftPalette.amber350.withValues(alpha: 0.3), blurRadius: 16, offset: const Offset(0, 6)),
-        ],
-      ),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: SoftPalette.gray50.withValues(alpha: 0.25),
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(Icons.auto_awesome, color: SoftPalette.gray50, size: 24),
-          ),
-          const SizedBox(width: 16),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'MashaAllah! 🌟',
-                  style: TextStyle(color: SoftPalette.gray50, fontSize: 16, fontWeight: FontWeight.bold, fontFamily: context.isUrdu ? 'Noori' : null),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  context.isUrdu
-                      ? (isNazraStudent
-                          ? '$studentName ناظرہ مکمل ہونے کے قریب ہیں — صرف $remaining لائنیں باقی ہیں!'
-                          : '$studentName حفظ مکمل ہونے کے قریب ہیں — صرف $remaining لائنیں باقی ہیں!')
-                      : (isNazraStudent
-                          ? '$studentName is nearing Nazra completion — only $remaining lines remaining!'
-                          : '$studentName is nearing Hifz completion — only $remaining lines remaining!'),
-                  style: TextStyle(color: SoftPalette.gray50.withValues(alpha: 0.9), fontSize: 13, fontWeight: FontWeight.w500, fontFamily: context.isUrdu ? 'Noori' : null),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildStatusPills({
-    required String currentStatus,
-    required bool uniformOk,
-    required bool replied,
-    required bool ptmJoined,
-    required bool ptmClaimed,
-    required bool isPtmToday,
-    required bool hasPtmStatus,
-    bool isLate = false,
-    String? arrivalTime,
-    bool isBeforeJoin = false,
-    bool forceSquare = false,
-    bool isToday = false,
-    bool isHoliday = false,
-    bool isPast = false,
-  }) {
-    final neutralColor = isDarkMode ? SoftPalette.slate550 : SoftPalette.gray300;
-
-    String attValue;
-    Color attColor;
-    if (isBeforeJoin) {
-      attValue = '—';
-      attColor = neutralColor;
-    } else if (isHoliday) {
-      attValue = context.isUrdu ? 'تعطیل' : 'Holiday';
-      attColor = SoftPalette.teal500; // Teal
-    } else if (currentStatus == 'present') {
-      if (isLate) {
-        attValue = (arrivalTime != null && arrivalTime.isNotEmpty)
-            ? (context.isUrdu ? 'حاضر (تاخیر - $arrivalTime)' : 'Present (Late - $arrivalTime)')
-            : (context.isUrdu ? 'حاضر (تاخیر)' : 'Present (Late)');
-        attColor = SoftPalette.amber400;
-      } else {
-        attValue = context.t('Present');
-        attColor = ParentReportCard.successColor;
-      }
-    } else if (currentStatus == 'leave') {
-      attValue = context.t('Leave');
-      attColor = SoftPalette.amber300;
-    } else if (currentStatus == 'leave_requested') {
-      attValue = context.isUrdu ? 'رخصت زیر التوا' : 'Leave Pending';
-      attColor = SoftPalette.orange350;
-    } else if (currentStatus == 'absent') {
-      attValue = context.t('Absent');
-      attColor = ParentReportCard.errorColor;
-    } else if (isToday || !isPast) {
-      attValue = context.isUrdu ? 'زیر انتظار' : 'Pending';
-      attColor = isDarkMode ? SoftPalette.amber200 : SoftPalette.amber300;
-    } else {
-      attValue = context.t('Absent');
-      attColor = ParentReportCard.errorColor;
-    }
-
-    final attCard = _statusPill(
-      icon: Icons.check_circle_outline_rounded,
-      label: context.t('Attendance'),
-      value: attValue,
-      color: attColor,
-      onTap: () => _changeTab(1),
-    );
-
-    String uniformValue;
-    Color uniformColor;
-    if (isBeforeJoin || isHoliday) {
-      uniformValue = '—';
-      uniformColor = neutralColor;
-    } else if (currentStatus == 'leave' || currentStatus == 'leave_requested') {
-      uniformValue = context.t('Leave');
-      uniformColor = SoftPalette.amber300;
-    } else if (currentStatus == 'present') {
-      uniformValue = uniformOk ? context.t('Clean') : context.t('Unclean');
-      uniformColor = uniformOk ? SoftPalette.blue400 : ParentReportCard.errorColor;
-    } else if (isToday || !isPast) {
-      uniformValue = context.isUrdu ? 'زیر انتظار' : 'Pending';
-      uniformColor = isDarkMode ? SoftPalette.amber200 : SoftPalette.amber300;
-    } else {
-      uniformValue = context.t('Absent');
-      uniformColor = ParentReportCard.errorColor;
-    }
-
-    final uniformCard = _statusPill(
-      icon: Icons.checkroom_rounded,
-      label: context.t('Cleanliness'),
-      value: uniformValue,
-      color: uniformColor,
-      onTap: () => _changeTab(1),
-    );
-
-    final replyCard = isBeforeJoin
-        ? _statusPill(
-            icon: Icons.remove_circle_outline_rounded,
-            label: context.t('Reply'),
-            value: '—',
-            color: neutralColor,
-            onTap: () => _changeTab(1),
-          )
-        : _statusPill(
-            icon: Icons.mail_rounded,
-            label: context.t('Reply'),
-            value: replied ? context.t('Sent') : context.t('Pending'),
-            color: replied ? SoftPalette.green400 : ParentReportCard.errorColor,
-            onTap: () => _changeTab(1),
-          );
-
-    final String ptmValue;
-    final Color ptmColor;
-    if (isBeforeJoin) {
-      ptmValue = '—';
-      ptmColor = neutralColor;
-    } else if (ptmJoined) {
-      ptmValue = context.t('Joined');
-      ptmColor = ParentReportCard.primaryColor;
-    } else if (ptmClaimed) {
-      ptmValue = context.t('Claim Pending');
-      ptmColor = SoftPalette.teal550;
-    } else if (isPtmToday) {
-      ptmValue = context.t('Today');
-      ptmColor = SoftPalette.amber300;
-    } else if (hasPtmStatus) {
-      ptmValue = context.t('Missed');
-      ptmColor = ParentReportCard.errorColor;
-    } else {
-      ptmValue = context.t('Scheduled');
-      ptmColor = ParentReportCard.primaryColor;
-    }
-
-    final ptmCard = _statusPill(
-      icon: Icons.people_rounded,
-      label: 'PTM',
-      value: ptmValue,
-      color: ptmColor,
-      onTap: () => _changeTab(1),
-    );
-
-    final bool isMobile = GBreakpoint.isMobile(context);
-
-    if (forceSquare || isMobile) {
-      return Column(
-        children: [
-          Row(
-            children: [
-              Expanded(child: attCard),
-              Expanded(child: uniformCard),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(child: replyCard),
-              Expanded(child: ptmCard),
-            ],
-          ),
-        ],
-      );
-    } else {
-      return Row(
-        children: [
-          Expanded(child: attCard),
-          Expanded(child: uniformCard),
-          Expanded(child: replyCard),
-          Expanded(child: ptmCard),
-        ],
-      );
-    }
-  }
-
-  Widget _statusPill({required IconData icon, required String label, required String value, required Color color, VoidCallback? onTap}) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(16),
-      child: Container(
-        margin: const EdgeInsets.all(4),
-        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 6),
-        decoration: BoxDecoration(
-          color: cardBg,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: color.withValues(alpha: isDarkMode ? 0.35 : 0.25), width: 1.2),
-          boxShadow: [BoxShadow(color: SoftPalette.gray900.withValues(alpha: isDarkMode ? 0.2 : 0.03), blurRadius: 8, offset: const Offset(0, 2))],
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, color: color, size: 22),
-            const SizedBox(height: 6),
-            Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 10, color: textMuted, fontWeight: FontWeight.bold, fontFamily: context.isUrdu ? 'Noori' : null),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              value,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 11, color: color, fontWeight: FontWeight.bold, fontFamily: context.isUrdu ? 'Noori' : null),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildTeacherMessageCard({required bool needsReply, required String branchId, required String studentId, required String dateStr}) {
-    if (!needsReply) return const SizedBox();
-    final cardBgColor = isDarkMode ? SoftPalette.indigo800 : SoftPalette.violet550.withValues(alpha: 0.08);
-    final borderColor = isDarkMode ? SoftPalette.violet700 : SoftPalette.violet550.withValues(alpha: 0.15);
-    final titleColor = isDarkMode ? SoftPalette.violet350 : SoftPalette.violet550;
-    final subtitleColor = isDarkMode ? SoftPalette.violet300 : SoftPalette.violet550.withValues(alpha: 0.8);
-
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: cardBgColor,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: borderColor),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(Icons.chat_rounded, color: titleColor, size: 20),
-              const SizedBox(width: 10),
-              Text(context.t('Teacher Message'), style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: titleColor, fontFamily: context.isUrdu ? 'Noori' : null)),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            context.isUrdu ? 'براہ کرم آج کی حاضری کے حوالے سے جواب دیں۔' : 'Please reply regarding today\'s attendance status.',
-            style: TextStyle(fontSize: 13, color: subtitleColor, fontFamily: context.isUrdu ? 'Noori' : null),
-          ),
-          const SizedBox(height: 12),
-          InkWell(
-            onTap: () => _showSendReplyDialog(context, dateStr),
-            borderRadius: BorderRadius.circular(12),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              decoration: BoxDecoration(
-                color: SoftPalette.violet550,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(context.isUrdu ? 'ابھی جواب دیں' : 'Reply Now', style: const TextStyle(color: SoftPalette.gray50, fontWeight: FontWeight.bold, fontSize: 13)),
-                  const SizedBox(width: 6),
-                  const Icon(Icons.arrow_forward_rounded, color: SoftPalette.gray50, size: 16),
-                ],
-              ),
-            ),
-          ),
-        ],
       ),
     );
   }
@@ -5438,69 +4162,29 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
     required Widget nearingBanner,
   }) {
     final selectedDateStatus = selectedDateLog['attendance']?.toString() ?? 'unknown';
-    final selectedDateIsLate = selectedDateLog['isLate'] == true || selectedDateLog['timing'] == 'late';
-    final selectedDateArrivalTime = selectedDateLog['arrivalTime']?.toString();
     final rawSelectedLeaveStatus = selectedDateLog['leaveStatus']?.toString().toLowerCase().trim();
     final selectedDateLeaveStatus = rawSelectedLeaveStatus == 'declined'
         ? 'denied'
         : ((rawSelectedLeaveStatus == null || rawSelectedLeaveStatus.isEmpty)
             ? (selectedDateStatus == 'leave' ? 'approved' : 'pending')
             : rawSelectedLeaveStatus);
-    final selectedDateUniform = selectedDateLog['uniform'] == true;
-    final selectedDateReplied = selectedDateLog['parentReplied'] == true;
-    
-    // Check if PTM joined or claimed in selected date or anywhere in allLogs for the month
-    final monthPtmJoined = allLogs.any((l) {
-      final map = _logDocData(l);
-      final studentLog = _asStringMap(map?[widget.studentId]);
-      if (studentLog == null) return false;
-      final p = studentLog['ptm'];
-      final s = studentLog['ptmRequestStatus']?.toString().toLowerCase();
-      return p == true || s == 'approved';
-    });
-    final selectedDatePtmClaimed = selectedDateLog['ptmRequestStatus'] == 'claimed';
-    final selectedDatePtmJoined = selectedDateLog['ptm'] == true ||
-        selectedDateLog['ptmRequestStatus'] == 'approved' ||
-        selectedDateLog['ptmJoined'] == true ||
-        studentData['ptmJoined'] == true ||
-        monthPtmJoined;
-
-    final selectedDatePtmRecorded = selectedDateLog.containsKey('ptm');
-    final selectedDateNeedsReply = selectedDateLog['parentReplied'] != true && (selectedDateStatus == 'absent' || selectedDateStatus == 'present');
     final selectedDateStr = DateFormat('yyyy-MM-dd').format(_selectedDate);
-    final isSelectedToday = _selectedDate.year == DateTime.now().year && _selectedDate.month == DateTime.now().month && _selectedDate.day == DateTime.now().day;
+    final c = context.comfort;
 
-    final heroBanner = _buildHeroBanner(
-      isDesktop: isDesktop || isTablet,
-      displayConfig: config,
-      monthLogs: monthLogs,
-      holidays: holidaysData.map((h) => h['date'] as DateTime).toList(),
-    );
-
-    final rawFeeSummary = _buildFeeSummaryCompact(due: due, totalSavings: totalSavings, baseFee: proRatedBaseFee, fee: fee);
-    final feeSummary = InkWell(
-      onTap: () => _changeTab(3),
-      borderRadius: BorderRadius.circular(20),
-      child: Column(
-        children: [
-          rawFeeSummary,
-          const SizedBox(height: 6),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: [
-              Text(
-                context.isUrdu ? 'مکمل فیس کی تفصیلات دیکھیں ←' : 'View Detailed Fee Statement →',
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: context.comfort.brand, fontFamily: context.isUrdu ? 'Noori' : null),
-              ),
-            ],
+    final feeSummary = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _buildFeeSummaryCompact(due: due, totalSavings: totalSavings, baseFee: proRatedBaseFee, fee: fee),
+        const SizedBox(height: 6),
+        Align(
+          alignment: AlignmentDirectional.centerEnd,
+          child: Text(
+            context.isUrdu ? 'مکمل فیس کی تفصیلات دیکھیں ←' : 'View Detailed Fee Statement →',
+            style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: c.brand, fontFamily: context.isUrdu ? 'Noori' : null),
           ),
-        ],
-      ),
+        ),
+      ],
     );
-
-    final teacherMessage = isSelectedToday 
-        ? _buildTeacherMessageCard(needsReply: selectedDateNeedsReply && !selectedDateReplied, branchId: widget.branchId, studentId: widget.studentId, dateStr: selectedDateStr)
-        : const SizedBox();
 
     final joinDateVal = _studentJoinDate;
     final isSelectedBeforeJoin = joinDateVal != null && DateTime(_selectedDate.year, _selectedDate.month, _selectedDate.day).isBefore(DateTime(joinDateVal.year, joinDateVal.month, joinDateVal.day));
@@ -5512,78 +4196,6 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
     });
     final nowZero = DateTime(DateTime.now().year, DateTime.now().month, DateTime.now().day);
     final selectedZero = DateTime(_selectedDate.year, _selectedDate.month, _selectedDate.day);
-    final isSelectedPast = selectedZero.isBefore(nowZero);
-
-    final statusPills = _buildStatusPills(
-      currentStatus: selectedDateStatus,
-      uniformOk: selectedDateUniform,
-      replied: selectedDateReplied,
-      ptmJoined: selectedDatePtmJoined,
-      ptmClaimed: selectedDatePtmClaimed,
-      isPtmToday: isPtmForSelectedDate,
-      hasPtmStatus: selectedDatePtmRecorded,
-      isLate: selectedDateIsLate,
-      arrivalTime: selectedDateArrivalTime,
-      isBeforeJoin: isSelectedBeforeJoin,
-      isToday: isSelectedToday,
-      isHoliday: selectedDateIsHoliday,
-      isPast: isSelectedPast,
-    );
-
-    final rawMonthGainWidget = Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: ParentReportCard.accentColor.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: ParentReportCard.accentColor.withValues(alpha: 0.2)),
-      ),
-      child: Row(
-        children: [
-          const Icon(Icons.trending_up, color: ParentReportCard.accentColor),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              context.isUrdu
-                  ? (isNazraStudent ? 'اس مہینے کی پیش رفت: +$monthGain لائنیں ناظرہ پڑھیں' : 'اس مہینے کی پیش رفت: +$monthGain لائنیں حفظ کیں')
-                  : (isNazraStudent ? 'Progress this month: +$monthGain lines read' : 'Progress this month: +$monthGain lines memorized'),
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: context.comfort.brand, fontFamily: context.isUrdu ? 'Noori' : null),
-            ),
-          ),
-        ],
-      ),
-    );
-
-    final rawForecastWidget = Row(
-      children: [
-        Expanded(
-          child: _buildForecastTile(
-            icon: Icons.speed_rounded,
-            label: context.t('Weekly Pace'),
-            value: context.isUrdu ? '${paceWeekly.toStringAsFixed(1)} لائنیں' : '${paceWeekly.toStringAsFixed(1)} lines',
-            sub: context.isUrdu ? '${overallPace.toStringAsFixed(1)} لائنیں/دن' : '${overallPace.toStringAsFixed(1)} lines/day',
-            color: context.comfort.brand,
-          ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: _buildForecastTile(
-            icon: Icons.event_repeat_rounded,
-            label: context.t('Est. Completion'),
-            value: overallPace > 0 
-                ? (context.isUrdu 
-                    ? (daysRemaining < 365 ? '${(daysRemaining / 30).toStringAsFixed(1)} مہینے' : '${(daysRemaining / 365).toStringAsFixed(1)} سال')
-                    : (daysRemaining < 365 ? '${(daysRemaining / 30).toStringAsFixed(1)} mos' : '${(daysRemaining / 365).toStringAsFixed(1)} yrs'))
-                : '—',
-            sub: estCompletionStr,
-            color: ParentReportCard.accentColor,
-            isLongValue: true,
-          ),
-        ),
-      ],
-    );
-
-
 
     final noticesList = config.auditLog.where((l) => l['type'] == 'ptm_reschedule' && l['month'] == config.month && l['year'] == config.year).toList();
 
@@ -5614,65 +4226,34 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
         });
 
     final newsWidget = (hasActiveReminders || noticesList.isNotEmpty)
-        ? Container(
-            width: double.infinity,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (hasActiveReminders) ...[
-                  _SectionTitle(label: context.t('Reminders & Announcements'), icon: Icons.campaign_rounded),
-                  const SizedBox(height: 12),
-                  remindersWidget,
-                ],
-                if (noticesList.isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  _SectionTitle(label: context.t('Recent Notices'), icon: Icons.campaign_rounded),
-                  const SizedBox(height: 12),
-                  ...noticesList.map((log) {
-                    return Container(
-                      margin: const EdgeInsets.only(bottom: 8),
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: context.adapt(SoftPalette.yellow50),
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: context.adapt(SoftPalette.yellow150)),
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(Icons.event_repeat_rounded, color: context.adapt(SoftPalette.amber200)),
-                          const SizedBox(width: 16),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  context.isUrdu ? 'پی ٹی ایم دوبارہ شیڈول: ${log['oldValue']} → ${log['newValue']}' : 'PTM Rescheduled: ${log['oldValue']} → ${log['newValue']}',
-                                  style: TextStyle(fontWeight: FontWeight.bold, color: context.adapt(SoftPalette.orange350), fontFamily: context.isUrdu ? 'Noori' : null),
-                                ),
-                                Text(
-                                  context.t('Parent Teacher Meeting date has been updated.'),
-                                  style: TextStyle(fontSize: 12, color: context.adapt(SoftPalette.amber300), fontWeight: FontWeight.bold, fontFamily: context.isUrdu ? 'Noori' : null),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    );
-                  }),
-                ],
+        ? Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (hasActiveReminders) ...[
+                _SectionTitle(label: context.t('Reminders & Announcements'), icon: Icons.campaign_rounded),
+                const SizedBox(height: 10),
+                remindersWidget,
               ],
-            ),
+              if (noticesList.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                _SectionTitle(label: context.t('Recent Notices'), icon: Icons.campaign_rounded),
+                const SizedBox(height: 10),
+                ...noticesList.map((log) {
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: MadrassaCard(
+                      tone: c.warning,
+                      icon: Icons.event_repeat_rounded,
+                      title: context.isUrdu ? 'پی ٹی ایم دوبارہ شیڈول: ${log['oldValue']} → ${log['newValue']}' : 'PTM Rescheduled: ${log['oldValue']} → ${log['newValue']}',
+                      subtitle: context.t('Parent Teacher Meeting date has been updated.'),
+                      child: const SizedBox.shrink(),
+                    ),
+                  );
+                }),
+              ],
+            ],
           )
         : const SizedBox.shrink();
-
-    final quickActions = _buildQuickActions(
-      context: context,
-      selectedDateLog: selectedDateLog,
-      currentStatus: selectedDateStatus,
-      isPtmToday: isPtmForSelectedDate,
-      needsReply: selectedDateNeedsReply && !selectedDateReplied,
-    );
 
     final embeddedQuranCard = _buildQuranProgressCard(
       currentTotalLines: currentTotalLines,
@@ -5693,11 +4274,12 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              _SectionTitle(label: context.t('Attendance Calendar'), icon: Icons.calendar_month),
+              Flexible(child: _SectionTitle(label: context.t('Attendance Calendar'), icon: Icons.calendar_month)),
               TextButton.icon(
+                style: TextButton.styleFrom(foregroundColor: c.brand, visualDensity: VisualDensity.compact),
                 onPressed: () => _changeTab(1),
-                icon: Icon(Icons.arrow_forward_rounded, size: 16, color: isDarkMode ? SoftPalette.teal300 : null),
-                label: Text(context.isUrdu ? 'تفصیل' : 'Details', style: TextStyle(color: isDarkMode ? SoftPalette.teal300 : null, fontFamily: context.isUrdu ? 'Noori' : null)),
+                icon: const Icon(Icons.arrow_forward_rounded, size: 16),
+                label: Text(context.isUrdu ? 'تفصیل' : 'Details', style: TextStyle(fontFamily: context.isUrdu ? 'Noori' : null)),
               ),
             ],
           ),
@@ -5721,15 +4303,12 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
       ),
     );
 
-    final clickableQuranCard = InkWell(
-      onTap: () => _changeTab(2),
-      borderRadius: BorderRadius.circular(24),
-      child: embeddedQuranCard,
-    );
+    // The Quran card opens the Quran page itself (MadrassaCard onTap).
+    final clickableQuranCard = embeddedQuranCard;
 
     final clickableFeeSummary = InkWell(
       onTap: () => _changeTab(3),
-      borderRadius: BorderRadius.circular(20),
+      borderRadius: MadrassaErp.cardRadius,
       child: feeSummary,
     );
 
@@ -5817,6 +4396,9 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
     required Widget nearingBanner,
   }) {
     const total = 8640;
+    final c = context.comfort;
+    final urdu = context.isUrdu;
+    final noori = urdu ? 'Noori' : null;
     final pct = (currentTotalLines / total * 100).toStringAsFixed(1);
     final remainingLines = (total - currentTotalLines).clamp(0, total);
 
@@ -5825,404 +4407,186 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
     final deadline2Years = joinDate.add(const Duration(days: 730)); // 2 years = 730 days
     final now = DateTime.now();
     final daysLeftForGiftGoal = deadline2Years.difference(now).inDays;
-    
+
     final linesRemainingForGift = (total - currentTotalLines).clamp(0, total);
-    
+
     double requiredDailyForGift = 0.0;
     if (linesRemainingForGift > 0 && daysLeftForGiftGoal > 0) {
       requiredDailyForGift = linesRemainingForGift / daysLeftForGiftGoal;
     }
     final requiredWeeklyForGift = requiredDailyForGift * 7;
-    
+
     final bool isCompletedHifz = linesRemainingForGift == 0;
     final bool isOnTrackForGift = (overallPace >= requiredDailyForGift) || isCompletedHifz;
+    final goalTone = isOnTrackForGift ? c.success : c.warning;
 
-    final giftGoalCard = Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: isOnTrackForGift
-              ? [SoftPalette.green700, SoftPalette.green550]
-              : [SoftPalette.orange700, SoftPalette.red600],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(24),
-        boxShadow: [
-          BoxShadow(
-            color: (isOnTrackForGift ? SoftPalette.green550 : SoftPalette.red600).withValues(alpha: 0.25),
-            blurRadius: 16,
-            offset: const Offset(0, 6),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: SoftPalette.gray50.withValues(alpha: 0.2),
-                  shape: BoxShape.circle,
-                ),
-                child: const Text('🎁', style: TextStyle(fontSize: 22)),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      isNazraStudent
-                          ? (context.isUrdu ? 'ناظرہ تکمیل ہدف (Goal)' : 'Nazra Completion Goal')
-                          : (context.isUrdu ? '2 سالہ حفظ اونر گفٹ ہدف (Gift Goal)' : '2-Year Hifz Honor Gift & Goal'),
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
-                        color: SoftPalette.gray50,
-                        fontFamily: context.isUrdu ? 'Noori' : null,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      isNazraStudent
-                          ? (context.isUrdu
-                              ? 'قرآن پاک کا مکمل ناظرہ کرنے والے طلبا کے لیے خصوصی ہدف اور رہنمائی!'
-                              : 'Target and tracking for students completing full Nazra Quran reading!')
-                          : (context.isUrdu 
-                              ? 'شمولیت کے 2 سال کے اندر حفظ مکمل کرنے والے طلبا کے لیے خاص انعام!' 
-                              : 'Special prize & honor gift for completing Hifz within 2 years of joining!'),
-                      style: TextStyle(fontSize: 11, color: SoftPalette.gray50A70, fontFamily: context.isUrdu ? 'Noori' : null),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 20),
-          const Divider(color: SoftPalette.gray50A24),
-          const SizedBox(height: 16),
-          // Metrics Row
-          Row(
-            children: [
-              Expanded(
-                child: Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: SoftPalette.gray50.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: Column(
-                    children: [
-                      Text(
-                        context.isUrdu ? 'باقی دن' : 'Days Remaining',
-                        style: TextStyle(fontSize: 10, color: SoftPalette.gray50A70, fontWeight: FontWeight.bold, fontFamily: context.isUrdu ? 'Noori' : null),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        daysLeftForGiftGoal > 0 ? '$daysLeftForGiftGoal ${context.isUrdu ? "دن" : "days"}' : (context.isUrdu ? 'مکمل' : 'Passed'),
-                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: SoftPalette.gray50),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: SoftPalette.gray50.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: Column(
-                    children: [
-                      Text(
-                        context.isUrdu ? 'مطلوبہ روزانہ رفتار' : 'Required Daily Pace',
-                        style: TextStyle(fontSize: 10, color: SoftPalette.gray50A70, fontWeight: FontWeight.bold, fontFamily: context.isUrdu ? 'Noori' : null),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        isCompletedHifz ? '0' : '${requiredDailyForGift.toStringAsFixed(1)} ${context.isUrdu ? "لائنیں" : "lines/day"}',
-                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: SoftPalette.yellow200),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: SoftPalette.gray50.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: Column(
-                    children: [
-                      Text(
-                        context.isUrdu ? 'مطلوبہ ہفتہ وار' : 'Required Weekly',
-                        style: TextStyle(fontSize: 10, color: SoftPalette.gray50A70, fontWeight: FontWeight.bold, fontFamily: context.isUrdu ? 'Noori' : null),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        isCompletedHifz ? '0' : '${requiredWeeklyForGift.toStringAsFixed(0)} ${context.isUrdu ? "لائنیں" : "lines/wk"}',
-                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: SoftPalette.gray50),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          // Status Message Banner (Interactive Celebration Dialog Trigger)
-          InkWell(
-            onTap: () => _showHifzTargetCongratulationsDialog(context, (studentData['name'] ?? studentData['fullName'] ?? 'Student').toString()),
-            borderRadius: BorderRadius.circular(16),
-            child: Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: SoftPalette.gray50,
-                borderRadius: BorderRadius.circular(16),
-                boxShadow: isCompletedHifz
-                    ? [
-                        BoxShadow(
-                          color: SoftPalette.amber200.withValues(alpha: 0.5),
-                          blurRadius: 10,
-                          spreadRadius: 1,
-                        ),
-                      ]
-                    : null,
-              ),
-              child: Row(
-                children: [
-                  Icon(
-                    isOnTrackForGift ? Icons.emoji_events_rounded : Icons.track_changes_rounded,
-                    color: isOnTrackForGift ? SoftPalette.amber350 : SoftPalette.orange400,
-                    size: 24,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          isCompletedHifz
-                              ? (isNazraStudent
-                                  ? (context.isUrdu ? '🎉 مبارک ہو! ناظرہ قرآن مکمل ہو گیا!' : '🎉 Congratulations! Nazra Completed!')
-                                  : (context.isUrdu ? '🎉 مبارک ہو! 2 سال کے اندر حفظ مکمل ہو گیا!' : '🎉 Congratulations! Hifz Completed within 2 Years!'))
-                              : (isOnTrackForGift
-                                  ? (isNazraStudent
-                                      ? (context.isUrdu ? '🏆 تکمیل کے راستے پر ہیں!' : '🏆 On Track to Complete Nazra!')
-                                      : (context.isUrdu ? '🏆 انعام کا ہدف حاصل کرنے کے راستے پر ہیں!' : '🏆 On Track to Win the 2-Year Honor Gift!'))
-                                  : (isNazraStudent
-                                      ? (context.isUrdu ? '🎯 ناظرہ ہدف حاصل کرنے کے لیے رفتار بڑھائیں' : '🎯 Target Needed to Complete Nazra')
-                                      : (context.isUrdu ? '🎯 گفٹ ہدف حاصل کرنے کے لیے رفتار بڑھائیں' : '🎯 Target Needed to Win the Honor Gift'))),
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.bold,
-                            color: isOnTrackForGift ? SoftPalette.green700 : SoftPalette.orange700,
-                            fontFamily: context.isUrdu ? 'Noori' : null,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          isCompletedHifz
-                              ? (isNazraStudent
-                                  ? (context.isUrdu ? 'طالب علم نے ناظرہ مکمل کر لیا ہے۔ مبارکبادی سرٹیفکیٹ دیکھنے کے لیے یہاں دبائیں۔' : 'Student has completed full Nazra! Tap to view celebration.')
-                                  : (context.isUrdu ? 'طالب علم شاندار نقد انعام (PKR) کا حقدار ہے۔ مبارکبادی سرٹیفکیٹ دیکھنے کے لیے یہاں دبائیں۔' : 'Student has won the Grand Honor Prize & Cash Award (PKR)! Tap to view celebration.'))
-                              : (isOnTrackForGift
-                                  ? (context.isUrdu 
-                                      ? 'موجودہ رفتار (${overallPace.toStringAsFixed(1)} لائنیں/دن) مطلوبہ رفتار سے بہتر ہے۔ شاندار! تفصیلات کے لیے دبائیں۔' 
-                                      : 'Current pace (${overallPace.toStringAsFixed(1)} lines/day) meets required target (${requiredDailyForGift.toStringAsFixed(1)} lines/day)! Tap for details.')
-                                  : (isNazraStudent
-                                      ? (context.isUrdu
-                                          ? 'ناظرہ مکمل کرنے کے لیے روزانہ ${requiredDailyForGift.toStringAsFixed(1)} لائنیں (${requiredWeeklyForGift.toStringAsFixed(0)} لائنیں/ہفتہ) پڑھنا لازمی ہے۔'
-                                          : 'Need ${requiredDailyForGift.toStringAsFixed(1)} lines/day (${requiredWeeklyForGift.toStringAsFixed(0)} lines/week) over the next $daysLeftForGiftGoal days to complete Nazra!')
-                                      : (context.isUrdu
-                                          ? 'انعام جیتنے کے لیے روزانہ ${requiredDailyForGift.toStringAsFixed(1)} لائنیں (${requiredWeeklyForGift.toStringAsFixed(0)} لائنیں/ہفتہ) حفظ کرنا لازمی ہے۔'
-                                          : 'Need ${requiredDailyForGift.toStringAsFixed(1)} lines/day (${requiredWeeklyForGift.toStringAsFixed(0)} lines/week) over the next $daysLeftForGiftGoal days to win the gift!'))),
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: SoftPalette.gray700,
-                            fontFamily: context.isUrdu ? 'Noori' : null,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  const Icon(Icons.arrow_forward_ios_rounded, size: 14, color: SoftPalette.orange400),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
+    final statusTitle = isCompletedHifz
+        ? (isNazraStudent
+            ? (urdu ? 'مبارک ہو! ناظرہ قرآن مکمل ہو گیا!' : 'Congratulations! Nazra Completed!')
+            : (urdu ? 'مبارک ہو! 2 سال کے اندر حفظ مکمل ہو گیا!' : 'Congratulations! Hifz Completed within 2 Years!'))
+        : (isOnTrackForGift
+            ? (isNazraStudent
+                ? (urdu ? 'تکمیل کے راستے پر ہیں!' : 'On Track to Complete Nazra!')
+                : (urdu ? 'انعام کا ہدف حاصل کرنے کے راستے پر ہیں!' : 'On Track to Win the 2-Year Honor Gift!'))
+            : (isNazraStudent
+                ? (urdu ? 'ناظرہ ہدف حاصل کرنے کے لیے رفتار بڑھائیں' : 'Target Needed to Complete Nazra')
+                : (urdu ? 'گفٹ ہدف حاصل کرنے کے لیے رفتار بڑھائیں' : 'Target Needed to Win the Honor Gift')));
+    final statusBody = isCompletedHifz
+        ? (isNazraStudent
+            ? (urdu ? 'طالب علم نے ناظرہ مکمل کر لیا ہے۔ مبارکبادی سرٹیفکیٹ دیکھنے کے لیے یہاں دبائیں۔' : 'Student has completed full Nazra! Tap to view celebration.')
+            : (urdu ? 'طالب علم شاندار نقد انعام (PKR) کا حقدار ہے۔ مبارکبادی سرٹیفکیٹ دیکھنے کے لیے یہاں دبائیں۔' : 'Student has won the Grand Honor Prize & Cash Award (PKR)! Tap to view celebration.'))
+        : (isOnTrackForGift
+            ? (urdu
+                ? 'موجودہ رفتار (${overallPace.toStringAsFixed(1)} لائنیں/دن) مطلوبہ رفتار سے بہتر ہے۔ شاندار! تفصیلات کے لیے دبائیں۔'
+                : 'Current pace (${overallPace.toStringAsFixed(1)} lines/day) meets required target (${requiredDailyForGift.toStringAsFixed(1)} lines/day)! Tap for details.')
+            : (isNazraStudent
+                ? (urdu
+                    ? 'ناظرہ مکمل کرنے کے لیے روزانہ ${requiredDailyForGift.toStringAsFixed(1)} لائنیں (${requiredWeeklyForGift.toStringAsFixed(0)} لائنیں/ہفتہ) پڑھنا لازمی ہے۔'
+                    : 'Need ${requiredDailyForGift.toStringAsFixed(1)} lines/day (${requiredWeeklyForGift.toStringAsFixed(0)} lines/week) over the next $daysLeftForGiftGoal days to complete Nazra!')
+                : (urdu
+                    ? 'انعام جیتنے کے لیے روزانہ ${requiredDailyForGift.toStringAsFixed(1)} لائنیں (${requiredWeeklyForGift.toStringAsFixed(0)} لائنیں/ہفتہ) حفظ کرنا لازمی ہے۔'
+                    : 'Need ${requiredDailyForGift.toStringAsFixed(1)} lines/day (${requiredWeeklyForGift.toStringAsFixed(0)} lines/week) over the next $daysLeftForGiftGoal days to win the gift!')));
 
-    final calendarWidget = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _SectionTitle(label: context.t('Attendance Calendar'), icon: Icons.calendar_month),
-        const SizedBox(height: 12),
-        const _CalendarLegend(),
-        const SizedBox(height: 16),
-        _AttendanceCalendar(
-          studentId: widget.studentId,
-          logs: allLogs,
-          year: _selectedYear,
-          month: _selectedMonth,
-          config: displayConfig,
-          selectedDate: _selectedDate,
-          holidaysData: holidaysData,
-          joinDate: _studentJoinDate,
-          branchId: widget.branchId,
-          onDateSelected: (date) {
-            setState(() {
-              _selectedDate = date;
-            });
-          },
-        ),
-      ],
-    );
-
-    final monthSelector = _buildMonthSelector();
-
-    final progressCard = Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(
-        color: ParentReportCard.primaryColor,
-        borderRadius: BorderRadius.circular(24),
-        boxShadow: [
-          BoxShadow(color: SoftPalette.gray900.withValues(alpha: 0.08), blurRadius: 16, offset: const Offset(0, 6))
-        ],
-      ),
-      child: Column(
-        children: [
-          Text(
-            isNazraStudent
-                ? (context.isUrdu ? 'قرآن مجید ناظرہ کی مجموعی پیشرفت' : 'Overall Quran Majeed Nazra Progress')
-                : context.t('Overall Quran Majeed Memorization Progress'),
-            style: TextStyle(color: SoftPalette.gray50A70, fontSize: 13, fontWeight: FontWeight.w500, fontFamily: context.isUrdu ? 'Noori' : null),
-          ),
-          const SizedBox(height: 20),
-          Stack(
-            alignment: Alignment.center,
-            children: [
-              SizedBox(
-                width: 120,
-                height: 120,
-                child: CircularProgressIndicator(
-                  value: (currentTotalLines / total).clamp(0.0, 1.0),
-                  strokeWidth: 10,
-                  color: ParentReportCard.accentColor,
-                  backgroundColor: SoftPalette.gray50A12,
-                ),
-              ),
-              Text(
-                '$pct%',
-                style: const TextStyle(color: SoftPalette.gray50, fontSize: 22, fontWeight: FontWeight.bold),
-              ),
-            ],
-          ),
-          const SizedBox(height: 20),
-          Text(
-            context.isUrdu ? 'کل $total میں سے لائن $currentTotalLines مکمل' : 'Line $currentTotalLines of $total completed',
-            style: TextStyle(color: SoftPalette.gray50, fontSize: 16, fontWeight: FontWeight.bold, fontFamily: context.isUrdu ? 'Noori' : null),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            context.isUrdu ? '$remainingLines لائنیں باقی ہیں' : '$remainingLines lines remaining',
-            style: TextStyle(color: SoftPalette.gray50.withOpacity(0.7), fontSize: 13, fontFamily: context.isUrdu ? 'Noori' : null),
-          ),
-        ],
-      ),
-    );
-
-    final monthGainWidget = Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: ParentReportCard.accentColor.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: ParentReportCard.accentColor.withValues(alpha: 0.2)),
-      ),
-      child: Row(
-        children: [
-          const Icon(Icons.trending_up, color: ParentReportCard.accentColor),
-          const SizedBox(width: 12),
+    final giftGoalCard = MadrassaCard(
+      icon: Icons.card_giftcard_rounded,
+      tone: goalTone,
+      title: isNazraStudent
+          ? (urdu ? 'ناظرہ تکمیل ہدف' : 'Nazra Completion Goal')
+          : (urdu ? '2 سالہ حفظ اعزازی تحفہ' : '2-Year Hifz Honor Gift & Goal'),
+      subtitle: isNazraStudent
+          ? (urdu ? 'قرآن پاک کا مکمل ناظرہ کرنے والے طلبا کے لیے ہدف' : 'Target and tracking for completing full Nazra Quran reading')
+          : (urdu ? 'شمولیت کے 2 سال کے اندر حفظ مکمل کرنے پر خاص انعام' : 'Special prize for completing Hifz within 2 years of joining'),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+        Row(children: [
           Expanded(
-            child: Text(
-              context.isUrdu
-                  ? (isNazraStudent ? 'اس مہینے کی پیش رفت: +$monthGain لائنیں ناظرہ پڑھیں' : 'اس مہینے کی پیش رفت: +$monthGain لائنیں حفظ کیں')
-                  : (isNazraStudent ? 'Progress this month: +$monthGain lines read' : 'Progress this month: +$monthGain lines memorized'),
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: context.comfort.brand, fontFamily: context.isUrdu ? 'Noori' : null),
+            child: MadrassaMetric(
+              label: urdu ? 'باقی دن' : 'Days left',
+              value: daysLeftForGiftGoal > 0 ? '$daysLeftForGiftGoal ${urdu ? "دن" : "days"}' : (urdu ? 'مکمل' : 'Passed'),
             ),
           ),
-        ],
-      ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: MadrassaMetric(
+              label: urdu ? 'روزانہ درکار' : 'Needed daily',
+              value: isCompletedHifz ? '0' : '${requiredDailyForGift.toStringAsFixed(1)} ${urdu ? "لائنیں" : "lines"}',
+              color: goalTone,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: MadrassaMetric(
+              label: urdu ? 'ہفتہ وار درکار' : 'Needed weekly',
+              value: isCompletedHifz ? '0' : '${requiredWeeklyForGift.toStringAsFixed(0)} ${urdu ? "لائنیں" : "lines"}',
+            ),
+          ),
+        ]),
+        const SizedBox(height: 10),
+        Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: () => _showHifzTargetCongratulationsDialog(context, (studentData['name'] ?? studentData['fullName'] ?? 'Student').toString()),
+            borderRadius: BorderRadius.circular(10),
+            child: Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(color: c.surfaceSunken, borderRadius: BorderRadius.circular(10)),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Icon(isOnTrackForGift ? Icons.emoji_events_rounded : Icons.track_changes_rounded, color: goalTone, size: 20),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                    Text(statusTitle, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: goalTone, fontFamily: noori)),
+                    const SizedBox(height: 2),
+                    Text(statusBody, style: TextStyle(fontSize: 12, height: 1.4, color: c.textSecondary, fontFamily: noori)),
+                  ]),
+                ),
+                const SizedBox(width: 6),
+                Icon(Icons.chevron_right_rounded, size: 18, color: c.textMuted),
+              ]),
+            ),
+          ),
+        ),
+      ]),
     );
 
+    final progressCard = MadrassaCard(
+      icon: Icons.auto_stories_rounded,
+      title: isNazraStudent
+          ? (urdu ? 'قرآن مجید ناظرہ کی مجموعی پیشرفت' : 'Overall Quran Majeed Nazra Progress')
+          : context.t('Overall Quran Majeed Memorization Progress'),
+      trailing: Text('$pct%', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: c.brand)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(6),
+          child: LinearProgressIndicator(
+            value: (currentTotalLines / total).clamp(0.0, 1.0),
+            minHeight: 8,
+            backgroundColor: c.surfaceSunken,
+            color: c.brand,
+          ),
+        ),
+        const SizedBox(height: 12),
+        Row(children: [
+          Expanded(
+            child: MadrassaMetric(
+              icon: Icons.check_circle_outline_rounded,
+              label: urdu ? 'مکمل' : 'Completed',
+              value: urdu ? '$currentTotalLines لائنیں' : '$currentTotalLines lines',
+              color: c.success,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: MadrassaMetric(
+              icon: Icons.hourglass_bottom_rounded,
+              label: urdu ? 'باقی' : 'Remaining',
+              value: urdu ? '$remainingLines لائنیں' : '$remainingLines lines',
+            ),
+          ),
+        ]),
+        const SizedBox(height: 8),
+        MadrassaMetric(
+          icon: Icons.trending_up_rounded,
+          label: urdu ? 'اس مہینے کی پیش رفت' : 'Progress this month',
+          value: urdu
+              ? (isNazraStudent ? '+$monthGain لائنیں ناظرہ پڑھیں' : '+$monthGain لائنیں حفظ کیں')
+              : (isNazraStudent ? '+$monthGain lines read' : '+$monthGain lines memorized'),
+          color: c.brand,
+        ),
+      ]),
+    );
+
+    const gap = SizedBox(height: 12);
     if (isDesktop || isTablet) {
-      return Column(
+      return Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            isNazraStudent
-                ? (context.isUrdu ? 'قرآن مجید ناظرہ کی پیشرفت اور ہدف' : 'Quran Majeed Nazra Progress & Reading Goal')
-                : context.t('Quran Majeed Hifz Progress & Gift Goal'),
-            style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: textPrimary, fontFamily: context.isUrdu ? 'Noori' : null),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                progressCard,
+                gap,
+                nearingBanner,
+                ?congratsCard,
+              ],
+            ),
           ),
-          const SizedBox(height: 24),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                flex: 5,
-                child: Column(
-                  children: [
-                    progressCard,
-                    const SizedBox(height: 16),
-                    monthGainWidget,
-                    const SizedBox(height: 16),
-                    nearingBanner,
-                    if (congratsCard != null) congratsCard,
-                  ],
-                ),
-              ),
-              const SizedBox(width: 20),
-              Expanded(
-                flex: 5,
-                child: Column(
-                  children: [
-                    giftGoalCard,
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ],
-      );
-    } else {
-      return Column(
-        children: [
-          progressCard,
-          const SizedBox(height: 16),
-          giftGoalCard,
-          const SizedBox(height: 16),
-          monthGainWidget,
-          const SizedBox(height: 16),
-          nearingBanner,
-          if (congratsCard != null) congratsCard,
+          const SizedBox(width: 12),
+          Expanded(child: giftGoalCard),
         ],
       );
     }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        progressCard,
+        gap,
+        giftGoalCard,
+        gap,
+        nearingBanner,
+        ?congratsCard,
+      ],
+    );
   }
 
   Widget _buildFeesTab({
@@ -6232,119 +4596,70 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
     required double totalSavings,
     required double proRatedBaseFee,
     required Widget monthSelector,
-    required Widget headerRow,
-    required Widget amountDueCard,
-    required Widget savingsGrid,
+    required Widget exportButton,
     required Widget visualFlowCard,
     required Map<String, dynamic> fee,
     required List<dynamic> monthLogs,
     required List<DateTime> holidays,
     required MadrassaConfig displayConfig,
   }) {
+    final urdu = context.isUrdu;
+    final wide = isDesktop || isTablet;
+    const gap = SizedBox(height: 12);
     final feeSummary = _buildFeeSummaryCompact(due: due, totalSavings: totalSavings, baseFee: proRatedBaseFee, fee: fee);
 
-    final ledgerCard = Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: cardBg,
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: borderColor),
-        boxShadow: [
-          BoxShadow(color: isDarkMode ? SoftPalette.gray900A26 : SoftPalette.slate800A8, blurRadius: 20, offset: const Offset(0, 8)),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(Icons.list_alt_rounded, color: isDarkMode ? SoftPalette.teal300 : SoftPalette.emerald600),
-              const SizedBox(width: 10),
-              Text(
-                context.isUrdu ? 'روزانہ کی حاضری اور بچت کی تفصیل' : 'Daily Attendance & Savings Ledger',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                  color: isDarkMode ? SoftPalette.teal300 : SoftPalette.emerald600,
-                  fontFamily: context.isUrdu ? 'Noori' : null,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Text(
-            context.isUrdu 
-                ? 'طالب علم کے ہر دن کے لیے حاضری، یونیفارم کی صفائی اور جوابات کی مکمل تفصیل:'
-                : 'Day-by-day record of child attendance, uniform cleanliness, replies & rewards:',
-            style: TextStyle(fontSize: 12, color: textMuted),
-          ),
-          const SizedBox(height: 16),
-          _buildDailySavingsLedger(
-            monthLogs: monthLogs,
-            holidays: holidays,
-            displayConfig: displayConfig,
-          ),
-        ],
+    final ledgerCard = MadrassaCard(
+      icon: Icons.list_alt_rounded,
+      title: urdu ? 'روزانہ کی حاضری اور بچت کی تفصیل' : 'Daily Attendance & Savings Ledger',
+      subtitle: urdu
+          ? 'ہر دن کی حاضری، یونیفارم کی صفائی اور جواب'
+          : 'Day-by-day attendance, uniform cleanliness, replies & rewards',
+      child: _buildDailySavingsLedger(
+        monthLogs: monthLogs,
+        holidays: holidays,
+        displayConfig: displayConfig,
       ),
     );
 
-    if (isDesktop || isTablet) {
+    final controls = Row(
+      children: [
+        if (wide) SizedBox(width: 340, child: monthSelector) else Expanded(child: monthSelector),
+        if (wide) const Spacer() else const SizedBox(width: 8),
+        exportButton,
+      ],
+    );
+
+    if (wide) {
       return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                context.t('Fee Statement & Breakdown'),
-                style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: textPrimary, fontFamily: context.isUrdu ? 'Noori' : null),
-              ),
-              SizedBox(width: 300, child: monthSelector),
-            ],
-          ),
-          const SizedBox(height: 24),
+          controls,
+          gap,
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(
-                child: Column(
-                  children: [
-                    feeSummary,
-                    const SizedBox(height: 16),
-                    headerRow,
-                  ],
-                ),
-              ),
-              const SizedBox(width: 20),
-              Expanded(
-                child: Column(
-                  children: [
-                    visualFlowCard,
-                    const SizedBox(height: 16),
-                    ledgerCard,
-                  ],
-                ),
-              ),
+              Expanded(child: feeSummary),
+              const SizedBox(width: 12),
+              Expanded(child: visualFlowCard),
             ],
           ),
-        ],
-      );
-    } else {
-      return Column(
-        children: [
-          monthSelector,
-          const SizedBox(height: 16),
-          feeSummary,
-          const SizedBox(height: 16),
-          headerRow,
-          const SizedBox(height: 16),
-          visualFlowCard,
-          const SizedBox(height: 20),
+          gap,
           ledgerCard,
         ],
       );
     }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        controls,
+        gap,
+        feeSummary,
+        gap,
+        visualFlowCard,
+        gap,
+        ledgerCard,
+      ],
+    );
   }
 
   Widget _buildDailySavingsLedger({
@@ -6352,14 +4667,39 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
     required List<DateTime> holidays,
     required MadrassaConfig displayConfig,
   }) {
+    final c = context.comfort;
+    final urdu = context.isUrdu;
+    final narrow = MadrassaErp.narrow(context);
+    final noori = urdu ? 'Noori' : null;
     final int daysInMonth = DateTime(_selectedYear, _selectedMonth + 1, 0).day;
     final List<Widget> rows = [];
 
+    // One mark per column: icon only on phones (text in a tooltip), icon and
+    // word on wider screens.
+    Widget mark(IconData icon, String text, Color color) {
+      if (narrow) {
+        return Tooltip(message: text, child: Icon(icon, size: 17, color: color));
+      }
+      return Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(icon, size: 15, color: color),
+        const SizedBox(width: 4),
+        Flexible(
+          child: Text(text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: color, fontFamily: noori)),
+        ),
+      ]);
+    }
+
+    final markAlign = narrow ? Alignment.center : AlignmentDirectional.centerStart;
+    final markFlex = narrow ? 2 : 3;
+
     for (int day = daysInMonth; day >= 1; day--) {
       final date = DateTime(_selectedYear, _selectedMonth, day);
-      
+
       if (date.weekday == DateTime.sunday) continue;
-      
+
       final isHoliday = holidays.any((h) => h.year == date.year && h.month == date.month && h.day == date.day);
       if (isHoliday) continue;
 
@@ -6373,7 +4713,7 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
       }
 
       final dateStr = DateFormat('yyyy-MM-dd').format(date);
-      
+
       dynamic doc;
       for (final l in monthLogs) {
         if (_logDocId(l) == dateStr) {
@@ -6401,15 +4741,15 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
       final isFuture = dateOnly.isAfter(todayOnly);
 
       String attText = '';
-      Color attColor = context.adapt(SoftPalette.gray350);
+      Color attColor = c.textMuted;
       IconData attIcon = Icons.help_outline_rounded;
-      
+
       String uniText = '';
-      Color uniColor = context.adapt(SoftPalette.gray350);
+      Color uniColor = c.textMuted;
       IconData uniIcon = Icons.help_outline_rounded;
 
       String replyText = '';
-      Color replyColor = context.adapt(SoftPalette.gray350);
+      Color replyColor = c.textMuted;
       IconData replyIcon = Icons.help_outline_rounded;
 
       double dailyEarned = 0.0;
@@ -6420,143 +4760,97 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
       final double dailyMsgReward = workingDaysCount > 0 ? displayConfig.messageTotalDeduction / workingDaysCount : 0.0;
 
       if (isFuture) {
-        attText = context.isUrdu ? 'مستقبل' : 'Future';
-        attColor = context.adapt(SoftPalette.slate500);
+        attText = urdu ? 'مستقبل' : 'Future';
+        attColor = c.textMuted;
         attIcon = Icons.schedule_rounded;
 
         uniText = '—';
-        uniColor = context.adapt(SoftPalette.gray350);
-        uniIcon = Icons.remove;
+        uniColor = c.textMuted;
+        uniIcon = Icons.remove_rounded;
 
         replyText = '—';
-        replyColor = context.adapt(SoftPalette.gray350);
-        replyIcon = Icons.remove;
+        replyColor = c.textMuted;
+        replyIcon = Icons.remove_rounded;
       } else {
         final att = sLog?['attendance']?.toString();
         if (att == 'present') {
-          attText = context.isUrdu ? 'حاضر' : 'Present';
-          attColor = SoftPalette.green400;
+          attText = urdu ? 'حاضر' : 'Present';
+          attColor = c.success;
           attIcon = Icons.check_circle_rounded;
           dailyEarned += dailyAttReward;
         } else if (att == 'leave') {
-          attText = context.isUrdu ? 'رخصت' : 'Leave';
-          attColor = SoftPalette.amber300;
+          attText = urdu ? 'رخصت' : 'Leave';
+          attColor = c.warning;
           attIcon = Icons.offline_pin_rounded;
           dailyEarned += dailyAttReward;
         } else {
-          attText = context.isUrdu ? 'غیر حاضر' : 'Absent';
-          attColor = SoftPalette.red400;
+          attText = urdu ? 'غیر حاضر' : 'Absent';
+          attColor = c.danger;
           attIcon = Icons.cancel_rounded;
         }
 
         final isClean = sLog?['uniform'] == true;
         if (att == 'present') {
           if (isClean) {
-            uniText = context.isUrdu ? 'صاف' : 'Clean';
-            uniColor = SoftPalette.blue400;
+            uniText = urdu ? 'صاف' : 'Clean';
+            uniColor = c.success;
             uniIcon = Icons.dry_cleaning_rounded;
             dailyEarned += dailyUniReward;
           } else {
-            uniText = context.isUrdu ? 'غیر صاف' : 'Dirty';
-            uniColor = SoftPalette.red400;
+            uniText = urdu ? 'غیر صاف' : 'Dirty';
+            uniColor = c.danger;
             uniIcon = Icons.warning_amber_rounded;
           }
         } else if (att == 'leave') {
-          uniText = context.isUrdu ? 'رخصت' : 'Leave';
-          uniColor = SoftPalette.amber300;
+          uniText = urdu ? 'رخصت' : 'Leave';
+          uniColor = c.warning;
           uniIcon = Icons.offline_pin_rounded;
           dailyEarned += dailyUniReward;
         } else {
-          uniText = context.isUrdu ? 'غیر حاضر' : 'Absent';
-          uniColor = SoftPalette.red400;
+          uniText = urdu ? 'غیر حاضر' : 'Absent';
+          uniColor = c.danger;
           uniIcon = Icons.cancel_rounded;
         }
 
         final replied = sLog?['parentReplied'] == true;
         if (replied) {
-          replyText = context.isUrdu ? 'جواب دیا' : 'Replied';
-          replyColor = SoftPalette.violet500;
+          replyText = urdu ? 'جواب دیا' : 'Replied';
+          replyColor = c.success;
           replyIcon = Icons.chat_bubble_rounded;
           dailyEarned += dailyMsgReward;
         } else {
-          replyText = context.isUrdu ? 'کوئی جواب نہیں' : 'No Reply';
-          replyColor = SoftPalette.red400;
+          replyText = urdu ? 'کوئی جواب نہیں' : 'No Reply';
+          replyColor = c.danger;
           replyIcon = Icons.speaker_notes_off_rounded;
         }
       }
 
+      if (rows.isNotEmpty) rows.add(Divider(height: 1, thickness: 1, color: c.border));
       rows.add(
-        Container(
-          margin: const EdgeInsets.only(bottom: 8),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          decoration: BoxDecoration(
-            color: isDarkMode ? SoftPalette.slate900 : SoftPalette.gray50,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: borderColor),
-          ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
           child: Row(
             children: [
               Expanded(
                 flex: 3,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      DateFormat(context.isUrdu ? 'dd MMM' : 'dd MMMM').format(date),
-                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: isDarkMode ? SoftPalette.teal300 : SoftPalette.emerald600),
+                      DateFormat(urdu || narrow ? 'dd MMM' : 'dd MMMM').format(date),
+                      style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: c.textPrimary),
                     ),
                     Text(
-                      DateFormat('EEEE').format(date),
-                      style: TextStyle(fontSize: 10, color: textMuted),
+                      DateFormat(narrow ? 'EEE' : 'EEEE').format(date),
+                      style: TextStyle(fontSize: 11, color: c.textMuted),
                     ),
                   ],
                 ),
               ),
-              Expanded(
-                flex: 3,
-                child: Row(
-                  children: [
-                    Icon(attIcon, color: attColor, size: 16),
-                    const SizedBox(width: 4),
-                    Text(
-                      attText,
-                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: attColor, fontFamily: context.isUrdu ? 'Noori' : null),
-                    ),
-                  ],
-                ),
-              ),
-              Expanded(
-                flex: 3,
-                child: Row(
-                  children: [
-                    Icon(uniIcon, color: uniColor, size: 16),
-                    const SizedBox(width: 4),
-                    Expanded(
-                      child: Text(
-                        uniText,
-                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: uniColor, fontFamily: context.isUrdu ? 'Noori' : null),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Expanded(
-                flex: 3,
-                child: Row(
-                  children: [
-                    Icon(replyIcon, color: replyColor, size: 16),
-                    const SizedBox(width: 4),
-                    Expanded(
-                      child: Text(
-                        replyText,
-                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: replyColor, fontFamily: context.isUrdu ? 'Noori' : null),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+              Expanded(flex: markFlex, child: Align(alignment: markAlign, child: mark(attIcon, attText, attColor))),
+              Expanded(flex: markFlex, child: Align(alignment: markAlign, child: mark(uniIcon, uniText, uniColor))),
+              Expanded(flex: markFlex, child: Align(alignment: markAlign, child: mark(replyIcon, replyText, replyColor))),
               if (displayConfig.enableFees)
                 Expanded(
                   flex: 2,
@@ -6564,9 +4858,10 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
                     isFuture ? '—' : '+Rs. ${dailyEarned.toStringAsFixed(0)}',
                     textAlign: TextAlign.end,
                     style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 13,
-                      color: dailyEarned > 0 ? SoftPalette.green400 : SoftPalette.red400,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 12.5,
+                      color: isFuture ? c.textMuted : (dailyEarned > 0 ? c.success : c.danger),
+                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
                 ),
@@ -6577,23 +4872,57 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
     }
 
     if (rows.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24.0),
-          child: Text(
-            context.isUrdu ? 'اس مہینے کے لیے کوئی فعال تعلیمی دن نہیں ہے' : 'No active working days for this month.',
-            style: TextStyle(color: textMuted, fontSize: 13),
-          ),
+      return Padding(
+        padding: const EdgeInsets.all(16),
+        child: Text(
+          urdu ? 'اس مہینے کے لیے کوئی فعال تعلیمی دن نہیں ہے' : 'No active working days for this month.',
+          textAlign: TextAlign.center,
+          style: TextStyle(color: c.textMuted, fontSize: 13, fontFamily: noori),
         ),
       );
     }
 
+    Widget head(String text, {int flex = 3, AlignmentGeometry align = AlignmentDirectional.centerStart}) => Expanded(
+          flex: flex,
+          child: Align(
+            alignment: align,
+            child: Text(text,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: c.textMuted, fontFamily: noori)),
+          ),
+        );
+
     return Container(
-      constraints: const BoxConstraints(maxHeight: 400),
-      child: ListView(
-        shrinkWrap: true,
-        physics: const BouncingScrollPhysics(),
-        children: rows,
+      decoration: BoxDecoration(borderRadius: MadrassaErp.radius, border: Border.all(color: c.border)),
+      child: ClipRRect(
+        borderRadius: MadrassaErp.radius,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              color: c.surfaceSunken,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              child: Row(children: [
+                head(urdu ? 'تاریخ' : 'Date'),
+                head(urdu ? 'حاضری' : 'Attendance', flex: markFlex, align: markAlign),
+                head(urdu ? 'یونیفارم' : 'Uniform', flex: markFlex, align: markAlign),
+                head(urdu ? 'جواب' : 'Reply', flex: markFlex, align: markAlign),
+                if (displayConfig.enableFees) head(urdu ? 'بچت' : 'Earned', flex: 2, align: AlignmentDirectional.centerEnd),
+              ]),
+            ),
+            Divider(height: 1, thickness: 1, color: c.border),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 420),
+              child: ListView(
+                shrinkWrap: true,
+                padding: EdgeInsets.zero,
+                physics: const ClampingScrollPhysics(),
+                children: rows,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -6606,33 +4935,96 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
     required IconData icon,
     bool isFinal = false,
   }) {
+    final c = context.comfort;
+    final noori = context.isUrdu ? 'Noori' : null;
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        color: isFinal ? color.withOpacity(isDarkMode ? 0.15 : 0.08) : (isDarkMode ? SoftPalette.slate900 : Colors.transparent),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: isFinal ? color.withOpacity(isDarkMode ? 0.35 : 0.2) : borderColor),
+        color: isFinal ? color.withValues(alpha: 0.10) : c.surfaceSunken,
+        borderRadius: BorderRadius.circular(10),
       ),
       child: Row(
         children: [
-          Icon(icon, color: isFinal ? color : textMuted),
-          const SizedBox(width: 16),
+          Icon(icon, size: 18, color: isFinal ? color : c.textMuted),
+          const SizedBox(width: 10),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
               children: [
-                Text(title, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: isFinal ? color : textPrimary, fontFamily: context.isUrdu ? 'Noori' : null)),
-                const SizedBox(height: 2),
-                Text(subtitle, style: TextStyle(fontSize: 11, color: textMuted, fontFamily: context.isUrdu ? 'Noori' : null)),
+                Text(title, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: isFinal ? color : c.textPrimary, fontFamily: noori)),
+                Text(subtitle, style: TextStyle(fontSize: 11.5, color: c.textMuted, fontFamily: noori)),
               ],
             ),
           ),
+          const SizedBox(width: 8),
           Text(
             amount,
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: color, fontFamily: context.isUrdu ? 'Noori' : null),
+            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: color, fontFamily: noori, fontFeatures: const [FontFeature.tabularFigures()]),
           ),
         ],
       ),
+    );
+  }
+
+  /// Account page header: photo, name, program / roll / session, status and
+  /// the two account actions (edit profile, change password).
+  Widget _buildProfileHeader({required bool wide, required String status}) {
+    final c = context.comfort;
+    final urdu = context.isUrdu;
+    final name = (studentData['name'] ?? studentData['fullName'] ?? '').toString().trim();
+    final photo = (studentData['photoBase64'] ?? studentData['photoUrl'])?.toString();
+    final roll = (studentData['rollNumber'] ?? studentData['rollNo'] ?? studentData['roll'] ?? '').toString().trim();
+    final session = (studentData['session'] ?? '').toString().toLowerCase();
+    final sessionText = session == 'evening' ? (urdu ? 'شام' : 'Evening') : (session == 'night' ? (urdu ? 'رات' : 'Night') : (urdu ? 'صبح' : 'Morning'));
+    final sub = [
+      isNazraStudent ? (urdu ? 'ناظرہ' : 'Nazra') : (urdu ? 'حفظ' : 'Hifz'),
+      if (roll.isNotEmpty) '${urdu ? 'رول' : 'Roll'} $roll',
+      sessionText,
+    ].join('  ·  ');
+
+    final actions = Wrap(spacing: 8, runSpacing: 8, children: [
+      FilledButton.icon(
+        style: FilledButton.styleFrom(backgroundColor: c.brand, foregroundColor: c.onBrand, visualDensity: VisualDensity.compact),
+        onPressed: () => _showEditGuardianInfoDialog(context),
+        icon: const Icon(Icons.edit_rounded, size: 16),
+        label: Text(urdu ? 'پروفائل میں ترمیم' : 'Edit profile', style: TextStyle(fontFamily: urdu ? 'Noori' : null)),
+      ),
+      OutlinedButton.icon(
+        style: OutlinedButton.styleFrom(foregroundColor: c.brand, side: BorderSide(color: c.border), visualDensity: VisualDensity.compact),
+        onPressed: () => _showChangePasswordDialog(context),
+        icon: const Icon(Icons.lock_reset_rounded, size: 16),
+        label: Text(context.t('Change Password'), style: TextStyle(fontFamily: urdu ? 'Noori' : null)),
+      ),
+    ]);
+
+    return MadrassaCard(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+        Row(children: [
+          GestureDetector(
+            onTap: () => _showEnlargedPhotoDialog(context, photo, name),
+            child: _homeAvatar(context, studentData, wide ? 64 : 56),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+              Text(
+                name.isEmpty ? '—' : name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                strutStyle: const StrutStyle(fontSize: 18, height: 1.4, forceStrutHeight: true),
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: c.textPrimary, fontFamilyFallback: const ['Noori']),
+              ),
+              const SizedBox(height: 2),
+              Text(sub, style: TextStyle(fontSize: 12.5, color: c.textMuted, fontFamily: urdu ? 'Noori' : null)),
+              const SizedBox(height: 6),
+              _buildStatusChip(status),
+            ]),
+          ),
+          if (wide) ...[const SizedBox(width: 12), actions],
+        ]),
+        if (!wide) ...[const SizedBox(height: 12), actions],
+      ]),
     );
   }
 
@@ -6645,551 +5037,243 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
     required DateTime? rejoinDate,
     required List<Map<String, dynamic>> auditList,
   }) {
-    final identityHero = _buildHeroBanner(
-      isDesktop: isDesktop || isTablet,
-      isAccountView: true,
-    );
+    final c = context.comfort;
+    final urdu = context.isUrdu;
+    final wide = isTablet || isDesktop;
+    final noori = urdu ? 'Noori' : null;
+    const gap = SizedBox(height: 12);
 
-    final studentInfoCard = Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: cardBg,
-        borderRadius: MadrassaErp.cardRadius,
-        border: Border.all(color: borderColor),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(Icons.badge_outlined, color: isDarkMode ? SoftPalette.teal300 : SoftPalette.green700),
-              const SizedBox(width: 12),
-              Text(
-                context.t('Personal Information'),
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: textPrimary, fontFamily: context.isUrdu ? 'Noori' : null),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          Divider(color: dividerColor),
-          const SizedBox(height: 12),
-          _buildDetailRow(
-            Icons.menu_book_rounded,
-            context.isUrdu ? 'پروگرام (Program)' : 'Program',
-            isNazraStudent
-                ? (context.isUrdu ? '📖 ناظرہ (Nazra)' : '📖 Nazra')
-                : (context.isUrdu ? '🕋 حفظ (Hifz)' : '🕋 Hifz'),
-          ),
-          if (studentData['session'] != null)
-            _buildDetailRow(
-              Icons.schedule_rounded,
-              context.isUrdu ? 'شفٹ / سیشن' : 'Shift / Session',
-              studentData['session'].toString() == 'morning'
-                  ? (context.isUrdu ? '☀️ صبح (Morning)' : '☀️ Morning')
-                  : (studentData['session'].toString() == 'evening'
-                      ? (context.isUrdu ? '🌅 شام (Evening)' : '🌅 Evening')
-                      : (studentData['session'].toString() == 'night'
-                          ? (context.isUrdu ? '🌙 رات (Night)' : '🌙 Night')
-                          : studentData['session'].toString())),
-            ),
-          if (studentData['gender'] != null)
-            _buildDetailRow(
-              Icons.person_outline_rounded,
-              context.isUrdu ? 'جنس (Gender)' : 'Gender',
-              studentData['gender'].toString().toLowerCase() == 'female'
-                  ? (context.isUrdu ? '👧 لڑکی (Girl)' : '👧 Girl')
-                  : (context.isUrdu ? '👦 لڑکا (Boy)' : '👦 Boy'),
-            ),
-          _buildDetailRow(Icons.credit_card, context.t('Student CNIC'), studentData['studentCnic'] ?? context.t('Not Provided')),
-          _buildDetailRow(
-            Icons.calendar_today,
-            context.t('Join Date'),
-            studentData['joinDate'] != null
-                ? (context.isUrdu 
-                    ? DateFormat('dd-MM-yyyy').format(_parseDateTime(studentData['joinDate']))
-                    : DateFormat('dd MMMM yyyy').format(_parseDateTime(studentData['joinDate'])))
-                : context.t('Not Provided'),
-          ),
-          if (!isNazraStudent && studentData['hasPrevMadrassa'] == true) ...[
-            _buildDetailRow(Icons.school, context.t('Prev Madrassa'), studentData['prevMadrassaName'] ?? context.t('Not Provided')),
-            _buildDetailRow(Icons.auto_stories, context.t('Prev Hifz Lines'), context.isUrdu ? '${studentData['prevHifzLines'] ?? 0} لائنیں' : '${studentData['prevHifzLines'] ?? 0} lines'),
+    String valueOf(dynamic v) {
+      final s = v?.toString().trim() ?? '';
+      return s.isEmpty ? context.t('Not Provided') : s;
+    }
+
+    // Info rows with a thin line between them.
+    Widget rows(List<Widget> items) => Column(mainAxisSize: MainAxisSize.min, children: [
+          for (var i = 0; i < items.length; i++) ...[
+            if (i > 0) Divider(height: 1, thickness: 1, color: c.border),
+            items[i],
           ],
-        ],
+        ]);
+
+    final header = _buildProfileHeader(wide: wide, status: status);
+
+    final guardianInfoCard = MadrassaCard(
+      icon: Icons.family_restroom_rounded,
+      title: context.t('Guardian Details'),
+      trailing: TextButton.icon(
+        style: TextButton.styleFrom(foregroundColor: c.brand, visualDensity: VisualDensity.compact),
+        onPressed: () => _showEditGuardianInfoDialog(context),
+        icon: const Icon(Icons.edit_rounded, size: 15),
+        label: Text(urdu ? 'ترمیم کریں' : 'Edit', style: TextStyle(fontFamily: noori)),
       ),
+      child: rows([
+        _buildDetailRow(Icons.person_outline_rounded, context.t('Guardian Name'), valueOf(studentData['guardianName'])),
+        _buildDetailRow(Icons.phone_outlined, context.t('Phone'), valueOf(studentData['contactPhone'])),
+        _buildDetailRow(Icons.credit_card_outlined, context.t('Guardian CNIC'), valueOf(studentData['guardianCnic'])),
+      ]),
     );
 
-    final guardianInfoCard = Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: cardBg,
-        borderRadius: MadrassaErp.cardRadius,
-        border: Border.all(color: borderColor),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Row(
-                children: [
-                  Icon(Icons.family_restroom, color: isDarkMode ? SoftPalette.teal300 : SoftPalette.green700),
-                  const SizedBox(width: 12),
-                  Text(
-                    context.t('Guardian Details'),
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: textPrimary, fontFamily: context.isUrdu ? 'Noori' : null),
-                  ),
-                ],
-              ),
-              InkWell(
-                onTap: () => _showEditGuardianInfoDialog(context),
-                borderRadius: MadrassaErp.radius,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                  decoration: BoxDecoration(
-                    color: (isDarkMode ? SoftPalette.teal300 : SoftPalette.green700).withValues(alpha: isDarkMode ? 0.15 : 0.08),
-                    borderRadius: MadrassaErp.radius,
-                    border: Border.all(color: (isDarkMode ? SoftPalette.teal300 : SoftPalette.green700).withValues(alpha: isDarkMode ? 0.35 : 0.2)),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.edit_rounded, size: 14, color: isDarkMode ? SoftPalette.teal300 : SoftPalette.green700),
-                      const SizedBox(width: 4),
-                      Text(
-                        context.isUrdu ? 'ترمیم کریں' : 'Edit',
-                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: isDarkMode ? SoftPalette.teal300 : SoftPalette.green700, fontFamily: context.isUrdu ? 'Noori' : null),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
+    final sessionRaw = studentData['session']?.toString();
+    final studentInfoCard = MadrassaCard(
+      icon: Icons.badge_outlined,
+      title: context.t('Personal Information'),
+      child: rows([
+        _buildDetailRow(
+          Icons.menu_book_rounded,
+          urdu ? 'پروگرام' : 'Program',
+          isNazraStudent ? (urdu ? 'ناظرہ' : 'Nazra') : (urdu ? 'حفظ' : 'Hifz'),
+        ),
+        if (sessionRaw != null)
+          _buildDetailRow(
+            Icons.schedule_rounded,
+            urdu ? 'شفٹ / سیشن' : 'Shift / Session',
+            sessionRaw == 'morning'
+                ? (urdu ? 'صبح' : 'Morning')
+                : (sessionRaw == 'evening' ? (urdu ? 'شام' : 'Evening') : (sessionRaw == 'night' ? (urdu ? 'رات' : 'Night') : sessionRaw)),
           ),
-          const SizedBox(height: 16),
-          Divider(color: dividerColor),
-          const SizedBox(height: 12),
-          _buildDetailRow(Icons.person_outline, context.t('Guardian Name'), studentData['guardianName'] ?? context.t('Not Provided')),
-          _buildDetailRow(Icons.credit_card_outlined, context.t('Guardian CNIC'), studentData['guardianCnic'] ?? context.t('Not Provided')),
-          _buildDetailRow(Icons.phone_outlined, context.t('Phone'), studentData['contactPhone'] ?? context.t('Not Provided')),
+        if (studentData['gender'] != null)
+          _buildDetailRow(
+            Icons.person_outline_rounded,
+            urdu ? 'جنس' : 'Gender',
+            studentData['gender'].toString().toLowerCase() == 'female' ? (urdu ? 'لڑکی' : 'Girl') : (urdu ? 'لڑکا' : 'Boy'),
+          ),
+        _buildDetailRow(Icons.credit_card_rounded, context.t('Student CNIC'), valueOf(studentData['studentCnic'])),
+        _buildDetailRow(
+          Icons.calendar_today_rounded,
+          context.t('Join Date'),
+          studentData['joinDate'] != null
+              ? (urdu
+                  ? DateFormat('dd-MM-yyyy').format(_parseDateTime(studentData['joinDate']))
+                  : DateFormat('dd MMMM yyyy').format(_parseDateTime(studentData['joinDate'])))
+              : context.t('Not Provided'),
+        ),
+        if (!isNazraStudent && studentData['hasPrevMadrassa'] == true) ...[
+          _buildDetailRow(Icons.school_rounded, context.t('Prev Madrassa'), valueOf(studentData['prevMadrassaName'])),
+          _buildDetailRow(Icons.auto_stories_rounded, context.t('Prev Hifz Lines'),
+              urdu ? '${studentData['prevHifzLines'] ?? 0} لائنیں' : '${studentData['prevHifzLines'] ?? 0} lines'),
         ],
-      ),
+      ]),
     );
 
     final String? bFormUrl = studentData['bFormUrl'] ?? studentData['bFormBase64'];
     final String? guardianCnicUrl = studentData['guardianCnicUrl'] ?? studentData['guardianCnicBase64'];
 
-    final documentsCard = Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: cardBg,
-        borderRadius: MadrassaErp.cardRadius,
-        border: Border.all(color: borderColor),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(Icons.folder_shared_outlined, color: isDarkMode ? SoftPalette.teal300 : SoftPalette.green700),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  context.t('Student & Guardian Documents'),
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                    color: textPrimary,
-                    fontFamily: context.isUrdu ? 'Noori' : null,
-                  ),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: isDarkMode ? SoftPalette.slate700 : SoftPalette.gray100,
-                  borderRadius: MadrassaErp.radius,
-                ),
-                child: Text(
-                  'Read Only',
-                  style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: isDarkMode ? SoftPalette.slate350 : SoftPalette.gray350),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          Divider(color: dividerColor),
-          const SizedBox(height: 12),
-          ReadOnlyDocumentTile(
-            label: context.t('Guardian CNIC Document'),
-            icon: Icons.badge_outlined,
-            documentUri: guardianCnicUrl,
-          ),
-          const SizedBox(height: 12),
-          ReadOnlyDocumentTile(
-            label: context.t('B-Form / Birth Certificate'),
-            icon: Icons.assignment_ind_outlined,
-            documentUri: bFormUrl,
-          ),
-        ],
-      ),
+    final documentsCard = MadrassaCard(
+      icon: Icons.folder_shared_outlined,
+      title: context.t('Student & Guardian Documents'),
+      trailing: _tonePill(urdu ? 'صرف دیکھیں' : 'Read only', c.textMuted),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+        ReadOnlyDocumentTile(
+          label: context.t('Guardian CNIC Document'),
+          icon: Icons.badge_outlined,
+          documentUri: guardianCnicUrl,
+        ),
+        const SizedBox(height: 8),
+        ReadOnlyDocumentTile(
+          label: context.t('B-Form / Birth Certificate'),
+          icon: Icons.assignment_ind_outlined,
+          documentUri: bFormUrl,
+        ),
+      ]),
     );
 
     final currentThemeChoice = UserThemeService.getThemeChoice(_currentUserKey);
 
-    final themeSelectionCard = Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: cardBg,
-        borderRadius: MadrassaErp.cardRadius,
-        border: Border.all(color: borderColor),
+    final settingsCard = MadrassaCard(
+      icon: Icons.palette_outlined,
+      title: urdu ? 'تھیم اور ظاہری شکل' : 'Theme & Appearance',
+      trailing: TextButton.icon(
+        style: TextButton.styleFrom(foregroundColor: c.brand, visualDensity: VisualDensity.compact),
+        onPressed: () => AppearanceDialog.show(context, userKey: _currentUserKey),
+        icon: const Icon(Icons.tune_rounded, size: 15),
+        label: Text(urdu ? 'ترمیم' : 'Customize', style: TextStyle(fontFamily: noori)),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(Icons.palette_outlined, color: isDarkMode ? SoftPalette.teal300 : SoftPalette.green700),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  context.isUrdu ? 'تھیم اور ظاہری شکل' : 'Theme & Appearance',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                    color: textPrimary,
-                    fontFamily: context.isUrdu ? 'Noori' : null,
-                  ),
-                ),
-              ),
-              InkWell(
-                onTap: () => AppearanceDialog.show(context, userKey: _currentUserKey),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+        for (final choice in ui.GThemeChoice.values)
+          Builder(builder: (ctx) {
+            final selected = choice == currentThemeChoice;
+            final b = isDarkMode ? Brightness.dark : Brightness.light;
+            final pc = ui.GTheme.colors(b, family: choice.family);
+            final subtitle = urdu
+                ? (choice == ui.GThemeChoice.gmwf ? 'زمرد اور سنہرا (اصل تھیم)' : (choice == ui.GThemeChoice.nexus ? 'سرمئی اور نیلا' : 'جامنی اور بنفشی'))
+                : (choice == ui.GThemeChoice.gmwf ? 'Emerald & Gold (Default)' : (choice == ui.GThemeChoice.nexus ? 'Graphite & Cobalt Blue' : 'Plum & Violet'));
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: InkWell(
                 borderRadius: MadrassaErp.radius,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                  decoration: BoxDecoration(
-                    color: (isDarkMode ? SoftPalette.teal300 : SoftPalette.green700).withValues(alpha: isDarkMode ? 0.15 : 0.08),
-                    borderRadius: MadrassaErp.radius,
-                    border: Border.all(color: (isDarkMode ? SoftPalette.teal300 : SoftPalette.green700).withValues(alpha: isDarkMode ? 0.35 : 0.2)),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.tune_rounded, size: 14, color: isDarkMode ? SoftPalette.teal300 : SoftPalette.green700),
-                      const SizedBox(width: 4),
-                      Text(
-                        context.isUrdu ? 'ترمیم' : 'Customize',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                          color: isDarkMode ? SoftPalette.teal300 : SoftPalette.green700,
-                          fontFamily: context.isUrdu ? 'Noori' : null,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          Divider(color: dividerColor),
-          const SizedBox(height: 12),
-          Text(
-            context.isUrdu ? 'تھیم منتخب کریں (3 تھیمز دستیاب ہیں):' : 'Select Theme (3 themes available):',
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: textMuted,
-              fontFamily: context.isUrdu ? 'Noori' : null,
-            ),
-          ),
-          const SizedBox(height: 10),
-          for (final choice in ui.GThemeChoice.values)
-            Builder(builder: (ctx) {
-              final selected = choice == currentThemeChoice;
-              final b = isDarkMode ? Brightness.dark : Brightness.light;
-              final c = ui.GTheme.colors(b, family: choice.family);
-              final label = choice.label;
-              final subtitle = context.isUrdu
-                  ? (choice == ui.GThemeChoice.gmwf
-                      ? 'زمرد اور سنہرا (اصل تھیم)'
-                      : (choice == ui.GThemeChoice.nexus
-                          ? 'سرمئی اور نیلا'
-                          : 'جامنی اور بنفشی'))
-                  : (choice == ui.GThemeChoice.gmwf
-                      ? 'Emerald & Gold (Default)'
-                      : (choice == ui.GThemeChoice.nexus
-                          ? 'Graphite & Cobalt Blue'
-                          : 'Plum & Violet'));
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: InkWell(
-                  borderRadius: MadrassaErp.radius,
-                  onTap: () async {
-                    await UserThemeService.setThemeChoice(choice, explicitUserKey: _currentUserKey);
-                    if (mounted) setState(() {});
-                  },
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                    decoration: BoxDecoration(
-                      borderRadius: MadrassaErp.radius,
-                      color: selected
-                          ? c.brand.withValues(alpha: isDarkMode ? 0.16 : 0.08)
-                          : (isDarkMode ? SoftPalette.slate800 : SoftPalette.gray50),
-                      border: Border.all(
-                        color: selected ? c.brand : borderColor,
-                        width: selected ? 1.6 : 1,
-                      ),
-                    ),
-                    child: Row(
-                      children: [
-                        for (final s in [c.background, c.surface, c.brand, c.accent])
-                          Container(
-                            width: 14,
-                            height: 14,
-                            margin: const EdgeInsetsDirectional.only(end: 5),
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: s,
-                              border: Border.all(color: dividerColor),
-                            ),
-                          ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                label,
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.bold,
-                                  color: textPrimary,
-                                ),
-                              ),
-                              Text(
-                                subtitle,
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: textMuted,
-                                  fontFamily: context.isUrdu ? 'Noori' : null,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        if (selected)
-                          Icon(Icons.check_circle_rounded, size: 20, color: c.brand),
-                      ],
-                    ),
-                  ),
-                ),
-              );
-            }),
-        ],
-      ),
-    );
-
-    final languageInfoCard = Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: cardBg,
-        borderRadius: MadrassaErp.cardRadius,
-        border: Border.all(color: borderColor),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(Icons.language, color: isDarkMode ? SoftPalette.teal300 : SoftPalette.green700),
-              const SizedBox(width: 12),
-              Text(
-                context.t('Change Language'),
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                  color: textPrimary,
-                  fontFamily: context.isUrdu ? 'Noori' : null,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          Divider(color: dividerColor),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  context.t('Select Language'),
-                  style: TextStyle(
-                    fontSize: 14,
-                    color: textPrimary,
-                    fontFamily: context.isUrdu ? 'Noori' : null,
-                  ),
-                ),
-              ),
-              DropdownButton<String>(
-                value: context.languageCode,
-                dropdownColor: cardBg,
-                underline: const SizedBox(),
-                items: const [
-                  DropdownMenuItem(value: 'en', child: Text('English')),
-                  DropdownMenuItem(value: 'ur', child: Text('اردو', style: TextStyle(fontFamily: 'Noori'))),
-                ],
-                onChanged: (val) {
-                  if (val != null) {
-                    Provider.of<MadrassaLanguageProvider>(context, listen: false).setLanguage(val);
-                  }
+                onTap: () async {
+                  await UserThemeService.setThemeChoice(choice, explicitUserKey: _currentUserKey);
+                  if (mounted) setState(() {});
                 },
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-
-    final changePasswordCard = Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: cardBg,
-        borderRadius: MadrassaErp.cardRadius,
-        border: Border.all(color: borderColor),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(Icons.lock_reset_rounded, color: isDarkMode ? SoftPalette.teal300 : SoftPalette.green700),
-              const SizedBox(width: 12),
-              Text(
-                context.t('Change Password'),
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                  color: textPrimary,
-                  fontFamily: context.isUrdu ? 'Noori' : null,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                  decoration: BoxDecoration(
+                    borderRadius: MadrassaErp.radius,
+                    color: selected ? c.brandSoft : c.surfaceSunken,
+                    border: Border.all(color: selected ? c.brand : Colors.transparent),
+                  ),
+                  child: Row(children: [
+                    for (final s in [pc.background, pc.surface, pc.brand, pc.accent])
+                      Container(
+                        width: 14,
+                        height: 14,
+                        margin: const EdgeInsetsDirectional.only(end: 5),
+                        decoration: BoxDecoration(shape: BoxShape.circle, color: s, border: Border.all(color: c.border)),
+                      ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                        Text(choice.label, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: c.textPrimary)),
+                        Text(subtitle, style: TextStyle(fontSize: 11.5, color: c.textMuted, fontFamily: noori)),
+                      ]),
+                    ),
+                    if (selected) Icon(Icons.check_circle_rounded, size: 18, color: c.brand),
+                  ]),
                 ),
               ),
+            );
+          }),
+        Divider(height: 18, thickness: 1, color: c.border),
+        Row(children: [
+          Icon(Icons.language_rounded, size: 17, color: c.textMuted),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(context.t('Change Language'), style: TextStyle(fontSize: 13, color: c.textPrimary, fontFamily: noori)),
+          ),
+          DropdownButton<String>(
+            value: context.languageCode,
+            dropdownColor: c.surface,
+            underline: const SizedBox(),
+            isDense: true,
+            items: const [
+              DropdownMenuItem(value: 'en', child: Text('English')),
+              DropdownMenuItem(value: 'ur', child: Text('اردو', style: TextStyle(fontFamily: 'Noori'))),
             ],
+            onChanged: (val) {
+              if (val != null) {
+                Provider.of<MadrassaLanguageProvider>(context, listen: false).setLanguage(val);
+              }
+            },
           ),
-          const SizedBox(height: 12),
-          Divider(color: dividerColor),
-          const SizedBox(height: 12),
-          Text(
-            context.t('Update your account password for security.'),
-            style: TextStyle(
-              fontSize: 13,
-              color: textMuted,
-              fontFamily: context.isUrdu ? 'Noori' : null,
-            ),
-          ),
-          const SizedBox(height: 16),
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton.icon(
-              onPressed: () => _showChangePasswordDialog(context),
-              icon: const Icon(Icons.password_rounded, size: 18),
-              label: Text(
-                context.t('Change Password'),
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontFamily: context.isUrdu ? 'Noori' : null,
-                ),
-              ),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: isDarkMode ? SoftPalette.teal600 : SoftPalette.green700,
-                foregroundColor: SoftPalette.gray50,
-                padding: const EdgeInsets.symmetric(vertical: 14),
-                elevation: 0,
-                shape: const RoundedRectangleBorder(borderRadius: MadrassaErp.radius),
-              ),
-            ),
-          ),
-        ],
-      ),
+        ]),
+      ]),
     );
 
     final rejoinWidget = _buildRejoinUI(status, rejoinRequestStatus, rejoinReason, rejoinDate);
 
-    final timelineWidget = Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: cardBg,
-        borderRadius: MadrassaErp.cardRadius,
-        border: Border.all(color: borderColor),
-      ),
+    final timelineCard = MadrassaCard(
+      icon: Icons.history_rounded,
+      title: context.t('Status History Timeline'),
       child: _buildTimeline(auditList),
     );
 
     Widget? logoutBtn;
     if (widget.onLogout != null) {
-      logoutBtn = SizedBox(
-        width: double.infinity,
-        child: OutlinedButton.icon(
-          onPressed: widget.onLogout,
-          icon: const Icon(Icons.logout_rounded, color: ParentReportCard.errorColor),
-          label: Text(context.t('Log Out Account'), style: TextStyle(color: ParentReportCard.errorColor, fontWeight: FontWeight.bold, fontFamily: context.isUrdu ? 'Noori' : null)),
-          style: OutlinedButton.styleFrom(
-            side: const BorderSide(color: ParentReportCard.errorColor),
-            padding: const EdgeInsets.symmetric(vertical: 16),
-            shape: const RoundedRectangleBorder(borderRadius: MadrassaErp.radius),
-          ),
+      logoutBtn = OutlinedButton.icon(
+        onPressed: widget.onLogout,
+        icon: const Icon(Icons.logout_rounded, size: 18),
+        label: Text(context.t('Log Out Account'), style: TextStyle(fontWeight: FontWeight.w600, fontFamily: noori)),
+        style: OutlinedButton.styleFrom(
+          foregroundColor: c.danger,
+          side: BorderSide(color: c.danger.withValues(alpha: 0.5)),
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          shape: const RoundedRectangleBorder(borderRadius: MadrassaErp.radius),
         ),
       );
     }
 
-    if (isTablet || isDesktop) {
+    if (wide) {
       return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          identityHero,
-          const SizedBox(height: 20),
+          header,
+          gap,
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
                 child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (status == 'left') ...[
-                      rejoinWidget,
-                      const SizedBox(height: 16),
-                    ],
-                    studentInfoCard,
-                    const SizedBox(height: 16),
+                    if (status == 'left') ...[rejoinWidget, gap],
                     guardianInfoCard,
-                    const SizedBox(height: 16),
+                    gap,
+                    studentInfoCard,
+                    gap,
                     documentsCard,
                   ],
                 ),
               ),
-              const SizedBox(width: 20),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    themeSelectionCard,
-                    const SizedBox(height: 16),
-                    languageInfoCard,
-                    const SizedBox(height: 16),
-                    changePasswordCard,
-                    const SizedBox(height: 16),
-                    timelineWidget,
-                    if (logoutBtn != null) ...[
-                      const SizedBox(height: 24),
-                      logoutBtn,
-                    ],
+                    settingsCard,
+                    gap,
+                    timelineCard,
+                    if (logoutBtn != null) ...[gap, logoutBtn],
                   ],
                 ),
               ),
@@ -7197,35 +5281,25 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
           ),
         ],
       );
-    } else {
-      return Column(
-        children: [
-          identityHero,
-          const SizedBox(height: 16),
-          if (status == 'left') ...[
-            rejoinWidget,
-            const SizedBox(height: 16),
-          ],
-          studentInfoCard,
-          const SizedBox(height: 16),
-          guardianInfoCard,
-          const SizedBox(height: 16),
-          documentsCard,
-          const SizedBox(height: 16),
-          themeSelectionCard,
-          const SizedBox(height: 16),
-          languageInfoCard,
-          const SizedBox(height: 16),
-          changePasswordCard,
-          const SizedBox(height: 24),
-          timelineWidget,
-          if (logoutBtn != null) ...[
-            const SizedBox(height: 24),
-            logoutBtn,
-          ],
-        ],
-      );
     }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        header,
+        gap,
+        if (status == 'left') ...[rejoinWidget, gap],
+        guardianInfoCard,
+        gap,
+        studentInfoCard,
+        gap,
+        documentsCard,
+        gap,
+        settingsCard,
+        gap,
+        timelineCard,
+        if (logoutBtn != null) ...[gap, logoutBtn],
+      ],
+    );
   }
 
   Widget _buildTabContent(
@@ -7258,13 +5332,7 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
     required List<Map<String, dynamic>> auditList,
   }) {
     // ── Shared computed data (Student Management Estimation Logic) ──
-    const total = 8640;
-    final remainingLines = (total - currentTotalLines).clamp(0, total);
     final joinDate = _parseDateTime(studentData['joinDate'], DateTime.now().subtract(const Duration(days: 1)));
-    final daysEnrolled = DateTime.now().difference(joinDate).inDays.clamp(1, 99999);
-    final prevHifzLines = int.tryParse(studentData['prevHifzLines']?.toString() ?? '0') ?? 0;
-    final totalMemorized = currentTotalLines;
-    final avgPerDay = daysEnrolled > 0 ? totalMemorized / daysEnrolled : 0.0;
 
     // Month gain calculation
     final selectedMonthStart = DateTime(_selectedYear, _selectedMonth, 1);
@@ -7359,10 +5427,6 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
 
     // Fee data
     final due = (fee['amountDue'] as num?)?.toDouble() ?? 0.0;
-    final attSavings = (fee['attSavings'] as num?)?.toDouble() ?? 0.0;
-    final uniSavings = (fee['uniSavings'] as num?)?.toDouble() ?? 0.0;
-    final msgSavings = (fee['msgSavings'] as num?)?.toDouble() ?? 0.0;
-    final ptmSavings = (fee['ptmSavings'] as num?)?.toDouble() ?? 0.0;
     final proRatedBaseFee = (fee['proRatedBaseFee'] as num?)?.toDouble() ?? 0.0;
     final totalSavings = (fee['totalSavings'] as num?)?.toDouble() ?? 0.0;
     final activeWorkingDays = (fee['activeWorkingDays'] as num?)?.toInt() ?? 0;
@@ -7372,289 +5436,84 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
         ? (context.isUrdu ? DateFormat('dd-MM-yyyy').format(joinDateVal) : DateFormat('dd MMMM yyyy').format(joinDateVal))
         : '';
 
-    // Payment status for this month
-    final currentMonthPayment = MadrassaLocalStorage.getFeePaymentCached(widget.branchId, _selectedYear, _selectedMonth, widget.studentId);
-    final currentPaymentStatus = currentMonthPayment?['status']?.toString() ?? (due <= 0 ? 'paid' : 'unpaid');
-    final currentAmountPaid = (currentMonthPayment?['amountPaid'] as num?)?.toDouble() ?? (currentPaymentStatus == 'paid' ? due : 0.0);
-    final isCurrentMonthPaid = currentPaymentStatus == 'paid';
-
-    // Calculate total historical pending unpaid dues from student join date
-    double totalHistoricalPendingDues = 0.0;
-    int unpaidMonthsCount = 0;
-    if (joinDateVal != null && displayConfig.enableFees) {
-      final startMonth = DateTime(joinDateVal.year, joinDateVal.month, 1);
-      final endMonth = DateTime(DateTime.now().year, DateTime.now().month, 1);
-      DateTime iter = DateTime(endMonth.year, endMonth.month, 1);
-      while (!iter.isBefore(startMonth)) {
-        final y = iter.year;
-        final m = iter.month;
-        final pRec = MadrassaLocalStorage.getFeePaymentCached(widget.branchId, y, m, widget.studentId);
-        final mConf = displayConfig.copyWith(year: y, month: m);
-        final mWorkingDays = MadrassaFeeLogic.getWorkingDaysCount(y, m, holidays);
-        final mLogs = MadrassaLocalStorage.getLogsForMonthCached(widget.branchId, y, m);
-        final mFee = MadrassaFeeLogic.calculateStudentFee(
-          studentId: widget.studentId,
-          studentData: studentData,
-          logs: mLogs,
-          config: mConf,
-          totalWorkingDays: mWorkingDays,
-          holidays: holidays,
-        );
-        final mDue = ((mFee['amountDue'] as num?) ?? 0.0).toDouble();
-        final mStatus = pRec?['status']?.toString() ?? (mDue <= 0 ? 'paid' : 'unpaid');
-        final activeDays = (mFee['activeWorkingDays'] as num?)?.toInt() ?? 0;
-        if (activeDays > 0 && mStatus != 'paid' && mDue > 0) {
-          totalHistoricalPendingDues += mDue;
-          unpaidMonthsCount++;
-        }
-        if (iter.month == 1) {
-          iter = DateTime(iter.year - 1, 12, 1);
-        } else {
-          iter = DateTime(iter.year, iter.month - 1, 1);
-        }
-      }
-    }
-
-    // Fee widgets (for tabs 0 and 3)
+    // Fee widgets (for tab 3)
     Widget buildFeeMonthSelector() => _buildMonthSelector();
 
-    Widget buildAmountDueCard() => Column(
-      children: [
-        if (totalHistoricalPendingDues > 0) ...[
-          Container(
-            width: double.infinity,
-            margin: const EdgeInsets.only(bottom: 12),
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            decoration: BoxDecoration(
-              color: isDarkMode ? SoftPalette.orange800.withValues(alpha: 0.6) : SoftPalette.yellow50,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: isDarkMode ? SoftPalette.orange500 : SoftPalette.yellow200, width: 1.2),
-            ),
-            child: Row(
-              children: [
-                Icon(Icons.warning_amber_rounded, color: isDarkMode ? SoftPalette.amber200 : SoftPalette.orange350, size: 22),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        context.isUrdu ? 'کل بقایا واجب الادا فیس' : 'Total Outstanding Pending Dues',
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 12,
-                          color: isDarkMode ? SoftPalette.amber200 : SoftPalette.orange350,
-                          fontFamily: context.isUrdu ? 'Noori' : null,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        context.isUrdu
-                            ? 'روپے ${totalHistoricalPendingDues.toStringAsFixed(0)} ($unpaidMonthsCount غیر ادا شدہ ماہ)'
-                            : 'Rs. ${totalHistoricalPendingDues.toStringAsFixed(0)} ($unpaidMonthsCount Unpaid Month(s))',
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.bold,
-                          color: isDarkMode ? SoftPalette.yellow150 : SoftPalette.orange350,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
+    Widget buildVisualFlowCard() {
+      final c = context.comfort;
+      final urdu = context.isUrdu;
+      Widget joiner(IconData icon, Color color) => Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Center(child: Icon(icon, color: color, size: 18)),
+          );
+      return MadrassaCard(
+        icon: Icons.calculate_rounded,
+        title: context.t('Fee Calculation Flow'),
+        subtitle: _formatMonthYear(DateTime(_selectedYear, _selectedMonth)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+          _buildFlowStep(
+            title: context.t('Pro-rated Base Fee'),
+            subtitle: urdu ? 'سرگرم داخلہ: $activeWorkingDays تعلیمی دن' : 'Active enrollment: $activeWorkingDays working days',
+            amount: urdu ? 'روپے ${proRatedBaseFee.toStringAsFixed(0)}' : 'Rs. ${proRatedBaseFee.toStringAsFixed(0)}',
+            color: c.textPrimary,
+            icon: Icons.account_balance_rounded,
           ),
-        ],
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.all(22),
-          decoration: BoxDecoration(
-            color: isCurrentMonthPaid
-                ? (isDarkMode ? SoftPalette.emerald750 : ParentReportCard.successColor.withValues(alpha: 0.08))
-                : (due > 0
-                    ? (isDarkMode ? SoftPalette.red800 : ParentReportCard.errorColor.withValues(alpha: 0.08))
-                    : (isDarkMode ? SoftPalette.emerald750 : ParentReportCard.successColor.withValues(alpha: 0.08))),
-            borderRadius: BorderRadius.circular(24),
-            border: Border.all(
-              color: isCurrentMonthPaid
-                  ? (isDarkMode ? SoftPalette.green300.withValues(alpha: 0.4) : ParentReportCard.successColor.withValues(alpha: 0.3))
-                  : (due > 0
-                      ? (isDarkMode ? SoftPalette.red350.withValues(alpha: 0.3) : ParentReportCard.errorColor.withValues(alpha: 0.2))
-                      : (isDarkMode ? SoftPalette.green300.withValues(alpha: 0.3) : ParentReportCard.successColor.withValues(alpha: 0.2))),
-              width: 1.5,
-            ),
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(
-                  context.t('Amount Due'),
-                  style: TextStyle(
-                    color: isCurrentMonthPaid
-                        ? (isDarkMode ? SoftPalette.green300 : ParentReportCard.successColor)
-                        : (due > 0 ? (isDarkMode ? SoftPalette.red350 : ParentReportCard.errorColor) : (isDarkMode ? SoftPalette.green300 : ParentReportCard.successColor)),
-                    fontWeight: FontWeight.bold,
-                    fontSize: 13,
-                    fontFamily: context.isUrdu ? 'Noori' : null,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(_formatMonthYear(DateTime(_selectedYear, _selectedMonth)), style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: textPrimary, fontFamily: context.isUrdu ? 'Noori' : null)),
-              ]),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: isCurrentMonthPaid
-                          ? (isDarkMode ? SoftPalette.emerald600 : SoftPalette.emerald100)
-                          : (due <= 0
-                              ? (isDarkMode ? SoftPalette.emerald600 : SoftPalette.emerald100)
-                              : (isDarkMode ? SoftPalette.red700 : SoftPalette.red150m)),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          isCurrentMonthPaid || due <= 0 ? Icons.check_circle_rounded : Icons.pending_actions_rounded,
-                          size: 13,
-                          color: isCurrentMonthPaid || due <= 0
-                              ? (isDarkMode ? SoftPalette.emerald300 : SoftPalette.emerald550)
-                              : (isDarkMode ? SoftPalette.red350 : SoftPalette.red550),
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          isCurrentMonthPaid
-                              ? (context.isUrdu ? 'ادا شدہ (PAID)' : 'PAID')
-                              : (due <= 0 ? (context.isUrdu ? 'معاف شدہ' : 'WAIVED') : (context.isUrdu ? 'غیر ادا شدہ (UNPAID)' : 'UNPAID')),
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                            color: isCurrentMonthPaid || due <= 0
-                                ? (isDarkMode ? SoftPalette.emerald300 : SoftPalette.emerald550)
-                                : (isDarkMode ? SoftPalette.red350 : SoftPalette.red550),
-                            fontFamily: context.isUrdu ? 'Noori' : null,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    isCurrentMonthPaid
-                        ? (context.isUrdu ? 'روپے ${currentAmountPaid.toStringAsFixed(0)}' : 'Rs. ${currentAmountPaid.toStringAsFixed(0)}')
-                        : (context.isUrdu ? 'روپے ${due.toStringAsFixed(0)}' : 'Rs. ${due.toStringAsFixed(0)}'),
-                    style: TextStyle(
-                      fontSize: 28,
-                      fontWeight: FontWeight.bold,
-                      color: isCurrentMonthPaid || due <= 0
-                          ? (isDarkMode ? SoftPalette.green300 : ParentReportCard.successColor)
-                          : (isDarkMode ? SoftPalette.red350 : ParentReportCard.errorColor),
-                      fontFamily: context.isUrdu ? 'Noori' : null,
-                    ),
-                  ),
-                ],
+          if (isProRated && joinDateVal != null) ...[
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: c.warning.withValues(alpha: 0.10),
+                borderRadius: BorderRadius.circular(10),
               ),
-            ],
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Icon(Icons.info_outline_rounded, size: 16, color: c.warning),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    urdu
+                        ? 'بنیادی فیس (عام طور پر روپے ${displayConfig.baseFee.toStringAsFixed(0)}) تناسب کی بنیاد پر ہے کیونکہ طالب علم کی شمولیت کی تاریخ $joinDateStr ہے۔'
+                        : 'Base fee (Rs. ${displayConfig.baseFee.toStringAsFixed(0)} standard) is pro-rated because the student joined on $joinDateStr.',
+                    style: TextStyle(fontSize: 12, height: 1.4, color: c.textSecondary, fontFamily: urdu ? 'Noori' : null),
+                  ),
+                ),
+              ]),
+            ),
+          ],
+          joiner(Icons.remove_circle_outline_rounded, c.danger),
+          _buildFlowStep(
+            title: context.t('Total Savings / Deductions'),
+            subtitle: context.t('Combined rewards for attendance, behavior & PTM'),
+            amount: urdu ? 'روپے ${totalSavings.toStringAsFixed(0)}-' : '-Rs. ${totalSavings.toStringAsFixed(0)}',
+            color: c.success,
+            icon: Icons.savings_outlined,
           ),
-        ),
-      ],
-    );
-
-    Widget buildSavingsTile(String label, double amount, Color color, IconData icon) {
-      return Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: isDarkMode ? SoftPalette.slate900 : color.withOpacity(0.06),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: isDarkMode ? borderColor : color.withOpacity(0.12)),
-        ),
-        child: Row(children: [
-          Icon(icon, size: 20, color: color), const SizedBox(width: 12),
-          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(context.t(label), style: TextStyle(fontSize: 11, color: textMuted, fontWeight: FontWeight.bold, fontFamily: context.isUrdu ? 'Noori' : null)),
-            const SizedBox(height: 4),
-            Text(context.isUrdu ? 'روپے ${amount.toStringAsFixed(0)}-' : '-Rs. ${amount.toStringAsFixed(0)}', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: color, fontFamily: context.isUrdu ? 'Noori' : null)),
-          ])),
+          joiner(Icons.drag_handle_rounded, c.textMuted),
+          _buildFlowStep(
+            title: context.t('Final Net Amount Due'),
+            subtitle: urdu
+                ? 'مہینہ برائے ${_formatMonth(DateTime(_selectedYear, _selectedMonth))} جمع کرائی گئی'
+                : 'Submitted for the month of ${DateFormat('MMMM').format(DateTime(_selectedYear, _selectedMonth))}',
+            amount: urdu ? 'روپے ${due.toStringAsFixed(0)}' : 'Rs. ${due.toStringAsFixed(0)}',
+            color: due > 0 ? c.danger : c.success,
+            icon: Icons.receipt_long_rounded,
+            isFinal: true,
+          ),
         ]),
       );
     }
 
-    Widget buildSavingsGrid() => Column(children: [
-      Row(children: [
-        Expanded(child: buildSavingsTile('Attendance', attSavings, SoftPalette.green400, Icons.calendar_today)),
-        const SizedBox(width: 12),
-        Expanded(child: buildSavingsTile('Uniform', uniSavings, SoftPalette.blue400, Icons.checkroom)),
-      ]),
-      const SizedBox(height: 12),
-      Row(children: [
-        Expanded(child: buildSavingsTile('Teacher Response', msgSavings, SoftPalette.purple550, Icons.chat_bubble_outline)),
-        const SizedBox(width: 12),
-        Expanded(child: buildSavingsTile('PTM Meeting', ptmSavings, SoftPalette.amber300, Icons.people_outline)),
-      ]),
-    ]);
-
-    Widget buildVisualFlowCard() => Container(
-      padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(
-        color: cardBg,
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: borderColor),
-        boxShadow: [BoxShadow(color: isDarkMode ? SoftPalette.gray900A26 : SoftPalette.gray900.withOpacity(0.02), blurRadius: 10, offset: const Offset(0, 4))],
-      ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(context.t('Fee Calculation Flow'), style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: textPrimary, fontFamily: context.isUrdu ? 'Noori' : null)),
-        const SizedBox(height: 20),
-        _buildFlowStep(title: context.t('Pro-rated Base Fee'), subtitle: context.isUrdu ? 'سرگرم داخلہ: $activeWorkingDays تعلیمی دن' : 'Active enrollment: $activeWorkingDays working days', amount: context.isUrdu ? 'روپے ${proRatedBaseFee.toStringAsFixed(0)}' : 'Rs. ${proRatedBaseFee.toStringAsFixed(0)}', color: textPrimary, icon: Icons.account_balance),
-        if (isProRated && joinDateVal != null) ...[
-          const SizedBox(height: 8),
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: isDarkMode ? SoftPalette.amber800 : SoftPalette.yellow50,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: isDarkMode ? SoftPalette.orange400.withOpacity(0.3) : SoftPalette.yellow150),
-            ),
-            child: Row(children: [
-              Icon(Icons.info_outline, size: 16, color: isDarkMode ? SoftPalette.amber200 : SoftPalette.orange350), const SizedBox(width: 8),
-              Expanded(child: Text(context.isUrdu ? 'بنیادی فیس (عام طور پر روپے ${displayConfig.baseFee.toStringAsFixed(0)}) تناسب کی بنیاد پر ہے کیونکہ طالب علم کی شمولیت کی تاریخ $joinDateStr ہے۔' : 'Base fee (Rs. ${displayConfig.baseFee.toStringAsFixed(0)} standard) is pro-rated because the student joined on $joinDateStr.', style: TextStyle(fontSize: 11, color: isDarkMode ? SoftPalette.yellow150 : SoftPalette.orange350, fontWeight: FontWeight.bold, fontFamily: context.isUrdu ? 'Noori' : null))),
-            ]),
-          ),
-        ],
-        Center(child: Padding(padding: const EdgeInsets.symmetric(vertical: 8.0), child: Icon(Icons.remove_circle_outline, color: isDarkMode ? SoftPalette.red350 : ParentReportCard.errorColor, size: 20))),
-        _buildFlowStep(title: context.t('Total Savings / Deductions'), subtitle: context.t('Combined rewards for attendance, behavior & PTM'), amount: context.isUrdu ? 'روپے ${totalSavings.toStringAsFixed(0)}-' : '-Rs. ${totalSavings.toStringAsFixed(0)}', color: SoftPalette.green400, icon: Icons.savings_outlined),
-        Center(child: Padding(padding: const EdgeInsets.symmetric(vertical: 8.0), child: Icon(Icons.drag_handle, color: textMuted, size: 20))),
-        _buildFlowStep(
-          title: context.t('Final Net Amount Due'),
-          subtitle: context.isUrdu ? 'مہینہ برائے ${_formatMonth(DateTime(_selectedYear, _selectedMonth))} جمع کرائی گئی' : 'Submitted for the month of ${DateFormat('MMMM').format(DateTime(_selectedYear, _selectedMonth))}',
-          amount: context.isUrdu ? 'روپے ${due.toStringAsFixed(0)}' : 'Rs. ${due.toStringAsFixed(0)}',
-          color: due > 0 ? (isDarkMode ? SoftPalette.red350 : ParentReportCard.errorColor) : (isDarkMode ? SoftPalette.green300 : ParentReportCard.successColor),
-          icon: Icons.receipt,
-          isFinal: true,
-        ),
-      ]),
-    );
-
-    Widget buildHeaderRow() => Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Text(context.t('Monthly Statement'), style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: textPrimary, fontFamily: context.isUrdu ? 'Noori' : null)),
-        ExportButton(
+    Widget buildExportButton() => ExportButton(
           onExcel: () {
-            AppToast.showSnackBar(context, SnackBar(content: Text(context.t('Preparing your Excel report...')), backgroundColor: ParentReportCard.primaryColor));
+            AppToast.showSnackBar(context, SnackBar(content: Text(context.t('Preparing your Excel report...')), backgroundColor: context.comfort.brand));
             MadrassaReportHelper.exportIndividualExcel(config: displayConfig, studentId: widget.studentId, studentData: studentData, logs: monthLogs, holidays: holidays);
           },
           onPdf: () {
-            AppToast.showSnackBar(context, SnackBar(content: Text(context.t('Preparing your PDF report...')), backgroundColor: ParentReportCard.primaryColor));
+            AppToast.showSnackBar(context, SnackBar(content: Text(context.t('Preparing your PDF report...')), backgroundColor: context.comfort.brand));
             MadrassaReportHelper.exportIndividualPdf(config: displayConfig, studentId: widget.studentId, studentData: studentData, logs: monthLogs, holidays: holidays);
           },
           isSmall: true,
-        ),
-      ],
-    );
+        );
 
     // Slim page header for the inner pages: back arrow + page title (no big button).
     Widget buildBackBar(String pageTitle) => Padding(
@@ -7796,49 +5655,134 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
           return true;
         }).toList();
 
+        final c1 = context.comfort;
+        final urdu1 = context.isUrdu;
+        final narrow1 = MadrassaErp.narrow(context);
+
+        // One dense row per day: status mark · date + Hijri date · badge.
+        Widget dayRow(Map<String, dynamic> item) {
+          final date = item['date'] as DateTime;
+          final isSelected = date.year == _selectedDate.year && date.month == _selectedDate.month && date.day == _selectedDate.day;
+          final statusType = item['statusType'] as String;
+          final isPtm = item['isPtm'] == true;
+          final holidayName = item['holidayName'] as String?;
+
+          final Color tone;
+          final String badgeText;
+          final IconData badgeIcon;
+          if (statusType == 'present') {
+            tone = c1.success;
+            badgeText = urdu1 ? 'حاضر' : 'Present';
+            badgeIcon = Icons.check_circle_rounded;
+          } else if (statusType == 'leave') {
+            tone = c1.warning;
+            badgeText = urdu1 ? 'رخصت' : 'Leave';
+            badgeIcon = Icons.event_busy_rounded;
+          } else if (statusType == 'holiday') {
+            tone = c1.info;
+            badgeText = holidayName ?? (urdu1 ? 'تعطیل' : 'Holiday');
+            badgeIcon = Icons.beach_access_rounded;
+          } else if (isPtm) {
+            tone = c1.brand;
+            badgeText = urdu1 ? 'پی ٹی ایم میٹنگ' : 'PTM Meeting';
+            badgeIcon = Icons.people_rounded;
+          } else {
+            tone = c1.danger;
+            badgeText = urdu1 ? 'غیر حاضر' : 'Absent';
+            badgeIcon = Icons.cancel_rounded;
+          }
+
+          return InkWell(
+            onTap: () {
+              setState(() {
+                _selectedDate = date;
+                _attendanceFilter = 'all';
+              });
+            },
+            child: Container(
+              color: isSelected ? c1.brandSoft : null,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+              child: Row(children: [
+                Container(
+                  width: 30,
+                  height: 30,
+                  decoration: BoxDecoration(color: tone.withValues(alpha: 0.12), shape: BoxShape.circle),
+                  child: Icon(badgeIcon, color: tone, size: 16),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                    Text(
+                      DateFormat(urdu1 || narrow1 ? 'EEE d MMM yyyy' : 'EEEE, d MMMM yyyy').format(date),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5, color: c1.textPrimary),
+                    ),
+                    Text(
+                      IslamicCalendarHelper.fromGregorian(date).format(isUrdu: urdu1),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 11.5, color: c1.textMuted, fontFamilyFallback: const ['Noori']),
+                    ),
+                  ]),
+                ),
+                const SizedBox(width: 8),
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: narrow1 ? 120 : 220),
+                  child: _tonePill(badgeText, tone),
+                ),
+                const SizedBox(width: 4),
+                Icon(Icons.chevron_right_rounded, size: 18, color: c1.textMuted),
+              ]),
+            ),
+          );
+        }
+
         return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            buildBackBar(context.isUrdu ? 'حاضری' : 'Attendance'),
+            buildBackBar(urdu1 ? 'حاضری' : 'Attendance'),
             Row(
               children: [
                 Expanded(child: _buildMonthSelector()),
-                const SizedBox(width: 12),
+                const SizedBox(width: 8),
                 ExportButton(
                   onExcel: () {
-                    AppToast.showSnackBar(context, SnackBar(content: Text(context.t('Preparing your Excel report...')), backgroundColor: ParentReportCard.primaryColor));
+                    AppToast.showSnackBar(context, SnackBar(content: Text(context.t('Preparing your Excel report...')), backgroundColor: c1.brand));
                     MadrassaReportHelper.exportIndividualExcel(config: displayConfig, studentId: widget.studentId, studentData: studentData, logs: monthLogs, holidays: holidays);
                   },
                   onPdf: () {
-                    AppToast.showSnackBar(context, SnackBar(content: Text(context.t('Preparing your PDF report...')), backgroundColor: ParentReportCard.primaryColor));
+                    AppToast.showSnackBar(context, SnackBar(content: Text(context.t('Preparing your PDF report...')), backgroundColor: c1.brand));
                     MadrassaReportHelper.exportIndividualPdf(config: displayConfig, studentId: widget.studentId, studentData: studentData, logs: monthLogs, holidays: holidays);
                   },
                   isSmall: true,
                 ),
               ],
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 10),
             // Filter Bar
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: Row(
                 children: [
-                  _buildTabFilterChip('all', context.isUrdu ? 'مکمل کیلنڈر' : 'All Calendar', _attendanceFilter == 'all', (val) => setState(() => _attendanceFilter = val)),
+                  _buildTabFilterChip('all', urdu1 ? 'مکمل کیلنڈر' : 'All Calendar', _attendanceFilter == 'all', (val) => setState(() => _attendanceFilter = val)),
                   const SizedBox(width: 8),
-                  _buildTabFilterChip('present', context.isUrdu ? 'حاضر ($presentCount1)' : 'Present ($presentCount1)', _attendanceFilter == 'present', (val) => setState(() => _attendanceFilter = val), activeColor: ParentReportCard.successColor),
+                  _buildTabFilterChip('present', urdu1 ? 'حاضر ($presentCount1)' : 'Present ($presentCount1)', _attendanceFilter == 'present', (val) => setState(() => _attendanceFilter = val)),
                   const SizedBox(width: 8),
-                  _buildTabFilterChip('absent', context.isUrdu ? 'غیر حاضر ($absentCount1)' : 'Absent ($absentCount1)', _attendanceFilter == 'absent', (val) => setState(() => _attendanceFilter = val), activeColor: ParentReportCard.errorColor),
+                  _buildTabFilterChip('absent', urdu1 ? 'غیر حاضر ($absentCount1)' : 'Absent ($absentCount1)', _attendanceFilter == 'absent', (val) => setState(() => _attendanceFilter = val)),
                   const SizedBox(width: 8),
-                  _buildTabFilterChip('leave', context.isUrdu ? 'رخصت ($leaveCount1)' : 'Leave ($leaveCount1)', _attendanceFilter == 'leave', (val) => setState(() => _attendanceFilter = val), activeColor: SoftPalette.amber300),
+                  _buildTabFilterChip('leave', urdu1 ? 'رخصت ($leaveCount1)' : 'Leave ($leaveCount1)', _attendanceFilter == 'leave', (val) => setState(() => _attendanceFilter = val)),
                   const SizedBox(width: 8),
-                  _buildTabFilterChip('ptm', context.isUrdu ? 'پی ٹی ایم' : 'PTM', _attendanceFilter == 'ptm', (val) => setState(() => _attendanceFilter = val), activeColor: SoftPalette.teal600),
+                  _buildTabFilterChip('ptm', urdu1 ? 'پی ٹی ایم' : 'PTM', _attendanceFilter == 'ptm', (val) => setState(() => _attendanceFilter = val)),
                   const SizedBox(width: 8),
-                  _buildTabFilterChip('holidays', context.isUrdu ? 'تعطیلات ($holidayCount1)' : 'Holidays ($holidayCount1)', _attendanceFilter == 'holidays', (val) => setState(() => _attendanceFilter = val), activeColor: SoftPalette.teal500),
+                  _buildTabFilterChip('holidays', urdu1 ? 'تعطیلات ($holidayCount1)' : 'Holidays ($holidayCount1)', _attendanceFilter == 'holidays', (val) => setState(() => _attendanceFilter = val)),
                 ],
               ),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
             if (_attendanceFilter == 'all') ...[
+              const _CalendarLegend(),
+              const SizedBox(height: 10),
               _AttendanceCalendar(
                 studentId: widget.studentId,
                 logs: allLogs,
@@ -7850,132 +5794,30 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
                 holidaysData: holidaysData,
                 joinDate: _studentJoinDate,
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 12),
               _buildDailyDetailsCard(allLogs, holidaysData, config),
             ] else ...[
               if (filteredDaysList1.isEmpty)
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(32),
-                  decoration: BoxDecoration(
-                    color: cardBg,
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: borderColor),
-                  ),
-                  child: Column(
-                    children: [
-                      Icon(Icons.filter_list_off_rounded, size: 48, color: textMuted),
-                      const SizedBox(height: 12),
-                      Text(
-                        context.isUrdu ? 'اس فلٹر کے تحت کوئی دن نہیں ملا' : 'No records match this filter for this month.',
-                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: textMuted, fontFamily: context.isUrdu ? 'Noori' : null),
-                      ),
-                    ],
-                  ),
-                )
+                _emptyState(Icons.filter_list_off_rounded, urdu1 ? 'اس فلٹر کے تحت کوئی دن نہیں ملا' : 'No records match this filter for this month.')
               else
-                ListView.separated(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  itemCount: filteredDaysList1.length,
-                  separatorBuilder: (_, __) => const SizedBox(height: 10),
-                  itemBuilder: (ctx, i) {
-                    final item = filteredDaysList1[i];
-                    final date = item['date'] as DateTime;
-                    final isSelected = date.year == _selectedDate.year && date.month == _selectedDate.month && date.day == _selectedDate.day;
-                    final statusType = item['statusType'] as String;
-                    final isPtm = item['isPtm'] == true;
-                    final holidayName = item['holidayName'] as String?;
-
-                    Color badgeColor;
-                    String badgeText;
-                    IconData badgeIcon;
-                    if (statusType == 'present') {
-                      badgeColor = ParentReportCard.successColor;
-                      badgeText = context.isUrdu ? 'حاضر' : 'Present';
-                      badgeIcon = Icons.check_circle_rounded;
-                    } else if (statusType == 'leave') {
-                      badgeColor = SoftPalette.amber300;
-                      badgeText = context.isUrdu ? 'رخصت' : 'Leave';
-                      badgeIcon = Icons.event_busy_rounded;
-                    } else if (statusType == 'holiday') {
-                      badgeColor = SoftPalette.teal500;
-                      badgeText = holidayName ?? (context.isUrdu ? 'تعطیل' : 'Holiday');
-                      badgeIcon = Icons.beach_access_rounded;
-                    } else if (isPtm) {
-                      badgeColor = SoftPalette.teal600;
-                      badgeText = context.isUrdu ? 'پی ٹی ایم میٹنگ' : 'PTM Meeting';
-                      badgeIcon = Icons.people_rounded;
-                    } else {
-                      badgeColor = ParentReportCard.errorColor;
-                      badgeText = context.isUrdu ? 'غیر حاضر' : 'Absent';
-                      badgeIcon = Icons.cancel_rounded;
-                    }
-
-                    return InkWell(
-                      onTap: () {
-                        setState(() {
-                          _selectedDate = date;
-                          _attendanceFilter = 'all';
-                        });
-                      },
-                      borderRadius: BorderRadius.circular(16),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                        decoration: BoxDecoration(
-                          color: cardBg,
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: isSelected ? context.comfort.brand : badgeColor.withValues(alpha: isDarkMode ? 0.35 : 0.25), width: isSelected ? 2 : 1),
-                          boxShadow: [BoxShadow(color: isDarkMode ? SoftPalette.gray900A26 : SoftPalette.gray900.withValues(alpha: 0.02), blurRadius: 6, offset: const Offset(0, 2))],
-                        ),
-                        child: Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(8),
-                              decoration: BoxDecoration(color: badgeColor.withValues(alpha: isDarkMode ? 0.2 : 0.1), shape: BoxShape.circle),
-                              child: Icon(badgeIcon, color: badgeColor, size: 20),
-                            ),
-                            const SizedBox(width: 14),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    DateFormat(context.isUrdu ? 'd MMMM yyyy' : 'EEEE, d MMMM yyyy').format(date),
-                                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: textPrimary, fontFamily: context.isUrdu ? 'Noori' : null),
-                                  ),
-                                  Text(
-                                    '🌙 ${IslamicCalendarHelper.fromGregorian(date).format(isUrdu: context.isUrdu)}',
-                                    style: TextStyle(fontSize: 11, color: context.adapt(SoftPalette.yellow300), fontWeight: FontWeight.bold),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                              decoration: BoxDecoration(
-                                color: badgeColor.withValues(alpha: isDarkMode ? 0.2 : 0.1),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Text(
-                                badgeText,
-                                style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: badgeColor, fontFamily: context.isUrdu ? 'Noori' : null),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Icon(Icons.arrow_forward_ios_rounded, size: 14, color: textMuted),
-                          ],
-                        ),
-                      ),
-                    );
-                  },
+                MadrassaCard(
+                  padding: EdgeInsets.zero,
+                  child: ClipRRect(
+                    borderRadius: MadrassaErp.cardRadius,
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      for (var i = 0; i < filteredDaysList1.length; i++) ...[
+                        if (i > 0) Divider(height: 1, thickness: 1, color: c1.border),
+                        dayRow(filteredDaysList1[i]),
+                      ],
+                    ]),
+                  ),
                 ),
             ],
           ],
         );
       case 2:
         return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             buildBackBar(isNazraStudent
                 ? (context.isUrdu ? 'قرآن مجید ناظرہ کی پیشرفت' : 'Quran Majeed Nazra Progress')
@@ -7986,22 +5828,22 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
                 children: [
                   _buildTabFilterChip('all', context.isUrdu ? 'تمام پیش رفت' : 'Overall Progress', _quranProgressFilter == 'all', (val) => setState(() => _quranProgressFilter = val)),
                   const SizedBox(width: 8),
-                  _buildTabFilterChip('sabak', isNazraStudent ? (context.isUrdu ? 'سبق (ناظرہ)' : 'Sabak (Nazra)') : (context.isUrdu ? 'سبق ریکارڈز' : 'Sabak Progress'), _quranProgressFilter == 'sabak', (val) => setState(() => _quranProgressFilter = val), activeColor: ParentReportCard.primaryColor),
+                  _buildTabFilterChip('sabak', isNazraStudent ? (context.isUrdu ? 'سبق (ناظرہ)' : 'Sabak (Nazra)') : (context.isUrdu ? 'سبق ریکارڈز' : 'Sabak Progress'), _quranProgressFilter == 'sabak', (val) => setState(() => _quranProgressFilter = val)),
                   if (!isNazraStudent) ...[
                     const SizedBox(width: 8),
-                    _buildTabFilterChip('sabki', context.isUrdu ? 'سبقی دہرائی' : 'Sabki Revision', _quranProgressFilter == 'sabki', (val) => setState(() => _quranProgressFilter = val), activeColor: SoftPalette.orange400),
+                    _buildTabFilterChip('sabki', context.isUrdu ? 'سبقی دہرائی' : 'Sabki Revision', _quranProgressFilter == 'sabki', (val) => setState(() => _quranProgressFilter = val)),
                     const SizedBox(width: 8),
-                    _buildTabFilterChip('manzil', context.isUrdu ? 'منزل دہرائی' : 'Manzil Revision', _quranProgressFilter == 'manzil', (val) => setState(() => _quranProgressFilter = val), activeColor: SoftPalette.indigo550),
+                    _buildTabFilterChip('manzil', context.isUrdu ? 'منزل دہرائی' : 'Manzil Revision', _quranProgressFilter == 'manzil', (val) => setState(() => _quranProgressFilter = val)),
                   ] else ...[
                     const SizedBox(width: 8),
-                    _buildTabFilterChip('ruku', context.isUrdu ? 'رُكوع' : 'Ruku', _quranProgressFilter == 'ruku', (val) => setState(() => _quranProgressFilter = val), activeColor: SoftPalette.orange400),
+                    _buildTabFilterChip('ruku', context.isUrdu ? 'رُكوع' : 'Ruku', _quranProgressFilter == 'ruku', (val) => setState(() => _quranProgressFilter = val)),
                     const SizedBox(width: 8),
-                    _buildTabFilterChip('qaida', context.isUrdu ? 'قاعدہ سبق' : 'Qaida Sabak', _quranProgressFilter == 'qaida', (val) => setState(() => _quranProgressFilter = val), activeColor: SoftPalette.indigo550),
+                    _buildTabFilterChip('qaida', context.isUrdu ? 'قاعدہ سبق' : 'Qaida Sabak', _quranProgressFilter == 'qaida', (val) => setState(() => _quranProgressFilter = val)),
                   ],
                 ],
               ),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
             _buildQuranProgressCard(
               currentTotalLines: currentTotalLines,
               monthGain: monthGain,
@@ -8011,7 +5853,7 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
               estCompletionStr: estCompletionStr,
               selectedDateLog: selectedDateLog,
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
             _buildCombinedProgressTab(
               isDesktop: isDesktop,
               isTablet: isTablet,
@@ -8032,20 +5874,21 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
         );
       case 3:
         if (!displayConfig.enableFees || isNazraStudent) {
-          return Center(
-            child: Padding(
-              padding: const EdgeInsets.all(32.0),
-              child: Text(
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              buildBackBar(context.t('Fee Statement & Breakdown')),
+              _emptyState(
+                Icons.money_off_rounded,
                 isNazraStudent
                     ? (context.isUrdu ? 'ناظرہ کے طلبا کے لیے کوئی فیس لاگو نہیں ہے۔' : 'Fee is not applicable for Nazra students.')
                     : (context.isUrdu ? 'اس برانچ کے لیے فیس کا نظام فعال نہیں ہے۔' : 'Fee system is disabled for this branch.'),
-                style: TextStyle(fontSize: 14, color: textMuted, fontWeight: FontWeight.bold),
               ),
-            ),
+            ],
           );
         }
         return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             buildBackBar(context.t('Fee Statement & Breakdown')),
             _buildFeesTab(
@@ -8055,9 +5898,7 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
               totalSavings: totalSavings,
               proRatedBaseFee: proRatedBaseFee,
               monthSelector: buildFeeMonthSelector(),
-              headerRow: buildHeaderRow(),
-              amountDueCard: buildAmountDueCard(),
-              savingsGrid: buildSavingsGrid(),
+              exportButton: buildExportButton(),
               visualFlowCard: buildVisualFlowCard(),
               fee: fee,
               monthLogs: monthLogs,
@@ -8068,7 +5909,7 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
         );
       case 4:
         return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             buildBackBar(context.t('Account & Guardian Profile')),
             _buildAccountTab(
@@ -8084,7 +5925,7 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
         );
       case 5:
         return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             buildBackBar(context.isUrdu ? 'رخصت اور جوابات کی درخواستیں' : 'Leave & Reply Requests'),
             _buildRequestsTab(
@@ -8256,176 +6097,177 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
       return r['status'] == _requestStatusFilter;
     }).toList();
 
+    final c = context.comfort;
+    final urdu = context.isUrdu;
+    final narrow = MadrassaErp.narrow(context);
+    final noori = urdu ? 'Noori' : null;
+
+    // One compact row per request: type icon · what / when · reason · status
+    // (teachers also get Approve / Deny on a pending leave).
+    Widget requestRow(Map<String, dynamic> req) {
+      final isLeave = req['type'] == 'leave';
+      final status = req['status'] as String;
+      final reqDate = req['date'] as DateTime;
+      final dateFormatted = DateFormat('dd MMM yyyy, hh:mm a').format(reqDate);
+
+      final Color tone;
+      final String statusLabel;
+      if (status == 'approved') {
+        tone = c.success;
+        statusLabel = urdu ? 'منظور شدہ' : 'Approved';
+      } else if (status == 'denied' || status == 'declined') {
+        tone = c.danger;
+        statusLabel = urdu ? 'مسترد' : 'Denied';
+      } else if (status == 'cancelled') {
+        tone = c.textMuted;
+        statusLabel = urdu ? 'منسوخ (حاضر)' : 'Cancelled (Present)';
+      } else {
+        tone = c.warning;
+        statusLabel = urdu ? 'زیر التوا' : 'Pending';
+      }
+
+      final showDecision = !isParentView && status == 'pending' && isLeave;
+      final decision = Wrap(spacing: 6, runSpacing: 6, children: [
+        OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(
+            foregroundColor: c.success,
+            side: BorderSide(color: c.success.withValues(alpha: 0.5)),
+            visualDensity: VisualDensity.compact,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+          ),
+          onPressed: () => _approveLeaveRequest(branchId, req['dateStr'], req['studentId']),
+          icon: const Icon(Icons.check_rounded, size: 16),
+          label: Text(urdu ? 'منظور کریں' : 'Approve', style: TextStyle(fontSize: 12, fontFamily: noori)),
+        ),
+        OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(
+            foregroundColor: c.danger,
+            side: BorderSide(color: c.danger.withValues(alpha: 0.5)),
+            visualDensity: VisualDensity.compact,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+          ),
+          onPressed: () => _denyLeaveRequest(branchId, req['dateStr'], req['studentId']),
+          icon: const Icon(Icons.close_rounded, size: 16),
+          label: Text(urdu ? 'مسترد کریں' : 'Deny', style: TextStyle(fontSize: 12, fontFamily: noori)),
+        ),
+      ]);
+
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Container(
+            width: 32,
+            height: 32,
+            decoration: BoxDecoration(color: tone.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(8)),
+            child: Icon(isLeave ? Icons.event_busy_rounded : Icons.reply_rounded, size: 17, color: tone),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+              Text(
+                isLeave ? (urdu ? 'رخصت کی درخواست' : 'Leave Request') : (urdu ? 'جواب کی تصدیق' : 'Reply Verification'),
+                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5, color: c.textPrimary, fontFamily: noori),
+              ),
+              Text(
+                '${req['studentName']}  ·  ${req['dateStr']}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 12, color: c.textMuted, fontFamilyFallback: const ['Noori']),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                req['reason'].toString(),
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 12.5, height: 1.4, color: c.textSecondary, fontFamilyFallback: const ['Noori']),
+              ),
+              if (narrow) ...[
+                const SizedBox(height: 4),
+                Text(dateFormatted, style: TextStyle(fontSize: 11, color: c.textMuted)),
+              ],
+              if (showDecision && narrow) ...[const SizedBox(height: 8), decision],
+            ]),
+          ),
+          const SizedBox(width: 8),
+          Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
+            _tonePill(statusLabel, tone),
+            if (!narrow) ...[
+              const SizedBox(height: 4),
+              Text(dateFormatted, style: TextStyle(fontSize: 11, color: c.textMuted)),
+            ],
+          ]),
+          if (showDecision && !narrow) ...[const SizedBox(width: 10), decision],
+        ]),
+      );
+    }
+
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           child: Row(
             children: [
-              _filterChip('all', context.isUrdu ? 'تمام (${requestsList.length})' : 'All (${requestsList.length})'),
+              _filterChip('all', urdu ? 'تمام (${requestsList.length})' : 'All (${requestsList.length})'),
               const SizedBox(width: 8),
-              _filterChip('pending', context.isUrdu ? 'زیر التوا (Pending)' : 'Pending'),
+              _filterChip('pending', urdu ? 'زیر التوا' : 'Pending'),
               const SizedBox(width: 8),
-              _filterChip('approved', context.isUrdu ? 'منظور شدہ (Approved)' : 'Approved'),
+              _filterChip('approved', urdu ? 'منظور شدہ' : 'Approved'),
               const SizedBox(width: 8),
-              _filterChip('denied', context.isUrdu ? 'مسترد شدہ (Denied)' : 'Denied'),
+              _filterChip('denied', urdu ? 'مسترد شدہ' : 'Denied'),
             ],
           ),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 12),
         if (filtered.isEmpty)
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(32),
-            decoration: BoxDecoration(
-              color: cardBg,
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: borderColor),
-            ),
-            child: Column(
-              children: [
-                Icon(Icons.inbox_rounded, size: 48, color: textMuted),
-                const SizedBox(height: 12),
-                Text(
-                  context.isUrdu ? 'کوئی درخواست نہیں ملی' : 'No requests found',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: textMuted, fontFamily: context.isUrdu ? 'Noori' : null),
-                ),
-              ],
-            ),
-          )
+          _emptyState(Icons.inbox_rounded, urdu ? 'کوئی درخواست نہیں ملی' : 'No requests found')
         else
-          ListView.separated(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: filtered.length,
-            separatorBuilder: (_, __) => const SizedBox(height: 12),
-            itemBuilder: (ctx, i) {
-              final req = filtered[i];
-              final isLeave = req['type'] == 'leave';
-              final status = req['status'] as String;
-              final reqDate = req['date'] as DateTime;
-              final dateFormatted = DateFormat('dd MMM yyyy, hh:mm a').format(reqDate);
-
-              Color statusColor;
-              String statusLabel;
-              if (status == 'approved') {
-                statusColor = ParentReportCard.successColor;
-                statusLabel = context.isUrdu ? 'منظور شدہ' : 'Approved';
-              } else if (status == 'denied' || status == 'declined') {
-                statusColor = ParentReportCard.errorColor;
-                statusLabel = context.isUrdu ? 'مسترد' : 'Denied';
-              } else if (status == 'cancelled') {
-                statusColor = SoftPalette.slate550;
-                statusLabel = context.isUrdu ? 'منسوخ (حاضر)' : 'Cancelled (Present)';
-              } else {
-                statusColor = SoftPalette.amber300;
-                statusLabel = context.isUrdu ? 'زیر التوا' : 'Pending';
-              }
-
-              return Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: cardBg,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: statusColor.withValues(alpha: isDarkMode ? 0.4 : 0.3)),
-                  boxShadow: [
-                    BoxShadow(color: isDarkMode ? SoftPalette.gray900A26 : SoftPalette.gray900.withValues(alpha: 0.02), blurRadius: 8, offset: const Offset(0, 2)),
-                  ],
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(
-                            color: statusColor.withValues(alpha: isDarkMode ? 0.2 : 0.1),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Icon(
-                            isLeave ? Icons.email_rounded : Icons.reply_rounded,
-                            color: statusColor,
-                            size: 20,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                isLeave
-                                    ? (context.isUrdu ? 'رخصت کی درخواست' : 'Leave Request')
-                                    : (context.isUrdu ? 'جواب کی تصدیق' : 'Reply Verification'),
-                                style: TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 15,
-                                  color: textPrimary,
-                                  fontFamily: context.isUrdu ? 'Noori' : null,
-                                ),
-                              ),
-                              Text(
-                                '${req['studentName']} • ${req['dateStr']}',
-                                style: TextStyle(fontSize: 12, color: textMuted),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: statusColor.withValues(alpha: isDarkMode ? 0.2 : 0.1),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Text(
-                            statusLabel,
-                            style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: statusColor),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      req['reason'],
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: textPrimary,
-                        fontFamily: context.isUrdu ? 'Noori' : null,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          dateFormatted,
-                          style: TextStyle(fontSize: 11, color: textMuted),
-                        ),
-                        if (!isParentView && status == 'pending' && isLeave)
-                          Row(
-                            children: [
-                              TextButton.icon(
-                                onPressed: () => _approveLeaveRequest(branchId, req['dateStr'], req['studentId']),
-                                icon: const Icon(Icons.check, size: 14, color: SoftPalette.green400),
-                                label: Text(context.isUrdu ? 'منظور کریں' : 'Approve', style: const TextStyle(color: SoftPalette.green400, fontSize: 12)),
-                              ),
-                              TextButton.icon(
-                                onPressed: () => _denyLeaveRequest(branchId, req['dateStr'], req['studentId']),
-                                icon: const Icon(Icons.close, size: 14, color: SoftPalette.red400),
-                                label: Text(context.isUrdu ? 'مسترد کریں' : 'Deny', style: const TextStyle(color: SoftPalette.red400, fontSize: 12)),
-                              ),
-                            ],
-                          ),
-                      ],
-                    ),
-                  ],
-                ),
-              );
-            },
+          MadrassaCard(
+            padding: EdgeInsets.zero,
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              for (var i = 0; i < filtered.length; i++) ...[
+                if (i > 0) Divider(height: 1, thickness: 1, color: c.border),
+                requestRow(filtered[i]),
+              ],
+            ]),
           ),
       ],
+    );
+  }
+
+  /// A small status badge: the tone at 12 % with the tone as text colour.
+  Widget _tonePill(String text, Color tone, {IconData? icon}) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(color: tone.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(10)),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        if (icon != null) ...[Icon(icon, size: 13, color: tone), const SizedBox(width: 4)],
+        Flexible(
+          child: Text(
+            text,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: tone, fontFamily: context.isUrdu ? 'Noori' : null, fontFamilyFallback: const ['Noori']),
+          ),
+        ),
+      ]),
+    );
+  }
+
+  /// Empty list / nothing-to-show message inside a plain card.
+  Widget _emptyState(IconData icon, String text) {
+    final c = context.comfort;
+    return MadrassaCard(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Icon(icon, size: 32, color: c.textMuted),
+        const SizedBox(height: 8),
+        Text(
+          text,
+          textAlign: TextAlign.center,
+          style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5, color: c.textMuted, fontFamily: context.isUrdu ? 'Noori' : null),
+        ),
+      ]),
     );
   }
 
@@ -8438,7 +6280,7 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
 
   /// One chip style for every filter row: calm outline when off, soft brand
   /// tint with brand text when on (no solid green / red / amber blocks).
-  Widget _buildTabFilterChip(String filterVal, String label, bool isSelected, ValueChanged<String> onSelected, {Color? activeColor}) {
+  Widget _buildTabFilterChip(String filterVal, String label, bool isSelected, ValueChanged<String> onSelected) {
     final c = context.comfort;
     return InkWell(
       borderRadius: BorderRadius.circular(18),
@@ -8612,7 +6454,7 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
 
                 final holidaysData = (holidaySnap.data ?? []).map((d) {
                   final date = _parseDateTime(d['date']);
-                  final name = d is Map && d.containsKey('name') ? d['name']?.toString() ?? 'Holiday' : 'Holiday';
+                  final name = d.containsKey('name') ? d['name']?.toString() ?? 'Holiday' : 'Holiday';
                   return {'date': date, 'name': name};
                 }).toList();
 
@@ -8634,9 +6476,6 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
                   valueListenable: UserThemeService.listenable(userThemeKey),
                   builder: (context, Box box, _) {
                     final isDark = UserThemeService.isDarkMode(userThemeKey);
-                    final scaffoldBg = isDark ? SoftPalette.slate900 : ParentReportCard.surfaceColor;
-                    final appBarBg = context.comfort.surface;
-                    final barFg = context.comfort.textPrimary;
 
                     // Inside the executive shell its header already shows the
                     // title, sync and dark mode. Keep only what is unique here
@@ -8963,103 +6802,26 @@ class _SectionTitle extends StatelessWidget {
   const _SectionTitle({required this.label, required this.icon});
   @override
   Widget build(BuildContext context) {
-    final isDark = UserThemeService.isDarkMode();
+    final c = context.comfort;
     return Row(
+      mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(icon, size: 20, color: isDark ? SoftPalette.teal300 : ParentReportCard.primaryColor),
+        Icon(icon, size: 18, color: c.brand),
         const SizedBox(width: 8),
-        Text(
-          label,
-          style: TextStyle(
-            fontWeight: FontWeight.bold,
-            fontSize: 16,
-            color: isDark ? SoftPalette.gray50 : ParentReportCard.textPrimaryColor,
-            fontFamily: context.isUrdu ? 'Noori' : null,
+        Flexible(
+          child: Text(
+            label,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontWeight: FontWeight.w700,
+              fontSize: 15,
+              color: c.textPrimary,
+              fontFamily: context.isUrdu ? 'Noori' : null,
+              fontFamilyFallback: const ['Noori'],
+            ),
           ),
         ),
       ],
-    );
-  }
-}
-
-
-
-class _QuranAnimationIcon extends StatelessWidget {
-  final double size;
-  const _QuranAnimationIcon({this.size = 110});
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark = UserThemeService.isDarkMode();
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        color: isDark ? SoftPalette.slate750 : ParentReportCard.accentColor.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(size >= 60 ? 24 : 14),
-        border: Border.all(color: (isDark ? SoftPalette.teal300 : ParentReportCard.accentColor).withValues(alpha: 0.35), width: 1.5),
-        boxShadow: [
-          BoxShadow(
-            color: (isDark ? SoftPalette.teal300 : ParentReportCard.accentColor).withValues(alpha: 0.18),
-            blurRadius: 16,
-            spreadRadius: 2,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(size >= 60 ? 22 : 12),
-        child: Lottie.asset(
-          'assets/animations/lesson.json',
-          width: size,
-          height: size,
-          fit: BoxFit.contain,
-          errorBuilder: (context, error, stackTrace) {
-            return Center(
-              child: Icon(
-                Icons.menu_book_rounded,
-                color: isDark ? SoftPalette.teal300 : ParentReportCard.accentColor,
-                size: size * 0.5,
-              ),
-            );
-          },
-        ),
-      ),
-    );
-  }
-}
-
-
-
-class _ActionButton extends StatelessWidget {
-  final String label;
-  final IconData icon;
-  final Color color;
-  final bool isActive, isSelected;
-  final VoidCallback onTap;
-  const _ActionButton({required this.label, required this.icon, required this.color, required this.isActive, required this.isSelected, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark = UserThemeService.isDarkMode();
-    return InkWell(
-      onTap: isActive ? onTap : null,
-      borderRadius: BorderRadius.circular(20),
-      child: Container(
-        padding: const EdgeInsets.all(20),
-        decoration: BoxDecoration(
-          color: isSelected ? color : (isActive ? color.withValues(alpha: isDark ? 0.15 : 0.1) : (isDark ? SoftPalette.slate800 : SoftPalette.gray100)),
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: isSelected ? color : (isActive ? color.withValues(alpha: isDark ? 0.3 : 0.2) : (isDark ? SoftPalette.slate700 : SoftPalette.gray100))),
-        ),
-        child: Row(
-          children: [
-            Icon(icon, color: isSelected ? SoftPalette.gray50 : (isActive ? color : context.adapt(SoftPalette.gray350))),
-            const SizedBox(width: 16),
-            Text(label, style: TextStyle(fontWeight: FontWeight.bold, color: isSelected ? SoftPalette.gray50 : (isActive ? color : context.adapt(SoftPalette.gray350)))),
-          ],
-        ),
-      ),
     );
   }
 }
@@ -9143,7 +6905,6 @@ class _AttendanceCalendar extends StatelessWidget {
   final bool framed;
 
   const _AttendanceCalendar({
-    super.key,
     this.framed = true,
     required this.studentId,
     required this.logs,

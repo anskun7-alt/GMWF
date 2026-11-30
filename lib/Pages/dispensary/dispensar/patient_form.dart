@@ -3193,13 +3193,13 @@ class _PatientFormState extends State<PatientForm> {
       bgColor = c.dangerBg;
       borderColor = c.danger.withValues(alpha: isDark ? 0.45 : 0.35);
       valueColor = c.danger;
-      statusTag = 'HIGH';
+      statusTag = eval.statusTag;
       tagColor = c.danger;
     } else if (isWarn) {
       bgColor = c.warningBg;
       borderColor = c.warning.withValues(alpha: isDark ? 0.45 : 0.35);
       valueColor = c.warning;
-      statusTag = 'WATCH';
+      statusTag = eval.statusTag;
       tagColor = c.warning;
     } else if (isNormal) {
       bgColor = c.brandSoft.withValues(alpha: isDark ? 0.25 : 0.55);

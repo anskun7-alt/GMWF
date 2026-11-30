@@ -6,6 +6,7 @@
 import 'package:flutter/material.dart';
 import 'package:gmwf/design/tokens/soft_palette.dart';
 import 'package:gmwf/design/components/app_toast.dart';
+import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:intl/intl.dart';
 
 import 'package:gmwf/pages/donations/donations_shared.dart';
@@ -104,71 +105,57 @@ class _BankSlipDialogState extends State<BankSlipDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final t = RoleThemeScope.dataOf(context);
+    final c = context.comfort;
     return Dialog(
-      backgroundColor: Colors.transparent,
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-      child: Container(
-        width: 540,
+      clipBehavior: Clip.antiAlias,
+      child: ConstrainedBox(
         constraints: BoxConstraints(
+          maxWidth: 540,
           maxHeight: MediaQuery.of(context).size.height * 0.85,
         ),
-        decoration: BoxDecoration(
-          color: t.bg,
-          borderRadius: BorderRadius.circular(DS.r2xl),
-          border: Border.all(color: t.bgRule),
-          boxShadow: DS.shadowXl,
-        ),
-        clipBehavior: Clip.antiAlias,
         child: Column(
           children: [
             // ── Header ────────────────────────────────────────────────────
-            Container(
-              padding: const EdgeInsets.fromLTRB(24, 24, 16, 20),
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [
-                    SoftPalette.orange600,
-                    DonDS.amber.withValues(alpha: 0.85),
-                  ],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
-              ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 20, 12, 12),
               child: Row(children: [
                 Container(
-                  padding: const EdgeInsets.all(10),
+                  width: 32,
+                  height: 32,
+                  alignment: Alignment.center,
                   decoration: BoxDecoration(
-                    color: SoftPalette.gray50.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(DS.rMd),
+                    color: c.brand.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(8),
                   ),
-                  child: const Icon(Icons.account_balance_rounded, color: SoftPalette.gray50, size: 22),
+                  child: Icon(Icons.account_balance_rounded, color: c.brand, size: 18),
                 ),
-                const SizedBox(width: 14),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text('Weekly Bank Slip',
-                          style: DS.display(color: SoftPalette.gray50).copyWith(fontSize: 20)),
+                          style: TextStyle(
+                              fontSize: 17, fontWeight: FontWeight.w700, color: c.textPrimary)),
                       Text(
                         _step == 0
                             ? 'Step 1: Select a Donor'
                             : 'Step 2: Configure & Generate',
-                        style: DS.caption(color: SoftPalette.gray50.withValues(alpha: 0.75)),
+                        style: TextStyle(fontSize: 12.5, color: c.textSecondary),
                       ),
                     ],
                   ),
                 ),
                 if (_step == 1)
                   IconButton(
-                    icon: Icon(Icons.arrow_back_rounded, color: SoftPalette.gray50.withValues(alpha: 0.8)),
+                    icon: Icon(Icons.arrow_back_rounded, color: c.textMuted),
                     onPressed: () => setState(() { _step = 0; _selectedDonor = null; }),
                     tooltip: 'Back to donor selection',
                   ),
                 IconButton(
                   onPressed: () => Navigator.pop(context),
-                  icon: Icon(Icons.close_rounded, color: SoftPalette.gray50.withValues(alpha: 0.8)),
+                  icon: Icon(Icons.close_rounded, color: c.textMuted),
                 ),
               ]),
             ),
@@ -176,11 +163,16 @@ class _BankSlipDialogState extends State<BankSlipDialog> {
             // ── Step indicator ────────────────────────────────────────────
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 10),
-              color: t.bgCard,
+              decoration: BoxDecoration(
+                border: Border(
+                  top: BorderSide(color: c.border),
+                  bottom: BorderSide(color: c.border),
+                ),
+              ),
               child: Row(children: [
-                _StepDot(num: 1, active: _step == 0, done: _step > 0, color: DonDS.amber),
-                Expanded(child: Container(height: 2, color: _step > 0 ? DonDS.amber : t.bgRule)),
-                _StepDot(num: 2, active: _step == 1, done: false, color: DonDS.amber),
+                _StepDot(num: 1, active: _step == 0, done: _step > 0, color: c.brand),
+                Expanded(child: Container(height: 2, color: _step > 0 ? c.brand : c.border)),
+                _StepDot(num: 2, active: _step == 1, done: false, color: c.brand),
               ]),
             ),
 
@@ -314,40 +306,23 @@ class _DonorSelector extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = RoleThemeScope.dataOf(context);
+    final c = context.comfort;
     return Column(children: [
       // Search box
       Padding(
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 10),
         child: TextField(
           controller: search,
-          style: DS.body(color: t.textPrimary),
           onChanged: (v) => onQueryChanged(v.trim().toLowerCase()),
           decoration: InputDecoration(
             hintText: 'Search donor by name or phone…',
-            hintStyle: DS.body(color: t.textTertiary),
-            prefixIcon: Icon(Icons.search_rounded, color: t.textTertiary, size: 18),
+            prefixIcon: Icon(Icons.search_rounded, color: c.textMuted, size: 18),
             suffixIcon: query.isNotEmpty
                 ? IconButton(
-                    icon: Icon(Icons.clear_rounded, size: 14, color: t.textTertiary),
+                    icon: Icon(Icons.clear_rounded, size: 14, color: c.textMuted),
                     onPressed: () { search.clear(); onQueryChanged(''); },
                   )
                 : null,
-            filled: true,
-            fillColor: t.bgCard,
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(DS.rLg),
-              borderSide: BorderSide(color: t.bgRule),
-            ),
-            enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(DS.rLg),
-              borderSide: BorderSide(color: t.bgRule),
-            ),
-            focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(DS.rLg),
-              borderSide: const BorderSide(color: DonDS.amber, width: 1.5),
-            ),
-            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           ),
         ),
       ),
@@ -372,7 +347,7 @@ class _DonorSelector extends StatelessWidget {
                         ? 'No donors registered yet.\nAdd a donation with a phone number to auto-register.'
                         : 'No results for "$query"',
                     textAlign: TextAlign.center,
-                    style: DS.body(color: t.textTertiary),
+                    style: DS.body(color: c.textMuted),
                   ),
                 ),
               );
@@ -384,7 +359,7 @@ class _DonorSelector extends StatelessWidget {
               separatorBuilder: (_, _) => const SizedBox(height: 8),
               itemBuilder: (context, i) {
                 final d = filtered[i];
-                final color = _avatarColor(d.name);
+                final color = _avatarColor(c, d.name);
                 return Material(
                   color: Colors.transparent,
                   child: InkWell(
@@ -393,9 +368,9 @@ class _DonorSelector extends StatelessWidget {
                     child: Container(
                       padding: const EdgeInsets.all(14),
                       decoration: BoxDecoration(
-                        color: t.bgCard,
+                        color: c.surfaceSunken,
                         borderRadius: BorderRadius.circular(DS.rLg),
-                        border: Border.all(color: t.bgRule),
+                        border: Border.all(color: c.border),
                       ),
                       child: Row(children: [
                         Container(
@@ -414,24 +389,23 @@ class _DonorSelector extends StatelessWidget {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(d.name, style: DS.heading(color: t.textPrimary).copyWith(fontSize: 14)),
+                              Text(d.name, style: DS.heading(color: c.textPrimary).copyWith(fontSize: 14)),
                               Text(d.phone.isNotEmpty ? d.phone : '—',
-                                  style: DS.caption(color: t.textTertiary).copyWith(fontSize: 11)),
+                                  style: DS.caption(color: c.textMuted).copyWith(fontSize: 11)),
                             ],
                           ),
                         ),
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                           decoration: BoxDecoration(
-                            color: DonDS.amber.withValues(alpha: 0.08),
+                            color: c.brand.withValues(alpha: 0.10),
                             borderRadius: BorderRadius.circular(DS.rSm),
-                            border: Border.all(color: DonDS.amber.withValues(alpha: 0.2)),
+                            border: Border.all(color: c.brand.withValues(alpha: 0.35)),
                           ),
-                          // FIX: remove const — DonDS.amber is not a const
                           child: Row(mainAxisSize: MainAxisSize.min, children: [
-                            Icon(Icons.arrow_forward_rounded, size: 12, color: DonDS.amber),
+                            Icon(Icons.arrow_forward_rounded, size: 12, color: c.brand),
                             const SizedBox(width: 4),
-                            Text('Select', style: DS.label(color: DonDS.amber).copyWith(fontSize: 11)),
+                            Text('Select', style: DS.label(color: c.brand).copyWith(fontSize: 11)),
                           ]),
                         ),
                       ]),
@@ -446,8 +420,8 @@ class _DonorSelector extends StatelessWidget {
     ]);
   }
 
-  Color _avatarColor(String name) {
-    final colors = [DonDS.teal, DonDS.amber, SoftPalette.violet550, SoftPalette.emerald500];
+  Color _avatarColor(GComfortColors c, String name) {
+    final colors = [c.brand, c.warning, c.info, c.success];
     return colors[name.length % colors.length];
   }
 
@@ -491,7 +465,7 @@ class _SlipForm extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t      = RoleThemeScope.dataOf(context);
+    final c      = context.comfort;
     final sunday = monday.add(const Duration(days: 6));
     final weekStr = '${DateFormat("dd MMM").format(monday)} – ${DateFormat("dd MMM yyyy").format(sunday)}';
 
@@ -504,29 +478,28 @@ class _SlipForm extends StatelessWidget {
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: DonDS.amber.withValues(alpha: 0.05),
-              borderRadius: BorderRadius.circular(DS.rLg),
-              border: Border.all(color: DonDS.amber.withValues(alpha: 0.2)),
+              color: c.brand.withValues(alpha: 0.10),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: c.brand.withValues(alpha: 0.35)),
             ),
             child: Row(children: [
               Container(
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
-                  color: DonDS.amber.withValues(alpha: 0.1),
+                  color: c.brand.withValues(alpha: 0.12),
                   shape: BoxShape.circle,
                 ),
-                // FIX: remove const — DonDS.amber is not a compile-time constant
-                child: Icon(Icons.person_rounded, color: DonDS.amber, size: 18),
+                child: Icon(Icons.person_rounded, color: c.brand, size: 18),
               ),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('Generating slip for', style: DS.label(color: t.textTertiary).copyWith(fontSize: 10)),
-                    Text(donor.name, style: DS.heading(color: t.textPrimary).copyWith(fontSize: 16)),
+                    Text('Generating slip for', style: DS.label(color: c.textMuted).copyWith(fontSize: 10)),
+                    Text(donor.name, style: DS.heading(color: c.textPrimary).copyWith(fontSize: 16)),
                     if (donor.phone.isNotEmpty)
-                      Text(donor.phone, style: DS.caption(color: t.textTertiary)),
+                      Text(donor.phone, style: DS.caption(color: c.textMuted)),
                   ],
                 ),
               ),
@@ -537,16 +510,16 @@ class _SlipForm extends StatelessWidget {
           // Week Selector
           Container(
             decoration: BoxDecoration(
-              color: t.bgCard,
+              color: c.surfaceSunken,
               borderRadius: BorderRadius.circular(DS.rLg),
-              border: Border.all(color: t.bgRule),
+              border: Border.all(color: c.border),
             ),
             child: Row(children: [
               IconButton(onPressed: () => onChangeWeek(-1), icon: const Icon(Icons.chevron_left)),
               Expanded(
                 child: Column(children: [
-                  Text('Week', style: DS.label(color: t.textTertiary).copyWith(fontSize: 10)),
-                  Text(weekStr, style: DS.heading(color: t.textPrimary).copyWith(fontSize: 13)),
+                  Text('Week', style: DS.label(color: c.textMuted).copyWith(fontSize: 10)),
+                  Text(weekStr, style: DS.heading(color: c.textPrimary).copyWith(fontSize: 13)),
                 ]),
               ),
               IconButton(onPressed: () => onChangeWeek(1), icon: const Icon(Icons.chevron_right)),
@@ -565,26 +538,22 @@ class _SlipForm extends StatelessWidget {
               width: double.infinity,
               padding: const EdgeInsets.all(20),
               decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [SoftPalette.orange600, DonDS.amber.withValues(alpha: 0.9)],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
-                borderRadius: BorderRadius.circular(DS.rLg),
-                boxShadow: DS.shadowMd,
+                color: c.brand.withValues(alpha: 0.10),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: c.brand.withValues(alpha: 0.35)),
               ),
               child: Column(children: [
                 Text('WEEKLY COLLECTION',
-                    style: DS.label(color: SoftPalette.gray50.withValues(alpha: 0.75)).copyWith(letterSpacing: 1.4, fontSize: 9)),
+                    style: DS.label(color: c.textMuted).copyWith(letterSpacing: 1.4, fontSize: 9)),
                 const SizedBox(height: 6),
                 Text(
                   'PKR ${NumberFormat('#,###').format(totalAmount)}',
-                  style: DS.display(color: SoftPalette.gray50).copyWith(fontSize: 28),
+                  style: DS.display(color: c.brand).copyWith(fontSize: 28),
                 ),
                 const SizedBox(height: 6),
                 Text(
                   '${weeklyDonations.length} transactions verified as received',
-                  style: DS.caption(color: SoftPalette.gray50.withValues(alpha: 0.8)).copyWith(fontSize: 11),
+                  style: DS.caption(color: c.textSecondary).copyWith(fontSize: 11),
                 ),
               ]),
             ),
@@ -595,17 +564,17 @@ class _SlipForm extends StatelessWidget {
                 child: Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: t.bgCard,
-                    borderRadius: BorderRadius.circular(DS.rMd),
-                    border: Border.all(color: t.bgRule),
+                    color: c.warning.withValues(alpha: 0.10),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: c.warning.withValues(alpha: 0.35)),
                   ),
                   child: Row(children: [
-                    Icon(Icons.info_outline_rounded, size: 16, color: DonDS.amber),
+                    Icon(Icons.info_outline_rounded, size: 16, color: c.warning),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
                         'No received cash donations for this donor in the selected week.',
-                        style: DS.caption(color: t.textSecondary).copyWith(fontSize: 11),
+                        style: DS.caption(color: c.textSecondary).copyWith(fontSize: 11),
                       ),
                     ),
                   ]),
@@ -638,19 +607,11 @@ class _SlipForm extends StatelessWidget {
 
             SizedBox(
               width: double.infinity,
-              height: 52,
-              child: ElevatedButton.icon(
+              height: 48,
+              child: FilledButton.icon(
                 onPressed: totalAmount > 0 ? onSave : null,
                 icon: const Icon(Icons.picture_as_pdf_rounded, size: 20),
-                label: const Text('Save & Preview PDF',
-                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: DonDS.amber,
-                  foregroundColor: SoftPalette.gray50,
-                  disabledBackgroundColor: DonDS.amber.withValues(alpha: 0.3),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(DS.rLg)),
-                  elevation: 0,
-                ),
+                label: const Text('Save & Preview PDF'),
               ),
             ),
           ],
@@ -667,35 +628,16 @@ class _SlipForm extends StatelessWidget {
     bool optional = false,
     int maxLines = 1,
   }) {
-    final t = RoleThemeScope.dataOf(context);
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(label, style: DS.label(color: t.textSecondary)),
-      const SizedBox(height: 6),
-      TextFormField(
-        controller: ctrl,
-        maxLines: maxLines,
-        style: DS.body(color: t.textPrimary),
-        decoration: InputDecoration(
-          prefixIcon: Icon(icon, size: 16, color: t.textTertiary),
-          filled: true,
-          fillColor: t.bgCard,
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(DS.rMd),
-            borderSide: BorderSide(color: t.bgRule),
-          ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(DS.rMd),
-            borderSide: BorderSide(color: t.bgRule),
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(DS.rMd),
-            borderSide: const BorderSide(color: DonDS.amber, width: 1.5),
-          ),
-          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        ),
-        validator: (v) => (!optional && (v == null || v.isEmpty)) ? 'Required' : null,
+    final c = context.comfort;
+    return TextFormField(
+      controller: ctrl,
+      maxLines: maxLines,
+      decoration: InputDecoration(
+        labelText: label,
+        prefixIcon: Icon(icon, size: 16, color: c.textMuted),
       ),
-    ]);
+      validator: (v) => (!optional && (v == null || v.isEmpty)) ? 'Required' : null,
+    );
   }
 }
 
@@ -711,15 +653,15 @@ class _StepDot extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = RoleThemeScope.dataOf(context);
-    final bg = done ? color : (active ? color : t.bgRule);
-    final fg = (active || done) ? SoftPalette.gray50 : t.textTertiary;
+    final c = context.comfort;
+    final bg = done ? color : (active ? color : c.border);
+    final fg = (active || done) ? c.onBrand : c.textMuted;
     return Container(
       width: 28, height: 28,
       decoration: BoxDecoration(color: bg, shape: BoxShape.circle),
       child: Center(
         child: done
-            ? const Icon(Icons.check_rounded, color: SoftPalette.gray50, size: 14)
+            ? Icon(Icons.check_rounded, color: c.onBrand, size: 14)
             : Text('$num', style: DS.heading(color: fg).copyWith(fontSize: 12)),
       ),
     );

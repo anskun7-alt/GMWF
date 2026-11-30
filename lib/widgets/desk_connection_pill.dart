@@ -9,6 +9,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:gmwf/design/tokens/soft_palette.dart';
 import 'package:gmwf/utils/debounced_box_listenable.dart';
 import 'package:hive_flutter/hive_flutter.dart';
@@ -252,12 +253,11 @@ abstract final class DeskSyncPanel {
     return showDialog<void>(
       context: context,
       builder: (ctx) {
-        final isDark = Theme.of(ctx).brightness == Brightness.dark ||
-            (Hive.isBoxOpen('app_settings') && Hive.box('app_settings').get('is_dark_mode', defaultValue: false) == true);
-        final strong = isDark ? SoftPalette.gray50 : SoftPalette.slate800;
-        final muted = isDark ? SoftPalette.slate350 : SoftPalette.slate550;
-        final rule = isDark ? SoftPalette.slate700 : SoftPalette.slate150;
-        final accent = isDark ? SoftPalette.emerald400 : SoftPalette.emerald600;
+        final tk = ctx.comfort;
+        final strong = tk.textPrimary;
+        final muted = tk.textSecondary;
+        final rule = tk.border;
+        final accent = tk.brand;
 
         Widget section(String title, IconData icon, (String, _Tone) state, List<String> lines, List<Widget> actions) => Container(
               padding: const EdgeInsets.all(12),
@@ -301,15 +301,14 @@ abstract final class DeskSyncPanel {
 
         final time = DateFormat('h:mm a');
         return Dialog(
-          backgroundColor: isDark ? SoftPalette.slate800 : SoftPalette.gray50,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 440),
             child: Padding(
               padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
               child: _Live(builder: (context) {
                 final s = _DeskState(status: connectionStatus, isOnline: isOnline);
-                return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                return SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                   Row(children: [
                     Text('Connection & sync', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: strong)),
                     const Spacer(),
@@ -359,7 +358,7 @@ abstract final class DeskSyncPanel {
                       action('Queue doctor', Icons.medical_services_outlined, () => QueueDoctorDialog.show(ctx)),
                     ],
                   ),
-                ]);
+                ]));
               }),
             ),
           ),

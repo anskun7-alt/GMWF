@@ -213,19 +213,11 @@ class _AnalyticsInsightsDialogState extends State<AnalyticsInsightsDialog> {
     final isMobile = GBreakpoint.isCompact(context);
 
     return Dialog(
-      backgroundColor: Colors.transparent,
+      clipBehavior: Clip.antiAlias,
       insetPadding: EdgeInsets.symmetric(horizontal: isMobile ? 12 : 24, vertical: isMobile ? 16 : 32),
-      child: Container(
+      child: SizedBox(
         width: 1100,
-        constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.94),
-        decoration: BoxDecoration(
-          color: isDark ? SoftPalette.slate900 : SoftPalette.gray50,
-          borderRadius: BorderRadius.circular(28),
-          border: Border.all(color: isDark ? SoftPalette.slate700 : SoftPalette.slate150),
-          boxShadow: [
-            BoxShadow(color: SoftPalette.gray900.withValues(alpha: isDark ? 0.4 : 0.2), blurRadius: 40, offset: const Offset(0, 20)),
-          ],
-        ),
+        height: MediaQuery.of(context).size.height * 0.94,
         child: Column(
           children: [
             _DialogHeader(branchName: widget.branchName),
@@ -543,45 +535,49 @@ class _DialogHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final c = context.comfort;
 
     return Container(
-      padding: const EdgeInsets.fromLTRB(28, 24, 20, 20),
+      padding: const EdgeInsets.fromLTRB(24, 18, 12, 16),
       decoration: BoxDecoration(
-        color: isDark ? SoftPalette.slate800 : SoftPalette.gray50,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-        border: Border(bottom: BorderSide(color: isDark ? SoftPalette.slate700 : AppColors.gray100, width: 1.5)),
+        border: Border(bottom: BorderSide(color: c.border)),
       ),
       child: Row(
         children: [
           Container(
-            padding: const EdgeInsets.all(12),
+            width: 32,
+            height: 32,
+            alignment: Alignment.center,
             decoration: BoxDecoration(
-              color: AppColors.primary.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(16),
+              color: c.brand.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(8),
             ),
-            child: const Icon(Icons.insights_rounded, color: AppColors.primary, size: 28),
+            child: Icon(Icons.insights_rounded, color: c.brand, size: 18),
           ),
-          const SizedBox(width: 16),
+          const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   'Intelligence Dashboard',
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w900,
-                    color: isDark ? SoftPalette.gray50 : AppColors.gray900,
-                    letterSpacing: -0.5,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                    color: c.textPrimary,
                   ),
                 ),
                 const SizedBox(height: 4),
                 Row(
                   children: [
-                    Container(width: 8, height: 8, decoration: const BoxDecoration(color: SoftPalette.emerald350, shape: BoxShape.circle)),
+                    Container(width: 8, height: 8, decoration: BoxDecoration(color: c.success, shape: BoxShape.circle)),
                     const SizedBox(width: 8),
-                    Text(branchName.toUpperCase(), style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: isDark ? SoftPalette.slate350 : AppColors.gray500, letterSpacing: 1)),
+                    Flexible(
+                      child: Text(branchName.toUpperCase(),
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: c.textMuted, letterSpacing: 1)),
+                    ),
                   ],
                 ),
               ],
@@ -589,7 +585,8 @@ class _DialogHeader extends StatelessWidget {
           ),
           IconButton(
             onPressed: () => Navigator.pop(context),
-            icon: Icon(Icons.close_rounded, color: isDark ? SoftPalette.gray50A70 : AppColors.gray400, size: 26),
+            tooltip: 'Close',
+            icon: Icon(Icons.close_rounded, color: c.textMuted, size: 22),
           ),
         ],
       ),

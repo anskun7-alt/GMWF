@@ -1487,7 +1487,7 @@ class LocalStorageService {
       if (s.contains('_child_')) {
         final parts = s.split('_child_');
         final g = parts[0].replaceAll(RegExp(r'\D'), '');
-        final childPart = parts.sublist(1).join('_child_').replaceAll(RegExp(r'[^a-z0-9]'), '');
+        final childPart = parts.sublist(1).join('_child_').replaceAll(nonNameChars, '');
         return '${g}_child_$childPart';
       }
       return s.replaceAll(RegExp(r'[-\s]'), '');
@@ -4314,8 +4314,21 @@ class LocalStorageService {
   // PATIENTS
   // ════════════════════════════════════════════════════════════════════════════
 
-  static String _normalizeName(String name) =>
-      name.trim().toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+  /// Everything that is not a letter or digit in ANY script. Patient names and child keys
+  /// must keep Urdu letters: an ASCII-only filter turned every Urdu name into '' so all
+  /// Urdu-named children of one guardian got the same key (`<cnic>_child_`) and overwrote
+  /// each other, and every Urdu name compared "equal" to the guardian's name.
+  static final RegExp nonNameChars = RegExp(r'[^\p{L}\p{N}]', unicode: true);
+
+  /// Comparable form of a patient name (any script): lower-case letters and digits only.
+  static String normalizeNameKey(String name) =>
+      name.trim().toLowerCase().replaceAll(nonNameChars, '');
+
+  static String _normalizeName(String name) => normalizeNameKey(name);
+
+  /// Like `[^\w]` but keeps letters of every script, so `<cnic>_child_احمد` and
+  /// `<cnic>_child_فاطمہ` stay two different patients when ids are compared.
+  static final RegExp nonIdChars = RegExp(r'[^\p{L}\p{N}_]', unicode: true);
 
   static bool _isBlankPatientField(dynamic v) {
     if (v == null) return true;
@@ -4434,13 +4447,23 @@ class LocalStorageService {
         }
       }
 
-      // 3. First non-blank patient name candidate
+      final suffixUsable = normSuffix.isNotEmpty && normSuffix != 'child' && normSuffix != 'unnamed';
+      String suffixName() {
+        final s = rawSuffix.replaceAll('_', ' ').trim();
+        return s.isEmpty ? s : s[0].toUpperCase() + s.substring(1);
+      }
+
+      // 3. Every stored name equals the guardian's name: the child's own name was overwritten
+      //    (it showed "Ali" for both child and father). The key still holds the child's name.
+      if (candidates.isNotEmpty && normGuardian.isNotEmpty && suffixUsable) {
+        return suffixName();
+      }
+
+      // 4. First non-blank patient name candidate
       if (candidates.isNotEmpty) return candidates.first;
 
-      // 4. Readable fallback from `_child_<suffix>` in patientId (never guardianName)
-      if (rawSuffix.isNotEmpty && normSuffix != 'child' && normSuffix != 'unnamed') {
-        return rawSuffix.replaceAll('_', ' ').trim();
-      }
+      // 5. Readable fallback from `_child_<suffix>` in patientId (never guardianName)
+      if (suffixUsable) return suffixName();
       return '';
     }
 
@@ -6226,7 +6249,10 @@ class LocalStorageService {
       sanitized['name'] = chosenName;
       sanitized['patientName'] = chosenName;
       sanitized['fullName'] = chosenName;
-      if (oldCanonicalName.isNotEmpty && _normalizeName(chosenName) != _normalizeName(oldCanonicalName)) {
+      if (isFromSync) {
+        // A copy from the cloud / another PC is not a rename made here. Stamping it made a
+        // wrong name (e.g. the father's, on a child) stick and block the correct one.
+      } else if (oldCanonicalName.isNotEmpty && _normalizeName(chosenName) != _normalizeName(oldCanonicalName)) {
         sanitized['nameEditedAt'] = DateTime.now().toIso8601String();
       } else if (isChildPatientRecord(sanitized) && preKey.contains('_child_')) {
         final suffix = preKey.split('_child_').sublist(1).join('_child_').trim();
@@ -6363,16 +6389,33 @@ class LocalStorageService {
         : '';
 
     // Callers may pass only the edited fields: keep the rest of the stored record.
-    final oldRecord = (oldPatientId.isNotEmpty ? box.get(oldPatientId) : null) ??
-        (oldCnicDashed.isNotEmpty ? box.get(oldCnicDashed) : null) ??
-        (cleanOldCnic.isNotEmpty ? box.get(cleanOldCnic) : null);
+    // For a child id (`<guardian>_child_<name>`) look up ONLY that child's key forms. The
+    // digits of a child id are the guardian's CNIC, so the CNIC fallback below used to load
+    // the FATHER's record when the child was not on this PC yet, and the child was saved
+    // with the father's name, age and date of birth.
+    final isChildId = oldPatientId.contains('_child_');
+    dynamic oldRecord;
+    if (isChildId) {
+      final parts = oldPatientId.split('_child_');
+      final g = parts.first.replaceAll(RegExp(r'\D'), '');
+      final suffix = parts.sublist(1).join('_child_');
+      oldRecord = box.get(oldPatientId) ??
+          (g.length == 13
+              ? (box.get('${g.substring(0, 5)}-${g.substring(5, 12)}-${g.substring(12)}_child_$suffix') ??
+                  box.get('${g}_child_$suffix'))
+              : null);
+    } else {
+      oldRecord = (oldPatientId.isNotEmpty ? box.get(oldPatientId) : null) ??
+          (oldCnicDashed.isNotEmpty ? box.get(oldCnicDashed) : null) ??
+          (cleanOldCnic.isNotEmpty ? box.get(cleanOldCnic) : null);
+    }
     final mergedInput = oldRecord is Map
         ? <String, dynamic>{...Map<String, dynamic>.from(oldRecord), ...updatedPatient}
         : Map<String, dynamic>.from(updatedPatient);
 
     final bool isChild = updatedPatient['isAdult'] is bool
         ? !(updatedPatient['isAdult'] as bool)
-        : isChildPatientRecord(mergedInput);
+        : (isChildId || isChildPatientRecord(mergedInput));
     final bool isAdult = !isChild;
     mergedInput['isAdult'] = isAdult;
 
@@ -6644,7 +6687,7 @@ class LocalStorageService {
       final targetName = _normalizeName((sanitizedChanges['patientName'] ?? sanitizedChanges['name'] ?? sanitizedChanges['fullName'] ?? '').toString());
       // Strip all non-alphanumeric characters (including underscores) so `_child_alikhan`
       // and `_child_ali_khan` match reliably.
-      String cleanPidForMatch(String raw) => raw.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '').toLowerCase();
+      String cleanPidForMatch(String raw) => raw.replaceAll(nonNameChars, '').toLowerCase();
       final cleanTargetPid = cleanPidForMatch(patientId);
       final newCanonicalPid = (sanitizedChanges['patientId'] ?? sanitizedChanges['id'] ?? '').toString().trim();
       final cleanNewCanonicalPid = cleanPidForMatch(newCanonicalPid);
@@ -6684,6 +6727,13 @@ class LocalStorageService {
                 (cleanNewCanonicalPid.isNotEmpty &&
                     (cleanNewCanonicalPid == cleanEPid || cleanNewCanonicalPid == cleanResolvedEPid));
             if (!isExactIdMatch && isTargetAdult != eIsAdult) continue;
+            // An adult's save must never be stamped onto a token that is clearly a child's,
+            // even when that token wrongly carries the adult's id (old bug): it put the
+            // father's name, age and CNIC on the child's token.
+            final entryIsClearlyChild = entry['isAdult'] == false ||
+                ePid.contains('_child_') ||
+                eGuardian.isNotEmpty;
+            if (isTargetAdult && entryIsClearlyChild) continue;
 
             bool matches = isExactIdMatch;
 
@@ -6714,7 +6764,11 @@ class LocalStorageService {
               // patient, not to the token — merging them all clobbered the queue entry.
               final updatedEntry = Map<String, dynamic>.from(entry);
               for (final f in _patientIdentityFields) {
-                if (sanitizedChanges.containsKey(f)) updatedEntry[f] = sanitizedChanges[f];
+                if (!sanitizedChanges.containsKey(f)) continue;
+                final v = sanitizedChanges[f];
+                // Never wipe a value on the token with a blank (age / dob disappeared).
+                if (v == null || (v is String && v.trim().isEmpty)) continue;
+                updatedEntry[f] = v;
               }
 
               // Keep all three name fields on the token in sync with the edit.
@@ -7470,8 +7524,19 @@ class LocalStorageService {
           (sanitizeBranchId(pBranch) == sanitizeBranchId(branchId)) ||
           (CampSessionService.isKarachiFamily(pBranch) && CampSessionService.isKarachiFamily(branchId));
 
-      final cnic     = raw['cnic']?.toString().replaceAll('-', '').trim().toLowerCase() ?? '';
-      final guardian = raw['guardianCnic']?.toString().replaceAll('-', '').trim().toLowerCase() ?? '';
+      // Older / cloud records keep the CNIC under other field names (patientCnic,
+      // guardian_cnic, fatherCnic …). Checking only `cnic` and `guardianCnic` missed them,
+      // so a registered patient came back "not found" and was registered again.
+      String digitsOf(dynamic v) => (v ?? '').toString().replaceAll(RegExp(r'\D'), '');
+      String firstCnic(List<String> keys) {
+        for (final k in keys) {
+          final d = digitsOf(raw[k]);
+          if (d.isNotEmpty) return d;
+        }
+        return '';
+      }
+      final cnic     = firstCnic(const ['cnic', 'patientCnic', 'cNic']);
+      final guardian = firstCnic(const ['guardianCnic', 'guardian_cnic', 'parentCnic', 'fatherCnic']);
       final phone    = raw['phone']?.toString().replaceAll(RegExp(r'\D'), '') ?? '';
       final name     = _normalizeName(raw['name']?.toString() ?? '');
       final pIdRaw   = (raw['patientId'] ?? raw['id'] ?? '').toString().toLowerCase().trim();
@@ -10971,8 +11036,8 @@ class LocalStorageService {
 
     try {
       final pid = (patientData['patientId'] ?? patientData['id'] ?? '').toString().toLowerCase().trim();
-      final cnic = (patientData['cnic'] ?? patientData['patientCnic'] ?? '').toString().replaceAll(RegExp(r'[^\w]'), '').toLowerCase();
-      final guardianCnic = (patientData['guardianCnic'] ?? '').toString().replaceAll(RegExp(r'[^\w]'), '').toLowerCase();
+      final cnic = (patientData['cnic'] ?? patientData['patientCnic'] ?? '').toString().replaceAll(nonIdChars, '').toLowerCase();
+      final guardianCnic = (patientData['guardianCnic'] ?? '').toString().replaceAll(nonIdChars, '').toLowerCase();
       final pName = (patientData['patientName'] ?? patientData['name'] ?? patientData['fullName'] ?? '').toString().toLowerCase().trim();
       final indId = resolveIndividualPatientId(patientData).toLowerCase().trim();
       final isAdult = patientData['isAdult'];
@@ -10996,8 +11061,8 @@ class LocalStorageService {
         }
 
         final ePid = (e['patientId'] ?? e['id'] ?? '').toString().toLowerCase().trim();
-        final eCnic = (e['patientCnic'] ?? e['cnic'] ?? '').toString().replaceAll(RegExp(r'[^\w]'), '').toLowerCase();
-        final eGuard = (e['guardianCnic'] ?? '').toString().replaceAll(RegExp(r'[^\w]'), '').toLowerCase();
+        final eCnic = (e['patientCnic'] ?? e['cnic'] ?? '').toString().replaceAll(nonIdChars, '').toLowerCase();
+        final eGuard = (e['guardianCnic'] ?? '').toString().replaceAll(nonIdChars, '').toLowerCase();
         final eName = (e['patientName'] ?? e['name'] ?? e['fullName'] ?? '').toString().toLowerCase().trim();
 
         if (hasValidPid && ePid.isNotEmpty && ePid == pid) {
@@ -11915,7 +11980,12 @@ class LocalStorageService {
     final guard = (data['guardianCnic'] ?? '').toString().trim();
     final isAdult = data['isAdult'] is bool ? data['isAdult'] as bool : (data['isAdult'] != null ? data['isAdult'].toString().toLowerCase() == 'true' : null);
     final age = (data['age'] is num) ? (data['age'] as num).toInt() : (int.tryParse(data['age']?.toString() ?? '') ?? 0);
-    
+
+    // A `_child_` id is always that child. A stray `isAdult: true` on a child's token used
+    // to fall through to the adult branch and return the guardian's CNIC, so the child's
+    // prescription and token were then shown with the father's name and details.
+    if (rawPid.contains('_child_')) return rawPid;
+
     // Check if explicitly child or known child ID pattern
     bool isChild = isAdult != null
         ? !isAdult
@@ -11925,7 +11995,7 @@ class LocalStorageService {
     if (!isChild && isAdult == null && name.isNotEmpty && (cnic.isNotEmpty || guard.isNotEmpty)) {
       final effCnic = guard.isNotEmpty ? guard : cnic;
       final cleanG = _cleanId(effCnic);
-      final normN = name.trim().replaceAll(RegExp(r'\s+'), '_').replaceAll(RegExp(r'[^a-zA-Z0-9_]'), '').toLowerCase();
+      final normN = name.trim().replaceAll(RegExp(r'\s+'), '_').replaceAll(nonIdChars, '').toLowerCase();
       if (cleanG.isNotEmpty && normN.isNotEmpty && Hive.isBoxOpen(patientsBox)) {
         final pBox = Hive.box(patientsBox);
         if (pBox.containsKey('${cleanG}_child_$normN') || pBox.containsKey('${cleanG}_child_${_normalizeName(name)}')) {
@@ -11939,7 +12009,7 @@ class LocalStorageService {
       final gCnic = guard.isNotEmpty ? guard : cnic;
       final cleanG = _cleanId(gCnic);
       final safeName = name.isNotEmpty && name.toLowerCase() != 'unknown' && name.toLowerCase() != 'unknown patient'
-          ? name.trim().replaceAll(RegExp(r'\s+'), '_').replaceAll(RegExp(r'[^a-zA-Z0-9_]'), '').toLowerCase()
+          ? name.trim().replaceAll(RegExp(r'\s+'), '_').replaceAll(nonIdChars, '').toLowerCase()
           : 'child';
       if (cleanG.isNotEmpty) {
         return '${cleanG}_child_$safeName';
@@ -12140,7 +12210,7 @@ class LocalStorageService {
       final val = pBox.get(k);
       if (val is! Map) continue;
       final pid = (val['patientId'] ?? val['id'] ?? k).toString().trim();
-      final cnic = (val['cnic'] ?? val['patientCnic'] ?? val['guardianCnic'] ?? '').toString().replaceAll(RegExp(r'[^\w]'), '');
+      final cnic = (val['cnic'] ?? val['patientCnic'] ?? val['guardianCnic'] ?? '').toString().replaceAll(nonIdChars, '');
       final name = _normalizeName((val['patientName'] ?? val['name'] ?? val['fullName'] ?? '').toString());
       if (cnic.isNotEmpty && name.isNotEmpty && pid.isNotEmpty) {
         patientKeyByName['${cnic}_$name'] = pid;
@@ -12153,7 +12223,7 @@ class LocalStorageService {
       final raw = prBox.get(k);
       if (raw is! Map) continue;
       final prMap = Map<String, dynamic>.from(raw);
-      final cnic = (prMap['patientCnic'] ?? prMap['cnic'] ?? prMap['guardianCnic'] ?? '').toString().replaceAll(RegExp(r'[^\w]'), '');
+      final cnic = (prMap['patientCnic'] ?? prMap['cnic'] ?? prMap['guardianCnic'] ?? '').toString().replaceAll(nonIdChars, '');
       final name = _normalizeName((prMap['patientName'] ?? prMap['name'] ?? '').toString());
       final currentPid = (prMap['patientId'] ?? prMap['id'] ?? '').toString().trim();
 
@@ -12176,7 +12246,7 @@ class LocalStorageService {
       final raw = eBox.get(k);
       if (raw is! Map) continue;
       final eMap = Map<String, dynamic>.from(raw);
-      final cnic = (eMap['patientCnic'] ?? eMap['cnic'] ?? eMap['guardianCnic'] ?? '').toString().replaceAll(RegExp(r'[^\w]'), '');
+      final cnic = (eMap['patientCnic'] ?? eMap['cnic'] ?? eMap['guardianCnic'] ?? '').toString().replaceAll(nonIdChars, '');
       final name = _normalizeName((eMap['patientName'] ?? eMap['name'] ?? '').toString());
       final currentPid = (eMap['patientId'] ?? eMap['id'] ?? '').toString().trim();
 
@@ -12232,7 +12302,7 @@ class LocalStorageService {
         continue;
       }
 
-      final cnic = (p['cnic'] ?? p['patientCnic'] ?? p['guardianCnic'] ?? '').toString().replaceAll(RegExp(r'[^\w]'), '');
+      final cnic = (p['cnic'] ?? p['patientCnic'] ?? p['guardianCnic'] ?? '').toString().replaceAll(nonIdChars, '');
       if (cnic.isNotEmpty) {
         cnicGroups.putIfAbsent(cnic, () => []).add(p);
       }
@@ -12240,14 +12310,14 @@ class LocalStorageService {
 
     int countVisits(String pid, String cnic, String name) {
       if (eBox == null) return 0;
-      final cleanPid = pid.replaceAll(RegExp(r'[^\w]'), '').toLowerCase();
-      final cleanCnic = cnic.replaceAll(RegExp(r'[^\w]'), '').toLowerCase();
+      final cleanPid = pid.replaceAll(nonIdChars, '').toLowerCase();
+      final cleanCnic = cnic.replaceAll(nonIdChars, '').toLowerCase();
       final cleanName = name.trim().toLowerCase();
       int count = 0;
       for (final val in eBox.values) {
         if (val is! Map) continue;
-        final ePid = (val['patientId'] ?? val['id'] ?? '').toString().replaceAll(RegExp(r'[^\w]'), '').toLowerCase();
-        final eCnic = (val['patientCnic'] ?? val['cnic'] ?? val['guardianCnic'] ?? '').toString().replaceAll(RegExp(r'[^\w]'), '').toLowerCase();
+        final ePid = (val['patientId'] ?? val['id'] ?? '').toString().replaceAll(nonIdChars, '').toLowerCase();
+        final eCnic = (val['patientCnic'] ?? val['cnic'] ?? val['guardianCnic'] ?? '').toString().replaceAll(nonIdChars, '').toLowerCase();
         final eName = (val['patientName'] ?? val['name'] ?? '').toString().trim().toLowerCase();
         if (cleanPid.isNotEmpty && ePid == cleanPid) {
           count++;
@@ -12260,14 +12330,14 @@ class LocalStorageService {
 
     int countPrescriptions(String pid, String cnic, String name) {
       if (prBox == null) return 0;
-      final cleanPid = pid.replaceAll(RegExp(r'[^\w]'), '').toLowerCase();
-      final cleanCnic = cnic.replaceAll(RegExp(r'[^\w]'), '').toLowerCase();
+      final cleanPid = pid.replaceAll(nonIdChars, '').toLowerCase();
+      final cleanCnic = cnic.replaceAll(nonIdChars, '').toLowerCase();
       final cleanName = name.trim().toLowerCase();
       int count = 0;
       for (final val in prBox.values) {
         if (val is! Map) continue;
-        final prPid = (val['patientId'] ?? val['id'] ?? '').toString().replaceAll(RegExp(r'[^\w]'), '').toLowerCase();
-        final prCnic = (val['patientCnic'] ?? val['cnic'] ?? '').toString().replaceAll(RegExp(r'[^\w]'), '').toLowerCase();
+        final prPid = (val['patientId'] ?? val['id'] ?? '').toString().replaceAll(nonIdChars, '').toLowerCase();
+        final prCnic = (val['patientCnic'] ?? val['cnic'] ?? '').toString().replaceAll(nonIdChars, '').toLowerCase();
         final prName = (val['patientName'] ?? val['name'] ?? '').toString().trim().toLowerCase();
         if (cleanPid.isNotEmpty && prPid == cleanPid) {
           count++;
@@ -12288,7 +12358,7 @@ class LocalStorageService {
         final name = (p['patientName'] ?? p['name'] ?? p['fullName'] ?? 'Unknown').toString().trim();
         final rawAge = p['age'];
         final age = (rawAge is num) ? rawAge.toInt() : (int.tryParse(rawAge?.toString() ?? '') ?? 0);
-        final guard = (p['guardianCnic'] ?? '').toString().replaceAll(RegExp(r'[^\w]'), '');
+        final guard = (p['guardianCnic'] ?? '').toString().replaceAll(nonIdChars, '');
         final isAdult = p['isAdult'];
         final bool looksLikeChild = isAdult == false || (age > 0 && age < 20) || guard.isNotEmpty || pid.contains('_child_');
         final bool isPureCnicKey = RegExp(r'^\d{13}$').hasMatch(hiveKey) ||
@@ -12412,7 +12482,7 @@ class LocalStorageService {
     final bId = (pData['branchId'] ?? branchId ?? getActiveUserBranchId()).toString();
     final name = (pData['patientName'] ?? pData['name'] ?? 'child').toString().trim();
     final safeName = name.replaceAll(RegExp(r'[\s]'), '_');
-    final cnic = (pData['guardianCnic'] ?? pData['cnic'] ?? pData['patientCnic'] ?? '').toString().replaceAll(RegExp(r'[^\w]'), '');
+    final cnic = (pData['guardianCnic'] ?? pData['cnic'] ?? pData['patientCnic'] ?? '').toString().replaceAll(nonIdChars, '');
     final newId = '${cnic}_child_$safeName';
 
     pData['patientId'] = newId;
@@ -13162,7 +13232,7 @@ class LocalStorageService {
       final i = id.indexOf('_child_');
       if (i >= 0) n = id.substring(i + 7);
     }
-    n = n.replaceAll(RegExp(r'[^a-z0-9]'), '');
+    n = n.replaceAll(nonNameChars, '');
     if (n.isEmpty || n == 'child' || n == 'unknown' || n == 'unknownpatient' ||
         n.startsWith('token')) {
       return '';

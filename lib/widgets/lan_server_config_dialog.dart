@@ -202,25 +202,24 @@ class _LanServerConfigDialogState extends State<LanServerConfigDialog> {
       stream: ConnectionManager().statusStream,
       initialData: ConnectionManager().status,
       builder: (context, snapshot) {
+        final c = context.comfort;
         final rm = RealtimeManager();
         final status = snapshot.data ?? ConnectionManager().status;
         final isConnected = status.isConnected || (rm.isConnected && rm.isServerIdentified);
         final isSearching = !isConnected && (status.isSearching || status.isConnecting);
 
-        final Color badgeColor = isConnected
-            ? SoftPalette.emerald350
-            : (isSearching ? SoftPalette.orange350 : SoftPalette.red400);
+        final Color badgeColor = isConnected ? c.success : (isSearching ? c.warning : c.danger);
 
         final String stateLabel = isConnected
             ? 'Connected'
             : (isSearching ? 'Searching / Connecting' : 'Disconnected');
 
         return Dialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 440),
-            child: Padding(
-              padding: const EdgeInsets.all(24),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -229,28 +228,29 @@ class _LanServerConfigDialogState extends State<LanServerConfigDialog> {
                   Row(
                     children: [
                       Container(
-                        width: 44,
-                        height: 44,
+                        width: 32,
+                        height: 32,
+                        alignment: Alignment.center,
                         decoration: BoxDecoration(
                           color: badgeColor.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(12),
+                          borderRadius: BorderRadius.circular(8),
                         ),
                         child: Icon(
                           isConnected
                               ? Icons.wifi_rounded
                               : (isSearching ? Icons.wifi_find_rounded : Icons.wifi_off_rounded),
                           color: badgeColor,
-                          size: 24,
+                          size: 18,
                         ),
                       ),
-                      const SizedBox(width: 14),
+                      const SizedBox(width: 12),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text(
+                            Text(
                               'LAN Connection Status',
-                              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: c.textPrimary),
                             ),
                             const SizedBox(height: 2),
                             Row(
@@ -258,19 +258,12 @@ class _LanServerConfigDialogState extends State<LanServerConfigDialog> {
                                 Container(
                                   width: 8,
                                   height: 8,
-                                  decoration: BoxDecoration(
-                                    color: badgeColor,
-                                    shape: BoxShape.circle,
-                                  ),
+                                  decoration: BoxDecoration(color: badgeColor, shape: BoxShape.circle),
                                 ),
                                 const SizedBox(width: 6),
                                 Text(
                                   stateLabel,
-                                  style: TextStyle(
-                                    fontSize: 12.5,
-                                    color: badgeColor,
-                                    fontWeight: FontWeight.w600,
-                                  ),
+                                  style: TextStyle(fontSize: 12.5, color: badgeColor, fontWeight: FontWeight.w600),
                                 ),
                               ],
                             ),
@@ -279,37 +272,29 @@ class _LanServerConfigDialogState extends State<LanServerConfigDialog> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 18),
+                  const SizedBox(height: 16),
 
                   // Connection info card
                   Container(
                     width: double.infinity,
-                    padding: const EdgeInsets.all(14),
+                    padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: context.adapt(SoftPalette.gray50),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: context.adapt(SoftPalette.gray100)),
+                      color: c.surfaceSunken,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: c.border),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
                           'Status: ${status.message}',
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: context.adapt(SoftPalette.slate800),
-                          ),
+                          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: c.textPrimary),
                         ),
                         if (status.ip != null && status.ip!.isNotEmpty) ...[
                           const SizedBox(height: 6),
                           Text(
                             'Active Server: ${status.ip}:${status.port ?? 8080}',
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              color: context.adapt(SoftPalette.gray550),
-                              fontFamily: 'monospace',
-                            ),
+                            style: TextStyle(fontSize: 12.5, color: c.textSecondary, fontFamily: 'monospace'),
                           ),
                         ],
                       ],
@@ -319,64 +304,52 @@ class _LanServerConfigDialogState extends State<LanServerConfigDialog> {
                   const SizedBox(height: 14),
 
                   // Manual IP override section
-                  Text(
-                    'Manual Server Connection',
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: context.adapt(SoftPalette.slate700)),
-                  ),
-                  const SizedBox(height: 6),
                   Row(
                     children: [
                       Expanded(
                         child: TextField(
                           controller: _ipCtrl,
-                          decoration: InputDecoration(
+                          decoration: const InputDecoration(
+                            labelText: 'Server IP address',
                             hintText: 'e.g. 192.168.1.15',
-                            prefixIcon: const Icon(Icons.computer_rounded, size: 20),
+                            prefixIcon: Icon(Icons.computer_rounded, size: 20),
                             isDense: true,
-                            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-                            filled: true,
-                            fillColor: context.adapt(SoftPalette.gray50),
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(10),
-                              borderSide: BorderSide(color: context.adapt(SoftPalette.gray150)),
-                            ),
                           ),
                           onSubmitted: (_) => _handleConnectDirect(),
                         ),
                       ),
                       const SizedBox(width: 8),
-                      ElevatedButton.icon(
+                      FilledButton.icon(
                         onPressed: _isConnectingDirect ? null : _handleConnectDirect,
                         icon: _isConnectingDirect
-                            ? const SizedBox(
+                            ? SizedBox(
                                 width: 14,
                                 height: 14,
-                                child: CircularProgressIndicator(strokeWidth: 2, color: SoftPalette.gray50),
+                                child: CircularProgressIndicator(strokeWidth: 2, color: c.onBrand),
                               )
                             : const Icon(Icons.link_rounded, size: 16),
                         label: Text(_isConnectingDirect ? 'Connecting...' : 'Connect Direct'),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: SoftPalette.emerald600,
-                          foregroundColor: SoftPalette.gray50,
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                        ),
                       ),
                     ],
                   ),
                   if (_statusError != null) ...[
-                    const SizedBox(height: 6),
-                    Row(
-                      children: [
-                        const Icon(Icons.error_outline_rounded, color: SoftPalette.red400, size: 15),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Text(
-                            _statusError!,
-                            style: const TextStyle(color: SoftPalette.red400, fontSize: 12),
+                    const SizedBox(height: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: c.danger.withValues(alpha: 0.10),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: c.danger.withValues(alpha: 0.35)),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(Icons.error_outline_rounded, color: c.danger, size: 16),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(_statusError!, style: TextStyle(color: c.textSecondary, fontSize: 12)),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ],
 
@@ -384,75 +357,71 @@ class _LanServerConfigDialogState extends State<LanServerConfigDialog> {
                   Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: context.adapt(SoftPalette.gray50),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: context.adapt(SoftPalette.slate150)),
+                      color: c.info.withValues(alpha: 0.10),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: c.info.withValues(alpha: 0.35)),
                     ),
-                    child: Column(
+                    child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          'Troubleshooting & Discovery Tips:',
-                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: context.adapt(SoftPalette.slate600)),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          '• Look at the top bar of the Server PC for its exact IP address.\n'
-                          '• If auto-discovery does not connect, enter the Server IP above and tap "Connect Direct".\n'
-                          '• Ensure both PCs are connected to the same clinic Wi-Fi or LAN switch.',
-                          style: TextStyle(fontSize: 11.5, color: context.adapt(SoftPalette.gray550), height: 1.4),
+                        Icon(Icons.lightbulb_outline_rounded, color: c.info, size: 18),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Troubleshooting & discovery tips',
+                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: c.textPrimary),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                '• Look at the top bar of the Server PC for its exact IP address.\n'
+                                '• If auto-discovery does not connect, enter the Server IP above and tap "Connect Direct".\n'
+                                '• Ensure both PCs are connected to the same clinic Wi-Fi or LAN switch.',
+                                style: TextStyle(fontSize: 11.5, color: c.textSecondary, height: 1.4),
+                              ),
+                            ],
+                          ),
                         ),
                       ],
                     ),
                   ),
 
-                  const SizedBox(height: 22),
+                  const SizedBox(height: 20),
 
                   // Actions
                   Wrap(
                     spacing: 8,
-                    runSpacing: 10,
-                    alignment: WrapAlignment.spaceBetween,
+                    runSpacing: 8,
+                    alignment: WrapAlignment.end,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       TextButton.icon(
                         onPressed: _openOrCopyLog,
                         icon: const Icon(Icons.bug_report_outlined, size: 16),
                         label: const Text('View Log'),
-                        style: TextButton.styleFrom(
-                          foregroundColor: context.adapt(SoftPalette.gray550),
-                        ),
+                        style: TextButton.styleFrom(foregroundColor: c.textSecondary),
                       ),
                       TextButton.icon(
                         onPressed: _runNetworkPressureTest,
-                        icon: Icon(Icons.speed_rounded, size: 16, color: context.adapt(SoftPalette.emerald600)),
-                        label: Text(
-                          '⚡ Pressure Test',
-                          style: TextStyle(color: context.adapt(SoftPalette.emerald600), fontWeight: FontWeight.bold),
-                        ),
-                        style: TextButton.styleFrom(
-                          foregroundColor: context.adapt(SoftPalette.emerald600),
-                        ),
+                        icon: const Icon(Icons.speed_rounded, size: 16),
+                        label: const Text('Pressure Test'),
                       ),
                       TextButton(
                         onPressed: () => Navigator.of(context).pop(),
                         child: const Text('Close'),
                       ),
-                      OutlinedButton.icon(
+                      FilledButton.icon(
                         onPressed: _isReconnecting ? null : _handleReconnect,
                         icon: _isReconnecting
                             ? SizedBox(
                                 width: 14,
                                 height: 14,
-                                child: CircularProgressIndicator(strokeWidth: 2, color: context.adapt(SoftPalette.emerald600)),
+                                child: CircularProgressIndicator(strokeWidth: 2, color: c.onBrand),
                               )
                             : const Icon(Icons.refresh_rounded, size: 18),
                         label: Text(_isReconnecting ? 'Scanning...' : 'Auto-Scan / Reconnect'),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: context.adapt(SoftPalette.emerald600),
-                          side: BorderSide(color: context.adapt(SoftPalette.emerald600)),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                        ),
                       ),
                     ],
                   ),

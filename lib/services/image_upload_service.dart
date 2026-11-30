@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'package:gmwf/design/tokens/soft_palette.dart';
 import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
@@ -20,25 +19,25 @@ class ImageUploadService {
   static Future<ImageSource?> showSourceDialog(BuildContext context, {String title = 'Select Image Source'}) async {
     return showModalBottomSheet<ImageSource>(
       context: context,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
+      showDragHandle: true,
       builder: (ctx) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Padding(
-              padding: const EdgeInsets.all(16.0),
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
               child: Text(
                 title,
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16, color: ctx.comfort.textPrimary),
               ),
             ),
             ListTile(
-              leading: Icon(Icons.camera_alt_outlined, color: ctx.adapt(SoftPalette.teal550)),
+              leading: Icon(Icons.camera_alt_rounded, color: ctx.comfort.brand),
               title: const Text('Capture (Camera)'),
               onTap: () => Navigator.pop(ctx, ImageSource.camera),
             ),
             ListTile(
-              leading: Icon(Icons.photo_library_outlined, color: ctx.adapt(SoftPalette.teal550)),
+              leading: Icon(Icons.photo_library_rounded, color: ctx.comfort.brand),
               title: const Text('Browse (Gallery / File)'),
               onTap: () => Navigator.pop(ctx, ImageSource.gallery),
             ),

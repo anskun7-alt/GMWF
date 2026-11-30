@@ -17,7 +17,6 @@ class BulkIndividualAttendanceDialog {
     required RoleThemeData theme,
     VoidCallback? onSaved,
   }) {
-    final t = theme;
     DateTime selectedMonth = DateTime(DateTime.now().year, DateTime.now().month, 1);
     String? selectedEmployeeId;
     
@@ -31,14 +30,12 @@ class BulkIndividualAttendanceDialog {
     String statusMessage = '';
 
     // Modern Color Palette Overrides
-    final dialogBg = context.adapt(SoftPalette.gray50);
-    final cardBg = context.adapt(SoftPalette.gray50);
-    final cardBorder = context.adapt(SoftPalette.slate150);
-    final inputBg = context.adapt(SoftPalette.gray50);
-    final inputBorder = context.adapt(SoftPalette.slate200);
-    final textPrimary = context.adapt(SoftPalette.slate900);
-    final textSecondary = context.adapt(SoftPalette.slate600);
-    final textTertiary = context.adapt(SoftPalette.slate350);
+    // Theme tokens (follow GMWF / Nexus / Twilight, light or dark).
+    final cc = context.comfort;
+    final cardBg = cc.surfaceSunken;
+    final cardBorder = cc.border;
+    final textPrimary = cc.textPrimary;
+    final textSecondary = cc.textSecondary;
 
     final employees = FinanceLocalStorage.getEmployees(branchId).where((e) => e['isActive'] == true).toList();
     if (employees.isNotEmpty) {
@@ -82,8 +79,6 @@ class BulkIndividualAttendanceDialog {
       context: context,
       builder: (ctx) {
         return Dialog(
-          backgroundColor: Colors.transparent,
-          elevation: 0,
           insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
           child: StatefulBuilder(
             builder: (diagCtx, setDiagState) {
@@ -242,36 +237,38 @@ class BulkIndividualAttendanceDialog {
                 }
               }
 
-              return Container(
-                width: 480,
-                padding: const EdgeInsets.all(24),
-                decoration: BoxDecoration(
-                  color: dialogBg,
-                  borderRadius: BorderRadius.circular(24),
-                  border: Border.all(color: t.accent.withOpacity(0.18), width: 1.5),
-                  boxShadow: [
-                    BoxShadow(
-                      color: SoftPalette.gray900.withOpacity(0.1),
-                      blurRadius: 30,
-                      offset: const Offset(0, 10),
-                    ),
-                  ],
-                ),
+              return ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 480),
+                child: SingleChildScrollView(
+                padding: const EdgeInsets.all(20),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     // Header
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 12,
+                      runSpacing: 10,
                       children: [
                         Row(
+                          mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(Icons.person_add_alt_1_outlined, color: t.accent, size: 24),
+                            Container(
+                              width: 32,
+                              height: 32,
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: cc.brand.withValues(alpha: 0.12),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Icon(Icons.person_add_alt_1_outlined, color: cc.brand, size: 18),
+                            ),
                             const SizedBox(width: 12),
                             Text(
                               'Individual Bulk Attendance',
-                              style: TextStyle(color: textPrimary, fontWeight: FontWeight.bold, fontSize: 16),
+                              style: Theme.of(diagCtx).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: textPrimary),
                             ),
                           ],
                         ),
@@ -282,6 +279,7 @@ class BulkIndividualAttendanceDialog {
                             border: Border.all(color: cardBorder),
                           ),
                           child: Row(
+                            mainAxisSize: MainAxisSize.min,
                             children: [
                               IconButton(
                                 icon: Icon(Icons.chevron_left, color: textPrimary, size: 18),
@@ -323,21 +321,11 @@ class BulkIndividualAttendanceDialog {
                     const SizedBox(height: 6),
                     DropdownButtonFormField<String>(
                       value: selectedEmployeeId,
-                      dropdownColor: dialogBg,
+                      isExpanded: true,
                       style: TextStyle(color: textPrimary, fontSize: 13, fontWeight: FontWeight.w600),
-                      decoration: InputDecoration(
+                      decoration: const InputDecoration(
                         isDense: true,
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-                        filled: true,
-                        fillColor: inputBg,
-                        enabledBorder: OutlineInputBorder(
-                          borderSide: BorderSide(color: inputBorder, width: 1.2),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderSide: BorderSide(color: t.accent, width: 1.5),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
+                        contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 12),
                       ),
                       items: employees
                           .map((emp) => DropdownMenuItem(
@@ -355,22 +343,31 @@ class BulkIndividualAttendanceDialog {
                     const SizedBox(height: 16),
 
                     if (statusMessage.isNotEmpty) ...[
-                      Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: statusMessage.startsWith('✓') ? SoftPalette.green400.withOpacity(0.08) : SoftPalette.red400.withOpacity(0.08),
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: statusMessage.startsWith('✓') ? SoftPalette.green400.withOpacity(0.2) : SoftPalette.red400.withOpacity(0.2)),
-                        ),
-                        child: Text(
-                          statusMessage,
-                          style: TextStyle(
-                            color: statusMessage.startsWith('✓') ? SoftPalette.green550 : SoftPalette.red550,
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
+                      Builder(builder: (_) {
+                        final ok = statusMessage.startsWith('✓');
+                        final tone = ok ? cc.success : cc.danger;
+                        return Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                          decoration: BoxDecoration(
+                            color: tone.withValues(alpha: 0.10),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: tone.withValues(alpha: 0.35)),
                           ),
-                        ),
-                      ),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Icon(ok ? Icons.check_circle_outline_rounded : Icons.error_outline_rounded, size: 16, color: tone),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  statusMessage,
+                                  style: TextStyle(color: textSecondary, fontSize: 12, fontWeight: FontWeight.w600),
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      }),
                       const SizedBox(height: 16),
                     ],
 
@@ -388,19 +385,9 @@ class BulkIndividualAttendanceDialog {
                                 keyboardType: TextInputType.number,
                                 inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                                 style: TextStyle(color: textPrimary, fontSize: 13, fontWeight: FontWeight.bold),
-                                decoration: InputDecoration(
+                                decoration: const InputDecoration(
                                   isDense: true,
-                                  contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-                                  filled: true,
-                                  fillColor: inputBg,
-                                  enabledBorder: OutlineInputBorder(
-                                    borderSide: BorderSide(color: inputBorder, width: 1.2),
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
-                                  focusedBorder: OutlineInputBorder(
-                                    borderSide: BorderSide(color: t.accent, width: 1.5),
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
+                                  contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 10),
                                 ),
                               ),
                             ],
@@ -418,19 +405,9 @@ class BulkIndividualAttendanceDialog {
                                 keyboardType: TextInputType.number,
                                 inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                                 style: TextStyle(color: textPrimary, fontSize: 13, fontWeight: FontWeight.bold),
-                                decoration: InputDecoration(
+                                decoration: const InputDecoration(
                                   isDense: true,
-                                  contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-                                  filled: true,
-                                  fillColor: inputBg,
-                                  enabledBorder: OutlineInputBorder(
-                                    borderSide: BorderSide(color: inputBorder, width: 1.2),
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
-                                  focusedBorder: OutlineInputBorder(
-                                    borderSide: BorderSide(color: t.accent, width: 1.5),
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
+                                  contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 10),
                                 ),
                               ),
                             ],
@@ -453,19 +430,9 @@ class BulkIndividualAttendanceDialog {
                                 keyboardType: TextInputType.number,
                                 inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                                 style: TextStyle(color: textPrimary, fontSize: 13, fontWeight: FontWeight.bold),
-                                decoration: InputDecoration(
+                                decoration: const InputDecoration(
                                   isDense: true,
-                                  contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-                                  filled: true,
-                                  fillColor: inputBg,
-                                  enabledBorder: OutlineInputBorder(
-                                    borderSide: BorderSide(color: inputBorder, width: 1.2),
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
-                                  focusedBorder: OutlineInputBorder(
-                                    borderSide: BorderSide(color: t.accent, width: 1.5),
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
+                                  contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 10),
                                 ),
                               ),
                             ],
@@ -483,19 +450,9 @@ class BulkIndividualAttendanceDialog {
                                 keyboardType: TextInputType.number,
                                 inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                                 style: TextStyle(color: textPrimary, fontSize: 13, fontWeight: FontWeight.bold),
-                                decoration: InputDecoration(
+                                decoration: const InputDecoration(
                                   isDense: true,
-                                  contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-                                  filled: true,
-                                  fillColor: inputBg,
-                                  enabledBorder: OutlineInputBorder(
-                                    borderSide: BorderSide(color: inputBorder, width: 1.2),
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
-                                  focusedBorder: OutlineInputBorder(
-                                    borderSide: BorderSide(color: t.accent, width: 1.5),
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
+                                  contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 10),
                                 ),
                               ),
                             ],
@@ -510,21 +467,11 @@ class BulkIndividualAttendanceDialog {
                     const SizedBox(height: 6),
                     DropdownButtonFormField<String>(
                       value: leaveType,
-                      dropdownColor: dialogBg,
+                      isExpanded: true,
                       style: TextStyle(color: textPrimary, fontSize: 12, fontWeight: FontWeight.w600),
-                      decoration: InputDecoration(
+                      decoration: const InputDecoration(
                         isDense: true,
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                        filled: true,
-                        fillColor: inputBg,
-                        enabledBorder: OutlineInputBorder(
-                          borderSide: BorderSide(color: inputBorder, width: 1.2),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderSide: BorderSide(color: t.accent, width: 1.5),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
+                        contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                       ),
                       items: ['sick', 'casual', 'annual', 'unpaid']
                           .map((lt) => DropdownMenuItem(
@@ -542,23 +489,17 @@ class BulkIndividualAttendanceDialog {
                       children: [
                         TextButton(
                           onPressed: isSaving ? null : () => Navigator.pop(ctx),
-                          child: Text('Cancel', style: TextStyle(color: textSecondary, fontWeight: FontWeight.w600)),
+                          child: const Text('Cancel'),
                         ),
                         const SizedBox(width: 12),
-                        ElevatedButton(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: t.accent,
-                            foregroundColor: SoftPalette.gray50,
-                            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                            elevation: 0,
-                          ),
+                        FilledButton(
                           onPressed: isSaving ? null : saveBulk,
-                          child: Text(isSaving ? 'Saving...' : 'Save', style: const TextStyle(fontWeight: FontWeight.bold)),
+                          child: Text(isSaving ? 'Saving...' : 'Save'),
                         ),
                       ],
                     ),
                   ],
+                ),
                 ),
               );
             },

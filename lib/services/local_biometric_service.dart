@@ -1,10 +1,8 @@
 // lib/services/local_biometric_service.dart
 
 import 'package:flutter/material.dart';
-import 'package:gmwf/design/tokens/soft_palette.dart';
 import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:flutter/services.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:local_auth/error_codes.dart' as auth_error;
@@ -137,27 +135,39 @@ class LocalBiometricService {
   static void _showSecurityBlockDialog(BuildContext context, String targetName) {
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Row(
-          children: [
-            Icon(Icons.security_rounded, color: ctx.adapt(SoftPalette.red400), size: 28),
-            SizedBox(width: 10),
-            Text('Proxy Attendance Blocked'),
-          ],
-        ),
-        content: Text(
-          'Security Policy Violation: You can ONLY mark mobile biometric attendance for your own logged-in account ($targetName cannot be marked by a proxy user).\n\nTo mark attendance for other employees, use central ZKTeco scanners or Admin Manual Attendance.',
-          style: GoogleFonts.inter(fontSize: 13),
-        ),
-        actions: [
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: SoftPalette.red400, foregroundColor: SoftPalette.gray50),
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Understand'),
+      builder: (ctx) {
+        final c = ctx.comfort;
+        return AlertDialog(
+          title: Row(
+            children: [
+              Container(
+                width: 32,
+                height: 32,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: c.danger.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Icon(Icons.security_rounded, color: c.danger, size: 18),
+              ),
+              const SizedBox(width: 12),
+              const Expanded(child: Text('Proxy Attendance Blocked')),
+            ],
           ),
-        ],
-      ),
+          content: SingleChildScrollView(
+            child: Text(
+              'Security Policy Violation: You can ONLY mark mobile biometric attendance for your own logged-in account ($targetName cannot be marked by a proxy user).\n\nTo mark attendance for other employees, use central ZKTeco scanners or Admin Manual Attendance.',
+              style: TextStyle(fontSize: 13, color: c.textSecondary),
+            ),
+          ),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Understand'),
+            ),
+          ],
+        );
+      },
     );
   }
 
@@ -171,38 +181,38 @@ class LocalBiometricService {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         contentPadding: const EdgeInsets.all(24),
-        content: Column(
+        content: SingleChildScrollView(
+         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Container(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
-                color: ctx.adapt(SoftPalette.emerald50),
+                color: ctx.comfort.success.withValues(alpha: 0.12),
                 shape: BoxShape.circle,
               ),
-              child: Icon(Icons.check_circle_rounded, color: ctx.adapt(SoftPalette.emerald350), size: 56),
+              child: Icon(Icons.check_circle_rounded, color: ctx.comfort.success, size: 44),
             ),
             const SizedBox(height: 16),
             Text(
-              'Attendance Marked Successfully! 🎉',
+              'Attendance Marked Successfully',
               textAlign: TextAlign.center,
-              style: GoogleFonts.inter(fontSize: 18, fontWeight: FontWeight.bold, color: ctx.adapt(SoftPalette.emerald600)),
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: ctx.comfort.textPrimary),
             ),
             const SizedBox(height: 6),
             Text(
               'Your presence has been verified via Mobile Fingerprint.',
               textAlign: TextAlign.center,
-              style: GoogleFonts.inter(fontSize: 12, color: ctx.adapt(SoftPalette.gray500)),
+              style: TextStyle(fontSize: 12, color: ctx.comfort.textSecondary),
             ),
             const SizedBox(height: 16),
             Container(
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
-                color: ctx.adapt(SoftPalette.gray50),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: ctx.adapt(SoftPalette.slate150)),
+                color: ctx.comfort.surfaceSunken,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: ctx.comfort.border),
               ),
               child: Column(
                 children: [
@@ -219,29 +229,32 @@ class LocalBiometricService {
             const SizedBox(height: 20),
             SizedBox(
               width: double.infinity,
-              child: ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: SoftPalette.emerald350,
-                  foregroundColor: SoftPalette.gray50,
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                ),
+              child: FilledButton(
                 onPressed: () => Navigator.pop(ctx),
-                child: Text('Close', style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 15)),
+                child: const Text('Close'),
               ),
             ),
           ],
+         ),
         ),
       ),
     );
   }
 
   static Widget _infoRow(BuildContext ctx, String label, String val) {
+    final c = ctx.comfort;
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text(label, style: GoogleFonts.inter(fontSize: 12, color: ctx.adapt(SoftPalette.gray500))),
-        Text(val, style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.bold, color: ctx.adapt(SoftPalette.gray900A87))),
+        Text(label, style: TextStyle(fontSize: 12, color: c.textMuted)),
+        const SizedBox(width: 12),
+        Flexible(
+          child: Text(
+            val,
+            textAlign: TextAlign.end,
+            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: c.textPrimary),
+          ),
+        ),
       ],
     );
   }

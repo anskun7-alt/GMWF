@@ -62,24 +62,14 @@ const Color kTeal      = SoftPalette.teal500;
 // ─── Shared decoration helpers ───────────────────────────────────────────────
 InputDecoration kInputDeco(String label, IconData icon, BuildContext context) => InputDecoration(
       labelText: label,
-      prefixIcon: Icon(icon, color: context.adapt(kPrimary), size: 20),
-      filled: true,
-      fillColor: context.adapt(kSurface),
-      border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide.none),
-      focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: context.adapt(kPrimary), width: 2)),
-      contentPadding:
-          const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
+      prefixIcon: Icon(icon, size: 20),
     );
 
 Widget kLabel(String text, BuildContext context) => Text(text,
     style: TextStyle(
         fontSize: 11,
         fontWeight: FontWeight.w800,
-        color: context.adapt(kTextLight),
+        color: context.comfort.textMuted,
         letterSpacing: 1.1));
 
 Widget kSheetHandle(Color accentColor) => Center(
@@ -107,27 +97,21 @@ void showFoodTypeChooser(
 }) {
   showModalBottomSheet(
     context: context,
-    backgroundColor: Colors.transparent,
-    builder: (_) => Container(
-      decoration: BoxDecoration(
-        color: context.adapt(kCardBg),
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-      ),
-      padding: const EdgeInsets.fromLTRB(24, 12, 24, 40),
+    showDragHandle: true,
+    builder: (_) => SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(24, 0, 24, 32),
       child: Column(mainAxisSize: MainAxisSize.min, children: [
-        kSheetHandle(kWarning),
-        const SizedBox(height: 12),
         Text('What are you logging?',
             style: TextStyle(
-                fontSize: 20, fontWeight: FontWeight.w900, color: context.adapt(kTextDark))),
+                fontSize: 20, fontWeight: FontWeight.w700, color: context.comfort.textPrimary)),
         const SizedBox(height: 6),
         Text('Choose the type of food entry',
-            style: TextStyle(fontSize: 13, color: context.adapt(kTextLight))),
+            style: TextStyle(fontSize: 13, color: context.comfort.textMuted)),
         const SizedBox(height: 24),
 
         _typeOption(
           context: context,
-          color: kWarning,
+          color: context.comfort.warning,
           icon: Icons.soup_kitchen_rounded,
           title: 'Cooked In-House',
           subtitle: 'Ingredients deducted from inventory',
@@ -149,7 +133,7 @@ void showFoodTypeChooser(
 
         _typeOption(
           context: context,
-          color: kPurple,
+          color: context.comfort.info,
           icon: Icons.delivery_dining_rounded,
           title: 'Received Food',
           subtitle: 'Biryani daig, donation etc. — no inventory deduction',
@@ -171,7 +155,7 @@ void showFoodTypeChooser(
 
         _typeOption(
           context: context,
-          color: kTeal,
+          color: context.comfort.brand,
           icon: Icons.recycling_rounded,
           title: 'Use Saved Food',
           subtitle: 'Serve yesterday\'s carry-over — deducted from saved stock',
@@ -227,11 +211,13 @@ Widget _typeOption({
             child: Column(crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
               Row(children: [
-                Text(title,
-                    style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w800,
-                        color: context.adapt(kTextDark))),
+                Flexible(
+                  child: Text(title,
+                      style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: context.comfort.textPrimary)),
+                ),
                 if (badge > 0) ...[
                   const SizedBox(width: 8),
                   Container(
@@ -241,8 +227,8 @@ Widget _typeOption({
                         color: color,
                         borderRadius: BorderRadius.circular(20)),
                     child: Text('$badge',
-                        style: const TextStyle(
-                            color: SoftPalette.gray50,
+                        style: TextStyle(
+                            color: context.comfort.onBrand,
                             fontSize: 10,
                             fontWeight: FontWeight.w900)),
                   ),
@@ -250,7 +236,7 @@ Widget _typeOption({
               ]),
               const SizedBox(height: 3),
               Text(subtitle,
-                  style: TextStyle(fontSize: 12, color: context.adapt(kTextMid))),
+                  style: TextStyle(fontSize: 12, color: context.comfort.textSecondary)),
             ]),
           ),
           Icon(Icons.chevron_right_rounded, color: color, size: 22),
@@ -304,7 +290,7 @@ void showSavedFoodDialog(
   showModalBottomSheet(
     context: context,
     isScrollControlled: true,
-    backgroundColor: Colors.transparent,
+    showDragHandle: true,
     builder: (_) => StatefulBuilder(
       builder: (ctx, setModal) {
         // When editing, add back the previously logged total so the user
@@ -320,16 +306,11 @@ void showSavedFoodDialog(
         return Padding(
           padding:
               EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
-          child: Container(
-            decoration: BoxDecoration(
-              color: ctx.adapt(kCardBg),
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-            ),
+          child: SizedBox(
             child: Column(mainAxisSize: MainAxisSize.min, children: [
-              kSheetHandle(kTeal),
               Flexible(
                 child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(24, 8, 24, 36),
+                  padding: const EdgeInsets.fromLTRB(24, 0, 24, 32),
                   child: Form(
                     key: formKey,
                     child: Column(
@@ -339,12 +320,14 @@ void showSavedFoodDialog(
                       // ── Header ────────────────────────────────────────
                       Row(children: [
                         Container(
-                          padding: const EdgeInsets.all(10),
+                          width: 32,
+                          height: 32,
+                          alignment: Alignment.center,
                           decoration: BoxDecoration(
-                              color: kTeal.withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(12)),
-                          child: const Icon(Icons.recycling_rounded,
-                              color: kTeal, size: 22),
+                              color: ctx.comfort.brand.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(8)),
+                          child: Icon(Icons.recycling_rounded,
+                              color: ctx.comfort.brand, size: 18),
                         ),
                         const SizedBox(width: 12),
                         Expanded(
@@ -355,14 +338,15 @@ void showSavedFoodDialog(
                               isEdit
                                   ? 'Edit Saved Food Entry'
                                   : 'Use Saved Food',
-                              style: const TextStyle(
-                                  fontSize: 20,
-                                  fontWeight: FontWeight.w900),
+                              style: TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w700,
+                                  color: ctx.comfort.textPrimary),
                             ),
                             Text(
                               'Serving carry-over from previous day',
                               style: TextStyle(
-                                  fontSize: 12, color: ctx.adapt(kTextLight)),
+                                  fontSize: 12, color: ctx.comfort.textMuted),
                             ),
                           ]),
                         ),
@@ -373,14 +357,14 @@ void showSavedFoodDialog(
                       Container(
                         padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(
-                          color: kTeal.withValues(alpha: 0.07),
+                          color: ctx.comfort.brand.withValues(alpha: 0.07),
                           borderRadius: BorderRadius.circular(12),
                           border:
-                              Border.all(color: kTeal.withValues(alpha: 0.25)),
+                              Border.all(color: ctx.comfort.brand.withValues(alpha: 0.25)),
                         ),
                         child: Row(children: [
-                          const Icon(Icons.info_outline_rounded,
-                              color: kTeal, size: 16),
+                          Icon(Icons.info_outline_rounded,
+                              color: ctx.comfort.brand, size: 16),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
@@ -388,7 +372,7 @@ void showSavedFoodDialog(
                               'Stock will NOT be deducted — it was already '
                               'carried over from yesterday.',
                               style: TextStyle(
-                                  fontSize: 12, color: ctx.adapt(kTextMid)),
+                                  fontSize: 12, color: ctx.comfort.textSecondary),
                             ),
                           ),
                         ]),
@@ -403,14 +387,14 @@ void showSavedFoodDialog(
                         Container(
                           padding: const EdgeInsets.all(14),
                           decoration: BoxDecoration(
-                            color: kAccent.withValues(alpha: 0.07),
+                            color: ctx.comfort.danger.withValues(alpha: 0.07),
                             borderRadius: BorderRadius.circular(12),
                             border: Border.all(
-                                color: kAccent.withValues(alpha: 0.3)),
+                                color: ctx.comfort.danger.withValues(alpha: 0.3)),
                           ),
-                          child: const Row(children: [
+                          child: Row(children: [
                             Icon(Icons.warning_rounded,
-                                color: kAccent, size: 18),
+                                color: ctx.comfort.danger, size: 18),
                             SizedBox(width: 10),
                             Expanded(
                               child: Text(
@@ -418,7 +402,7 @@ void showSavedFoodDialog(
                                 style: TextStyle(
                                     fontSize: 13,
                                     fontWeight: FontWeight.w600,
-                                    color: kAccent),
+                                    color: ctx.comfort.danger),
                               ),
                             ),
                           ]),
@@ -439,13 +423,13 @@ void showSavedFoodDialog(
                                   horizontal: 14, vertical: 12),
                               decoration: BoxDecoration(
                                 color: isSelected
-                                    ? kTeal.withValues(alpha: 0.08)
-                                    : ctx.adapt(kSurface),
+                                    ? ctx.comfort.brand.withValues(alpha: 0.08)
+                                    : ctx.comfort.surfaceSunken,
                                 borderRadius:
                                     BorderRadius.circular(14),
                                 border: Border.all(
                                   color: isSelected
-                                      ? kTeal
+                                      ? ctx.comfort.brand
                                       : Colors.transparent,
                                   width: isSelected ? 2 : 1,
                                 ),
@@ -455,16 +439,16 @@ void showSavedFoodDialog(
                                   padding: const EdgeInsets.all(8),
                                   decoration: BoxDecoration(
                                     color: isSelected
-                                        ? kTeal.withValues(alpha: 0.15)
-                                        : ctx.adapt(SoftPalette.gray50),
+                                        ? ctx.comfort.brand.withValues(alpha: 0.15)
+                                        : ctx.comfort.surfaceSunken,
                                     borderRadius:
                                         BorderRadius.circular(10),
                                   ),
                                   child: Icon(
                                     Icons.save_rounded,
                                     color: isSelected
-                                        ? kTeal
-                                        : ctx.adapt(kTextLight),
+                                        ? ctx.comfort.brand
+                                        : ctx.comfort.textMuted,
                                     size: 18,
                                   ),
                                 ),
@@ -481,8 +465,8 @@ void showSavedFoodDialog(
                                           fontSize: 14,
                                           fontWeight: FontWeight.w800,
                                           color: isSelected
-                                              ? kTeal
-                                              : ctx.adapt(kTextDark)),
+                                              ? ctx.comfort.brand
+                                              : ctx.comfort.textPrimary),
                                     ),
                                     const SizedBox(height: 2),
                                     Text(
@@ -491,20 +475,20 @@ void showSavedFoodDialog(
                                           fontSize: 11,
                                           fontWeight: FontWeight.w600,
                                           color: item.quantity <= 0
-                                              ? kAccent
-                                              : ctx.adapt(kTextLight)),
+                                              ? ctx.comfort.danger
+                                              : ctx.comfort.textMuted),
                                     ),
                                   ]),
                                 ),
                                 if (isSelected)
                                   Container(
                                     padding: const EdgeInsets.all(4),
-                                    decoration: const BoxDecoration(
-                                        color: kTeal,
+                                    decoration: BoxDecoration(
+                                        color: ctx.comfort.brand,
                                         shape: BoxShape.circle),
-                                    child: const Icon(
+                                    child: Icon(
                                         Icons.check_rounded,
-                                        color: SoftPalette.gray50,
+                                        color: ctx.comfort.onBrand,
                                         size: 14),
                                   ),
                               ]),
@@ -518,26 +502,26 @@ void showSavedFoodDialog(
                         Container(
                           padding: const EdgeInsets.all(16),
                           decoration: BoxDecoration(
-                            color: kTeal.withValues(alpha: 0.04),
+                            color: ctx.comfort.brand.withValues(alpha: 0.04),
                             borderRadius: BorderRadius.circular(16),
                             border: Border.all(
-                                color: kTeal.withValues(alpha: 0.2)),
+                                color: ctx.comfort.brand.withValues(alpha: 0.2)),
                           ),
                           child: Column(
                               crossAxisAlignment:
                                   CrossAxisAlignment.start,
                               children: [
                             Row(children: [
-                              const Icon(
+                              Icon(
                                   Icons.monitor_weight_outlined,
-                                  color: kTeal,
+                                  color: ctx.comfort.brand,
                                   size: 18),
                               const SizedBox(width: 8),
-                              const Text('QUANTITIES',
+                              Text('QUANTITIES',
                                   style: TextStyle(
                                       fontSize: 12,
                                       fontWeight: FontWeight.w900,
-                                      color: kTeal,
+                                      color: ctx.comfort.brand,
                                       letterSpacing: 1.0)),
                             ]),
                             if (selectedItem != null) ...[
@@ -547,21 +531,23 @@ void showSavedFoodDialog(
                                 padding: const EdgeInsets.symmetric(
                                     horizontal: 12, vertical: 8),
                                 decoration: BoxDecoration(
-                                  color: kTeal.withValues(alpha: 0.08),
+                                  color: ctx.comfort.brand.withValues(alpha: 0.08),
                                   borderRadius:
                                       BorderRadius.circular(10),
                                 ),
                                 child: Row(children: [
-                                  const Icon(Icons.inventory_rounded,
-                                      color: kTeal, size: 14),
+                                  Icon(Icons.inventory_rounded,
+                                      color: ctx.comfort.brand, size: 14),
                                   const SizedBox(width: 6),
-                                  Text(
-                                    'Available: $availableQty ${selectedItem!.unit}  '
-                                    '— Used + Saved + Wasted must not exceed this',
-                                    style: const TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w700,
-                                        color: kTeal),
+                                  Expanded(
+                                    child: Text(
+                                      'Available: $availableQty ${selectedItem!.unit}  '
+                                      '— Used + Saved + Wasted must not exceed this',
+                                      style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                          color: ctx.comfort.textSecondary),
+                                    ),
                                   ),
                                 ]),
                               ),
@@ -572,17 +558,17 @@ void showSavedFoodDialog(
                                   const EdgeInsets.symmetric(vertical: 8),
                               padding: const EdgeInsets.all(10),
                               decoration: BoxDecoration(
-                                color: kSuccess.withValues(alpha: 0.08),
+                                color: ctx.comfort.success.withValues(alpha: 0.08),
                                 borderRadius:
                                     BorderRadius.circular(10),
                                 border: Border.all(
                                     color:
-                                        kSuccess.withValues(alpha: 0.25)),
+                                        ctx.comfort.success.withValues(alpha: 0.25)),
                               ),
                               child: Row(children: [
-                                const Icon(
+                                Icon(
                                     Icons.confirmation_number_rounded,
-                                    color: kSuccess,
+                                    color: ctx.comfort.success,
                                     size: 15),
                                 const SizedBox(width: 8),
                                 Expanded(
@@ -590,7 +576,7 @@ void showSavedFoodDialog(
                                     '"Served" is tracked automatically from tokens.',
                                     style: TextStyle(
                                         fontSize: 11,
-                                        color: ctx.adapt(kTextMid),
+                                        color: ctx.comfort.textSecondary,
                                         fontWeight: FontWeight.w600),
                                   ),
                                 ),
@@ -602,14 +588,14 @@ void showSavedFoodDialog(
                                       usedCtrl,
                                       'Used (kg)',
                                       Icons.whatshot_rounded,
-                                      kTeal)),
+                                      ctx.comfort.brand)),
                               const SizedBox(width: 10),
                               Expanded(
                                   child: _numField(
                                       savedCtrl,
                                       'Saved (kg)',
                                       Icons.save_rounded,
-                                      kInfo)),
+                                      ctx.comfort.info)),
                             ]),
                             const SizedBox(height: 10),
                             SizedBox(
@@ -618,7 +604,7 @@ void showSavedFoodDialog(
                                   wastedCtrl,
                                   'Wasted (kg)',
                                   Icons.delete_outline_rounded,
-                                  kAccent),
+                                  ctx.comfort.danger),
                             ),
                           ]),
                         ),
@@ -640,18 +626,8 @@ void showSavedFoodDialog(
                       // ── Submit ────────────────────────────────────────
                       SizedBox(
                         width: double.infinity,
-                        height: 56,
-                        child: ElevatedButton(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor:
-                                (selectedItem == null && !isEdit)
-                                    ? kTeal.withValues(alpha: 0.4)
-                                    : kTeal,
-                            foregroundColor: SoftPalette.gray50,
-                            shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(16)),
-                            elevation: 0,
-                          ),
+                        height: 48,
+                        child: FilledButton(
                           onPressed:
                               (selectedItem == null && !isEdit)
                                   ? null
@@ -676,7 +652,7 @@ void showSavedFoodDialog(
                                               'available stock (${availableQty.toStringAsFixed(2)} kg). '
                                               'Used + Saved + Wasted cannot exceed what you have.',
                                             ),
-                                            backgroundColor: kAccent,
+                                            backgroundColor: ctx.comfort.danger,
                                             behavior: SnackBarBehavior.floating,
                                             margin: const EdgeInsets.all(16),
                                             shape: RoundedRectangleBorder(
@@ -730,7 +706,7 @@ void showSavedFoodDialog(
                                         content: Text(isEdit
                                             ? '$displayName updated'
                                             : '$displayName (saved food) logged'),
-                                        backgroundColor: kTeal,
+                                        backgroundColor: ctx.comfort.brand,
                                         behavior: SnackBarBehavior.floating,
                                         margin: const EdgeInsets.all(16),
                                         shape: RoundedRectangleBorder(
@@ -742,9 +718,6 @@ void showSavedFoodDialog(
                             isEdit
                                 ? 'Update Entry'
                                 : 'Log Saved Food Usage',
-                            style: const TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w800),
                           ),
                         ),
                       ),
@@ -802,7 +775,7 @@ void showCookDialog(
               .map((e) => Map<String, dynamic>.from(e as Map)))
       : (isReceived ? [] : [{'name': '', 'qty': '', 'unit': 'kg'}]);
 
-  final Color typeColor   = isReceived ? kPurple : kWarning;
+  final Color typeColor   = isReceived ? context.comfort.info : context.comfort.warning;
   final IconData typeIcon =
       isReceived ? Icons.delivery_dining_rounded : Icons.soup_kitchen_rounded;
   final String typeTitle  = isReceived
@@ -820,21 +793,16 @@ void showCookDialog(
   showModalBottomSheet(
     context: context,
     isScrollControlled: true,
-    backgroundColor: Colors.transparent,
+    showDragHandle: true,
     builder: (_) => StatefulBuilder(
       builder: (ctx, setModal) => Padding(
         padding:
             EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
-        child: Container(
-          decoration: BoxDecoration(
-            color: ctx.adapt(kCardBg),
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-          ),
+        child: SizedBox(
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            kSheetHandle(typeColor),
             Flexible(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(24, 8, 24, 36),
+                padding: const EdgeInsets.fromLTRB(24, 0, 24, 32),
                 child: Form(
                   key: formKey,
                   child: Column(
@@ -844,11 +812,13 @@ void showCookDialog(
                     // ── Header ──────────────────────────────────────────
                     Row(children: [
                       Container(
-                        padding: const EdgeInsets.all(10),
+                        width: 32,
+                        height: 32,
+                        alignment: Alignment.center,
                         decoration: BoxDecoration(
                             color: typeColor.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(12)),
-                        child: Icon(typeIcon, color: typeColor, size: 22),
+                            borderRadius: BorderRadius.circular(8)),
+                        child: Icon(typeIcon, color: typeColor, size: 18),
                       ),
                       const SizedBox(width: 12),
                       Expanded(
@@ -856,11 +826,13 @@ void showCookDialog(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                           Text(typeTitle,
-                              style: const TextStyle(
-                                  fontSize: 20, fontWeight: FontWeight.w900)),
+                              style: TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w700,
+                                  color: ctx.comfort.textPrimary)),
                           Text(typeSubtitle,
                               style: TextStyle(
-                                  fontSize: 12, color: ctx.adapt(kTextLight))),
+                                  fontSize: 12, color: ctx.comfort.textMuted)),
                         ]),
                       ),
                     ]),
@@ -872,19 +844,19 @@ void showCookDialog(
                         margin: const EdgeInsets.only(bottom: 16),
                         padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(
-                          color: kPurple.withValues(alpha: 0.07),
+                          color: ctx.comfort.info.withValues(alpha: 0.07),
                           borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: kPurple.withValues(alpha: 0.2)),
+                          border: Border.all(color: ctx.comfort.info.withValues(alpha: 0.2)),
                         ),
                         child: Row(children: [
-                          const Icon(Icons.info_outline_rounded,
-                              color: kPurple, size: 16),
+                          Icon(Icons.info_outline_rounded,
+                              color: ctx.comfort.info, size: 16),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
                               'Received externally (daig, donation, etc.). '
                               'Nothing will be deducted from your inventory.',
-                              style: TextStyle(fontSize: 12, color: ctx.adapt(kTextMid)),
+                              style: TextStyle(fontSize: 12, color: ctx.comfort.textSecondary),
                             ),
                           ),
                         ]),
@@ -928,22 +900,22 @@ void showCookDialog(
                           margin: const EdgeInsets.only(bottom: 12),
                           padding: const EdgeInsets.all(10),
                           decoration: BoxDecoration(
-                            color: kTeal.withValues(alpha: 0.07),
+                            color: ctx.comfort.brand.withValues(alpha: 0.07),
                             borderRadius: BorderRadius.circular(12),
                             border: Border.all(
-                                color: kTeal.withValues(alpha: 0.25)),
+                                color: ctx.comfort.brand.withValues(alpha: 0.25)),
                           ),
                           child: Row(children: [
-                            const Icon(Icons.recycling_rounded,
-                                color: kTeal, size: 16),
+                            Icon(Icons.recycling_rounded,
+                                color: ctx.comfort.brand, size: 16),
                             const SizedBox(width: 8),
                             Expanded(
                               child: Text(
                                 '${savedStockItems.length} saved carry-over(s) available — '
                                 'search "Saved:" to use them as ingredients.',
-                                style: const TextStyle(
+                                style: TextStyle(
                                     fontSize: 11,
-                                    color: kTeal,
+                                    color: ctx.comfort.brand,
                                     fontWeight: FontWeight.w600),
                               ),
                             ),
@@ -960,16 +932,16 @@ void showCookDialog(
                             const SizedBox(height: 2),
                             Text('Deducted from stock on save',
                                 style: TextStyle(
-                                    fontSize: 11, color: ctx.adapt(kTextLight))),
+                                    fontSize: 11, color: ctx.comfort.textMuted)),
                           ]),
                           TextButton.icon(
                             onPressed: () => setModal(() =>
                                 ingredientRows
                                     .add({'name': '', 'qty': '', 'unit': 'kg'})),
-                            icon: const Icon(Icons.add_rounded, size: 16),
-                            label: const Text('Add Row'),
+                            icon: Icon(Icons.add_rounded, size: 16),
+                            label: Text('Add Row'),
                             style: TextButton.styleFrom(
-                                foregroundColor: kWarning),
+                                foregroundColor: ctx.comfort.warning),
                           ),
                         ],
                       ),
@@ -1058,21 +1030,21 @@ void showCookDialog(
                           margin: const EdgeInsets.symmetric(vertical: 8),
                           padding: const EdgeInsets.all(10),
                           decoration: BoxDecoration(
-                            color: kSuccess.withValues(alpha: 0.08),
+                            color: ctx.comfort.success.withValues(alpha: 0.08),
                             borderRadius: BorderRadius.circular(10),
                             border: Border.all(
-                                color: kSuccess.withValues(alpha: 0.25)),
+                                color: ctx.comfort.success.withValues(alpha: 0.25)),
                           ),
                           child: Row(children: [
-                            const Icon(Icons.confirmation_number_rounded,
-                                color: kSuccess, size: 15),
+                            Icon(Icons.confirmation_number_rounded,
+                                color: ctx.comfort.success, size: 15),
                             const SizedBox(width: 8),
                             Expanded(
                               child: Text(
                                 '"Served" is tracked automatically from tokens — no need to enter it here.',
                                 style: TextStyle(
                                     fontSize: 11,
-                                    color: ctx.adapt(kTextMid),
+                                    color: ctx.comfort.textSecondary,
                                     fontWeight: FontWeight.w600),
                               ),
                             ),
@@ -1089,7 +1061,7 @@ void showCookDialog(
                                 child: Text(
                                   'You can leave these blank and fill them later via Edit.',
                                   style: TextStyle(
-                                      fontSize: 11, color: ctx.adapt(kTextMid)),
+                                      fontSize: 11, color: ctx.comfort.textSecondary),
                                 ),
                               ),
                             ]),
@@ -1101,33 +1073,33 @@ void showCookDialog(
                           const SizedBox(width: 10),
                           Expanded(
                               child: _numField(savedCtrl, 'Saved (kg)',
-                                  Icons.save_rounded, kInfo)),
+                                  Icons.save_rounded, ctx.comfort.info)),
                         ]),
                         const SizedBox(height: 10),
                         SizedBox(
                           width: MediaQuery.of(ctx).size.width * 0.45,
                           child: _numField(wastedCtrl, 'Wasted (kg)',
-                              Icons.delete_outline_rounded, kAccent),
+                              Icons.delete_outline_rounded, ctx.comfort.danger),
                         ),
                         if (isEdit)
                           Container(
                             margin: const EdgeInsets.only(top: 10),
                             padding: const EdgeInsets.all(10),
                             decoration: BoxDecoration(
-                              color: kInfo.withValues(alpha: 0.06),
+                              color: ctx.comfort.info.withValues(alpha: 0.06),
                               borderRadius: BorderRadius.circular(10),
                               border: Border.all(
-                                  color: kInfo.withValues(alpha: 0.2)),
+                                  color: ctx.comfort.info.withValues(alpha: 0.2)),
                             ),
                             child: Row(children: [
-                              const Icon(Icons.schedule_rounded,
-                                  color: kInfo, size: 16),
+                              Icon(Icons.schedule_rounded,
+                                  color: ctx.comfort.info, size: 16),
                               const SizedBox(width: 8),
                               Expanded(
                                 child: Text(
                                   'Saved kg carries over to tomorrow\'s inventory automatically.',
                                   style: TextStyle(
-                                      fontSize: 12, color: ctx.adapt(kTextMid)),
+                                      fontSize: 12, color: ctx.comfort.textSecondary),
                                 ),
                               ),
                             ]),
@@ -1151,15 +1123,8 @@ void showCookDialog(
                     // ── Submit ───────────────────────────────────────────
                     SizedBox(
                       width: double.infinity,
-                      height: 56,
-                      child: ElevatedButton(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: typeColor,
-                          foregroundColor: SoftPalette.gray50,
-                          shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(16)),
-                          elevation: 0,
-                        ),
+                      height: 48,
+                      child: FilledButton(
                         onPressed: () async {
                           if (!formKey.currentState!.validate()) return;
                           final dish     = dishCtrl.text.trim();
@@ -1178,7 +1143,7 @@ void showCookDialog(
                                     '${(savedKg + wastedKg).toStringAsFixed(2)} kg — '
                                     'cannot exceed Used (${usedKg.toStringAsFixed(2)} kg).',
                                   ),
-                                  backgroundColor: kAccent,
+                                  backgroundColor: ctx.comfort.danger,
                                   behavior: SnackBarBehavior.floating,
                                   margin: const EdgeInsets.all(16),
                                   shape: RoundedRectangleBorder(
@@ -1242,7 +1207,7 @@ void showCookDialog(
                                   SnackBar(
                                     content: Text(
                                         'Not enough ${ing['name']} in stock. Available: $availableQty ${stockItem.unit}'),
-                                    backgroundColor: kAccent,
+                                    backgroundColor: ctx.comfort.danger,
                                     behavior: SnackBarBehavior.floating,
                                     margin: const EdgeInsets.all(16),
                                     shape: RoundedRectangleBorder(
@@ -1350,7 +1315,7 @@ void showCookDialog(
                                 : isReceived
                                     ? '$dish received — logged (no stock deducted)'
                                     : '$dish started — stock deducted'),
-                            backgroundColor: kSuccess,
+                            backgroundColor: ctx.comfort.success,
                             behavior: SnackBarBehavior.floating,
                             margin: const EdgeInsets.all(16),
                             shape: RoundedRectangleBorder(
@@ -1363,7 +1328,7 @@ void showCookDialog(
                               : isReceived
                                   ? 'Log Received Food'
                                   : 'Start Cooking & Deduct Stock',
-                          style: const TextStyle(
+                          style: TextStyle(
                               fontSize: 15, fontWeight: FontWeight.w800),
                         ),
                       ),
@@ -1468,12 +1433,12 @@ class _IngredientRowState extends State<_IngredientRow> {
     final lowStock   = hasItem && stockQty > 0 && stockQty <= 2;
     final isSavedIng = _selectedName.startsWith('Saved:');
     final Color stockColor = outOfStock
-        ? kAccent
+        ? context.comfort.danger
         : isSavedIng
-            ? kTeal
+            ? context.comfort.brand
             : lowStock
-                ? kWarning
-                : kSuccess;
+                ? context.comfort.warning
+                : context.comfort.success;
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
@@ -1512,8 +1477,13 @@ class _IngredientRowState extends State<_IngredientRow> {
                     optionsViewBuilder: (ctx2, onSel, opts) => Align(
                       alignment: Alignment.topLeft,
                       child: Material(
-                        elevation: 8,
-                        borderRadius: BorderRadius.circular(12),
+                        elevation: 4,
+                        color: context.comfort.surfaceRaised,
+                        clipBehavior: Clip.antiAlias,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          side: BorderSide(color: context.comfort.border),
+                        ),
                         child: ConstrainedBox(
                           constraints: const BoxConstraints(
                               maxHeight: 260, maxWidth: 260),
@@ -1531,21 +1501,21 @@ class _IngredientRowState extends State<_IngredientRow> {
                                     unit: 'kg', lastUpdated: Timestamp.now()),
                               );
                               final sColor = item.quantity <= 0
-                                  ? kAccent
+                                  ? context.comfort.danger
                                   : isSaved
-                                      ? kTeal
+                                      ? context.comfort.brand
                                       : item.quantity <= 2
-                                          ? kWarning
-                                          : kSuccess;
+                                          ? context.comfort.warning
+                                          : context.comfort.success;
                               return ListTile(
                                 dense: true,
                                 enabled: item.quantity > 0,
                                 tileColor: isSaved
-                                    ? kTeal.withValues(alpha: 0.05)
+                                    ? context.comfort.brand.withValues(alpha: 0.05)
                                     : null,
                                 leading: isSaved
-                                    ? const Icon(Icons.recycling_rounded,
-                                        size: 16, color: kTeal)
+                                    ? Icon(Icons.recycling_rounded,
+                                        size: 16, color: context.comfort.brand)
                                     : null,
                                 title: Text(
                                   isSaved
@@ -1554,7 +1524,7 @@ class _IngredientRowState extends State<_IngredientRow> {
                                   style: TextStyle(
                                       fontSize: 13,
                                       fontWeight: FontWeight.w700,
-                                      color: isSaved ? kTeal : ctx2.adapt(kTextDark)),
+                                      color: isSaved ? context.comfort.brand : ctx2.comfort.textPrimary),
                                 ),
                                 subtitle: Text(
                                   item.quantity <= 0
@@ -1627,7 +1597,7 @@ class _IngredientRowState extends State<_IngredientRow> {
               keyboardType:
                   const TextInputType.numberWithOptions(decimal: true),
               decoration: kInputDeco('Qty', Icons.scale_rounded, context).copyWith(
-                errorStyle: const TextStyle(fontSize: 9, height: 0.8),
+                errorStyle: TextStyle(fontSize: 9, height: 0.8),
               ),
               validator: (v) {
                 final qty = double.tryParse(v ?? '');
@@ -1666,7 +1636,7 @@ class _IngredientRowState extends State<_IngredientRow> {
               items: <String>{'kg', 'gram', 'liter', 'piece', 'packet', _unit}
                   .map((u) => DropdownMenuItem(
                       value: u,
-                      child: Text(u, style: const TextStyle(fontSize: 12))))
+                      child: Text(u, style: TextStyle(fontSize: 12))))
                   .toList(),
               // Locked to the stock item's unit once an item from stock is chosen.
               onChanged: _stockUnit != null
@@ -1681,8 +1651,8 @@ class _IngredientRowState extends State<_IngredientRow> {
 
           if (widget.showRemove)
             IconButton(
-              icon: const Icon(Icons.remove_circle_outline_rounded,
-                  color: kAccent, size: 20),
+              icon: Icon(Icons.remove_circle_outline_rounded,
+                  color: context.comfort.danger, size: 20),
               onPressed: widget.onRemove,
             ),
         ]),
@@ -1724,17 +1694,6 @@ Widget _numField(
       decoration: InputDecoration(
         labelText: label,
         prefixIcon: Icon(icon, color: color, size: 18),
-        filled: true,
-        fillColor: color.withValues(alpha: 0.06),
-        border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: BorderSide.none),
-        focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: BorderSide(color: color, width: 1.5)),
-        contentPadding:
-            const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
-        labelStyle: TextStyle(color: color, fontSize: 12),
       ),
       validator: (v) {
         if (v == null || v.isEmpty) return null;

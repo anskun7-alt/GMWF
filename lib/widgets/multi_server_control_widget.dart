@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:gmwf/design/tokens/soft_palette.dart';
+import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:gmwf/design/components/app_toast.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
@@ -69,20 +70,21 @@ class _MultiServerControlWidgetState extends State<MultiServerControlWidget> {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: SoftPalette.slate800,
-        title: const Text('Promote to Primary Server?', style: TextStyle(color: SoftPalette.gray50)),
-        content: Text(
-          'Make "${server.serverName}" (${server.ipAddress}) the primary LAN server node for branch [${targetBranch.toUpperCase()}]?',
-          style: const TextStyle(color: SoftPalette.gray50A70),
+        title: const Text('Promote to Primary Server?'),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: Text(
+            'Make "${server.serverName}" (${server.ipAddress}) the primary LAN server node for branch [${targetBranch.toUpperCase()}]?',
+            style: TextStyle(color: ctx.comfort.textSecondary),
+          ),
         ),
         actions: [
           TextButton(
-            child: const Text('Cancel', style: TextStyle(color: SoftPalette.gray50A54)),
+            child: const Text('Cancel'),
             onPressed: () => Navigator.pop(ctx, false),
           ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: SoftPalette.blue400),
-            child: const Text('Promote Now', style: TextStyle(color: SoftPalette.gray50)),
+          FilledButton(
+            child: const Text('Promote Now'),
             onPressed: () => Navigator.pop(ctx, true),
           ),
         ],

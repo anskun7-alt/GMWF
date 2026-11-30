@@ -180,12 +180,11 @@ class _OffboardDialogState extends State<OffboardDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bgDialog = isDark ? SoftPalette.slate800 : SoftPalette.gray50;
-    final bgCard = isDark ? SoftPalette.slate900 : SoftPalette.gray50;
-    final textColor = isDark ? SoftPalette.gray50 : SoftPalette.slate900;
-    final subtextColor = isDark ? SoftPalette.slate350 : SoftPalette.slate550;
-    final borderColor = isDark ? SoftPalette.slate700 : SoftPalette.slate150;
+    final c = context.comfort;
+    final bgCard = c.surfaceSunken;
+    final textColor = c.textPrimary;
+    final subtextColor = c.textSecondary;
+    final borderColor = c.border;
 
     final empName = widget.employeeData['name']?.toString() ??
         widget.employeeData['fullName']?.toString() ??
@@ -208,42 +207,70 @@ class _OffboardDialogState extends State<OffboardDialog> {
     final loanNum = (_lastRecordedData['loanBalance'] as num?)?.toDouble() ?? 0.0;
     final joinDateStr = _lastRecordedData['joiningDate']?.toString() ?? '';
 
+    Widget sectionTitle(IconData icon, Color tone, String text) => Row(
+          children: [
+            Icon(icon, size: 16, color: tone),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                text,
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: textColor),
+              ),
+            ),
+          ],
+        );
+
+    Widget pickerBox({required String label, required String value, required IconData icon, required VoidCallback onTap}) {
+      return InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(10),
+        child: InputDecorator(
+          decoration: InputDecoration(labelText: label, suffixIcon: Icon(icon, size: 18)),
+          child: Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: textColor),
+          ),
+        ),
+      );
+    }
+
     return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      backgroundColor: bgDialog,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-      child: Container(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      clipBehavior: Clip.antiAlias,
+      child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 720, maxHeight: 860),
         child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
             // Header
             Container(
-              padding: const EdgeInsets.fromLTRB(22, 18, 18, 16),
+              padding: const EdgeInsets.fromLTRB(20, 16, 12, 14),
               decoration: BoxDecoration(
                 border: Border(bottom: BorderSide(color: borderColor)),
               ),
               child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Container(
-                    padding: const EdgeInsets.all(10),
+                    width: 32,
+                    height: 32,
+                    alignment: Alignment.center,
                     decoration: BoxDecoration(
-                      color: SoftPalette.red400.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(12),
+                      color: c.danger.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(8),
                     ),
-                    child: const Icon(Icons.person_off_rounded, color: SoftPalette.red400, size: 24),
+                    child: Icon(Icons.person_off_rounded, color: c.danger, size: 18),
                   ),
-                  const SizedBox(width: 14),
+                  const SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
                           'Employee Offboarding & Access Revocation',
-                          style: TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.bold,
-                            color: textColor,
-                          ),
+                          style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: textColor),
                         ),
                         const SizedBox(height: 2),
                         Text(
@@ -262,9 +289,9 @@ class _OffboardDialogState extends State<OffboardDialog> {
             ),
 
             // Form Body
-            Expanded(
+            Flexible(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.all(22),
+                padding: const EdgeInsets.all(20),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -273,17 +300,17 @@ class _OffboardDialogState extends State<OffboardDialog> {
                       padding: const EdgeInsets.all(14),
                       decoration: BoxDecoration(
                         color: bgCard,
-                        borderRadius: BorderRadius.circular(12),
+                        borderRadius: BorderRadius.circular(10),
                         border: Border.all(color: borderColor),
                       ),
                       child: Row(
                         children: [
                           CircleAvatar(
                             radius: 20,
-                            backgroundColor: SoftPalette.red400.withValues(alpha: 0.15),
+                            backgroundColor: c.danger.withValues(alpha: 0.12),
                             child: Text(
                               empName.isNotEmpty ? empName[0].toUpperCase() : 'E',
-                              style: const TextStyle(color: SoftPalette.red400, fontWeight: FontWeight.bold, fontSize: 16),
+                              style: TextStyle(color: c.danger, fontWeight: FontWeight.bold, fontSize: 16),
                             ),
                           ),
                           const SizedBox(width: 12),
@@ -291,17 +318,19 @@ class _OffboardDialogState extends State<OffboardDialog> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Row(
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 4,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
                                   children: [
                                     Text(
                                       empName,
                                       style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: textColor),
                                     ),
-                                    const SizedBox(width: 8),
                                     Container(
                                       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                       decoration: BoxDecoration(
-                                        color: SoftPalette.slate500.withValues(alpha: 0.15),
+                                        color: c.textMuted.withValues(alpha: 0.12),
                                         borderRadius: BorderRadius.circular(4),
                                       ),
                                       child: Text(
@@ -325,29 +354,20 @@ class _OffboardDialogState extends State<OffboardDialog> {
                     const SizedBox(height: 18),
 
                     // ── Section 1: Details about Last Recorded Data ──
-                    Row(
-                      children: [
-                        const Icon(Icons.history_rounded, size: 16, color: SoftPalette.blue400),
-                        const SizedBox(width: 6),
-                        Text(
-                          'Last Recorded System Data & Status Audit',
-                          style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: textColor),
-                        ),
-                      ],
-                    ),
+                    sectionTitle(Icons.history_rounded, c.info, 'Last Recorded System Data & Status Audit'),
                     const SizedBox(height: 8),
                     Container(
                       padding: const EdgeInsets.all(14),
                       decoration: BoxDecoration(
                         color: bgCard,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: SoftPalette.blue400.withValues(alpha: 0.2)),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: borderColor),
                       ),
                       child: Column(
                         children: [
                           _buildAuditRow(
                             icon: Icons.fingerprint_rounded,
-                            iconColor: SoftPalette.teal500,
+                            iconColor: c.brand,
                             label: 'Last Attendance / Punch:',
                             value: lastAtt,
                             textColor: textColor,
@@ -356,7 +376,7 @@ class _OffboardDialogState extends State<OffboardDialog> {
                           const Divider(height: 16, thickness: 0.6),
                           _buildAuditRow(
                             icon: Icons.devices_rounded,
-                            iconColor: context.adapt(SoftPalette.indigo600),
+                            iconColor: c.info,
                             label: 'Last App / System Activity:',
                             value: lastAct,
                             textColor: textColor,
@@ -364,21 +384,23 @@ class _OffboardDialogState extends State<OffboardDialog> {
                           ),
                           const Divider(height: 16, thickness: 0.6),
                           Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Expanded(
                                 child: _buildAuditRow(
                                   icon: Icons.payments_rounded,
-                                  iconColor: SoftPalette.amber200,
+                                  iconColor: c.warning,
                                   label: 'Active Base Salary:',
                                   value: 'PKR ${NumberFormat('#,##0').format(salaryNum)}',
                                   textColor: textColor,
                                   subtextColor: subtextColor,
                                 ),
                               ),
+                              const SizedBox(width: 8),
                               Expanded(
                                 child: _buildAuditRow(
                                   icon: Icons.account_balance_wallet_rounded,
-                                  iconColor: loanNum > 0 ? SoftPalette.red400 : SoftPalette.green400,
+                                  iconColor: loanNum > 0 ? c.danger : c.success,
                                   label: 'Advance / Loan Balance:',
                                   value: 'PKR ${NumberFormat('#,##0').format(loanNum)} ${loanNum > 0 ? '(Outstanding)' : '(Cleared)'}',
                                   textColor: textColor,
@@ -391,7 +413,7 @@ class _OffboardDialogState extends State<OffboardDialog> {
                             const Divider(height: 16, thickness: 0.6),
                             _buildAuditRow(
                               icon: Icons.event_available_rounded,
-                              iconColor: SoftPalette.purple550,
+                              iconColor: c.brand,
                               label: 'Joining / Service Record:',
                               value: 'Joined: $joinDateStr',
                               textColor: textColor,
@@ -404,32 +426,14 @@ class _OffboardDialogState extends State<OffboardDialog> {
                     const SizedBox(height: 20),
 
                     // ── Section 2: Offboarding Reasons ──
-                    Row(
-                      children: [
-                        const Icon(Icons.assignment_late_rounded, size: 16, color: SoftPalette.amber300),
-                        const SizedBox(width: 6),
-                        Text(
-                          'Offboarding Reasons & Justification',
-                          style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: textColor),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
+                    sectionTitle(Icons.assignment_late_rounded, c.warning, 'Offboarding Reasons & Justification'),
+                    const SizedBox(height: 10),
 
                     // Reason Category Dropdown
-                    Text('Primary Reason Category *', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: subtextColor)),
-                    const SizedBox(height: 4),
                     DropdownButtonFormField<String>(
                       value: _selectedReason,
-                      dropdownColor: bgDialog,
-                      style: TextStyle(color: textColor, fontSize: 13, fontWeight: FontWeight.w600),
-                      decoration: InputDecoration(
-                        filled: true,
-                        fillColor: bgCard,
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: borderColor)),
-                        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: borderColor)),
-                      ),
+                      isExpanded: true,
+                      decoration: const InputDecoration(labelText: 'Primary Reason Category *'),
                       items: _reasonOptions.map((r) => DropdownMenuItem(value: r, child: Text(r))).toList(),
                       onChanged: (val) {
                         if (val != null) setState(() => _selectedReason = val);
@@ -438,108 +442,46 @@ class _OffboardDialogState extends State<OffboardDialog> {
                     const SizedBox(height: 12),
 
                     // Detailed Notes / Remarks
-                    Text('Detailed Circumstances / Exit Remarks', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: subtextColor)),
-                    const SizedBox(height: 4),
                     TextField(
                       controller: _detailedReasonCtrl,
-                      style: TextStyle(color: textColor, fontSize: 13),
                       maxLines: 3,
-                      decoration: InputDecoration(
+                      decoration: const InputDecoration(
+                        labelText: 'Detailed Circumstances / Exit Remarks',
                         hintText: 'Enter reason, resignation letter details, disciplinary grounds or handover notes...',
-                        hintStyle: TextStyle(color: subtextColor, fontSize: 12),
-                        filled: true,
-                        fillColor: bgCard,
-                        contentPadding: const EdgeInsets.all(12),
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: borderColor)),
-                        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: borderColor)),
+                        alignLabelWithHint: true,
                       ),
                     ),
                     const SizedBox(height: 20),
 
                     // ── Section 3: Exact Timing From When It Will Be Offboarded ──
-                    Row(
-                      children: [
-                        const Icon(Icons.access_time_filled_rounded, size: 16, color: SoftPalette.teal500),
-                        const SizedBox(width: 6),
-                        Text(
-                          'Exact Effective Timing & Shift Cutoff',
-                          style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: textColor),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
+                    sectionTitle(Icons.access_time_filled_rounded, c.brand, 'Exact Effective Timing & Shift Cutoff'),
+                    const SizedBox(height: 10),
 
                     Row(
                       children: [
                         // Date Picker
                         Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text('Effective Date *', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: subtextColor)),
-                              const SizedBox(height: 4),
-                              InkWell(
-                                onTap: _pickDate,
-                                borderRadius: BorderRadius.circular(10),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-                                  decoration: BoxDecoration(
-                                    color: bgCard,
-                                    borderRadius: BorderRadius.circular(10),
-                                    border: Border.all(color: borderColor),
-                                  ),
-                                  child: Row(
-                                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                    children: [
-                                      Text(
-                                        DateFormat('dd MMM yyyy').format(_effectiveDate),
-                                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: textColor),
-                                      ),
-                                      const Icon(Icons.calendar_today_rounded, size: 16, color: SoftPalette.teal500),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ],
+                          child: pickerBox(
+                            label: 'Effective Date *',
+                            value: DateFormat('dd MMM yyyy').format(_effectiveDate),
+                            icon: Icons.calendar_today_rounded,
+                            onTap: _pickDate,
                           ),
                         ),
-                        const SizedBox(width: 14),
+                        const SizedBox(width: 12),
 
                         // Time Picker
                         Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text('Exact Cutoff Time *', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: subtextColor)),
-                              const SizedBox(height: 4),
-                              InkWell(
-                                onTap: _pickTime,
-                                borderRadius: BorderRadius.circular(10),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-                                  decoration: BoxDecoration(
-                                    color: bgCard,
-                                    borderRadius: BorderRadius.circular(10),
-                                    border: Border.all(color: borderColor),
-                                  ),
-                                  child: Row(
-                                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                    children: [
-                                      Text(
-                                        _formatTimeOfDay(_effectiveTime),
-                                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: textColor),
-                                      ),
-                                      const Icon(Icons.schedule_rounded, size: 16, color: SoftPalette.teal500),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ],
+                          child: pickerBox(
+                            label: 'Exact Cutoff Time *',
+                            value: _formatTimeOfDay(_effectiveTime),
+                            icon: Icons.schedule_rounded,
+                            onTap: _pickTime,
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 14),
 
                     // Shift Milestone Chips
                     Text('Timing Milestone / Shift Window', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: subtextColor)),
@@ -552,15 +494,6 @@ class _OffboardDialogState extends State<OffboardDialog> {
                         return ChoiceChip(
                           label: Text(m),
                           selected: isSel,
-                          selectedColor: SoftPalette.teal500.withValues(alpha: 0.2),
-                          labelStyle: TextStyle(
-                            fontSize: 11,
-                            fontWeight: isSel ? FontWeight.bold : FontWeight.normal,
-                            color: isSel ? (isDark ? SoftPalette.gray50 : SoftPalette.teal500) : subtextColor,
-                          ),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                          side: BorderSide(color: isSel ? SoftPalette.teal500 : borderColor),
-                          backgroundColor: bgCard,
                           onSelected: (_) => setState(() => _shiftMilestone = m),
                         );
                       }).toList(),
@@ -571,16 +504,16 @@ class _OffboardDialogState extends State<OffboardDialog> {
                     Container(
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
-                        color: SoftPalette.red400.withValues(alpha: 0.08),
+                        color: c.danger.withValues(alpha: 0.10),
                         borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: SoftPalette.red400.withValues(alpha: 0.25)),
+                        border: Border.all(color: c.danger.withValues(alpha: 0.35)),
                       ),
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Checkbox(
                             value: _isClearanceConfirmed,
-                            activeColor: SoftPalette.red400,
+                            activeColor: c.danger,
                             onChanged: (val) => setState(() => _isClearanceConfirmed = val ?? false),
                           ),
                           Expanded(
@@ -588,7 +521,7 @@ class _OffboardDialogState extends State<OffboardDialog> {
                               padding: const EdgeInsets.only(top: 10),
                               child: Text(
                                 'I verify that the last recorded data has been audited, departmental assets/credentials are handed over, and active salary calculations should be stopped effective immediately.',
-                                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: isDark ? SoftPalette.gray50A70 : SoftPalette.slate800),
+                                style: TextStyle(fontSize: 12, height: 1.4, color: subtextColor),
                               ),
                             ),
                           ),
@@ -602,30 +535,30 @@ class _OffboardDialogState extends State<OffboardDialog> {
 
             // Footer Actions
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
               decoration: BoxDecoration(
                 border: Border(top: BorderSide(color: borderColor)),
               ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.end,
+              child: Wrap(
+                alignment: WrapAlignment.end,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 12,
+                runSpacing: 8,
                 children: [
                   TextButton(
                     onPressed: _isProcessing ? null : () => Navigator.pop(context),
-                    child: Text('Cancel', style: TextStyle(color: subtextColor, fontWeight: FontWeight.w600)),
+                    child: const Text('Cancel'),
                   ),
-                  const SizedBox(width: 14),
-                  ElevatedButton.icon(
+                  FilledButton.icon(
                     onPressed: _isProcessing ? null : _handleConfirm,
                     icon: _isProcessing
-                        ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: SoftPalette.gray50))
+                        ? SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: c.onBrand))
                         : const Icon(Icons.person_off_rounded, size: 18),
                     label: Text(_isProcessing ? 'Processing Offboarding...' : 'Confirm Offboarding & Terminate'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: SoftPalette.red400,
-                      foregroundColor: SoftPalette.gray50,
-                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                      elevation: 1,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: c.danger,
+                      foregroundColor: c.onBrand,
                     ),
                   ),
                 ],
@@ -650,15 +583,20 @@ class _OffboardDialogState extends State<OffboardDialog> {
       children: [
         Icon(icon, size: 16, color: iconColor),
         const SizedBox(width: 8),
-        Text(
-          label,
-          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: subtextColor),
-        ),
-        const SizedBox(width: 6),
         Expanded(
-          child: Text(
-            value,
-            style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: textColor),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                label,
+                style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: subtextColor),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                value,
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: textColor),
+              ),
+            ],
           ),
         ),
       ],

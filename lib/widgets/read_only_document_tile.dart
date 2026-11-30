@@ -25,37 +25,39 @@ class ReadOnlyDocumentTile extends StatelessWidget {
     if (!_hasDoc) return;
     showDialog(
       context: context,
-      builder: (ctx) => Dialog(
-        backgroundColor: SoftPalette.gray900,
-        insetPadding: const EdgeInsets.all(12),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(16),
+      builder: (ctx) {
+        final c = ctx.comfort;
+        return Dialog(
+          insetPadding: const EdgeInsets.all(12),
+          clipBehavior: Clip.antiAlias,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                color: SoftPalette.gray900,
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
                 child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Row(
-                      children: [
-                        Icon(icon, color: SoftPalette.gray50, size: 20),
-                        const SizedBox(width: 8),
-                        Text(
-                          label,
-                          style: const TextStyle(
-                            color: SoftPalette.gray50,
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ],
+                    Container(
+                      width: 32,
+                      height: 32,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: c.brand.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Icon(icon, color: c.brand, size: 18),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        label,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: c.textPrimary, fontSize: 16, fontWeight: FontWeight.w700),
+                      ),
                     ),
                     IconButton(
-                      icon: const Icon(Icons.close_rounded, color: SoftPalette.gray50),
+                      tooltip: 'Close',
+                      icon: Icon(Icons.close_rounded, color: c.textMuted),
                       onPressed: () => Navigator.pop(ctx),
                     ),
                   ],
@@ -63,49 +65,50 @@ class ReadOnlyDocumentTile extends StatelessWidget {
               ),
               Flexible(
                 child: Container(
+                  color: c.surfaceSunken,
                   constraints: const BoxConstraints(maxHeight: 600),
                   child: InteractiveViewer(
                     panEnabled: true,
                     minScale: 0.5,
                     maxScale: 4.0,
-                    child: _buildImageWidget(documentUri!),
+                    child: _buildImageWidget(ctx, documentUri!),
                   ),
                 ),
               ),
-              Container(
+              Padding(
                 padding: const EdgeInsets.all(12),
-                color: SoftPalette.gray900,
-                child: const Text(
+                child: Text(
                   'Pinch or double tap to zoom • Read Only',
-                  style: TextStyle(color: SoftPalette.gray50A54, fontSize: 11),
+                  style: TextStyle(color: c.textMuted, fontSize: 11),
                 ),
               ),
             ],
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 
-  Widget _buildImageWidget(String uri) {
+  Widget _buildImageWidget(BuildContext ctx, String uri) {
     if (uri.startsWith('data:image') || uri.startsWith('data:application') || !uri.startsWith('http')) {
       final bytes = ImageUploadService.decodeBase64ToBytes(uri);
       if (bytes != null) {
         return Image.memory(bytes, fit: BoxFit.contain);
       }
     }
+    final c = ctx.comfort;
     return Image.network(
       uri,
       fit: BoxFit.contain,
-      errorBuilder: (_, __, ___) => const Center(
+      errorBuilder: (_, __, ___) => Center(
         child: Padding(
-          padding: EdgeInsets.all(32.0),
+          padding: const EdgeInsets.all(32.0),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.broken_image_rounded, color: SoftPalette.gray50A54, size: 64),
-              SizedBox(height: 8),
-              Text('Unable to display image', style: TextStyle(color: SoftPalette.gray50A70)),
+              Icon(Icons.broken_image_rounded, color: c.textMuted, size: 64),
+              const SizedBox(height: 8),
+              Text('Unable to display image', style: TextStyle(color: c.textSecondary)),
             ],
           ),
         ),

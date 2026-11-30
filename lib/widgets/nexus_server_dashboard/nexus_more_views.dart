@@ -692,30 +692,57 @@ class _NexusInventoryWipePanelState extends State<_NexusInventoryWipePanel> {
 
     final confirmed = await showDialog<bool>(
       context: context,
+      // Server dashboard has its own theme (NexusColors), so the dialog uses it.
       builder: (_) => AlertDialog(
         backgroundColor: NexusColors.cardBg,
-        title: Text(
-          '⚠️ Final Confirmation',
-          style: GoogleFonts.inter(fontSize: 17, fontWeight: FontWeight.w700, color: NexusColors.textMain),
+        surfaceTintColor: Colors.transparent,
+        title: Row(
+          children: [
+            Container(
+              width: 32,
+              height: 32,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: NexusColors.error.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Icon(Icons.warning_amber_rounded, size: 18, color: NexusColors.error),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                'Final Confirmation',
+                style: GoogleFonts.inter(fontSize: 17, fontWeight: FontWeight.w700, color: NexusColors.textMain),
+              ),
+            ),
+          ],
         ),
-        content: Text(
-          'You are about to permanently wipe ALL inventory details for pool "${pool.key}".\n\n'
-          'This will:\n'
-          '• Delete all items & movements from local storage (Server)\n'
-          '• Delete all inventory documents in Firestore cloud (${pool.cloudBranch}/${pool.collection})\n'
-          '• Broadcast an instant wipe signal to all connected Doctor, Receptionist, Dispensary, and Hybrid desks\n\n'
-          'This action CANNOT be undone. Are you absolutely sure?',
-          style: GoogleFonts.inter(fontSize: 13, color: NexusColors.textSecondary),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 440),
+          child: SingleChildScrollView(
+            child: Text(
+              'You are about to permanently wipe ALL inventory details for pool "${pool.key}".\n\n'
+              'This will:\n'
+              '• Delete all items & movements from local storage (Server)\n'
+              '• Delete all inventory documents in Firestore cloud (${pool.cloudBranch}/${pool.collection})\n'
+              '• Broadcast an instant wipe signal to all connected Doctor, Receptionist, Dispensary, and Hybrid desks\n\n'
+              'This action CANNOT be undone. Are you absolutely sure?',
+              style: GoogleFonts.inter(fontSize: 13, color: NexusColors.textSecondary),
+            ),
+          ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
             child: Text('Cancel', style: GoogleFonts.inter(color: NexusColors.textSecondary)),
           ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.red.shade700),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: NexusColors.error,
+              foregroundColor: NexusColors.onPrimary,
+            ),
             onPressed: () => Navigator.pop(context, true),
-            child: Text('WIPE NOW', style: GoogleFonts.inter(fontWeight: FontWeight.w700, color: Colors.white)),
+            child: Text('Wipe now', style: GoogleFonts.inter(fontWeight: FontWeight.w700)),
           ),
         ],
       ),

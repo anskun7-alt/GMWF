@@ -2,6 +2,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:gmwf/design/tokens/soft_palette.dart';
+import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' show GEmptyIllustration, GEmptyIllustrationKind;
 import 'package:gmwf/design/components/app_toast.dart';
 import 'package:flutter/services.dart';
@@ -526,39 +527,46 @@ class _DonorPortalState extends State<DonorPortal> {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: DS.navy800,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(DS.rXl)),
-        title: Text('Edit Profile', style: DS.heading(color: SoftPalette.gray50)),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _buildTextField(
-              controller: nameEdit,
-              label: 'Full Name',
-              icon: Icons.person_rounded,
+        title: const Text('Edit Profile'),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TextField(
+                  controller: nameEdit,
+                  decoration: const InputDecoration(
+                    labelText: 'Full Name',
+                    prefixIcon: Icon(Icons.person_rounded),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: phoneEdit,
+                  keyboardType: TextInputType.phone,
+                  decoration: const InputDecoration(
+                    labelText: 'Phone Number',
+                    prefixIcon: Icon(Icons.phone_android_rounded),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Text('Updates will be recorded in the audit trail.',
+                    style: TextStyle(fontSize: 11, color: ctx.comfort.textMuted)),
+              ],
             ),
-            const SizedBox(height: 16),
-            _buildTextField(
-              controller: phoneEdit,
-              label: 'Phone Number',
-              icon: Icons.phone_android_rounded,
-              keyboardType: TextInputType.phone,
-            ),
-            const SizedBox(height: 12),
-            Text('Updates will be recorded in the audit trail.', 
-                style: DS.caption(color: SoftPalette.gray50.withValues(alpha: 0.3)).copyWith(fontSize: 10)),
-          ],
+          ),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          ElevatedButton(
+          FilledButton(
             onPressed: () {
               Navigator.pop(ctx);
               _nameController.text = nameEdit.text;
               _phoneController.text = phoneEdit.text;
               _updateProfile();
             },
-            style: ElevatedButton.styleFrom(backgroundColor: DonDS.teal),
             child: const Text('Save Changes'),
           ),
         ],

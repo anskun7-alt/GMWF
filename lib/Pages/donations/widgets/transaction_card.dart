@@ -306,15 +306,11 @@ class _DonationDetailsDialogState extends State<_DonationDetailsDialog> {
 
   Widget _statusPill(String status) {
     final isReceived = status == DonationStatus.received;
-    final Color bgColor = isReceived 
-        ? SoftPalette.emerald350.withOpacity(0.06)
-        : SoftPalette.amber300.withOpacity(0.06);
-    final Color borderClr = isReceived
-        ? SoftPalette.emerald350.withOpacity(0.15)
-        : SoftPalette.amber300.withOpacity(0.15);
-    final Color textClr = isReceived
-        ? context.adapt(SoftPalette.emerald550)
-        : context.adapt(SoftPalette.orange400);
+    final c = context.comfort;
+    final Color tone = isReceived ? c.success : c.warning;
+    final Color bgColor = tone.withValues(alpha: 0.10);
+    final Color borderClr = tone.withValues(alpha: 0.35);
+    final Color textClr = tone;
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -347,6 +343,7 @@ class _DonationDetailsDialogState extends State<_DonationDetailsDialog> {
   }
 
   Widget _detailBlock(String label, String value, RoleThemeData t) {
+    final c = context.comfort;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -355,7 +352,7 @@ class _DonationDetailsDialogState extends State<_DonationDetailsDialog> {
           style: GoogleFonts.inter(
             fontSize: 9.5,
             fontWeight: FontWeight.w800,
-            color: t.textTertiary,
+            color: c.textMuted,
             letterSpacing: 0.8,
           ),
         ),
@@ -365,7 +362,7 @@ class _DonationDetailsDialogState extends State<_DonationDetailsDialog> {
           style: GoogleFonts.inter(
             fontSize: 13,
             fontWeight: FontWeight.w600,
-            color: t.textPrimary,
+            color: c.textPrimary,
             letterSpacing: -0.1,
           ),
         ),
@@ -379,10 +376,10 @@ class _DonationDetailsDialogState extends State<_DonationDetailsDialog> {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
         decoration: BoxDecoration(
-          color: color.withOpacity(0.06),
+          color: color.withValues(alpha: 0.10),
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
-            color: color.withOpacity(0.15),
+            color: color.withValues(alpha: 0.35),
             width: 1,
           ),
         ),
@@ -408,27 +405,20 @@ class _DonationDetailsDialogState extends State<_DonationDetailsDialog> {
   @override
   Widget build(BuildContext context) {
     final t = RoleThemeScope.dataOf(context);
+    final c = context.comfort;
     final d = _donation;
     final isEdited = d.isEdited;
 
     final screenWidth = MediaQuery.of(context).size.width;
     final isCompact = screenWidth < 460;
+    final kindTone = d.isGoods ? c.info : c.brand;
 
     return Dialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      elevation: 16,
-      backgroundColor: Colors.transparent,
-      child: Container(
-        width: 460,
-        constraints: const BoxConstraints(maxHeight: 720),
-        padding: EdgeInsets.symmetric(horizontal: isCompact ? 18 : 28, vertical: 24),
-        decoration: BoxDecoration(
-          color: t.bgCard,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: t.bgRule),
-        ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 460, maxHeight: 720),
         child: SingleChildScrollView(
+          padding: EdgeInsets.symmetric(horizontal: isCompact ? 18 : 28, vertical: 24),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -439,19 +429,19 @@ class _DonationDetailsDialogState extends State<_DonationDetailsDialog> {
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                     decoration: BoxDecoration(
-                      color: d.isGoods ? SoftPalette.blue400.withOpacity(0.06) : t.accent.withOpacity(0.08),
+                      color: kindTone.withValues(alpha: 0.10),
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(
-                        color: d.isGoods ? SoftPalette.blue400.withOpacity(0.15) : t.accent.withOpacity(0.2),
+                        color: kindTone.withValues(alpha: 0.35),
                         width: 1,
                       ),
                     ),
                     child: Text(
-                      d.isGoods ? 'GOODS' : 'CASH', 
+                      d.isGoods ? 'GOODS' : 'CASH',
                       style: GoogleFonts.inter(
-                        fontSize: 9, 
-                        fontWeight: FontWeight.w800, 
-                        color: d.isGoods ? SoftPalette.blue400 : t.accent, 
+                        fontSize: 9,
+                        fontWeight: FontWeight.w800,
+                        color: kindTone,
                         letterSpacing: 1.0,
                       ),
                     ),
@@ -473,46 +463,49 @@ class _DonationDetailsDialogState extends State<_DonationDetailsDialog> {
                       ? '${d.goodsItem ?? 'Goods'} (Est. PKR ${NumberFormat('#,##0').format(d.probableAmount)})' 
                       : d.goodsItem ?? 'Goods', 
                   style: GoogleFonts.inter(
-                    fontSize: 22, 
-                    fontWeight: FontWeight.w800, 
-                    color: t.textPrimary,
+                    fontSize: 22,
+                    fontWeight: FontWeight.w800,
+                    color: c.textPrimary,
                     letterSpacing: -0.5,
-                  ), 
+                  ),
                   textAlign: TextAlign.center,
                 )
               else
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.baseline,
-                  textBaseline: TextBaseline.alphabetic,
-                  children: [
-                    Text(
-                      'PKR ',
-                      style: GoogleFonts.inter(
-                        fontSize: 16, 
-                        fontWeight: FontWeight.w700, 
-                        color: t.textSecondary,
-                        letterSpacing: 0.5,
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.baseline,
+                    textBaseline: TextBaseline.alphabetic,
+                    children: [
+                      Text(
+                        'PKR ',
+                        style: GoogleFonts.inter(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: c.textSecondary,
+                          letterSpacing: 0.5,
+                        ),
                       ),
-                    ),
-                    Text(
-                      NumberFormat('#,##0').format(d.amount),
-                      style: GoogleFonts.inter(
-                        fontSize: 34, 
-                        fontWeight: FontWeight.w800, 
-                        color: t.textPrimary,
-                        letterSpacing: -1.0,
+                      Text(
+                        NumberFormat('#,##0').format(d.amount),
+                        style: GoogleFonts.inter(
+                          fontSize: 34,
+                          fontWeight: FontWeight.w800,
+                          color: c.textPrimary,
+                          letterSpacing: -1.0,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               const SizedBox(height: 8),
               Text(
-                'RECEIPT: ${cleanReceiptNumber(d.receiptNo)}', 
+                'RECEIPT: ${cleanReceiptNumber(d.receiptNo)}',
                 style: GoogleFonts.inter(
-                  fontSize: 11, 
-                  fontWeight: FontWeight.w700, 
-                  color: t.textTertiary,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: c.textMuted,
                   letterSpacing: 0.8,
                 ),
               ),
@@ -525,24 +518,24 @@ class _DonationDetailsDialogState extends State<_DonationDetailsDialog> {
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                     decoration: BoxDecoration(
-                      color: context.adapt(SoftPalette.amber100m),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: context.adapt(SoftPalette.amber200)),
+                      color: c.warning.withValues(alpha: 0.10),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: c.warning.withValues(alpha: 0.35)),
                     ),
                     child: Row(children: [
-                      Icon(Icons.edit_rounded, size: 13, color: context.adapt(SoftPalette.orange350)),
+                      Icon(Icons.edit_rounded, size: 13, color: c.warning),
                       const SizedBox(width: 6),
                       Expanded(
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Text('This donation was edited', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: context.adapt(SoftPalette.orange400))),
+                          Text('This donation was edited', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: c.textPrimary)),
                           if (d.editReason?.isNotEmpty == true)
-                            Text('Reason: ${d.editReason}', style: TextStyle(fontSize: 10, color: context.adapt(SoftPalette.orange350))),
+                            Text('Reason: ${d.editReason}', style: TextStyle(fontSize: 10, color: c.textSecondary)),
                           if (d.editedBy?.isNotEmpty == true)
                             Text('By ${d.editedBy} ${d.editedAt != null ? "on ${DateFormat('dd MMM yyyy').format(DateTime.tryParse(d.editedAt!) ?? DateTime.now())}" : ""}',
-                                style: TextStyle(fontSize: 10, color: context.adapt(SoftPalette.orange350))),
+                                style: TextStyle(fontSize: 10, color: c.textSecondary)),
                         ]),
                       ),
-                      Icon(_showHistory ? Icons.expand_less_rounded : Icons.expand_more_rounded, size: 16, color: context.adapt(SoftPalette.orange350)),
+                      Icon(_showHistory ? Icons.expand_less_rounded : Icons.expand_more_rounded, size: 16, color: c.warning),
                     ]),
                   ),
                 ),
@@ -552,7 +545,7 @@ class _DonationDetailsDialogState extends State<_DonationDetailsDialog> {
                   EditHistoryViewer(donation: d),
               ],
 
-              Padding(padding: const EdgeInsets.symmetric(vertical: 18), child: Divider(height: 1, color: t.bgRule)),
+              Padding(padding: const EdgeInsets.symmetric(vertical: 18), child: Divider(height: 1, color: c.border)),
 
               // Details Grid
               Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -595,9 +588,9 @@ class _DonationDetailsDialogState extends State<_DonationDetailsDialog> {
                   return Container(
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                     decoration: BoxDecoration(
-                      color: t.accent.withValues(alpha: 0.05),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: t.accent.withValues(alpha: 0.15)),
+                      color: c.brand.withValues(alpha: 0.10),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: c.brand.withValues(alpha: 0.35)),
                     ),
                     child: Wrap(
                       alignment: WrapAlignment.spaceBetween,
@@ -609,14 +602,14 @@ class _DonationDetailsDialogState extends State<_DonationDetailsDialog> {
                         Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(Icons.volunteer_activism_rounded, size: 16, color: t.accent),
+                            Icon(Icons.volunteer_activism_rounded, size: 16, color: c.brand),
                             const SizedBox(width: 8),
                             Text(
                               'Donor Lifetime Total:',
                               style: GoogleFonts.inter(
                                 fontSize: 11,
                                 fontWeight: FontWeight.w700,
-                                color: t.textSecondary,
+                                color: c.textSecondary,
                               ),
                             ),
                           ],
@@ -626,7 +619,7 @@ class _DonationDetailsDialogState extends State<_DonationDetailsDialog> {
                           style: GoogleFonts.inter(
                             fontSize: 12,
                             fontWeight: FontWeight.w800,
-                            color: t.accent,
+                            color: c.brand,
                           ),
                         ),
                       ],
@@ -635,21 +628,19 @@ class _DonationDetailsDialogState extends State<_DonationDetailsDialog> {
                 },
               ),
 
-              Padding(padding: const EdgeInsets.symmetric(vertical: 18), child: Divider(height: 1, color: t.bgRule)),
+              Padding(padding: const EdgeInsets.symmetric(vertical: 18), child: Divider(height: 1, color: c.border)),
 
               // Actions row: primary buttons + overflow menu
               Row(
                 children: [
-                  _actionBtn(Icons.share_rounded, 'Share', AppColors.primary, () => showReceiptShareSheet(context, d.toMap())),
+                  _actionBtn(Icons.share_rounded, 'Share', c.brand, () => showReceiptShareSheet(context, d.toMap())),
                   const SizedBox(width: 8),
-                  _actionBtn(Icons.picture_as_pdf_rounded, 'PDF', SoftPalette.red400, () => downloadReceiptPdf(d, context)),
+                  _actionBtn(Icons.picture_as_pdf_rounded, 'PDF', c.danger, () => downloadReceiptPdf(d, context)),
                   const Spacer(),
                   // 3-dot overflow menu for remaining actions
                   PopupMenuButton<String>(
-                    icon: Icon(Icons.more_vert_rounded, color: t.textSecondary, size: 22),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                    color: t.bgCard,
-                    elevation: 8,
+                    icon: Icon(Icons.more_vert_rounded, color: c.textSecondary, size: 22),
+                    tooltip: 'More actions',
                     offset: const Offset(0, 40),
                     onSelected: (value) async {
                       switch (value) {
@@ -700,7 +691,7 @@ class _DonationDetailsDialogState extends State<_DonationDetailsDialog> {
                         PopupMenuItem(
                           value: 'received',
                           child: Row(children: [
-                            Icon(Icons.check_circle_rounded, size: 16, color: SoftPalette.green400),
+                            Icon(Icons.check_circle_rounded, size: 16, color: c.success),
                             const SizedBox(width: 10),
                             Text('Mark Received', style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600)),
                           ]),
@@ -709,7 +700,7 @@ class _DonationDetailsDialogState extends State<_DonationDetailsDialog> {
                         PopupMenuItem(
                           value: 'edit_donor',
                           child: Row(children: [
-                            Icon(Icons.person_rounded, size: 16, color: context.adapt(SoftPalette.indigo600)),
+                            Icon(Icons.person_rounded, size: 16, color: c.info),
                             const SizedBox(width: 10),
                             Text('Edit Donor', style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600)),
                           ]),
@@ -718,7 +709,7 @@ class _DonationDetailsDialogState extends State<_DonationDetailsDialog> {
                         PopupMenuItem(
                           value: 'edit',
                           child: Row(children: [
-                            Icon(Icons.edit_rounded, size: 16, color: SoftPalette.orange350),
+                            Icon(Icons.edit_rounded, size: 16, color: c.warning),
                             const SizedBox(width: 10),
                             Text('Edit Donation', style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600)),
                           ]),
@@ -727,18 +718,18 @@ class _DonationDetailsDialogState extends State<_DonationDetailsDialog> {
                         PopupMenuItem(
                           value: 'delete',
                           child: Row(children: [
-                            const Icon(Icons.delete_forever_rounded, size: 16, color: SoftPalette.red400),
+                            Icon(Icons.delete_forever_rounded, size: 16, color: c.danger),
                             const SizedBox(width: 10),
-                            Text('Delete', style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600, color: SoftPalette.red400)),
+                            Text('Delete', style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600, color: c.danger)),
                           ]),
                         ),
                       const PopupMenuDivider(),
                       PopupMenuItem(
                         value: 'close',
                         child: Row(children: [
-                          Icon(Icons.close_rounded, size: 16, color: context.adapt(AppColors.gray500)),
+                          Icon(Icons.close_rounded, size: 16, color: c.textMuted),
                           const SizedBox(width: 10),
-                          Text('Close', style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600, color: context.adapt(AppColors.gray500))),
+                          Text('Close', style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600, color: c.textSecondary)),
                         ]),
                       ),
                     ],

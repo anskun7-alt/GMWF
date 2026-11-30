@@ -88,17 +88,24 @@ class _MediaUploadTileState extends State<MediaUploadTile> {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: Row(
           children: [
-            Icon(widget.icon, color: context.adapt(SoftPalette.teal600)),
-            const SizedBox(width: 10),
-            Expanded(child: Text(widget.label, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold))),
+            Container(
+              width: 32,
+              height: 32,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: ctx.comfort.brand.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Icon(widget.icon, color: ctx.comfort.brand, size: 18),
+            ),
+            const SizedBox(width: 12),
+            Expanded(child: Text(widget.label)),
           ],
         ),
-        content: SizedBox(
-          width: 500,
-          height: 400,
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 500, maxHeight: 400),
           child: Center(
             child: _buildPreviewImage(),
           ),

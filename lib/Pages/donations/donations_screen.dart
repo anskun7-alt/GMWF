@@ -589,26 +589,29 @@ class _DonationsScreenState extends ConsumerState<DonationsScreen> with TickerPr
                               );
                               _switchBranch(opt.id, opt.name);
                             },
-                            itemBuilder: (ctx) => _branchOptions.map((b) => PopupMenuItem(
-                              value: b.id,
-                              child: Row(
-                                children: [
-                                  Icon(
-                                    Icons.store_rounded,
-                                    size: 16,
-                                    color: b.id == _viewingBranchId ? t.accent : t.textSecondary,
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Text(
-                                    b.name,
-                                    style: TextStyle(
-                                      fontWeight: b.id == _viewingBranchId ? FontWeight.bold : FontWeight.normal,
-                                      color: b.id == _viewingBranchId ? t.accent : t.textPrimary,
+                            itemBuilder: (ctx) {
+                              final c = ctx.comfort;
+                              return _branchOptions.map((b) => PopupMenuItem(
+                                value: b.id,
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      Icons.store_rounded,
+                                      size: 16,
+                                      color: b.id == _viewingBranchId ? c.brand : c.textSecondary,
                                     ),
-                                  ),
-                                ],
-                              ),
-                            )).toList(),
+                                    const SizedBox(width: 8),
+                                    Text(
+                                      b.name,
+                                      style: TextStyle(
+                                        fontWeight: b.id == _viewingBranchId ? FontWeight.w700 : FontWeight.normal,
+                                        color: b.id == _viewingBranchId ? c.brand : c.textPrimary,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              )).toList();
+                            },
                           ),
                         ],
                       ],

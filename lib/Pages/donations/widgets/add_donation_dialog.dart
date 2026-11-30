@@ -1,12 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:gmwf/design/tokens/soft_palette.dart';
+import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'dart:async';
 
-import '../../../constants/colors.dart';
 import '../../../services/donations_local_storage.dart';
-import '../../../theme/role_theme_provider.dart';
 import '../donations_shared.dart';
 
 class AddDonationDialog extends StatefulWidget {
@@ -162,34 +160,45 @@ class _AddDonationDialogState extends State<AddDonationDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final t = RoleThemeScope.dataOf(context);
-    
+    final c = context.comfort;
+    final sectionStyle = TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: c.textMuted, letterSpacing: 1);
+    final labelStyle = TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: c.textPrimary);
+
     return Dialog(
-      backgroundColor: SoftPalette.gray50,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 40),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      child: SizedBox(
-        width: 500,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 32),
+      clipBehavior: Clip.antiAlias,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 500),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             // Header
             Container(
-              padding: const EdgeInsets.all(20),
+              padding: const EdgeInsets.fromLTRB(24, 16, 12, 16),
               decoration: BoxDecoration(
-                color: AppColors.primary.withValues(alpha: 0.05),
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+                border: Border(bottom: BorderSide(color: c.border)),
               ),
               child: Row(
                 children: [
-                  const Icon(Icons.add_circle_outline_rounded, color: AppColors.primary),
+                  Container(
+                    width: 32,
+                    height: 32,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: c.brand.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Icon(Icons.add_circle_outline_rounded, color: c.brand, size: 18),
+                  ),
                   const SizedBox(width: 12),
-                  const Text('New Donation Record', 
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.gray900)),
-                  const Spacer(),
+                  Expanded(
+                    child: Text('New Donation Record',
+                      style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: c.textPrimary)),
+                  ),
                   IconButton(
                     onPressed: () => Navigator.pop(context),
-                    icon: const Icon(Icons.close_rounded, size: 20),
+                    tooltip: 'Close',
+                    icon: Icon(Icons.close_rounded, size: 20, color: c.textMuted),
                   ),
                 ],
               ),
@@ -208,30 +217,28 @@ class _AddDonationDialogState extends State<AddDonationDialog> {
                           padding: const EdgeInsets.all(12),
                           margin: const EdgeInsets.only(bottom: 20),
                           decoration: BoxDecoration(
-                            color: SoftPalette.pink100m,
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: SoftPalette.red200),
+                            color: c.danger.withValues(alpha: 0.10),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: c.danger.withValues(alpha: 0.35)),
                           ),
                           child: Row(children: [
-                            const Icon(Icons.error_outline, color: SoftPalette.red400, size: 16),
+                            Icon(Icons.error_outline, color: c.danger, size: 16),
                             const SizedBox(width: 10),
-                            Expanded(child: Text(_error!, style: const TextStyle(color: SoftPalette.red400, fontSize: 13))),
+                            Expanded(child: Text(_error!, style: TextStyle(color: c.textSecondary, fontSize: 13))),
                           ]),
                         ),
 
                       // ── Donor Information ──
-                      const Text('DONOR DETAILS', 
-                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: AppColors.gray400, letterSpacing: 1)),
+                      Text('DONOR DETAILS', style: sectionStyle),
                       const SizedBox(height: 16),
-                      
+
                       Row(
                         children: [
                           Checkbox(
-                            value: _isAnonymous, 
+                            value: _isAnonymous,
                             onChanged: (v) => setState(() => _isAnonymous = v ?? false),
-                            activeColor: AppColors.primary,
                           ),
-                          const Text('Walk-in Donor', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                          Text('Walk-in Donor', style: labelStyle.copyWith(fontSize: 14)),
                         ],
                       ),
                       
@@ -266,19 +273,20 @@ class _AddDonationDialogState extends State<AddDonationDialog> {
                           Padding(
                             padding: const EdgeInsets.only(top: 8, left: 4),
                             child: Row(children: [
-                              const Icon(Icons.verified_rounded, color: SoftPalette.green400, size: 14),
+                              Icon(Icons.verified_rounded, color: c.success, size: 14),
                               const SizedBox(width: 6),
-                              Text('Found existing donor: ${_selectedDonor!.id}', 
-                                style: const TextStyle(color: SoftPalette.green400, fontSize: 11, fontWeight: FontWeight.w700)),
+                              Flexible(
+                                child: Text('Found existing donor: ${_selectedDonor!.id}',
+                                  style: TextStyle(color: c.success, fontSize: 11, fontWeight: FontWeight.w700)),
+                              ),
                             ]),
                           ),
                       ],
 
                       const SizedBox(height: 32),
-                      
+
                       // ── Donation Type ──
-                      const Text('DONATION CATEGORY', 
-                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: AppColors.gray400, letterSpacing: 1)),
+                      Text('DONATION CATEGORY', style: sectionStyle),
                       const SizedBox(height: 16),
                       
                       Row(
@@ -291,21 +299,20 @@ class _AddDonationDialogState extends State<AddDonationDialog> {
 
                       if (_category == DonationCategory.gmwf) ...[
                         const SizedBox(height: 20),
-                        const Text('Department / Sub-Category', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                        Text('Department / Sub-Category', style: labelStyle),
                         const SizedBox(height: 8),
                         _buildGmwfSubGrid(),
                       ],
 
                       const SizedBox(height: 20),
-                      const Text('Purpose / Sub-Type', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                      Text('Purpose / Sub-Type', style: labelStyle),
                       const SizedBox(height: 8),
                       _buildSubtypeGrid(),
 
                       const SizedBox(height: 32),
-                      
+
                       // ── Amount & Mode ──
-                      const Text('AMOUNT & PAYMENT', 
-                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: AppColors.gray400, letterSpacing: 1)),
+                      Text('AMOUNT & PAYMENT', style: sectionStyle),
                       const SizedBox(height: 16),
 
                       Row(
@@ -362,7 +369,7 @@ class _AddDonationDialogState extends State<AddDonationDialog> {
                       ],
 
                       const SizedBox(height: 20),
-                      const Text('Payment Method', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                      Text('Payment Method', style: labelStyle),
                       const SizedBox(height: 8),
                       _buildPaymentMethodSelector(),
 
@@ -374,7 +381,7 @@ class _AddDonationDialogState extends State<AddDonationDialog> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                const Text('Donation Date', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.gray700)),
+                                Text('Donation Date', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: c.textSecondary)),
                                 const SizedBox(height: 8),
                                 InkWell(
                                   onTap: () async {
@@ -392,16 +399,20 @@ class _AddDonationDialogState extends State<AddDonationDialog> {
                                   child: Container(
                                     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
                                     decoration: BoxDecoration(
-                                      color: AppColors.gray50,
+                                      color: c.surfaceSunken,
                                       borderRadius: BorderRadius.circular(12),
+                                      border: Border.all(color: c.border),
                                     ),
                                     child: Row(
                                       children: [
-                                        const Icon(Icons.calendar_today_rounded, size: 18, color: AppColors.gray400),
+                                        Icon(Icons.calendar_today_rounded, size: 18, color: c.textMuted),
                                         const SizedBox(width: 8),
-                                        Text(
-                                          DateFormat('dd MMM yyyy').format(_selectedDate),
-                                          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                                        Flexible(
+                                          child: Text(
+                                            DateFormat('dd MMM yyyy').format(_selectedDate),
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: c.textPrimary),
+                                          ),
                                         ),
                                       ],
                                     ),
@@ -441,37 +452,23 @@ class _AddDonationDialogState extends State<AddDonationDialog> {
 
             // Footer
             Container(
-              padding: const EdgeInsets.all(20),
+              padding: const EdgeInsets.fromLTRB(24, 12, 24, 16),
               decoration: BoxDecoration(
-                border: Border(top: BorderSide(color: AppColors.gray200)),
+                border: Border(top: BorderSide(color: c.border)),
               ),
               child: Row(
+                mainAxisAlignment: MainAxisAlignment.end,
                 children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: _saving ? null : () => Navigator.pop(context),
-                      style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 16),
-                        side: const BorderSide(color: AppColors.gray300),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                      ),
-                      child: const Text('Cancel', style: TextStyle(color: AppColors.gray600, fontWeight: FontWeight.w700)),
-                    ),
+                  TextButton(
+                    onPressed: _saving ? null : () => Navigator.pop(context),
+                    child: const Text('Cancel'),
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: ElevatedButton(
-                      onPressed: _saving ? null : _submit,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.primary,
-                        padding: const EdgeInsets.symmetric(vertical: 16),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                        elevation: 0,
-                      ),
-                      child: _saving
-                        ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(color: SoftPalette.gray50, strokeWidth: 2.5))
-                        : const Text('Save Record', style: TextStyle(fontWeight: FontWeight.w800)),
-                    ),
+                  const SizedBox(width: 8),
+                  FilledButton(
+                    onPressed: _saving ? null : _submit,
+                    child: _saving
+                      ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(color: c.onBrand, strokeWidth: 2.5))
+                      : const Text('Save Record'),
                   ),
                 ],
               ),
@@ -492,31 +489,20 @@ class _AddDonationDialogState extends State<AddDonationDialog> {
     int maxLines = 1,
     Function(String)? onChanged,
   }) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.gray700)),
-        const SizedBox(height: 8),
-        TextFormField(
-          controller: controller,
-          keyboardType: keyboardType,
-          inputFormatters: keyboardType == TextInputType.phone
-              ? [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(11)]
-              : null,
-          maxLines: maxLines,
-          onChanged: onChanged,
-          validator: required ? (v) => (v == null || v.trim().isEmpty) ? 'Required' : null : null,
-          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
-          decoration: InputDecoration(
-            hintText: hint,
-            prefixIcon: icon != null ? Icon(icon, size: 18, color: AppColors.gray400) : null,
-            filled: true,
-            fillColor: AppColors.gray50,
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
-            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-          ),
-        ),
-      ],
+    return TextFormField(
+      controller: controller,
+      keyboardType: keyboardType,
+      inputFormatters: keyboardType == TextInputType.phone
+          ? [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(11)]
+          : null,
+      maxLines: maxLines,
+      onChanged: onChanged,
+      validator: required ? (v) => (v == null || v.trim().isEmpty) ? 'Required' : null : null,
+      decoration: InputDecoration(
+        labelText: label,
+        hintText: hint,
+        prefixIcon: icon != null ? Icon(icon, size: 18) : null,
+      ),
     );
   }
 
@@ -537,15 +523,15 @@ class _AddDonationDialogState extends State<AddDonationDialog> {
           duration: const Duration(milliseconds: 200),
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
-            color: sel ? cat.color.withValues(alpha: 0.1) : SoftPalette.gray50,
+            color: sel ? cat.color.withValues(alpha: 0.1) : context.comfort.surface,
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: sel ? cat.color : AppColors.gray200, width: 1.5),
+            border: Border.all(color: sel ? cat.color : context.comfort.border, width: 1.5),
           ),
           child: Column(
             children: [
-              Icon(cat.icon, color: sel ? cat.color : AppColors.gray400, size: 24),
+              Icon(cat.icon, color: sel ? cat.color : context.comfort.textMuted, size: 24),
               const SizedBox(height: 6),
-              Text(cat.label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: sel ? cat.color : AppColors.gray600)),
+              Text(cat.label, textAlign: TextAlign.center, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: sel ? cat.color : context.comfort.textSecondary)),
             ],
           ),
         ),
@@ -562,16 +548,18 @@ class _AddDonationDialogState extends State<AddDonationDialog> {
           duration: const Duration(milliseconds: 200),
           padding: const EdgeInsets.symmetric(vertical: 12),
           decoration: BoxDecoration(
-            color: sel ? AppColors.primary.withValues(alpha: 0.08) : SoftPalette.gray50,
+            color: sel ? context.comfort.brand.withValues(alpha: 0.10) : context.comfort.surface,
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: sel ? AppColors.primary : AppColors.gray200, width: 1.5),
+            border: Border.all(color: sel ? context.comfort.brand : context.comfort.border, width: 1.5),
           ),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(icon, size: 18, color: sel ? AppColors.primary : AppColors.gray400),
+              Icon(icon, size: 18, color: sel ? context.comfort.brand : context.comfort.textMuted),
               const SizedBox(width: 8),
-              Text(label, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: sel ? AppColors.primary : AppColors.gray600)),
+              Flexible(
+                child: Text(label, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: sel ? context.comfort.brand : context.comfort.textSecondary)),
+              ),
             ],
           ),
         ),
@@ -594,9 +582,9 @@ class _AddDonationDialogState extends State<AddDonationDialog> {
           }),
           selectedColor: s.color.withValues(alpha: 0.2),
           checkmarkColor: s.color,
-          labelStyle: TextStyle(fontSize: 12, fontWeight: sel ? FontWeight.w800 : FontWeight.w500, color: sel ? s.color : AppColors.gray600),
-          backgroundColor: SoftPalette.gray50,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: BorderSide(color: sel ? s.color : AppColors.gray200)),
+          labelStyle: TextStyle(fontSize: 12, fontWeight: sel ? FontWeight.w800 : FontWeight.w500, color: sel ? s.color : context.comfort.textSecondary),
+          backgroundColor: context.comfort.surface,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: BorderSide(color: sel ? s.color : context.comfort.border)),
         );
       }).toList(),
     );
@@ -604,7 +592,7 @@ class _AddDonationDialogState extends State<AddDonationDialog> {
 
   Widget _buildSubtypeGrid() {
     final list = subtypesFor(category: _category, entryType: DonationEntryType.cash, gmwfSub: _gmwfSub);
-    if (list.isEmpty) return const Text('N/A', style: TextStyle(color: AppColors.gray400, fontSize: 12));
+    if (list.isEmpty) return Text('N/A', style: TextStyle(color: context.comfort.textMuted, fontSize: 12));
     
     return Wrap(
       spacing: 8,
@@ -617,9 +605,9 @@ class _AddDonationDialogState extends State<AddDonationDialog> {
           onSelected: (v) => setState(() => _subtype = s),
           selectedColor: s.color.withValues(alpha: 0.2),
           checkmarkColor: s.color,
-          labelStyle: TextStyle(fontSize: 12, fontWeight: sel ? FontWeight.w800 : FontWeight.w500, color: sel ? s.color : AppColors.gray600),
-          backgroundColor: SoftPalette.gray50,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: BorderSide(color: sel ? s.color : AppColors.gray200)),
+          labelStyle: TextStyle(fontSize: 12, fontWeight: sel ? FontWeight.w800 : FontWeight.w500, color: sel ? s.color : context.comfort.textSecondary),
+          backgroundColor: context.comfort.surface,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: BorderSide(color: sel ? s.color : context.comfort.border)),
         );
       }).toList(),
     );
@@ -637,9 +625,9 @@ class _AddDonationDialogState extends State<AddDonationDialog> {
               label: Text(m),
               selected: sel,
               onSelected: (v) { if (v) setState(() => _paymentMethod = m); },
-              selectedColor: AppColors.primary,
-              labelStyle: TextStyle(color: sel ? SoftPalette.gray50 : AppColors.gray700, fontSize: 12, fontWeight: FontWeight.w700),
-              backgroundColor: AppColors.gray100,
+              selectedColor: context.comfort.brand,
+              labelStyle: TextStyle(color: sel ? context.comfort.onBrand : context.comfort.textSecondary, fontSize: 12, fontWeight: FontWeight.w700),
+              backgroundColor: context.comfort.surfaceSunken,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10), side: BorderSide.none),
               showCheckmark: false,
             ),

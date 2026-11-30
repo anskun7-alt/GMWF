@@ -1,6 +1,5 @@
 // Imports
 import 'dart:async';
-import 'package:gmwf/design/tokens/soft_palette.dart';
 import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:flutter/material.dart';
@@ -20,7 +19,6 @@ import '../../../../realtime/realtime_events.dart';
 import '../../../../widgets/media_upload_tile.dart';
 import '../../../utils/formatters.dart';
 import '../utils/madrassa_local_storage.dart';
-import '../../../services/user_theme_service.dart';
 import '../../../../services/sync_service.dart';
 import '../../../../services/camp_session_service.dart';
 import '../../../widgets/app_feedback.dart';
@@ -41,7 +39,7 @@ void showAddStudentDialog(
   final String rawStudentId = isEdit 
       ? (student is DocumentSnapshot 
           ? student.id 
-          : ((student as Map)['id'] ?? (student as Map)['studentId'] ?? (student as Map)['docId'] ?? (student as Map)['localId'])?.toString() ?? '')
+          : ((student as Map)['id'] ?? student['studentId'] ?? student['docId'] ?? student['localId'])?.toString() ?? '')
       : '';
   final studentId = rawStudentId.contains('__std__') 
       ? rawStudentId.split('__std__').last.trim() 
@@ -220,7 +218,7 @@ void showAddStudentDialog(
           initializedGuardian = true;
           final cnic = guardianCnicCtrl.text.trim();
           final phone = contactCtrl.text.trim();
-          final String sId = studentId ?? ((studentData != null) ? (studentData!['id']?.toString() ?? '') : '');
+          final String sId = studentId;
 
           WidgetsBinding.instance.addPostFrameCallback((_) async {
             setDs(() => isSearching = true);
@@ -325,7 +323,7 @@ void showAddStudentDialog(
                     ),
                   ),
                   ListTile(
-                    leading: Icon(Icons.camera_alt_outlined, color: ctx.adapt(SoftPalette.teal550)),
+                    leading: Icon(Icons.camera_alt_outlined, color: ctx.comfort.brand),
                     title: Text(
                       context.isUrdu ? 'کیمرہ سے تصویر لیں' : 'Take Photo with Camera',
                       style: context.urduStyle(),
@@ -333,7 +331,7 @@ void showAddStudentDialog(
                     onTap: () => Navigator.pop(ctx, ImageSource.camera),
                   ),
                   ListTile(
-                    leading: Icon(Icons.photo_library_outlined, color: ctx.adapt(SoftPalette.teal550)),
+                    leading: Icon(Icons.photo_library_outlined, color: ctx.comfort.brand),
                     title: Text(
                       context.isUrdu ? 'گیلری سے منتخب کریں' : 'Choose from Gallery',
                       style: context.urduStyle(),
@@ -431,18 +429,39 @@ void showAddStudentDialog(
           });
         }
 
-        final isDark = UserThemeService.isDarkMode(username);
-        final dialogBg = isDark ? SoftPalette.slate800 : SoftPalette.gray50;
-        final textPrimary = isDark ? SoftPalette.gray50 : SoftPalette.slate800;
+        final c = context.comfort;
+        final theme = Theme.of(context);
 
-        return AlertDialog(
-          backgroundColor: dialogBg,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-          title: Text(
-            isEdit ? 'Edit Student Details' : context.l.enrollNewStudent,
-            style: context.urduStyle(style: TextStyle(fontWeight: FontWeight.w900, fontSize: 18, color: textPrimary)),
+        return Theme(
+          // Compact token-based fields, and Urdu falls back to Noori Nastaliq.
+          data: theme.copyWith(
+            visualDensity: VisualDensity.compact,
+            textTheme: theme.textTheme.apply(fontFamilyFallback: const ['Noori']),
           ),
-          content: SingleChildScrollView(
+          child: AlertDialog(
+          backgroundColor: c.surface,
+          surfaceTintColor: Colors.transparent,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: c.border)),
+          titlePadding: const EdgeInsetsDirectional.fromSTEB(18, 16, 18, 8),
+          contentPadding: const EdgeInsetsDirectional.fromSTEB(18, 4, 18, 4),
+          actionsPadding: const EdgeInsetsDirectional.fromSTEB(18, 8, 18, 14),
+          title: Row(children: [
+            Container(
+              padding: const EdgeInsets.all(6),
+              decoration: BoxDecoration(color: c.brand.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(8)),
+              child: Icon(isEdit ? Icons.edit_rounded : Icons.person_add_rounded, size: 18, color: c.brand),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                isEdit ? 'Edit Student Details' : context.l.enrollNewStudent,
+                style: context.urduStyle(style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: c.textPrimary)),
+              ),
+            ),
+          ]),
+          content: SizedBox(
+            width: 520,
+            child: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -452,37 +471,37 @@ void showAddStudentDialog(
                   child: GestureDetector(
                     onTap: pickStudentImage,
                     child: CircleAvatar(
-                      radius: 44,
-                      backgroundColor: context.adapt(SoftPalette.teal550).withValues(alpha: 0.08),
+                      radius: 36,
+                      backgroundColor: context.comfort.brand.withValues(alpha: 0.08),
                       child: (studentPhotoBase64 != null && studentPhotoBase64!.trim().isNotEmpty)
                           ? ClipOval(
                               child: studentPhotoBase64!.startsWith('http')
                                   ? Image.network(
                                       studentPhotoBase64!,
-                                      width: 88,
-                                      height: 88,
+                                      width: 72,
+                                      height: 72,
                                       fit: BoxFit.cover,
-                                      errorBuilder: (_, __, ___) => Icon(Icons.camera_alt, size: 28, color: context.adapt(SoftPalette.teal550)),
+                                      errorBuilder: (_, __, ___) => Icon(Icons.camera_alt, size: 28, color: context.comfort.brand),
                                     )
                                   : (ImageUploadService.decodeBase64ToBytes(studentPhotoBase64) != null
                                       ? Image.memory(
                                           ImageUploadService.decodeBase64ToBytes(studentPhotoBase64)!,
-                                          width: 88,
-                                          height: 88,
+                                          width: 72,
+                                          height: 72,
                                           fit: BoxFit.cover,
-                                          errorBuilder: (_, __, ___) => Icon(Icons.camera_alt, size: 28, color: context.adapt(SoftPalette.teal550)),
+                                          errorBuilder: (_, __, ___) => Icon(Icons.camera_alt, size: 28, color: context.comfort.brand),
                                         )
-                                      : Icon(Icons.camera_alt, size: 28, color: context.adapt(SoftPalette.teal550))),
+                                      : Icon(Icons.camera_alt, size: 28, color: context.comfort.brand)),
                             )
                           : Column(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
-                                Icon(Icons.camera_alt_outlined, size: 26, color: context.adapt(SoftPalette.teal550)),
+                                Icon(Icons.camera_alt_outlined, size: 26, color: context.comfort.brand),
                                 const SizedBox(height: 2),
                                 Text(
                                   context.isUrdu ? 'تصویر شامل کریں' : 'Add Photo',
                                   style: context.urduStyle(
-                                    style: TextStyle(fontSize: 10, color: context.adapt(SoftPalette.teal550), fontWeight: FontWeight.bold),
+                                    style: TextStyle(fontSize: 10, color: context.comfort.brand, fontWeight: FontWeight.bold),
                                   ),
                                 ),
                               ],
@@ -492,22 +511,22 @@ void showAddStudentDialog(
                 ),
                 const SizedBox(height: 16),
                 
-                sectionLabel(context.l.studentInformation, context),
+                _section(context.l.studentInformation, context),
                 const SizedBox(height: 10),
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                   decoration: BoxDecoration(
-                    color: context.adapt(SoftPalette.teal550).withValues(alpha: 0.08),
+                    color: context.comfort.brand.withValues(alpha: 0.08),
                     borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: context.adapt(SoftPalette.teal550).withValues(alpha: 0.25)),
+                    border: Border.all(color: context.comfort.brand.withValues(alpha: 0.25)),
                   ),
                   child: Row(
                     children: [
-                      Icon(Icons.location_on_rounded, color: context.adapt(SoftPalette.teal550), size: 18),
+                      Icon(Icons.location_on_rounded, color: context.comfort.brand, size: 18),
                       const SizedBox(width: 8),
                       Text(
                         '${context.isUrdu ? 'کیمپس / برانچ: ' : 'Target Branch: '} ${effectiveBranch.toUpperCase()}',
-                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: context.adapt(SoftPalette.teal550)),
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: context.comfort.brand),
                       ),
                     ],
                   ),
@@ -517,13 +536,13 @@ void showAddStudentDialog(
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                     decoration: BoxDecoration(
-                      color: context.adapt(SoftPalette.teal500).withValues(alpha: 0.1),
+                      color: context.comfort.brand.withValues(alpha: 0.1),
                       borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: context.adapt(SoftPalette.teal500).withValues(alpha: 0.3)),
+                      border: Border.all(color: context.comfort.brand.withValues(alpha: 0.3)),
                     ),
                     child: Row(
                       children: [
-                        Icon(Icons.menu_book_rounded, color: context.adapt(SoftPalette.teal500), size: 18),
+                        Icon(Icons.menu_book_rounded, color: context.comfort.brand, size: 18),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
@@ -531,7 +550,7 @@ void showAddStudentDialog(
                                 ? 'صرف ناظرہ سسٹم: اس شاخ میں صرف حاضری اور سبق ریکارڈ ہوگا۔ فیس، یونیفارم اور سبقی/منزل غیر فعال ہیں۔'
                                 : 'Only Nazra System: Attendance and Sabak are tracked. Fees, Uniform, and Sabqi/Manzil are disabled.',
                             style: context.urduStyle(
-                              style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: context.adapt(SoftPalette.teal500)),
+                              style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: context.comfort.brand),
                             ),
                           ),
                         ),
@@ -543,13 +562,13 @@ void showAddStudentDialog(
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                     decoration: BoxDecoration(
-                      color: context.adapt(SoftPalette.teal550).withValues(alpha: 0.08),
+                      color: context.comfort.brand.withValues(alpha: 0.08),
                       borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: context.adapt(SoftPalette.teal550).withValues(alpha: 0.25)),
+                      border: Border.all(color: context.comfort.brand.withValues(alpha: 0.25)),
                     ),
                     child: Row(
                       children: [
-                        Icon(Icons.auto_stories_rounded, color: context.adapt(SoftPalette.teal550), size: 18),
+                        Icon(Icons.auto_stories_rounded, color: context.comfort.brand, size: 18),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
@@ -557,7 +576,7 @@ void showAddStudentDialog(
                                 ? 'مشترکہ کیمپس: اس شاخ میں حفظ اور ناظرہ دونوں موجود ہیں۔ نیچے طالب علم کی کلاس منتخب کریں۔'
                                 : 'Dual Program Campus: This branch offers both Hifz and Nazra. Select the student\'s program below.',
                             style: context.urduStyle(
-                              style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: context.adapt(SoftPalette.teal550)),
+                              style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: context.comfort.brand),
                             ),
                           ),
                         ),
@@ -573,7 +592,7 @@ void showAddStudentDialog(
                     Text(
                       context.isUrdu ? 'کلاس / پروگرام کی قسم (Program)' : 'Enrolled Program / Class',
                       style: context.urduStyle(
-                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: context.adapt(SoftPalette.slate600)),
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: context.comfort.textSecondary),
                       ),
                     ),
                     const SizedBox(height: 6),
@@ -582,18 +601,18 @@ void showAddStudentDialog(
                         width: double.infinity,
                         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                         decoration: BoxDecoration(
-                          color: context.adapt(SoftPalette.teal500).withValues(alpha: 0.1),
+                          color: context.comfort.brand.withValues(alpha: 0.1),
                           borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: context.adapt(SoftPalette.teal500).withValues(alpha: 0.3)),
+                          border: Border.all(color: context.comfort.brand.withValues(alpha: 0.3)),
                         ),
                         child: Row(
                           children: [
-                            Icon(Icons.menu_book_rounded, color: context.adapt(SoftPalette.teal500), size: 18),
+                            Icon(Icons.menu_book_rounded, color: context.comfort.brand, size: 18),
                             const SizedBox(width: 8),
                             Expanded(
                               child: Text(
                                 context.isUrdu ? 'صرف ناظرہ سسٹم (اس برانچ میں تمام طلبہ ناظرہ پڑھتے ہیں)' : 'Only Nazra System (Branch locked to Nazra only)',
-                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: context.adapt(SoftPalette.teal550)),
+                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: context.comfort.brand),
                               ),
                             ),
                           ],
@@ -604,18 +623,18 @@ void showAddStudentDialog(
                         width: double.infinity,
                         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                         decoration: BoxDecoration(
-                          color: context.adapt(SoftPalette.violet550).withValues(alpha: 0.1),
+                          color: context.comfort.brand.withValues(alpha: 0.1),
                           borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: context.adapt(SoftPalette.violet550).withValues(alpha: 0.3)),
+                          border: Border.all(color: context.comfort.brand.withValues(alpha: 0.3)),
                         ),
                         child: Row(
                           children: [
-                            Icon(Icons.mosque_rounded, color: context.adapt(SoftPalette.violet550), size: 18),
+                            Icon(Icons.mosque_rounded, color: context.comfort.brand, size: 18),
                             const SizedBox(width: 8),
                             Expanded(
                               child: Text(
                                 context.isUrdu ? 'صرف حفظ سسٹم (اس برانچ میں تمام طلبہ حفظ قرآن پڑھتے ہیں)' : 'Only Hifz System (Branch locked to Hifz only)',
-                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: context.adapt(SoftPalette.violet550)),
+                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: context.comfort.brand),
                               ),
                             ),
                           ],
@@ -634,10 +653,10 @@ void showAddStudentDialog(
                                   child: Container(
                                     padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 8),
                                     decoration: BoxDecoration(
-                                      color: selectedProgram == 'nazra' ? context.adapt(SoftPalette.teal500).withValues(alpha: 0.12) : Colors.transparent,
+                                      color: selectedProgram == 'nazra' ? context.comfort.brand.withValues(alpha: 0.12) : Colors.transparent,
                                       borderRadius: BorderRadius.circular(10),
                                       border: Border.all(
-                                        color: selectedProgram == 'nazra' ? context.adapt(SoftPalette.teal500) : context.adapt(SoftPalette.gray150),
+                                        color: selectedProgram == 'nazra' ? context.comfort.brand : context.comfort.border,
                                         width: selectedProgram == 'nazra' ? 1.8 : 1,
                                       ),
                                     ),
@@ -647,7 +666,7 @@ void showAddStudentDialog(
                                         Icon(
                                           selectedProgram == 'nazra' ? Icons.check_circle_rounded : Icons.radio_button_unchecked,
                                           size: 16,
-                                          color: selectedProgram == 'nazra' ? context.adapt(SoftPalette.teal500) : context.adapt(SoftPalette.gray350),
+                                          color: selectedProgram == 'nazra' ? context.comfort.brand : context.comfort.textMuted,
                                         ),
                                         const SizedBox(width: 6),
                                         Text(
@@ -655,7 +674,7 @@ void showAddStudentDialog(
                                           style: TextStyle(
                                             fontSize: 12.5,
                                             fontWeight: FontWeight.bold,
-                                            color: selectedProgram == 'nazra' ? context.adapt(SoftPalette.teal500) : context.adapt(SoftPalette.gray900A87),
+                                            color: selectedProgram == 'nazra' ? context.comfort.brand : context.comfort.textSecondary,
                                           ),
                                         ),
                                       ],
@@ -671,10 +690,10 @@ void showAddStudentDialog(
                                   child: Container(
                                     padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 8),
                                     decoration: BoxDecoration(
-                                      color: selectedProgram == 'hifz' ? context.adapt(SoftPalette.violet550).withValues(alpha: 0.12) : Colors.transparent,
+                                      color: selectedProgram == 'hifz' ? context.comfort.brand.withValues(alpha: 0.12) : Colors.transparent,
                                       borderRadius: BorderRadius.circular(10),
                                       border: Border.all(
-                                        color: selectedProgram == 'hifz' ? context.adapt(SoftPalette.violet550) : context.adapt(SoftPalette.gray150),
+                                        color: selectedProgram == 'hifz' ? context.comfort.brand : context.comfort.border,
                                         width: selectedProgram == 'hifz' ? 1.8 : 1,
                                       ),
                                     ),
@@ -684,7 +703,7 @@ void showAddStudentDialog(
                                         Icon(
                                           selectedProgram == 'hifz' ? Icons.check_circle_rounded : Icons.radio_button_unchecked,
                                           size: 16,
-                                          color: selectedProgram == 'hifz' ? context.adapt(SoftPalette.violet550) : context.adapt(SoftPalette.gray350),
+                                          color: selectedProgram == 'hifz' ? context.comfort.brand : context.comfort.textMuted,
                                         ),
                                         const SizedBox(width: 6),
                                         Text(
@@ -692,7 +711,7 @@ void showAddStudentDialog(
                                           style: TextStyle(
                                             fontSize: 12.5,
                                             fontWeight: FontWeight.bold,
-                                            color: selectedProgram == 'hifz' ? context.adapt(SoftPalette.violet550) : context.adapt(SoftPalette.gray900A87),
+                                            color: selectedProgram == 'hifz' ? context.comfort.brand : context.comfort.textSecondary,
                                           ),
                                         ),
                                       ],
@@ -707,7 +726,7 @@ void showAddStudentDialog(
                             context.isUrdu
                                 ? 'یہ شاخ ناظرہ اور حفظ دونوں پیش کرتی ہے۔ طالب علم کا متعلقہ پروگرام منتخب کریں۔'
                                 : 'This branch offers both programs. Select where this student fits in.',
-                            style: TextStyle(fontSize: 10.5, color: context.adapt(SoftPalette.slate550)),
+                            style: TextStyle(fontSize: 10.5, color: context.comfort.textMuted),
                           ),
                         ],
                       ),
@@ -723,7 +742,7 @@ void showAddStudentDialog(
                         Text(
                           context.isUrdu ? 'طالب علم کی جنس (Gender)' : 'Student Gender',
                           style: context.urduStyle(
-                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: context.adapt(SoftPalette.slate600)),
+                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: context.comfort.textSecondary),
                           ),
                         ),
                         if (selectedProgram == 'nazra') ...[
@@ -731,12 +750,12 @@ void showAddStudentDialog(
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
                             decoration: BoxDecoration(
-                              color: context.adapt(SoftPalette.teal500).withValues(alpha: 0.12),
+                              color: context.comfort.brand.withValues(alpha: 0.12),
                               borderRadius: BorderRadius.circular(4),
                             ),
                             child: Text(
                               'NAZRA ENROLLMENT',
-                              style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: context.adapt(SoftPalette.teal500)),
+                              style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: context.comfort.brand),
                             ),
                           ),
                         ],
@@ -752,10 +771,10 @@ void showAddStudentDialog(
                             child: Container(
                               padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 8),
                               decoration: BoxDecoration(
-                                color: gender == 'male' ? context.adapt(SoftPalette.sky500).withValues(alpha: 0.12) : Colors.transparent,
+                                color: gender == 'male' ? context.comfort.info.withValues(alpha: 0.12) : Colors.transparent,
                                 borderRadius: BorderRadius.circular(10),
                                 border: Border.all(
-                                  color: gender == 'male' ? context.adapt(SoftPalette.sky500) : context.adapt(SoftPalette.gray150),
+                                  color: gender == 'male' ? context.comfort.info : context.comfort.border,
                                   width: gender == 'male' ? 1.8 : 1,
                                 ),
                               ),
@@ -765,7 +784,7 @@ void showAddStudentDialog(
                                   Icon(
                                     gender == 'male' ? Icons.check_circle_rounded : Icons.radio_button_unchecked,
                                     size: 16,
-                                    color: gender == 'male' ? context.adapt(SoftPalette.sky500) : context.adapt(SoftPalette.gray350),
+                                    color: gender == 'male' ? context.comfort.info : context.comfort.textMuted,
                                   ),
                                   const SizedBox(width: 6),
                                   Text(
@@ -773,7 +792,7 @@ void showAddStudentDialog(
                                     style: TextStyle(
                                       fontSize: 12.5,
                                       fontWeight: FontWeight.bold,
-                                      color: gender == 'male' ? context.adapt(SoftPalette.sky500) : context.adapt(SoftPalette.gray900A87),
+                                      color: gender == 'male' ? context.comfort.info : context.comfort.textSecondary,
                                     ),
                                   ),
                                 ],
@@ -789,10 +808,10 @@ void showAddStudentDialog(
                             child: Container(
                               padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 8),
                               decoration: BoxDecoration(
-                                color: gender == 'female' ? context.adapt(SoftPalette.pink400).withValues(alpha: 0.12) : Colors.transparent,
+                                color: gender == 'female' ? context.comfort.brand.withValues(alpha: 0.12) : Colors.transparent,
                                 borderRadius: BorderRadius.circular(10),
                                 border: Border.all(
-                                  color: gender == 'female' ? context.adapt(SoftPalette.pink400) : context.adapt(SoftPalette.gray150),
+                                  color: gender == 'female' ? context.comfort.brand : context.comfort.border,
                                   width: gender == 'female' ? 1.8 : 1,
                                 ),
                               ),
@@ -802,7 +821,7 @@ void showAddStudentDialog(
                                   Icon(
                                     gender == 'female' ? Icons.check_circle_rounded : Icons.radio_button_unchecked,
                                     size: 16,
-                                    color: gender == 'female' ? context.adapt(SoftPalette.pink400) : context.adapt(SoftPalette.gray350),
+                                    color: gender == 'female' ? context.comfort.brand : context.comfort.textMuted,
                                   ),
                                   const SizedBox(width: 6),
                                   Text(
@@ -810,7 +829,7 @@ void showAddStudentDialog(
                                     style: TextStyle(
                                       fontSize: 12.5,
                                       fontWeight: FontWeight.bold,
-                                      color: gender == 'female' ? context.adapt(SoftPalette.pink400) : context.adapt(SoftPalette.gray900A87),
+                                      color: gender == 'female' ? context.comfort.brand : context.comfort.textSecondary,
                                     ),
                                   ),
                                 ],
@@ -830,7 +849,7 @@ void showAddStudentDialog(
                     Text(
                       context.isUrdu ? 'شفٹ / سیشن کے اوقات (Shift)' : 'Class Session / Shift',
                       style: context.urduStyle(
-                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: context.adapt(SoftPalette.slate600)),
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: context.comfort.textSecondary),
                       ),
                     ),
                     const SizedBox(height: 6),
@@ -847,21 +866,21 @@ void showAddStudentDialog(
                             : (s == 'evening'
                                 ? (context.isUrdu ? 'شام کا سیشن' : 'Evening Shift')
                                 : (context.isUrdu ? 'رات کا سیشن' : 'Night Shift'));
-                        final color = s == 'morning'
-                            ? SoftPalette.amber300
-                            : (s == 'evening' ? SoftPalette.orange400 : SoftPalette.indigo500);
+                        final color = context.comfort.brand;
 
                         return ChoiceChip(
                           selected: isSelected,
-                          avatar: Icon(icon, size: 14, color: isSelected ? SoftPalette.gray50 : color),
+                          avatar: Icon(icon, size: 14, color: isSelected ? color : context.comfort.textMuted),
                           label: Text(label),
                           labelStyle: TextStyle(
                             fontSize: 11.5,
                             fontWeight: FontWeight.bold,
-                            color: isSelected ? SoftPalette.gray50 : context.adapt(SoftPalette.gray900A87),
+                            color: isSelected ? color : context.comfort.textSecondary,
                           ),
-                          selectedColor: color,
-                          backgroundColor: context.adapt(SoftPalette.gray100),
+                          selectedColor: context.comfort.brandSoft,
+                          side: BorderSide(color: isSelected ? color : context.comfort.border),
+                          showCheckmark: false,
+                          backgroundColor: context.comfort.surfaceSunken,
                           onSelected: (val) {
                             if (val) setDs(() => selectedSession = s);
                           },
@@ -874,24 +893,24 @@ void showAddStudentDialog(
                   Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: SoftPalette.indigo500.withValues(alpha: 0.08),
+                      color: context.comfort.surfaceSunken,
                       borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: SoftPalette.indigo500.withValues(alpha: 0.25)),
+                      border: Border.all(color: context.comfort.border),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Row(
                           children: [
-                            const Icon(Icons.business_rounded, size: 16, color: SoftPalette.indigo500),
+                            Icon(Icons.business_rounded, size: 16, color: context.comfort.info),
                             const SizedBox(width: 6),
                             Text(
                               context.isUrdu ? 'طالب علم کی برانچ (صرف HQ)' : 'Student Branch (HQ Only)',
                               style: context.urduStyle(
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.bold,
-                                  color: SoftPalette.indigo500,
+                                  color: context.comfort.info,
                                 ),
                               ),
                             ),
@@ -927,7 +946,7 @@ void showAddStudentDialog(
                   ),
                   const SizedBox(height: 12),
                 ],
-                buildTf(
+                _tf(
                   nameCtrl,
                   context.l.studentFullName,
                   Icons.person,
@@ -939,7 +958,7 @@ void showAddStudentDialog(
                   },
                 ),
                 const SizedBox(height: 10),
-                buildTf(
+                _tf(
                   rollCtrl,
                   context.l.rollNumber,
                   Icons.badge,
@@ -951,7 +970,7 @@ void showAddStudentDialog(
                   },
                 ),
                 const SizedBox(height: 10),
-                buildTf(
+                _tf(
                   studentCnicCtrl,
                   '${context.l.studentCnic} (XXXXX-XXXXXXX-X)',
                   Icons.credit_card,
@@ -964,7 +983,7 @@ void showAddStudentDialog(
                   },
                 ),
                 const SizedBox(height: 10),
-                buildTf(
+                _tf(
                   pinCtrl,
                   'Biometric Scanner PIN (Optional)',
                   Icons.fingerprint_rounded,
@@ -985,7 +1004,7 @@ void showAddStudentDialog(
                     if (d != null) setDs(() => joinDate = d);
                   },
                   child: IgnorePointer(
-                    child: buildTf(
+                    child: _tf(
                       TextEditingController(text: DateFormat('dd MMMM yyyy').format(joinDate)),
                       context.l.joinDate,
                       Icons.calendar_today,
@@ -998,18 +1017,18 @@ void showAddStudentDialog(
                   const SizedBox(height: 12),
                   Container(
                     decoration: BoxDecoration(
-                      color: qaidaCompleted ? context.adapt(SoftPalette.emerald350).withValues(alpha: 0.08) : Colors.transparent,
+                      color: qaidaCompleted ? context.comfort.success.withValues(alpha: 0.08) : Colors.transparent,
                       borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: qaidaCompleted ? context.adapt(SoftPalette.emerald350).withValues(alpha: 0.3) : context.adapt(SoftPalette.gray150)),
+                      border: Border.all(color: qaidaCompleted ? context.comfort.success.withValues(alpha: 0.3) : context.comfort.border),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         SwitchListTile(
-                          activeColor: context.adapt(SoftPalette.emerald350),
+                          activeColor: context.comfort.success,
                           secondary: Icon(
                             qaidaCompleted ? Icons.check_circle_rounded : Icons.menu_book_rounded,
-                            color: qaidaCompleted ? context.adapt(SoftPalette.emerald350) : context.adapt(SoftPalette.gray350),
+                            color: qaidaCompleted ? context.comfort.success : context.comfort.textMuted,
                           ),
                           title: Text(
                             context.isUrdu ? 'قاعدہ مکمل ہو چکا ہے؟' : 'Qaida Completed?',
@@ -1017,7 +1036,7 @@ void showAddStudentDialog(
                           ),
                           subtitle: Text(
                             context.isUrdu ? 'اگر طالب علم نے نورانی قاعدہ مکمل کر لیا ہے تو اسے آن کریں۔' : 'Enable if student has already completed Noorani Qaida.',
-                            style: TextStyle(fontSize: 11, color: context.adapt(SoftPalette.gray350)),
+                            style: TextStyle(fontSize: 11, color: context.comfort.textMuted),
                           ),
                           value: qaidaCompleted,
                           onChanged: (v) => setDs(() => qaidaCompleted = v),
@@ -1034,12 +1053,12 @@ void showAddStudentDialog(
                                     children: [
                                       Text(
                                         context.isUrdu ? 'موجودہ قاعدہ سبق / تختی:' : 'Current Qaida Lesson:',
-                                        style: context.urduStyle(style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: context.adapt(SoftPalette.teal550))),
+                                        style: context.urduStyle(style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: context.comfort.brand)),
                                       ),
                                       const SizedBox(height: 2),
                                       Text(
                                         context.isUrdu ? 'تختی نمبر ۱ تا ۲۱ منتخب کریں' : 'Lesson 1 to 21',
-                                        style: TextStyle(fontSize: 11, color: context.adapt(SoftPalette.gray350)),
+                                        style: TextStyle(fontSize: 11, color: context.comfort.textMuted),
                                       ),
                                     ],
                                   ),
@@ -1047,9 +1066,9 @@ void showAddStudentDialog(
                                 Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 10),
                                   decoration: BoxDecoration(
-                                    border: Border.all(color: context.adapt(SoftPalette.teal500).withValues(alpha: 0.4)),
+                                    border: Border.all(color: context.comfort.brand.withValues(alpha: 0.4)),
                                     borderRadius: BorderRadius.circular(8),
-                                    color: context.adapt(SoftPalette.gray50),
+                                    color: context.comfort.surface,
                                   ),
                                   child: DropdownButtonHideUnderline(
                                     child: DropdownButton<String>(
@@ -1083,7 +1102,7 @@ void showAddStudentDialog(
                 ],
                 if (selectedProgram != 'nazra') ...[
                   const SizedBox(height: 10),
-                  buildTf(prevHifzCtrl, context.l.hifzBeforeJoining, Icons.auto_stories_outlined, context, inputType: TextInputType.number),
+                  _tf(prevHifzCtrl, context.l.hifzBeforeJoining, Icons.auto_stories_outlined, context, inputType: TextInputType.number),
                   const SizedBox(height: 16),
                   SwitchListTile(
                     title: Text(context.l.previousMadrassa,
@@ -1092,19 +1111,19 @@ void showAddStudentDialog(
                     onChanged: (v) => setDs(() => hasPrevMadrassa = v),
                   ),
                   if (hasPrevMadrassa) ...[
-                    buildTf(prevMadrassaCtrl, context.l.previousMadrassaName, Icons.school_outlined, context),
+                    _tf(prevMadrassaCtrl, context.l.previousMadrassaName, Icons.school_outlined, context),
                   ],
                 ],
                 const SizedBox(height: 20),
-                sectionLabel(context.l.guardianInformation, context),
+                _section(context.l.guardianInformation, context),
                 const SizedBox(height: 4),
                 Text(
                   context.t('Optional — leave blank if not applicable'),
-                  style: TextStyle(fontSize: 11, color: context.adapt(SoftPalette.gray350), fontStyle: FontStyle.italic),
+                  style: TextStyle(fontSize: 11, color: context.comfort.textMuted, fontStyle: FontStyle.italic),
                 ),
                 const SizedBox(height: 10),
                 
-                buildTf(
+                _tf(
                   guardianCnicCtrl,
                   '${context.l.guardianCnic} (XXXXX-XXXXXXX-X)',
                   Icons.credit_card,
@@ -1149,7 +1168,7 @@ void showAddStudentDialog(
                               contactCtrl.text = localFound!['phone'] ?? '';
                             }
                             gUsernameCtrl.text = localFound!['username'] ?? '';
-                            gPassCtrl.text = localFound!['password'] ?? '';
+                            gPassCtrl.text = localFound['password'] ?? '';
                             isSearching = false;
                             guardianNameError = null;
                             contactError = null;
@@ -1215,19 +1234,19 @@ void showAddStudentDialog(
                     padding: const EdgeInsets.only(top: 8),
                     child: Row(
                       children: [
-                        Icon(Icons.check_circle, color: context.adapt(SoftPalette.green400), size: 16),
+                        Icon(Icons.check_circle, color: context.comfort.success, size: 16),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
                             'Existing Guardian Found: ${foundGuardian!['name']} (fields below are editable)',
-                            style: TextStyle(color: context.adapt(SoftPalette.green400), fontSize: 12, fontWeight: FontWeight.bold),
+                            style: TextStyle(color: context.comfort.success, fontSize: 12, fontWeight: FontWeight.bold),
                           ),
                         ),
                       ],
                     ),
                   ),
                 const SizedBox(height: 10),
-                buildTf(
+                _tf(
                   guardianNameCtrl,
                   context.l.guardianFullName,
                   Icons.family_restroom,
@@ -1238,7 +1257,7 @@ void showAddStudentDialog(
                   },
                 ),
                 const SizedBox(height: 10),
-                buildTf(
+                _tf(
                   contactCtrl,
                   context.l.contactPhone,
                   Icons.phone,
@@ -1252,7 +1271,7 @@ void showAddStudentDialog(
                 ),
                 
                 const SizedBox(height: 16),
-                sectionLabel('Student & Guardian Documents', context),
+                _section('Student & Guardian Documents', context),
                 const SizedBox(height: 10),
                 MediaUploadTile(
                   label: 'Guardian CNIC Document',
@@ -1286,21 +1305,21 @@ void showAddStudentDialog(
                     width: double.infinity,
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: context.adapt(SoftPalette.green100m),
+                      color: context.comfort.successBg,
                       borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: context.adapt(SoftPalette.green300)),
+                      border: Border.all(color: context.comfort.success),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Row(
                           children: [
-                            Icon(Icons.check_circle_rounded, color: context.adapt(SoftPalette.green500), size: 20),
+                            Icon(Icons.check_circle_rounded, color: context.comfort.success, size: 20),
                             const SizedBox(width: 8),
                             Text(
                               context.t('Parent Account Exists & Linked (via CNIC)'),
                               style: TextStyle(
-                                color: context.adapt(SoftPalette.green550),
+                                color: context.comfort.success,
                                 fontWeight: FontWeight.bold,
                                 fontSize: 13,
                               ),
@@ -1310,15 +1329,15 @@ void showAddStudentDialog(
                         const SizedBox(height: 6),
                         Text(
                           '${context.t('Username')}: ${foundGuardian!['username']}',
-                          style: TextStyle(color: context.adapt(SoftPalette.green600), fontSize: 12, fontWeight: FontWeight.w600),
+                          style: TextStyle(color: context.comfort.success, fontSize: 12, fontWeight: FontWeight.w600),
                         ),
                       ],
                     ),
                   ),
                   const SizedBox(height: 12),
-                  sectionLabel('Parent Account Details', context),
+                  _section('Parent Account Details', context),
                   const SizedBox(height: 10),
-                  buildTf(
+                  _tf(
                     gUsernameCtrl,
                     context.l.loginUsername,
                     Icons.badge_outlined,
@@ -1350,7 +1369,7 @@ void showAddStudentDialog(
                     ),
                     subtitle: Text(
                       context.t('Warning: Overriding will update login credentials for all children linked to this parent.'),
-                      style: TextStyle(fontSize: 11, color: context.adapt(SoftPalette.red500)),
+                      style: TextStyle(fontSize: 11, color: context.comfort.danger),
                     ),
                     value: overrideGuardianCredentials,
                     onChanged: (v) => setDs(() => overrideGuardianCredentials = v ?? false),
@@ -1362,12 +1381,12 @@ void showAddStudentDialog(
                     title: Text(context.l.createLinkAccount, style: context.urduStyle(style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold))),
                     subtitle: Text(context.l.createLinkSubtitle, style: const TextStyle(fontSize: 11)),
                     value: linkAccount,
-                    activeThumbColor: context.adapt(SoftPalette.indigo550),
+                    activeThumbColor: context.comfort.brand,
                     onChanged: (v) => setDs(() => linkAccount = v),
                   ),
                   if (linkAccount) ...[
                     const SizedBox(height: 10),
-                    buildTf(
+                    _tf(
                       gUsernameCtrl,
                       context.l.loginUsername,
                       Icons.badge_outlined,
@@ -1391,22 +1410,22 @@ void showAddStudentDialog(
                         width: double.infinity,
                         padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(
-                          color: context.adapt(SoftPalette.yellow50),
+                          color: context.comfort.warningBg,
                           borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: context.adapt(SoftPalette.yellow150)),
+                          border: Border.all(color: context.comfort.warning),
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Row(
                               children: [
-                                Icon(Icons.warning_amber_rounded, color: context.adapt(SoftPalette.orange350), size: 20),
+                                Icon(Icons.warning_amber_rounded, color: context.comfort.warning, size: 20),
                                 const SizedBox(width: 8),
                                 Expanded(
                                   child: Text(
                                     context.t('Account Exists: Username registered to ${usernameMatchedGuardian!['name']}.'),
                                     style: TextStyle(
-                                      color: context.adapt(SoftPalette.orange350),
+                                      color: context.comfort.warning,
                                       fontWeight: FontWeight.bold,
                                       fontSize: 12,
                                     ),
@@ -1417,7 +1436,7 @@ void showAddStudentDialog(
                             const SizedBox(height: 4),
                             Text(
                               context.t('Enrolling will automatically link this student to their existing family portal.'),
-                              style: TextStyle(color: context.adapt(SoftPalette.orange350), fontSize: 11),
+                              style: TextStyle(color: context.comfort.warning, fontSize: 11),
                             ),
                           ],
                         ),
@@ -1426,11 +1445,11 @@ void showAddStudentDialog(
                       const SizedBox(height: 6),
                       Row(
                         children: [
-                          Icon(Icons.check_circle, color: context.adapt(SoftPalette.green400), size: 16),
+                          Icon(Icons.check_circle, color: context.comfort.success, size: 16),
                           const SizedBox(width: 6),
                           Text(
                             context.t('New Parent Account will be created'),
-                            style: TextStyle(color: context.adapt(SoftPalette.green400), fontSize: 11, fontWeight: FontWeight.bold),
+                            style: TextStyle(color: context.comfort.success, fontSize: 11, fontWeight: FontWeight.bold),
                           ),
                         ],
                       ),
@@ -1451,9 +1470,14 @@ void showAddStudentDialog(
               ],
             ),
           ),
+          ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: Text(context.l.cancel, style: context.urduStyle())),
-            ElevatedButton(
+            OutlinedButton(
+              style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact, minimumSize: const Size(0, 36)),
+              onPressed: () => Navigator.pop(ctx),
+              child: Text(context.l.cancel, style: context.urduStyle()),
+            ),
+            FilledButton(
               onPressed: isSaving ? null : () async {
                 final nav = Navigator.of(ctx);
                 bool isValid = true;
@@ -1920,21 +1944,90 @@ void showAddStudentDialog(
                   );
                 }
               },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: SoftPalette.indigo550,
-                foregroundColor: SoftPalette.gray50,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              style: FilledButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                minimumSize: const Size(0, 36),
+                padding: const EdgeInsets.symmetric(horizontal: 16),
               ),
               child: isSaving
-                  ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: SoftPalette.gray50))
+                  ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: context.comfort.onBrand))
                   : Text(
                       isEdit ? context.l.save : context.l.enrollAndLink,
-                      style: context.urduStyle(style: const TextStyle(color: SoftPalette.gray50)),
+                      style: context.urduStyle(style: TextStyle(color: context.comfort.onBrand)),
                     ),
             ),
           ],
+          ),
         );
       },
+    ),
+  );
+}
+
+/// Section heading inside the enrollment dialog (theme brand, small caps).
+Widget _section(String label, BuildContext context) {
+  final en = label.split('\n')[0];
+  return Padding(
+    padding: const EdgeInsets.symmetric(vertical: 6),
+    child: Text(
+      en.toUpperCase(),
+      style: TextStyle(
+        fontSize: 11,
+        fontWeight: FontWeight.w800,
+        color: context.comfort.brand,
+        letterSpacing: 1.0,
+        fontFamilyFallback: const ['Noori'],
+      ),
+    ),
+  );
+}
+
+/// Compact token-based text field (same signature as the shared buildTf).
+Widget _tf(
+  TextEditingController ctrl,
+  String label,
+  IconData icon,
+  BuildContext context, {
+  TextInputType? inputType,
+  List<TextInputFormatter>? formatters,
+  bool obscure = false,
+  String? hint,
+  ValueChanged<String>? onChanged,
+  bool enabled = true,
+  String? errorText,
+  bool isRequired = false,
+}) {
+  final c = context.comfort;
+  final en = label.split('\n')[0];
+  OutlineInputBorder edge(Color color, [double w = 1]) =>
+      OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: color, width: w));
+  return TextField(
+    controller: ctrl,
+    keyboardType: inputType,
+    inputFormatters: formatters,
+    obscureText: obscure,
+    onChanged: onChanged,
+    enabled: enabled,
+    style: TextStyle(fontSize: 13, color: c.textPrimary, fontFamilyFallback: const ['Noori']),
+    decoration: InputDecoration(
+      isDense: true,
+      label: Text.rich(
+        TextSpan(children: [
+          TextSpan(text: en),
+          if (isRequired) TextSpan(text: ' *', style: TextStyle(color: c.danger)),
+        ]),
+        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: c.textSecondary, fontFamilyFallback: const ['Noori']),
+      ),
+      hintText: hint,
+      errorText: errorText,
+      prefixIcon: Icon(icon, size: 18, color: c.textMuted),
+      filled: true,
+      fillColor: enabled ? c.surfaceSunken : c.surfaceSunken.withValues(alpha: 0.6),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      border: edge(c.border),
+      enabledBorder: edge(errorText != null ? c.danger : c.border),
+      disabledBorder: edge(c.border),
+      focusedBorder: edge(c.brand, 1.5),
     ),
   );
 }

@@ -6,7 +6,7 @@
 //   3. read the per-device results and where the report files were saved
 
 import 'dart:async';
-import 'package:gmwf/design/tokens/soft_palette.dart';
+import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -83,9 +83,9 @@ class _ChooseDialogState extends State<_ChooseDialog> {
     final canStart = !noDevices && (!needsQuiet || _quiet);
     return AlertDialog(
       title: const Text('Network stress test'),
-      content: SizedBox(
-        width: 460,
-        child: Column(
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 460),
+        child: SingleChildScrollView(child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -93,7 +93,7 @@ class _ChooseDialogState extends State<_ChooseDialog> {
               noDevices
                   ? 'No devices are connected to this server, so there is nothing to test.'
                   : '${widget.deviceCount} connected device${widget.deviceCount == 1 ? "" : "s"} will be tested.',
-              style: TextStyle(color: noDevices ? Theme.of(context).colorScheme.error : null),
+              style: TextStyle(color: noDevices ? context.comfort.danger : context.comfort.textSecondary),
             ),
             const SizedBox(height: 8),
             _option(StressMode.probe, 'Probe (safe, about 20 seconds)',
@@ -122,7 +122,7 @@ class _ChooseDialogState extends State<_ChooseDialog> {
               style: TextStyle(fontSize: 12),
             ),
           ],
-        ),
+        )),
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
@@ -146,8 +146,8 @@ class _RunningDialog extends StatelessWidget {
       canPop: false,
       child: AlertDialog(
         title: const Text('Test running'),
-        content: SizedBox(
-          width: 420,
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
           child: ValueListenableBuilder<(String, double)>(
             valueListenable: phase,
             builder: (_, p, __) => Column(
@@ -180,8 +180,8 @@ class _ResultDialog extends StatelessWidget {
     final r = result;
     return AlertDialog(
       title: Text(r == null ? 'Test failed' : (r.allPassed ? 'All devices passed' : 'Results')),
-      content: SizedBox(
-        width: 620,
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 620),
         child: r == null
             ? Text('The test could not run: $error')
             : SingleChildScrollView(
@@ -233,7 +233,7 @@ class _ResultDialog extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        border: Border.all(color: Theme.of(context).dividerColor),
+        border: Border.all(color: context.comfort.border),
         borderRadius: BorderRadius.circular(8),
       ),
       child: Column(
@@ -246,7 +246,7 @@ class _ResultDialog extends StatelessWidget {
             Text(v,
                 style: TextStyle(
                   fontWeight: FontWeight.w600,
-                  color: ok ? SoftPalette.green500 : SoftPalette.orange400,
+                  color: ok ? context.comfort.success : context.comfort.warning,
                 )),
           ]),
           const SizedBox(height: 4),

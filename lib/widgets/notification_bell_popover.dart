@@ -5,7 +5,6 @@ import 'package:hive_flutter/hive_flutter.dart';
 import 'package:intl/intl.dart';
 
 import '../design/design_system.dart';
-import '../design/tokens/soft_palette.dart';
 import '../pages/request.dart';
 import '../services/cloud_messaging_service.dart';
 import '../services/local_storage_service.dart';
@@ -540,7 +539,7 @@ class NotificationBellHelper {
       context: context,
       barrierDismissible: true,
       barrierLabel: 'Close notifications',
-      barrierColor: Colors.black.withValues(alpha: 0.14),
+      barrierColor: context.comfort.textPrimary.withValues(alpha: 0.10),
       transitionDuration: const Duration(milliseconds: 170),
       pageBuilder: (dialogCtx, anim, secondaryAnim) {
         return _BellPopoverDialog(
@@ -637,8 +636,9 @@ class _BellPopoverDialogState extends State<_BellPopoverDialog> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final cardBg = isDark ? SoftPalette.slate800 : SoftPalette.gray50;
-    final borderColor = isDark ? SoftPalette.slate700 : SoftPalette.teal200;
+    final c = context.comfort;
+    final cardBg = c.surfaceRaised;
+    final borderColor = c.border;
     final listenable = NotificationBellHelper.buildCombinedListenable();
 
     return Stack(
@@ -672,7 +672,7 @@ class _BellPopoverDialogState extends State<_BellPopoverDialog> {
                       size: Size(widget.width, 10),
                       painter: _PopoverArrowPainter(
                         arrowCenterX: widget.arrowCenterX,
-                        fillColor: isDark ? SoftPalette.slate900 : SoftPalette.teal600,
+                        fillColor: cardBg,
                         borderColor: borderColor,
                       ),
                     ),
@@ -680,11 +680,11 @@ class _BellPopoverDialogState extends State<_BellPopoverDialog> {
                       constraints: BoxConstraints(maxHeight: widget.maxHeight - 10),
                       decoration: BoxDecoration(
                         color: cardBg,
-                        borderRadius: BorderRadius.circular(18),
-                        border: Border.all(color: borderColor, width: 1.2),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: borderColor),
                         boxShadow: [
                           BoxShadow(
-                            color: Colors.black.withValues(alpha: isDark ? 0.45 : 0.16),
+                            color: c.textPrimary.withValues(alpha: isDark ? 0.30 : 0.12),
                             blurRadius: 24,
                             offset: const Offset(0, 10),
                           ),
@@ -694,15 +694,11 @@ class _BellPopoverDialogState extends State<_BellPopoverDialog> {
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          // ── Connected Header & Summary Banner ──
+                          // ── Header & Summary ──
                           Container(
                             padding: const EdgeInsets.fromLTRB(16, 14, 12, 12),
                             decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                colors: isDark
-                                    ? [SoftPalette.slate900, SoftPalette.slate800]
-                                    : [SoftPalette.teal600, SoftPalette.teal550],
-                              ),
+                              border: Border(bottom: BorderSide(color: c.border)),
                             ),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -710,16 +706,18 @@ class _BellPopoverDialogState extends State<_BellPopoverDialog> {
                                 Row(
                                   children: [
                                     Container(
-                                      padding: const EdgeInsets.all(7),
+                                      width: 32,
+                                      height: 32,
+                                      alignment: Alignment.center,
                                       decoration: BoxDecoration(
-                                        color: SoftPalette.gray50.withValues(alpha: 0.16),
-                                        borderRadius: BorderRadius.circular(10),
+                                        color: c.brand.withValues(alpha: 0.12),
+                                        borderRadius: BorderRadius.circular(8),
                                       ),
                                       child: Icon(
                                         totalCount > 0
                                             ? Icons.notifications_active_rounded
                                             : Icons.notifications_none_rounded,
-                                        color: SoftPalette.gray50,
+                                        color: c.brand,
                                         size: 18,
                                       ),
                                     ),
@@ -728,12 +726,12 @@ class _BellPopoverDialogState extends State<_BellPopoverDialog> {
                                       child: Column(
                                         crossAxisAlignment: CrossAxisAlignment.start,
                                         children: [
-                                          const Text(
+                                          Text(
                                             'Notifications & Approvals',
                                             style: TextStyle(
-                                              color: SoftPalette.gray50,
+                                              color: c.textPrimary,
                                               fontSize: 14.5,
-                                              fontWeight: FontWeight.w800,
+                                              fontWeight: FontWeight.w700,
                                             ),
                                           ),
                                           const SizedBox(height: 1),
@@ -745,7 +743,7 @@ class _BellPopoverDialogState extends State<_BellPopoverDialog> {
                                                     unreadMessages.length,
                                                   ),
                                             style: TextStyle(
-                                              color: SoftPalette.gray50.withValues(alpha: 0.88),
+                                              color: c.textSecondary,
                                               fontSize: 11.5,
                                               fontWeight: FontWeight.w500,
                                             ),
@@ -760,13 +758,14 @@ class _BellPopoverDialogState extends State<_BellPopoverDialog> {
                                           vertical: 4,
                                         ),
                                         decoration: BoxDecoration(
-                                          color: SoftPalette.orange400,
+                                          color: c.warning.withValues(alpha: 0.14),
                                           borderRadius: BorderRadius.circular(999),
+                                          border: Border.all(color: c.warning.withValues(alpha: 0.35)),
                                         ),
                                         child: Text(
                                           '$totalCount New',
-                                          style: const TextStyle(
-                                            color: SoftPalette.gray50,
+                                          style: TextStyle(
+                                            color: c.warning,
                                             fontSize: 11,
                                             fontWeight: FontWeight.w800,
                                           ),
@@ -815,11 +814,9 @@ class _BellPopoverDialogState extends State<_BellPopoverDialog> {
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                             decoration: BoxDecoration(
-                              color: isDark ? SoftPalette.slate900 : SoftPalette.slate100,
+                              color: c.surfaceSunken,
                               border: Border(
-                                top: BorderSide(
-                                  color: isDark ? SoftPalette.slate700 : SoftPalette.slate200,
-                                ),
+                                top: BorderSide(color: c.border),
                               ),
                             ),
                             child: Row(
@@ -830,14 +827,14 @@ class _BellPopoverDialogState extends State<_BellPopoverDialog> {
                                     icon: Icon(
                                       Icons.rule_rounded,
                                       size: 16,
-                                      color: isDark ? SoftPalette.teal300 : SoftPalette.teal600,
+                                      color: context.comfort.brand,
                                     ),
                                     label: Text(
                                       'Open All Requests',
                                       style: TextStyle(
                                         fontSize: 12,
                                         fontWeight: FontWeight.w700,
-                                        color: isDark ? SoftPalette.teal300 : SoftPalette.teal600,
+                                        color: context.comfort.brand,
                                       ),
                                     ),
                                   ),
@@ -846,7 +843,7 @@ class _BellPopoverDialogState extends State<_BellPopoverDialog> {
                                   Container(
                                     width: 1,
                                     height: 18,
-                                    color: isDark ? SoftPalette.slate700 : SoftPalette.slate300,
+                                    color: context.comfort.border,
                                   ),
                                   Expanded(
                                     child: TextButton.icon(
@@ -854,14 +851,14 @@ class _BellPopoverDialogState extends State<_BellPopoverDialog> {
                                       icon: Icon(
                                         Icons.notifications_outlined,
                                         size: 16,
-                                        color: isDark ? SoftPalette.slate300 : SoftPalette.slate700,
+                                        color: context.comfort.textSecondary,
                                       ),
                                       label: Text(
                                         'All Notifications',
                                         style: TextStyle(
                                           fontSize: 12,
                                           fontWeight: FontWeight.w600,
-                                          color: isDark ? SoftPalette.slate300 : SoftPalette.slate700,
+                                          color: context.comfort.textSecondary,
                                         ),
                                       ),
                                     ),
@@ -907,18 +904,17 @@ class _BellPopoverDialogState extends State<_BellPopoverDialog> {
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
         decoration: BoxDecoration(
           color: selected
-              ? SoftPalette.gray50
-              : SoftPalette.gray50.withValues(alpha: 0.14),
+              ? context.comfort.brand
+              : context.comfort.surfaceSunken,
           borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: selected ? context.comfort.brand : context.comfort.border),
         ),
         child: Text(
           label,
           style: TextStyle(
             fontSize: 11,
-            fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
-            color: selected
-                ? (isDark ? SoftPalette.slate900 : SoftPalette.teal700)
-                : SoftPalette.gray50,
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+            color: selected ? context.comfort.onBrand : context.comfort.textSecondary,
           ),
         ),
       ),
@@ -946,7 +942,7 @@ class _BellPopoverDialogState extends State<_BellPopoverDialog> {
             Icon(
               Icons.check_circle_outline_rounded,
               size: 42,
-              color: isDark ? SoftPalette.teal300 : SoftPalette.teal500,
+              color: context.comfort.success,
             ),
             const SizedBox(height: 10),
             Text(
@@ -954,7 +950,7 @@ class _BellPopoverDialogState extends State<_BellPopoverDialog> {
               style: TextStyle(
                 fontSize: 15,
                 fontWeight: FontWeight.w800,
-                color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
+                color: context.comfort.textPrimary,
               ),
             ),
             const SizedBox(height: 4),
@@ -963,7 +959,7 @@ class _BellPopoverDialogState extends State<_BellPopoverDialog> {
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 12,
-                color: isDark ? SoftPalette.slate350 : SoftPalette.slate600,
+                color: context.comfort.textSecondary,
               ),
             ),
           ],
@@ -983,7 +979,7 @@ class _BellPopoverDialogState extends State<_BellPopoverDialog> {
                 Icon(
                   Icons.pending_actions_rounded,
                   size: 14,
-                  color: isDark ? SoftPalette.amber200 : SoftPalette.orange500,
+                  color: context.comfort.warning,
                 ),
                 const SizedBox(width: 6),
                 Text(
@@ -992,7 +988,7 @@ class _BellPopoverDialogState extends State<_BellPopoverDialog> {
                     fontSize: 10.5,
                     fontWeight: FontWeight.w800,
                     letterSpacing: 0.5,
-                    color: isDark ? SoftPalette.amber200 : SoftPalette.orange500,
+                    color: context.comfort.warning,
                   ),
                 ),
               ],
@@ -1009,7 +1005,7 @@ class _BellPopoverDialogState extends State<_BellPopoverDialog> {
                 Icon(
                   Icons.mark_as_unread_rounded,
                   size: 14,
-                  color: isDark ? SoftPalette.teal300 : SoftPalette.teal600,
+                  color: context.comfort.brand,
                 ),
                 const SizedBox(width: 6),
                 Text(
@@ -1018,7 +1014,7 @@ class _BellPopoverDialogState extends State<_BellPopoverDialog> {
                     fontSize: 10.5,
                     fontWeight: FontWeight.w800,
                     letterSpacing: 0.5,
-                    color: isDark ? SoftPalette.teal300 : SoftPalette.teal600,
+                    color: context.comfort.brand,
                   ),
                 ),
               ],
@@ -1054,10 +1050,10 @@ class _BellPopoverDialogState extends State<_BellPopoverDialog> {
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       decoration: BoxDecoration(
-        color: isDark ? SoftPalette.slate900.withValues(alpha: 0.75) : SoftPalette.pureWhiteSoft,
+        color: context.comfort.surface,
         borderRadius: BorderRadius.circular(13),
         border: Border.all(
-          color: isDark ? SoftPalette.slate700 : SoftPalette.teal100,
+          color: context.comfort.border,
         ),
       ),
       child: InkWell(
@@ -1112,7 +1108,7 @@ class _BellPopoverDialogState extends State<_BellPopoverDialog> {
                             style: TextStyle(
                               fontSize: 10,
                               fontWeight: FontWeight.w700,
-                              color: isDark ? SoftPalette.sky350 : SoftPalette.teal600,
+                              color: context.comfort.brand,
                             ),
                           ),
                         ),
@@ -1122,7 +1118,7 @@ class _BellPopoverDialogState extends State<_BellPopoverDialog> {
                             timeStr,
                             style: TextStyle(
                               fontSize: 10,
-                              color: isDark ? SoftPalette.slate400 : SoftPalette.slate500,
+                              color: context.comfort.textMuted,
                             ),
                           ),
                         ],
@@ -1134,7 +1130,7 @@ class _BellPopoverDialogState extends State<_BellPopoverDialog> {
                       style: TextStyle(
                         fontSize: 13.5,
                         fontWeight: FontWeight.w800,
-                        color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
+                        color: context.comfort.textPrimary,
                       ),
                     ),
                     if (subtitle.isNotEmpty) ...[
@@ -1146,7 +1142,7 @@ class _BellPopoverDialogState extends State<_BellPopoverDialog> {
                         style: TextStyle(
                           fontSize: 11.5,
                           height: 1.3,
-                          color: isDark ? SoftPalette.slate200 : SoftPalette.slate700,
+                          color: context.comfort.textSecondary,
                         ),
                       ),
                     ],
@@ -1156,7 +1152,7 @@ class _BellPopoverDialogState extends State<_BellPopoverDialog> {
                         Icon(
                           Icons.person_outline_rounded,
                           size: 12,
-                          color: isDark ? SoftPalette.slate400 : SoftPalette.slate500,
+                          color: context.comfort.textMuted,
                         ),
                         const SizedBox(width: 4),
                         Expanded(
@@ -1166,7 +1162,7 @@ class _BellPopoverDialogState extends State<_BellPopoverDialog> {
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontSize: 11,
-                              color: isDark ? SoftPalette.slate400 : SoftPalette.slate550,
+                              color: context.comfort.textMuted,
                             ),
                           ),
                         ),
@@ -1175,7 +1171,7 @@ class _BellPopoverDialogState extends State<_BellPopoverDialog> {
                           style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w700,
-                            color: isDark ? SoftPalette.teal300 : SoftPalette.teal600,
+                            color: context.comfort.brand,
                           ),
                         ),
                       ],
@@ -1208,10 +1204,10 @@ class _BellPopoverDialogState extends State<_BellPopoverDialog> {
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       decoration: BoxDecoration(
-        color: isDark ? SoftPalette.slate900.withValues(alpha: 0.75) : SoftPalette.pureWhiteSoft,
+        color: context.comfort.surface,
         borderRadius: BorderRadius.circular(13),
         border: Border.all(
-          color: isDark ? SoftPalette.slate700 : SoftPalette.slate200,
+          color: context.comfort.border,
         ),
       ),
       child: InkWell(
@@ -1235,13 +1231,13 @@ class _BellPopoverDialogState extends State<_BellPopoverDialog> {
                 width: 34,
                 height: 34,
                 decoration: BoxDecoration(
-                  color: SoftPalette.teal500.withValues(alpha: 0.15),
+                  color: context.comfort.brand.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(10),
                 ),
-                child: const Icon(
+                child: Icon(
                   Icons.notifications_active_outlined,
                   size: 18,
-                  color: SoftPalette.teal500,
+                  color: context.comfort.brand,
                 ),
               ),
               const SizedBox(width: 10),
@@ -1254,7 +1250,7 @@ class _BellPopoverDialogState extends State<_BellPopoverDialog> {
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
                           decoration: BoxDecoration(
-                            color: isDark ? SoftPalette.slate700 : SoftPalette.slate150,
+                            color: context.comfort.border,
                             borderRadius: BorderRadius.circular(5),
                           ),
                           child: Text(
@@ -1262,7 +1258,7 @@ class _BellPopoverDialogState extends State<_BellPopoverDialog> {
                             style: TextStyle(
                               fontSize: 9,
                               fontWeight: FontWeight.w700,
-                              color: isDark ? SoftPalette.slate200 : SoftPalette.slate700,
+                              color: context.comfort.textSecondary,
                             ),
                           ),
                         ),
@@ -1272,7 +1268,7 @@ class _BellPopoverDialogState extends State<_BellPopoverDialog> {
                             timeStr,
                             style: TextStyle(
                               fontSize: 10,
-                              color: isDark ? SoftPalette.slate400 : SoftPalette.slate500,
+                              color: context.comfort.textMuted,
                             ),
                           ),
                       ],
@@ -1283,7 +1279,7 @@ class _BellPopoverDialogState extends State<_BellPopoverDialog> {
                       style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w800,
-                        color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
+                        color: context.comfort.textPrimary,
                       ),
                     ),
                     if (body.isNotEmpty) ...[
@@ -1294,7 +1290,7 @@ class _BellPopoverDialogState extends State<_BellPopoverDialog> {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: 11.5,
-                          color: isDark ? SoftPalette.slate300 : SoftPalette.slate600,
+                          color: context.comfort.textSecondary,
                         ),
                       ),
                     ],

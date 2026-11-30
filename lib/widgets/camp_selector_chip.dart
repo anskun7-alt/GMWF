@@ -159,9 +159,6 @@ class _CampSelectorChipState extends State<CampSelectorChip> {
 
     return PopupMenuButton<String>(
       tooltip: 'Switch Active Camp',
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      color: context.adapt(SoftPalette.gray50),
-      elevation: 4,
       onSelected: (selectedId) async {
         await CampSessionService.setActiveCamp(selectedId, isManual: true);
         if (mounted) setState(() {});
@@ -170,6 +167,7 @@ class _CampSelectorChipState extends State<CampSelectorChip> {
         }
       },
       itemBuilder: (context) => options.map((opt) {
+        final c = context.comfort;
         final id = opt['id']!;
         final label = opt['label']!;
         final isSelected = (id.toLowerCase() == activeCampId.toLowerCase());
@@ -180,7 +178,7 @@ class _CampSelectorChipState extends State<CampSelectorChip> {
               Icon(
                 FontAwesomeIcons.tent,
                 size: 14,
-                color: isSelected ? context.adapt(SoftPalette.teal600) : context.adapt(SoftPalette.gray500),
+                color: isSelected ? c.brand : c.textMuted,
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -189,12 +187,12 @@ class _CampSelectorChipState extends State<CampSelectorChip> {
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                    color: isSelected ? context.adapt(SoftPalette.teal600) : context.adapt(SoftPalette.slate800),
+                    color: isSelected ? c.brand : c.textPrimary,
                   ),
                 ),
               ),
               if (isSelected)
-                Icon(Icons.check_circle_rounded, size: 16, color: context.adapt(SoftPalette.teal600)),
+                Icon(Icons.check_circle_rounded, size: 16, color: c.brand),
             ],
           ),
         );

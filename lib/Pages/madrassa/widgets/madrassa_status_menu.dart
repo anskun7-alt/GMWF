@@ -1,11 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:gmwf/design/tokens/soft_palette.dart';
 import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:gmwf/design/components/app_toast.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:intl/intl.dart';
 import '../madrassa_strings.dart';
-import 'madrassa_common_widgets.dart';
 import '../../../theme/app_theme.dart';
 import '../dialogs/enrollment_dialog.dart';
 import '../dialogs/change_student_branch_dialog.dart';
@@ -16,6 +14,35 @@ import '../../../realtime/realtime_events.dart';
 import '../../../services/local_storage_service.dart';
 import '../../../services/sync_service.dart';
 import 'dart:async';
+
+/// Urdu text inside a dialog / menu route falls back to Noori Nastaliq.
+Widget _urduSafe(Widget child) => Builder(builder: (context) {
+      final theme = Theme.of(context);
+      return Theme(
+        data: theme.copyWith(textTheme: theme.textTheme.apply(fontFamilyFallback: const ['Noori'])),
+        child: DefaultTextStyle.merge(style: const TextStyle(fontFamilyFallback: ['Noori']), child: child),
+      );
+    });
+
+/// The shared dialog frame: theme surface, 1 px border, 14 px corners.
+ShapeBorder _dialogShape(BuildContext context) =>
+    RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: context.comfort.border));
+
+/// A small tinted icon square for dialog titles and menu rows.
+Widget _toneIcon(IconData icon, Color tone, {double size = 16}) => Container(
+      padding: const EdgeInsets.all(6),
+      decoration: BoxDecoration(color: tone.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(8)),
+      child: Icon(icon, size: size, color: tone),
+    );
+
+ButtonStyle _compactOutlined() => OutlinedButton.styleFrom(visualDensity: VisualDensity.compact, minimumSize: const Size(0, 36));
+
+ButtonStyle _compactFilled(BuildContext context, Color tone) => FilledButton.styleFrom(
+      visualDensity: VisualDensity.compact,
+      minimumSize: const Size(0, 36),
+      backgroundColor: tone,
+      foregroundColor: context.comfort.onBrand,
+    );
 
 class StatusActionMenu extends StatelessWidget {
   final dynamic student;
@@ -46,6 +73,7 @@ class StatusActionMenu extends StatelessWidget {
   }
 
   Future<void> _updateStatus(BuildContext context, String newStatus) async {
+    final c = context.comfort;
     final sData = _getStudentData();
     final studentId = student is DocumentSnapshot ? (student as DocumentSnapshot).id : (student as Map)['id'].toString();
     final currentStatus = sData['status'] ?? 'active';
@@ -94,18 +122,25 @@ class StatusActionMenu extends StatelessWidget {
     }
 
     Color confirmColor;
+    IconData titleIcon;
     if (isUnarchive) {
-      confirmColor = SoftPalette.green400;
+      confirmColor = c.success;
+      titleIcon = Icons.check_circle_rounded;
     } else if (newStatus == 'hifz_completed') {
-      confirmColor = SoftPalette.indigo550;
+      confirmColor = c.brand;
+      titleIcon = Icons.workspace_premium_rounded;
     } else if (newStatus == 'nazra_completed') {
-      confirmColor = SoftPalette.teal500;
+      confirmColor = c.info;
+      titleIcon = Icons.menu_book_rounded;
     } else if (newStatus == 'left') {
-      confirmColor = SoftPalette.red400;
+      confirmColor = c.danger;
+      titleIcon = Icons.exit_to_app_rounded;
     } else if (newStatus == 'dropped') {
-      confirmColor = SoftPalette.red400;
+      confirmColor = c.danger;
+      titleIcon = Icons.person_off_rounded;
     } else {
-      confirmColor = SoftPalette.amber300;
+      confirmColor = c.warning;
+      titleIcon = Icons.archive_rounded;
     }
 
     final reasonCtrl = TextEditingController();
@@ -118,128 +153,148 @@ class StatusActionMenu extends StatelessWidget {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDs) {
-          return AlertDialog(
-            backgroundColor: t.bgCard,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-            title: Text(
-              dialogTitle,
-              style: context.urduStyle(style: TextStyle(fontWeight: FontWeight.bold, color: t.textPrimary)),
-            ),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    context.l.confirmAction.replaceAll('{action}', statusLabelEn).replaceAll('{name}', sData['name'] ?? ''),
-                    style: context.urduStyle(style: TextStyle(color: t.textSecondary)),
-                  ),
-                  if (requiresDate || isUnarchive) ...[
-                    const SizedBox(height: 16),
+          final c = ctx.comfort;
+          return _urduSafe(AlertDialog(
+            backgroundColor: c.surface,
+            surfaceTintColor: Colors.transparent,
+            shape: _dialogShape(ctx),
+            titlePadding: const EdgeInsetsDirectional.fromSTEB(18, 18, 18, 8),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
+            actionsPadding: const EdgeInsetsDirectional.fromSTEB(18, 8, 18, 14),
+            title: Row(children: [
+              _toneIcon(titleIcon, confirmColor, size: 18),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  dialogTitle,
+                  style: context.urduStyle(style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: c.textPrimary)),
+                ),
+              ),
+            ]),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 440),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
                     Text(
-                      isUnarchive
-                          ? (ctx.isUrdu ? 'دوبارہ فعال ہونے کی تاریخ (اختیاری)' : 'Reactivation Date (optional)')
-                          : (ctx.isUrdu ? 'واقعہ کی تاریخ' : 'Event Date'),
-                      style: context.urduStyle(
-                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: ctx.adapt(SoftPalette.teal550)),
-                      ),
+                      context.l.confirmAction.replaceAll('{action}', statusLabelEn).replaceAll('{name}', sData['name'] ?? ''),
+                      style: context.urduStyle(style: TextStyle(fontSize: 13, color: c.textSecondary)),
                     ),
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(12),
-                            onTap: () async {
-                              final picked = await showDatePicker(
-                                context: ctx,
-                                initialDate: selectedDate ?? DateTime.now(),
-                                firstDate: DateTime(2000),
-                                lastDate: DateTime.now(),
-                              );
-                              if (picked != null) {
-                                setDs(() => selectedDate = picked);
-                              }
-                            },
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                              decoration: BoxDecoration(
-                                border: Border.all(color: t.bgRule),
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: Row(
-                                children: [
-                                  Icon(Icons.calendar_today_outlined, size: 16, color: ctx.adapt(SoftPalette.teal550)),
-                                  const SizedBox(width: 10),
-                                  Text(
-                                    selectedDate != null
-                                        ? DateFormat('d MMM yyyy').format(selectedDate!)
-                                        : (ctx.isUrdu ? 'کوئی تاریخ منتخب نہیں' : 'No date selected'),
-                                    style: TextStyle(fontWeight: FontWeight.w600, color: t.textPrimary),
-                                  ),
-                                ],
+                    if (requiresDate || isUnarchive) ...[
+                      const SizedBox(height: 14),
+                      Text(
+                        isUnarchive
+                            ? (ctx.isUrdu ? 'دوبارہ فعال ہونے کی تاریخ (اختیاری)' : 'Reactivation Date (optional)')
+                            : (ctx.isUrdu ? 'واقعہ کی تاریخ' : 'Event Date'),
+                        style: context.urduStyle(style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: c.textMuted)),
+                      ),
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(8),
+                              onTap: () async {
+                                final picked = await showDatePicker(
+                                  context: ctx,
+                                  initialDate: selectedDate ?? DateTime.now(),
+                                  firstDate: DateTime(2000),
+                                  lastDate: DateTime.now(),
+                                );
+                                if (picked != null) {
+                                  setDs(() => selectedDate = picked);
+                                }
+                              },
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                                decoration: BoxDecoration(
+                                  color: c.surfaceSunken,
+                                  border: Border.all(color: c.border),
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Icon(Icons.calendar_today_outlined, size: 16, color: c.brand),
+                                    const SizedBox(width: 10),
+                                    Text(
+                                      selectedDate != null
+                                          ? DateFormat('d MMM yyyy').format(selectedDate!)
+                                          : (ctx.isUrdu ? 'کوئی تاریخ منتخب نہیں' : 'No date selected'),
+                                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: c.textPrimary),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                        // Only unarchive can clear back to "no date" — required statuses always keep one
-                        if (isUnarchive && selectedDate != null) ...[
-                          const SizedBox(width: 8),
-                          IconButton(
-                            icon: Icon(Icons.clear, size: 18, color: ctx.adapt(SoftPalette.gray350)),
-                            tooltip: 'Clear',
-                            onPressed: () => setDs(() => selectedDate = null),
-                          ),
+                          // Only unarchive can clear back to "no date" — required statuses always keep one
+                          if (isUnarchive && selectedDate != null) ...[
+                            const SizedBox(width: 6),
+                            IconButton(
+                              icon: Icon(Icons.clear, size: 18, color: c.textMuted),
+                              tooltip: 'Clear',
+                              visualDensity: VisualDensity.compact,
+                              onPressed: () => setDs(() => selectedDate = null),
+                            ),
+                          ],
                         ],
-                      ],
+                      ),
+                    ],
+                    if (newStatus == 'hifz_completed') ...[
+                      const SizedBox(height: 14),
+                      MediaUploadTile(
+                        label: 'Certificate of Hifz Completion',
+                        icon: Icons.workspace_premium_outlined,
+                        initialValue: hifzCertBase64,
+                        isDocument: true,
+                        onChanged: (val) => setDs(() => hifzCertBase64 = val),
+                      ),
+                    ],
+                    if (newStatus == 'nazra_completed') ...[
+                      const SizedBox(height: 14),
+                      MediaUploadTile(
+                        label: context.l.nazraCertificate,
+                        icon: Icons.menu_book_rounded,
+                        initialValue: nazraCertBase64,
+                        isDocument: true,
+                        onChanged: (val) => setDs(() => nazraCertBase64 = val),
+                      ),
+                    ],
+                    const SizedBox(height: 14),
+                    TextField(
+                      controller: reasonCtrl,
+                      style: TextStyle(fontSize: 13, color: c.textPrimary),
+                      decoration: InputDecoration(
+                        isDense: true,
+                        labelText: 'Custom Reason / Additional Notes',
+                        hintText: 'e.g. Moved to another city',
+                        prefixIcon: Icon(Icons.comment, size: 18, color: c.textMuted),
+                        filled: true,
+                        fillColor: c.surfaceSunken,
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: c.border)),
+                        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: c.border)),
+                        focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: c.brand, width: 1.5)),
+                      ),
                     ),
                   ],
-                  if (newStatus == 'hifz_completed') ...[
-                    const SizedBox(height: 16),
-                    MediaUploadTile(
-                      label: 'Certificate of Hifz Completion',
-                      icon: Icons.workspace_premium_outlined,
-                      initialValue: hifzCertBase64,
-                      isDocument: true,
-                      onChanged: (val) => setDs(() => hifzCertBase64 = val),
-                    ),
-                  ],
-                  if (newStatus == 'nazra_completed') ...[
-                    const SizedBox(height: 16),
-                    MediaUploadTile(
-                      label: context.l.nazraCertificate,
-                      icon: Icons.menu_book_rounded,
-                      initialValue: nazraCertBase64,
-                      isDocument: true,
-                      onChanged: (val) => setDs(() => nazraCertBase64 = val),
-                    ),
-                  ],
-                  const SizedBox(height: 20),
-                  buildTf(
-                    reasonCtrl,
-                    'Custom Reason / Additional Notes',
-                    Icons.comment,
-                    context,
-                    hint: 'e.g. Moved to another city',
-                  ),
-                ],
+                ),
               ),
             ),
             actions: [
-              TextButton(
+              OutlinedButton(
+                  style: _compactOutlined(),
                   onPressed: () => Navigator.pop(ctx, false),
                   child: Text(context.l.cancel, style: context.urduStyle())),
-              ElevatedButton(
+              FilledButton(
                 onPressed: () => Navigator.pop(ctx, true),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: confirmColor,
-                  foregroundColor: SoftPalette.gray50,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                ),
+                style: _compactFilled(ctx, confirmColor),
                 child: Text(context.l.confirm, style: context.urduStyle()),
               ),
             ],
-          );
+          ));
         },
       ),
     );
@@ -427,35 +482,47 @@ class StatusActionMenu extends StatelessWidget {
     showDialog(
       context: context,
       builder: (ctx) {
-        return AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          title: Text(
-            context.l.auditLog,
-            style: context.urduStyle(style: const TextStyle(fontWeight: FontWeight.bold)),
-          ),
+        final c = ctx.comfort;
+        return _urduSafe(AlertDialog(
+          backgroundColor: c.surface,
+          surfaceTintColor: Colors.transparent,
+          shape: _dialogShape(ctx),
+          titlePadding: const EdgeInsetsDirectional.fromSTEB(18, 18, 18, 8),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
+          actionsPadding: const EdgeInsetsDirectional.fromSTEB(18, 8, 18, 14),
+          title: Row(children: [
+            _toneIcon(Icons.history_rounded, c.brand, size: 18),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                context.l.auditLog,
+                style: context.urduStyle(style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: c.textPrimary)),
+              ),
+            ),
+          ]),
           content: SizedBox(
-            width: double.maxFinite,
+            width: 460,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   'Student: $name',
-                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: c.textPrimary),
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 2),
                 Text(
                   'Total Duration: $durationStr',
-                  style: TextStyle(color: ctx.adapt(SoftPalette.gray500), fontSize: 13),
+                  style: TextStyle(color: c.textMuted, fontSize: 12),
                 ),
-                const SizedBox(height: 16),
-                const Divider(),
-                const SizedBox(height: 8),
+                const SizedBox(height: 10),
+                Divider(height: 1, color: c.border),
+                const SizedBox(height: 10),
                 if (auditList.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 20),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 20),
                     child: Center(
-                      child: Text('No history records found.'),
+                      child: Text('No history records found.', style: TextStyle(color: c.textMuted)),
                     ),
                   )
                 else
@@ -470,22 +537,22 @@ class StatusActionMenu extends StatelessWidget {
                         final logDate = _parseDateTime(log['date']);
                         final logReason = log['reason'] ?? '';
 
-                        Color dotColor = context.adapt(SoftPalette.gray350);
+                        Color dotColor = c.textMuted;
                         IconData icon = Icons.circle;
                         if (logStatus == 'active' || logType == 'enrollment' || logType == 'rejoin_approval') {
-                          dotColor = context.adapt(SoftPalette.teal550); // Teal
+                          dotColor = c.success;
                           icon = Icons.check_circle_outline;
                         } else if (logStatus == 'left' || logType == 'rejoin_rejection') {
-                          dotColor = context.adapt(SoftPalette.red400);
+                          dotColor = c.danger;
                           icon = Icons.error_outline;
                         } else if (logStatus == 'archived') {
-                          dotColor = context.adapt(SoftPalette.amber300);
+                          dotColor = c.warning;
                           icon = Icons.archive_outlined;
                         } else if (logStatus == 'hifz_completed') {
-                          dotColor = context.adapt(SoftPalette.indigo550); // Purple
+                          dotColor = c.brand;
                           icon = Icons.stars_outlined;
                         } else if (logStatus == 'dropped') {
-                          dotColor = context.adapt(SoftPalette.red400);
+                          dotColor = c.danger;
                           icon = Icons.remove_circle_outline;
                         }
 
@@ -495,44 +562,37 @@ class StatusActionMenu extends StatelessWidget {
                             children: [
                               Column(
                                 children: [
-                                  Icon(icon, color: dotColor, size: 22),
+                                  Icon(icon, color: dotColor, size: 18),
                                   if (idx < auditList.length - 1)
                                     Expanded(
                                       child: Container(
                                         width: 2,
-                                        color: context.adapt(SoftPalette.gray150),
-                                        margin: const EdgeInsets.symmetric(vertical: 4),
+                                        color: c.border,
+                                        margin: const EdgeInsets.symmetric(vertical: 3),
                                       ),
                                     ),
                                 ],
                               ),
-                              const SizedBox(width: 12),
+                              const SizedBox(width: 10),
                               Expanded(
                                 child: Padding(
-                                  padding: const EdgeInsets.only(bottom: 16.0),
+                                  padding: const EdgeInsets.only(bottom: 12.0),
                                   child: Column(
                                     crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
                                       Text(
                                         '${logStatus.toUpperCase()} (${logType.replaceAll('_', ' ')})',
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.bold,
-                                          fontSize: 13,
-                                          color: dotColor,
-                                        ),
+                                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: dotColor),
                                       ),
                                       const SizedBox(height: 2),
                                       Text(
                                         logReason,
-                                        style: TextStyle(fontSize: 12, color: context.adapt(SoftPalette.gray900A87)),
+                                        style: TextStyle(fontSize: 12, color: c.textSecondary),
                                       ),
-                                      const SizedBox(height: 4),
+                                      const SizedBox(height: 2),
                                       Text(
                                         DateFormat('dd MMMM yyyy, hh:mm a').format(logDate),
-                                        style: TextStyle(
-                                          color: context.adapt(SoftPalette.gray350),
-                                          fontSize: 10,
-                                        ),
+                                        style: TextStyle(color: c.textMuted, fontSize: 10.5),
                                       ),
                                     ],
                                   ),
@@ -548,12 +608,13 @@ class StatusActionMenu extends StatelessWidget {
             ),
           ),
           actions: [
-            TextButton(
+            OutlinedButton(
+              style: _compactOutlined(),
               onPressed: () => Navigator.pop(ctx),
-              child: const Text('Close'),
+              child: Text(ctx.isUrdu ? 'بند کریں' : 'Close'),
             ),
           ],
-        );
+        ));
       },
     );
   }
@@ -578,47 +639,50 @@ class StatusActionMenu extends StatelessWidget {
 
     final confirm = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: ctx.adapt(SoftPalette.red400).withValues(alpha: 0.1),
-                shape: BoxShape.circle,
+      builder: (ctx) {
+        final c = ctx.comfort;
+        return _urduSafe(AlertDialog(
+          backgroundColor: c.surface,
+          surfaceTintColor: Colors.transparent,
+          shape: _dialogShape(ctx),
+          titlePadding: const EdgeInsetsDirectional.fromSTEB(18, 18, 18, 8),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
+          actionsPadding: const EdgeInsetsDirectional.fromSTEB(18, 8, 18, 14),
+          title: Row(
+            children: [
+              _toneIcon(Icons.delete_forever, c.danger, size: 18),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  ctx.isUrdu ? 'طالب علم ڈیلیٹ کریں؟' : 'Delete Student?',
+                  style: ctx.urduStyle(style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: c.textPrimary)),
+                ),
               ),
-              child: Icon(Icons.delete_forever, color: ctx.adapt(SoftPalette.red400), size: 24),
+            ],
+          ),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: Text(
+              ctx.isUrdu
+                  ? 'کیا آپ واقعی $studentName کو مستقل طور پر ڈیلیٹ کرنا چاہتے ہیں؟ یہ عمل واپس نہیں لیا جا سکتا۔'
+                  : 'Are you sure you want to permanently delete $studentName? This action cannot be undone and will permanently remove all student records.',
+              style: ctx.urduStyle(style: TextStyle(fontSize: 13, color: c.textSecondary)),
             ),
-            const SizedBox(width: 12),
-            Text(
-              ctx.isUrdu ? 'طالب علم ڈیلیٹ کریں؟' : 'Delete Student?',
-              style: ctx.urduStyle(style: const TextStyle(fontWeight: FontWeight.bold)),
+          ),
+          actions: [
+            OutlinedButton(
+              style: _compactOutlined(),
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text(ctx.isUrdu ? 'منسوخ کریں' : 'Cancel'),
+            ),
+            FilledButton(
+              style: _compactFilled(ctx, c.danger),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(ctx.isUrdu ? 'ڈیلیٹ کریں' : 'Delete'),
             ),
           ],
-        ),
-        content: Text(
-          ctx.isUrdu
-              ? 'کیا آپ واقعی $studentName کو مستقل طور پر ڈیلیٹ کرنا چاہتے ہیں؟ یہ عمل واپس نہیں لیا جا سکتا۔'
-              : 'Are you sure you want to permanently delete $studentName? This action cannot be undone and will permanently remove all student records.',
-          style: ctx.urduStyle(style: const TextStyle(fontSize: 14)),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text(ctx.isUrdu ? 'منسوخ کریں' : 'Cancel'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: SoftPalette.red400,
-              foregroundColor: SoftPalette.gray50,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-            ),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(ctx.isUrdu ? 'ڈیلیٹ کریں' : 'Delete'),
-          ),
-        ],
-      ),
+        ));
+      },
     );
 
     if (confirm == true) {
@@ -637,10 +701,10 @@ class StatusActionMenu extends StatelessWidget {
       );
       onStudentDeleted?.call();
       if (context.mounted) {
-        AppToast.showSnackBar(context, 
+        AppToast.showSnackBar(context,
           SnackBar(
             content: Text('$studentName deleted successfully'),
-            backgroundColor: SoftPalette.red400,
+            backgroundColor: context.comfort.danger,
           ),
         );
       }
@@ -659,91 +723,92 @@ class StatusActionMenu extends StatelessWidget {
         return StatefulBuilder(
           builder: (dialogCtx, setDialogState) {
             final isUrdu = ctx.isUrdu;
-            return AlertDialog(
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            final c = dialogCtx.comfort;
+            return _urduSafe(AlertDialog(
+              backgroundColor: c.surface,
+              surfaceTintColor: Colors.transparent,
+              shape: _dialogShape(dialogCtx),
+              titlePadding: const EdgeInsetsDirectional.fromSTEB(18, 18, 18, 8),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
+              actionsPadding: const EdgeInsetsDirectional.fromSTEB(18, 8, 18, 14),
               title: Row(
                 children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: dialogCtx.adapt(SoftPalette.amber200).withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Icon(Icons.undo_rounded, color: dialogCtx.adapt(SoftPalette.orange350), size: 22),
-                  ),
-                  const SizedBox(width: 12),
+                  _toneIcon(Icons.undo_rounded, c.warning, size: 18),
+                  const SizedBox(width: 10),
                   Expanded(
                     child: Text(
                       isUrdu ? 'قاعدہ تکمیل منسوخ کریں' : 'Revert Qaida Completion',
-                      style: ctx.urduStyle(style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                      style: ctx.urduStyle(style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: c.textPrimary)),
                     ),
                   ),
                 ],
               ),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    isUrdu
-                        ? 'کیا آپ $studentName کے لیے قاعدہ کی تکمیل منسوخ کرنا چاہتے ہیں؟ موجودہ تختی / سبق منتخب کریں:'
-                        : 'Revert accidental Qaida completion for $studentName. Select current lesson to resume from:',
-                    style: ctx.urduStyle(style: TextStyle(fontSize: 13, color: dialogCtx.adapt(SoftPalette.gray900A87))),
-                  ),
-                  const SizedBox(height: 16),
-                  Text(
-                    isUrdu ? 'سبق / تختی:' : 'Qaida Lesson (1–21):',
-                    style: ctx.urduStyle(style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: dialogCtx.adapt(SoftPalette.gray350))),
-                  ),
-                  const SizedBox(height: 6),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    decoration: BoxDecoration(
-                      border: Border.all(color: dialogCtx.adapt(SoftPalette.gray150)),
-                      borderRadius: BorderRadius.circular(8),
+              content: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 420),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      isUrdu
+                          ? 'کیا آپ $studentName کے لیے قاعدہ کی تکمیل منسوخ کرنا چاہتے ہیں؟ موجودہ تختی / سبق منتخب کریں:'
+                          : 'Revert accidental Qaida completion for $studentName. Select current lesson to resume from:',
+                      style: ctx.urduStyle(style: TextStyle(fontSize: 13, color: c.textSecondary)),
                     ),
-                    child: DropdownButtonHideUnderline(
-                      child: DropdownButton<String>(
-                        value: selectedLesson,
-                        isExpanded: true,
-                        items: [
-                          for (int i = 21; i >= 1; i--)
-                            DropdownMenuItem<String>(
-                              value: '$i',
-                              child: Text(
-                                isUrdu ? 'سبق $i (تختی $i)' : 'Lesson $i',
-                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                    const SizedBox(height: 14),
+                    Text(
+                      isUrdu ? 'سبق / تختی:' : 'Qaida Lesson (1–21):',
+                      style: ctx.urduStyle(style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: c.textMuted)),
+                    ),
+                    const SizedBox(height: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      decoration: BoxDecoration(
+                        color: c.surfaceSunken,
+                        border: Border.all(color: c.border),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: DropdownButtonHideUnderline(
+                        child: DropdownButton<String>(
+                          value: selectedLesson,
+                          isExpanded: true,
+                          dropdownColor: c.surface,
+                          items: [
+                            for (int i = 21; i >= 1; i--)
+                              DropdownMenuItem<String>(
+                                value: '$i',
+                                child: Text(
+                                  isUrdu ? 'سبق $i (تختی $i)' : 'Lesson $i',
+                                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: c.textPrimary),
+                                ),
                               ),
-                            ),
-                        ],
-                        onChanged: (val) {
-                          if (val != null) {
-                            setDialogState(() {
-                              selectedLesson = val;
-                            });
-                          }
-                        },
+                          ],
+                          onChanged: (val) {
+                            if (val != null) {
+                              setDialogState(() {
+                                selectedLesson = val;
+                              });
+                            }
+                          },
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
               actions: [
-                TextButton(
+                OutlinedButton(
+                  style: _compactOutlined(),
                   onPressed: () => Navigator.pop(ctx, false),
                   child: Text(isUrdu ? 'منسوخ' : 'Cancel'),
                 ),
-                ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: SoftPalette.orange350,
-                    foregroundColor: SoftPalette.gray50,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                  ),
+                FilledButton(
+                  style: _compactFilled(dialogCtx, c.warning),
                   onPressed: () => Navigator.pop(ctx, true),
                   child: Text(isUrdu ? 'منسوخ اور محفوظ کریں' : 'Revert & Save'),
                 ),
               ],
-            );
+            ));
           },
         );
       },
@@ -814,14 +879,14 @@ class StatusActionMenu extends StatelessWidget {
       );
 
       if (context.mounted) {
-        AppToast.showSnackBar(context, 
+        AppToast.showSnackBar(context,
           SnackBar(
             content: Text(
               context.isUrdu
                   ? '$studentName کے لیے قاعدہ تکمیل منسوخ ہو گئی (سبق $selectedLesson)'
                   : 'Qaida completion reverted for $studentName to Lesson $selectedLesson',
             ),
-            backgroundColor: SoftPalette.orange350,
+            backgroundColor: context.comfort.warning,
           ),
         );
       }
@@ -837,16 +902,49 @@ class StatusActionMenu extends StatelessWidget {
         LocalStorageService.isMadrassaNazraOnly(branchId);
   }
 
+  /// One compact menu row: tinted icon · label (tone colour when [strong]).
+  PopupMenuItem<String> _item(BuildContext context, String value, IconData icon, String label, Color tone, {bool strong = false}) {
+    final c = context.comfort;
+    return PopupMenuItem<String>(
+      value: value,
+      height: 40,
+      child: Row(
+        children: [
+          _toneIcon(icon, tone, size: 15),
+          const SizedBox(width: 10),
+          Flexible(
+            child: Text(
+              label,
+              style: context.urduStyle(
+                style: TextStyle(
+                  fontWeight: strong ? FontWeight.bold : FontWeight.w600,
+                  color: strong ? tone : c.textPrimary,
+                  fontSize: 13,
+                  fontFamilyFallback: const ['Noori'],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final c = context.comfort;
     final sData = _getStudentData();
     final status = sData['status'] ?? 'active';
     final isNazra = _isNazraStudent(sData);
     final isQaidaCompleted = sData['qaidaCompleted'] == true || sData['qaidaSabak'] == 'completed';
 
     return PopupMenuButton<String>(
-      icon: Icon(Icons.more_vert, color: t.textTertiary),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      icon: Icon(Icons.more_vert, size: 20, color: c.textMuted),
+      tooltip: context.isUrdu ? 'مزید اختیارات' : 'More actions',
+      color: c.surfaceRaised,
+      surfaceTintColor: Colors.transparent,
+      padding: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10), side: BorderSide(color: c.border)),
       onSelected: (val) {
         if (val == 'edit') {
           showAddStudentDialog(
@@ -875,220 +973,29 @@ class StatusActionMenu extends StatelessWidget {
         }
       },
       itemBuilder: (ctx) => [
-        PopupMenuItem(
-          value: 'edit',
-          child: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(
-                  color: ctx.adapt(SoftPalette.indigo550).withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Icon(Icons.edit_rounded, size: 16, color: ctx.adapt(SoftPalette.indigo550)),
-              ),
-              const SizedBox(width: 10),
-              Text(
-                'Edit Student Profile',
-                style: context.urduStyle(style: TextStyle(fontWeight: FontWeight.bold, color: ctx.adapt(SoftPalette.indigo550), fontSize: 13)),
-              ),
-            ],
-          ),
-        ),
-        const PopupMenuDivider(),
-        if (status != 'active')
-          PopupMenuItem(
-            value: 'active',
-            child: Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(6),
-                  decoration: BoxDecoration(
-                    color: ctx.adapt(SoftPalette.green400).withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Icon(Icons.check_circle_rounded, size: 16, color: ctx.adapt(SoftPalette.green400)),
-                ),
-                const SizedBox(width: 10),
-                Text(context.l.statusActive, style: context.urduStyle(style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13))),
-              ],
-            ),
-          ),
+        _item(ctx, 'edit', Icons.edit_rounded, context.isUrdu ? 'پروفائل میں ترمیم' : 'Edit Student Profile', c.brand, strong: true),
+        const PopupMenuDivider(height: 8),
+        if (status != 'active') _item(ctx, 'active', Icons.check_circle_rounded, context.l.statusActive, c.success),
         if (status == 'active') ...[
-          if (!isNazra)
-            PopupMenuItem(
-              value: 'hifz_completed',
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(6),
-                    decoration: BoxDecoration(
-                      color: ctx.adapt(SoftPalette.indigo550).withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Icon(Icons.workspace_premium_rounded, size: 16, color: ctx.adapt(SoftPalette.indigo550)),
-                  ),
-                  const SizedBox(width: 10),
-                  Text(context.l.statusHifzCompleted, style: context.urduStyle(style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13))),
-                ],
-              ),
-            ),
+          if (!isNazra) _item(ctx, 'hifz_completed', Icons.workspace_premium_rounded, context.l.statusHifzCompleted, c.brand),
           if (isNazra) ...[
-            PopupMenuItem(
-              value: 'nazra_completed',
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(6),
-                    decoration: BoxDecoration(
-                      color: ctx.adapt(SoftPalette.teal500).withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Icon(Icons.menu_book_rounded, size: 16, color: ctx.adapt(SoftPalette.teal500)),
-                  ),
-                  const SizedBox(width: 10),
-                  Text(context.l.statusNazraCompleted, style: context.urduStyle(style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13))),
-                ],
-              ),
-            ),
+            _item(ctx, 'nazra_completed', Icons.menu_book_rounded, context.l.statusNazraCompleted, c.info),
             if (isQaidaCompleted)
-              PopupMenuItem(
-                value: 'revert_qaida',
-                child: Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(6),
-                      decoration: BoxDecoration(
-                        color: ctx.adapt(SoftPalette.amber200).withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Icon(Icons.undo_rounded, size: 16, color: ctx.adapt(SoftPalette.orange350)),
-                    ),
-                    const SizedBox(width: 10),
-                    Text(
-                      context.isUrdu ? 'قاعدہ تکمیل منسوخ کریں' : 'Revert Qaida Completion',
-                      style: context.urduStyle(style: TextStyle(fontWeight: FontWeight.w600, color: ctx.adapt(SoftPalette.orange350), fontSize: 13)),
-                    ),
-                  ],
-                ),
-              ),
+              _item(ctx, 'revert_qaida', Icons.undo_rounded, context.isUrdu ? 'قاعدہ تکمیل منسوخ کریں' : 'Revert Qaida Completion', c.warning,
+                  strong: true),
           ],
-          PopupMenuItem(
-            value: 'left',
-            child: Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(6),
-                  decoration: BoxDecoration(
-                    color: ctx.adapt(SoftPalette.red400).withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Icon(Icons.exit_to_app_rounded, size: 16, color: ctx.adapt(SoftPalette.red400)),
-                ),
-                const SizedBox(width: 10),
-                Text(context.l.statusLeft, style: context.urduStyle(style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13))),
-              ],
-            ),
-          ),
-          PopupMenuItem(
-            value: 'dropped',
-            child: Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(6),
-                  decoration: BoxDecoration(
-                    color: ctx.adapt(SoftPalette.red400).withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Icon(Icons.person_off_rounded, size: 16, color: ctx.adapt(SoftPalette.red400)),
-                ),
-                const SizedBox(width: 10),
-                Text(context.isUrdu ? 'خارج' : 'Dropped Out', style: context.urduStyle(style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13))),
-              ],
-            ),
-          ),
-          PopupMenuItem(
-            value: 'archived',
-            child: Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(6),
-                  decoration: BoxDecoration(
-                    color: ctx.adapt(SoftPalette.amber300).withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Icon(Icons.archive_rounded, size: 16, color: ctx.adapt(SoftPalette.amber300)),
-                ),
-                const SizedBox(width: 10),
-                Text(context.l.statusArchived, style: context.urduStyle(style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13))),
-              ],
-            ),
-          ),
+          _item(ctx, 'left', Icons.exit_to_app_rounded, context.l.statusLeft, c.danger),
+          _item(ctx, 'dropped', Icons.person_off_rounded, context.isUrdu ? 'خارج' : 'Dropped Out', c.danger),
+          _item(ctx, 'archived', Icons.archive_rounded, context.l.statusArchived, c.warning),
         ],
-        const PopupMenuDivider(),
-        PopupMenuItem(
-          value: 'history',
-          child: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(
-                  color: ctx.adapt(SoftPalette.gray350).withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Icon(Icons.history_rounded, size: 16, color: ctx.adapt(SoftPalette.gray350)),
-              ),
-              const SizedBox(width: 10),
-              Text('Audit & Status History', style: context.urduStyle(style: const TextStyle(fontWeight: FontWeight.w500, fontSize: 13))),
-            ],
-          ),
-        ),
+        const PopupMenuDivider(height: 8),
+        _item(ctx, 'history', Icons.history_rounded, context.isUrdu ? 'آڈٹ اور حیثیت کی تاریخ' : 'Audit & Status History', c.textMuted),
         if (_isHQManager) ...[
-          const PopupMenuDivider(),
-          PopupMenuItem(
-            value: 'change_branch',
-            child: Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(6),
-                  decoration: BoxDecoration(
-                    color: ctx.adapt(SoftPalette.indigo500).withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Icon(Icons.swap_horiz_rounded, size: 16, color: ctx.adapt(SoftPalette.indigo500)),
-                ),
-                const SizedBox(width: 10),
-                Text(
-                  context.isUrdu ? 'برانچ تبدیل کریں (HQ)' : 'Change Branch (HQ)',
-                  style: context.urduStyle(
-                    style: TextStyle(fontWeight: FontWeight.bold, color: ctx.adapt(SoftPalette.indigo500), fontSize: 13),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          PopupMenuItem(
-            value: 'delete_student',
-            child: Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(6),
-                  decoration: BoxDecoration(
-                    color: ctx.adapt(SoftPalette.red400).withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Icon(Icons.delete_forever_rounded, size: 16, color: ctx.adapt(SoftPalette.red400)),
-                ),
-                const SizedBox(width: 10),
-                Text(
-                  context.isUrdu ? 'طالب علم ڈیلیٹ کریں' : 'Delete Student',
-                  style: context.urduStyle(
-                    style: TextStyle(fontWeight: FontWeight.bold, color: ctx.adapt(SoftPalette.red400), fontSize: 13),
-                  ),
-                ),
-              ],
-            ),
-          ),
+          const PopupMenuDivider(height: 8),
+          _item(ctx, 'change_branch', Icons.swap_horiz_rounded, context.isUrdu ? 'برانچ تبدیل کریں (HQ)' : 'Change Branch (HQ)', c.info,
+              strong: true),
+          _item(ctx, 'delete_student', Icons.delete_forever_rounded, context.isUrdu ? 'طالب علم ڈیلیٹ کریں' : 'Delete Student', c.danger,
+              strong: true),
         ],
       ],
     );
@@ -1103,7 +1010,6 @@ Map<String, dynamic>? _asStringMap(dynamic raw) {
 }
 
 DateTime _parseDateTime(dynamic val) {
-  if (val == null) return DateTime.now();
   if (val is Timestamp) return val.toDate();
   if (val is String) {
     return DateTime.tryParse(val) ?? DateTime.now();

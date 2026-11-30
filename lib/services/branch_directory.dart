@@ -1,8 +1,8 @@
 // lib/services/branch_directory.dart
 //
 // The ONE list of real branches for pickers and tab strips (user rule 2026-11-21):
-//   • "All Branches" is NOT a branch. It is a filter/tab inside a screen, never an entry in
-//     the top-bar branch picker.
+//   • "All Branches" is NOT a branch, so this list never contains it. (Since 2026-11-30 the
+//     executive top-bar picker adds its own "All Branches" entry in front of this list.)
 //   • Ids that are not branches never show: 'all', 'global', 'main', 'default', 'unknown',
 //     placeholders, and camps (Saddar, Haji Camp → part of Karachi).
 //   • Old spellings fold into one branch ('jalalpur_jattan' → 'jalalpurjattan'), so a branch

@@ -46,8 +46,6 @@ import 'food_log_screen.dart';
 abstract class _DS {
   // Surfaces (Static Fallbacks)
   static const Color bg       = SoftPalette.gray100;
-  static const Color surface  = SoftPalette.gray50;
-  static const Color surface2 = SoftPalette.gray100;
   static const Color border   = SoftPalette.teal150t;
   static const Color border2  = SoftPalette.teal200m;
 
@@ -100,11 +98,6 @@ abstract class _TS {
 
   static TextStyle displayMd(Color c) => GoogleFonts.dmSerifDisplay(
       fontSize: 22, color: c, height: 1.2);
-
-  static TextStyle label({Color c = _DS.ink3, double size = 10}) =>
-      GoogleFonts.inter(
-          fontSize: size, fontWeight: FontWeight.w600,
-          letterSpacing: 1.2, color: c);
 
   static TextStyle body({Color? c, double size = 14, FontWeight w = FontWeight.w400}) =>
       GoogleFonts.inter(fontSize: size, fontWeight: w, color: c ?? _DS.ink);
@@ -738,84 +731,82 @@ class _DasterkhwaanOfficeBoyState extends State<DasterkhwaanOfficeBoy>
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (dialogCtx, setS) {
+          final c = dialogCtx.comfort;
           final qty = int.tryParse(reverseQtyCtrl.text) ?? 0;
           return AlertDialog(
-            backgroundColor: dialogCtx.adapt(_DS.surface),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(_DS.r22)),
             title: Row(
               children: [
                 Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(color: dialogCtx.adapt(_DS.redBg), borderRadius: BorderRadius.circular(10)),
-                  child: const Icon(Icons.undo_rounded, color: _DS.red, size: 22),
+                  width: 32,
+                  height: 32,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: c.danger.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Icon(Icons.undo_rounded, color: c.danger, size: 18),
                 ),
                 const SizedBox(width: 12),
-                Text('Reverse Food Tokens', style: GoogleFonts.dmSerifDisplay(fontSize: 20, color: dialogCtx.adapt(_DS.ink))),
+                const Expanded(child: Text('Reverse Food Tokens')),
               ],
             ),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Unintentionally issued tokens can be voided. ${localUnserved.length} unserved token(s) available today.',
-                  style: GoogleFonts.inter(fontSize: 13, color: dialogCtx.adapt(_DS.ink3)),
-                ),
-                const SizedBox(height: 16),
-                Text('TOKENS TO REVERSE', style: _TS.label(c: dialogCtx.adapt(_DS.ink3))),
-                const SizedBox(height: 8),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [1, 2, 3, 5, 10].map((q) {
-                    final sel = reverseQtyCtrl.text == q.toString();
-                    return GestureDetector(
-                      onTap: () => setS(() => reverseQtyCtrl.text = q.toString()),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                        decoration: BoxDecoration(
-                          color: sel ? _DS.red : dialogCtx.adapt(_DS.surface2),
-                          borderRadius: BorderRadius.circular(_DS.r12),
-                        ),
-                        child: Text('$q', style: GoogleFonts.inter(color: sel ? SoftPalette.gray50 : dialogCtx.adapt(_DS.ink), fontWeight: FontWeight.bold, fontSize: 13)),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Unintentionally issued tokens can be voided. ${localUnserved.length} unserved token(s) available today.',
+                      style: TextStyle(fontSize: 13, color: c.textSecondary),
+                    ),
+                    const SizedBox(height: 16),
+                    Text('TOKENS TO REVERSE',
+                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 0.6, color: c.textMuted)),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [1, 2, 3, 5, 10].map((q) {
+                        final sel = reverseQtyCtrl.text == q.toString();
+                        return ChoiceChip(
+                          label: Text('$q'),
+                          selected: sel,
+                          onSelected: (_) => setS(() => reverseQtyCtrl.text = q.toString()),
+                        );
+                      }).toList(),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: reverseQtyCtrl,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      onChanged: (_) => setS(() {}),
+                      decoration: InputDecoration(
+                        labelText: 'Custom quantity',
+                        suffixText: '= PKR ${(qty * _pricePerToken).toStringAsFixed(0)}',
+                        suffixStyle: TextStyle(color: c.danger, fontWeight: FontWeight.bold, fontSize: 12),
                       ),
-                    );
-                  }).toList(),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: reverseQtyCtrl,
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                  onChanged: (_) => setS(() {}),
-                  style: GoogleFonts.inter(fontSize: 16, fontWeight: FontWeight.bold, color: dialogCtx.adapt(_DS.ink)),
-                  decoration: InputDecoration(
-                    hintText: 'Custom quantity…',
-                    hintStyle: GoogleFonts.inter(fontSize: 13, color: dialogCtx.adapt(_DS.ink3)),
-                    suffixText: '= PKR ${(qty * _pricePerToken).toStringAsFixed(0)}',
-                    suffixStyle: GoogleFonts.inter(color: _DS.red, fontWeight: FontWeight.bold, fontSize: 12),
-                    filled: true,
-                    fillColor: dialogCtx.adapt(_DS.surface2),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(_DS.r14), borderSide: BorderSide.none),
-                  ),
-                ),
-              ],
+              ),
             ),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(ctx),
-                child: Text('Cancel', style: GoogleFonts.inter(color: dialogCtx.adapt(_DS.ink3), fontWeight: FontWeight.w600)),
+                child: const Text('Cancel'),
               ),
-              ElevatedButton.icon(
+              FilledButton.icon(
                 onPressed: (qty <= 0 || qty > localUnserved.length)
                     ? null
                     : () => Navigator.pop(ctx, qty),
                 icon: const Icon(Icons.history_toggle_off_rounded, size: 18),
                 label: Text('Reverse $qty Token${qty != 1 ? "s" : ""}'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: _DS.red,
-                  foregroundColor: SoftPalette.gray50,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(_DS.r14)),
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                style: FilledButton.styleFrom(
+                  backgroundColor: c.danger,
+                  foregroundColor: c.onBrand,
                 ),
               ),
             ],
@@ -1249,10 +1240,13 @@ class _DasterkhwaanOfficeBoyState extends State<DasterkhwaanOfficeBoy>
             onPressed: () => Navigator.pop(ctx, false),
             child: const Text('Cancel'),
           ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: SoftPalette.red400),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: ctx.comfort.danger,
+              foregroundColor: ctx.comfort.onBrand,
+            ),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Sign Out', style: TextStyle(color: SoftPalette.gray50)),
+            child: const Text('Sign Out'),
           ),
         ],
       ),
