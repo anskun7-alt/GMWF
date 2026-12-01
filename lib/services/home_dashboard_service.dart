@@ -34,12 +34,12 @@ void clearLocalStatsCache() {
   _localStatsTTLCache.clear();
   _historicalStatsCache.clear();
   _cloudBranchStatsCache.clear();
+  // The last 8 days can still receive late uploads (see cloudDayCountsTtl): refresh re-reads them.
   final now = DateTime.now();
-  final todayDmyy = DateFormat('ddMMyy').format(now);
-  final yesterdayDmyy = DateFormat('ddMMyy').format(now.subtract(const Duration(days: 1)));
-  _cloudDayCountsCache.removeWhere((key, _) {
-    return key.endsWith('|$todayDmyy') || key.endsWith('|$yesterdayDmyy');
-  });
+  final recent = {
+    for (var d = 0; d <= 7; d++) DateFormat('ddMMyy').format(now.subtract(Duration(days: d))),
+  };
+  _cloudDayCountsCache.removeWhere((key, _) => recent.contains(key.split('|').last));
   _cloudAuxCache.clear();
   _weeklyPatientsMemoryCache.clear();
   _batchStatsInFlight.clear();
@@ -563,7 +563,7 @@ Future<CloudQueueCount> _countQueueDeduped(List<CollectionReference<Map<String, 
 /// `<date>_haji` and `<date>_haji_camp` are both 'haji'.
 typedef CloudDayCounts = Map<String, Map<String, CloudQueueCount>>;
 
-Future<CloudDayCounts> _fetchCloudDayCounts(String branchId, String dmyy) async {
+Future<CloudDayCounts> _fetchCloudDayCounts(String branchId, String dmyy, {void Function()? onPartial}) async {
   final out = <String, Map<String, CloudQueueCount>>{};
   final jobs = <Future<void>>[];
   // Camp key -> every day document that can hold that camp's tokens, across ALL of the
@@ -598,6 +598,7 @@ Future<CloudDayCounts> _fetchCloudDayCounts(String branchId, String dmyy) async 
           out.putIfAbsent(campKey, () => {}).putIfAbsent(q, CloudQueueCount.new).add(c);
         } catch (e) {
           debugPrint('[HomeDashboard] cloud count $branchId/$campKey/$q failed: $e');
+          onPartial?.call();
         }
       }());
     }
@@ -608,22 +609,40 @@ Future<CloudDayCounts> _fetchCloudDayCounts(String branchId, String dmyy) async 
 
 final Map<String, (DateTime, Future<CloudDayCounts?>)> _cloudDayCountsCache = {};
 
+/// How long a branch-day's cloud counts are reused. Uploads can arrive days late (a PC that
+/// was offline, or the daily Firestore quota holding the backlog), so only days older than a
+/// week are treated as settled.
+@visibleForTesting
+Duration cloudDayCountsTtl(DateTime date, DateTime now) {
+  final day = DateTime(date.year, date.month, date.day);
+  final today = DateTime(now.year, now.month, now.day);
+  final age = today.difference(day).inDays;
+  if (age <= 0) return const Duration(minutes: 10);
+  if (age <= 7) return const Duration(hours: 1);
+  return const Duration(days: 7);
+}
+
 /// Cloud token counts for a branch and day, shared by the stat tiles, the branch table and the
-/// Karachi camp rows. Today's counts are reused for 10 minutes, yesterday for 6 hours (late
-/// uploads can arrive), and older days (immutable history) for 7 days. Concurrent callers share one fetch.
+/// Karachi camp rows (TTL: [cloudDayCountsTtl]). A fetch where any count failed is not kept:
+/// its figures are too low, and keeping them showed short counts for hours or days.
+/// Concurrent callers share one fetch.
 Future<CloudDayCounts?> fetchCloudDayCountsCached(String branchId, DateTime date) {
   final dmyy = DateFormat('ddMMyy').format(date);
   final key = '${branchId.toLowerCase().trim()}|$dmyy';
   final now = DateTime.now();
-  final isToday = DateFormat('ddMMyy').format(now) == dmyy;
-  final isYesterday = DateFormat('ddMMyy').format(now.subtract(const Duration(days: 1))) == dmyy;
-  final ttl = isToday
-      ? const Duration(minutes: 10)
-      : (isYesterday ? const Duration(hours: 6) : const Duration(days: 7));
+  final ttl = cloudDayCountsTtl(date, now);
   final cached = _cloudDayCountsCache[key];
   if (cached != null && now.difference(cached.$1) < ttl) return cached.$2;
 
-  final future = _fetchCloudDayCounts(branchId, dmyy).then<CloudDayCounts?>((v) => v).catchError((Object e) {
+  var partial = false;
+  final future = _fetchCloudDayCounts(branchId, dmyy, onPartial: () => partial = true).then<CloudDayCounts?>((v) {
+    if (partial) {
+      // Shown this once, then asked again next time.
+      final entry = _cloudDayCountsCache[key];
+      if (entry != null && entry.$1 == now) _cloudDayCountsCache.remove(key);
+    }
+    return v;
+  }).catchError((Object e) {
     debugPrint('[HomeDashboard] cloud token counts for $key failed: $e');
     _cloudDayCountsCache.remove(key);
     return null;
@@ -769,10 +788,11 @@ Future<BranchStats?> _fetchFirestoreBranchStats(String branchId, DateTime date) 
   final dateKeyYmd = DateFormat('yyyy-MM-dd').format(date);
   final dateKeyDmyy = DateFormat('ddMMyy').format(date);
   final cacheKey = '$bId|$dateKeyDmyy';
-  final isToday = DateFormat('ddMMyy').format(DateTime.now()) == dateKeyDmyy;
-  final ttl = isToday ? const Duration(minutes: 10) : const Duration(hours: 6);
+  final ttl = cloudDayCountsTtl(date, DateTime.now());
   final cached = _cloudBranchStatsCache[cacheKey];
   if (cached != null && DateTime.now().difference(cached.$1) < ttl) return cached.$2;
+  // A read that failed leaves a figure too low: such a result is shown but not kept.
+  var partial = false;
 
   try {
     final fsBranches = CampSessionService.firestoreBranchIds(bId);
@@ -797,7 +817,9 @@ Future<BranchStats?> _fetchFirestoreBranchStats(String branchId, DateTime date) 
           final amtDouble = (amt is num) ? amt.toDouble() : (double.tryParse(amt?.toString() ?? '0') ?? 0.0);
           donTotal += amtDouble;
         }
-      } catch (_) {}
+      } catch (_) {
+        partial = true;
+      }
     }
 
     // 2. Patient tokens (count queries, see fetchCloudDayCountsCached).
@@ -831,7 +853,9 @@ Future<BranchStats?> _fetchFirestoreBranchStats(String branchId, DateTime date) 
           final dData = dasDoc.data() ?? {};
           das = (dData['totalTokens'] as num?)?.toInt() ?? 0;
           served = (dData['servedTokens'] as num?)?.toInt() ?? 0;
-        } catch (_) {}
+        } catch (_) {
+          partial = true;
+        }
       }
     }
 
@@ -852,7 +876,7 @@ Future<BranchStats?> _fetchFirestoreBranchStats(String branchId, DateTime date) 
             gmwfRevenue: 0,
             employeeAttendance: 0,
           );
-    if (res != null) _cloudBranchStatsCache[cacheKey] = (DateTime.now(), res);
+    if (res != null && !partial && counts != null) _cloudBranchStatsCache[cacheKey] = (DateTime.now(), res);
     return res;
   } catch (e) {
     return null;

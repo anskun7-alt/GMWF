@@ -3,6 +3,7 @@
 import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
+import 'package:gmwf/services/sync_activity.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
@@ -4207,7 +4208,10 @@ class FinanceLocalStorage {
   }
 
   // ── Firestore Download Operations ─────────────────────────────────────────
-  static Future<void> downloadEmployees(String branchId, {bool force = false, String? camp}) async {
+  static Future<void> downloadEmployees(String branchId, {bool force = false, String? camp}) =>
+      SyncActivity.download('staff', () => _downloadEmployees(branchId, force: force, camp: camp));
+
+  static Future<void> _downloadEmployees(String branchId, {bool force = false, String? camp}) async {
     final key = 'employees_${branchId}_${camp ?? ''}';
     if (!force && !_shouldRefresh(key)) {
       debugPrint('[FinanceLS] Skipping downloadEmployees — cache is fresh');
@@ -4416,7 +4420,10 @@ class FinanceLocalStorage {
     }
   }
 
-  static Future<void> downloadAttendance(String branchId, {bool force = false, String? specificDateStr, String? monthKey, String? camp}) async {
+  static Future<void> downloadAttendance(String branchId, {bool force = false, String? specificDateStr, String? monthKey, String? camp}) =>
+      SyncActivity.download('attendance', () => _downloadAttendance(branchId, force: force, specificDateStr: specificDateStr, monthKey: monthKey, camp: camp));
+
+  static Future<void> _downloadAttendance(String branchId, {bool force = false, String? specificDateStr, String? monthKey, String? camp}) async {
     final effectiveMonthKey = monthKey ?? (specificDateStr == null ? DateFormat('yyyy-MM').format(DateTime.now()) : null);
     final key = 'attendance_${branchId}_${camp ?? ''}${effectiveMonthKey != null ? '_$effectiveMonthKey' : ''}';
     if (!force && specificDateStr == null && !_shouldRefresh(key)) {
@@ -4865,7 +4872,10 @@ class FinanceLocalStorage {
     }
   }
 
-  static Future<void> downloadAllFinanceData(String branchId) async {
+  static Future<void> downloadAllFinanceData(String branchId) =>
+      SyncActivity.download('office & finance data', () => _downloadAllFinanceData(branchId));
+
+  static Future<void> _downloadAllFinanceData(String branchId) async {
     await downloadEmployees(branchId);
     await downloadSalaryHistory(branchId);
     await downloadAttendance(branchId);

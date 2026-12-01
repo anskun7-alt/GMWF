@@ -56,6 +56,7 @@ WizardImageFile=Installer\gmwf_wizard_large.bmp
 WizardSmallImageFile=Installer\gmwf_wizard_small.bmp
 DisableDirPage=no
 DisableProgramGroupPage=yes
+DisableFinishedPage=yes
 SetupLogging=yes
 UsePreviousTasks=no
 
@@ -100,6 +101,7 @@ Source: "Installer\python-3.12.10-embed-amd64\*"; \
 ; ── Background Sync Scripts & Configs ────────────────────────
 Source: "scripts\*"; \
     DestDir: "{app}\scripts"; \
+    Excludes: "pending_punches.json,synced_keys.json,config.json,*.tmp,__pycache__"; \
     Flags: recursesubdirs createallsubdirs ignoreversion
 
 ; ── GMWF Digital Certificate ─────────────────────────────────
@@ -113,6 +115,11 @@ Source: "Installer\vc_redist.x64.exe"; \
     Flags: deleteafterinstall
 
 Source: "Installer\LICENSE_EULA.txt"; DestDir: "{tmp}"; Flags: dontcopy
+Source: "Installer\gmwf_logo_60.bmp";  DestDir: "{tmp}"; Flags: dontcopy
+Source: "Installer\gmwf_logo_75.bmp";  DestDir: "{tmp}"; Flags: dontcopy
+Source: "Installer\gmwf_logo_90.bmp";  DestDir: "{tmp}"; Flags: dontcopy
+Source: "Installer\gmwf_logo_105.bmp"; DestDir: "{tmp}"; Flags: dontcopy
+Source: "Installer\gmwf_logo_120.bmp"; DestDir: "{tmp}"; Flags: dontcopy
 
 ; ── App icon (used by shortcuts & uninstaller) ───────────────
 Source: "Installer\gmwf.ico"; \
@@ -355,9 +362,13 @@ begin
 
   if CurStep = ssPostInstall then
   begin
-    if GShouldLaunchOnFinish() then
-      LaunchGMWFApplication();
+    GMarkInstallSucceeded();
   end;
+end;
+
+procedure DeinitializeSetup();
+begin
+  GHandleDeinitializeSetup();
 end;
 
 // ══════════════════════════════════════════════════════════════

@@ -24,6 +24,7 @@ import 'package:gmwf/services/finance_loans_storage.dart';
 import 'package:gmwf/services/finance_expenses_storage.dart';
 import 'package:gmwf/services/permission_service.dart';
 import 'package:gmwf/services/quota_service.dart';
+import 'package:gmwf/services/sync_activity.dart';
 import 'package:gmwf/services/cloud/cloud_db.dart';
 import 'package:gmwf/services/cloud/sync_log.dart';
 import 'package:gmwf/services/cloud/lan_firestore_gate.dart';
@@ -352,6 +353,53 @@ class SyncService {
     if (DateTime.now().isBefore(until)) return true;
     _lanDeferredUntil.remove(key);
     return false;
+  }
+
+  /// Sends a queued `save_patient` from a LAN desk to the LAN server, which saves it and
+  /// uploads it (the desk may not write patients to the cloud). The queue item is kept, with
+  /// `lanForwardedAt`, until the realtime outbox no longer holds the message (= server ACK);
+  /// only then is it removed. The patient record itself is never touched.
+  /// Returns 'sent', 'waiting', 'handed_off' or 'skipped'.
+  @visibleForTesting
+  static Future<String> handOffPatientToLan(
+    Box queueBox,
+    dynamic key,
+    Map<String, dynamic> item, {
+    bool Function(String logicalKey)? isUnacked,
+    void Function(Map<String, dynamic> message)? send,
+    DateTime? now,
+  }) async {
+    final at = now ?? DateTime.now();
+    final data = item['data'] is Map ? Map<String, dynamic>.from(item['data'] as Map) : <String, dynamic>{};
+    final pid = (item['patientId'] ?? data['patientId'] ?? item['entityId'] ?? '').toString().trim();
+    if (pid.isEmpty || data.isEmpty) return 'skipped';
+    final logical = '${RealtimeEvents.savePatient}|$pid';
+    final unacked = isUnacked ?? (String l) => RealtimeManager().hasUnackedRecord(l);
+    final forwarded = DateTime.tryParse((item['lanForwardedAt'] ?? '').toString());
+
+    if (forwarded != null) {
+      if (unacked(logical)) return 'waiting'; // the outbox resends it until the server ACKs
+      // ACKed a moment ago at the earliest; a just-sent message may not be in the outbox yet.
+      if (at.difference(forwarded) < const Duration(seconds: 10)) return 'waiting';
+      await queueBox.delete(key);
+      SyncLog.write('➡️ Patient $pid handed to the LAN server (it uploads it); removed from this PC\'s queue');
+      return 'handed_off';
+    }
+
+    final branch = (item['branchId'] ?? data['branchId'] ?? '').toString().trim().toLowerCase();
+    final message = RealtimeEvents.payload(
+      type: RealtimeEvents.savePatient,
+      branchId: branch.isEmpty ? null : branch,
+      data: {
+        if (branch.isNotEmpty) 'branchId': branch,
+        'patientId': pid,
+        'data': data,
+      },
+    );
+    (send ?? (m) => RealtimeManager().sendMessage(m))(message);
+    final updated = Map<String, dynamic>.from(item)..['lanForwardedAt'] = at.toIso8601String();
+    await queueBox.put(key, updated);
+    return 'sent';
   }
 
   /// Item types whose cloud writes go to dispensary paths (patients, inventory, medicines,
@@ -2355,6 +2403,8 @@ class SyncService {
     }
     _isUploading = true;
     final myUploadGen = ++_uploadGen;
+    SyncActivity.uploading.value = Hive.box(LocalStorageService.syncBox).isNotEmpty &&
+        !(QuotaService.isPausedForDailyReset && !force);
     UiStallMonitor.mark('sync: upload pass');
     _uploadStartedAt = DateTime.now();
     ServerSyncCoordinator.markStarted(isServer: false);
@@ -2483,6 +2533,16 @@ class SyncService {
           // Gate 1: Client dispensary actions on LAN belong to LAN Server, drop from client sync queue
           if (isDispensary && isClientOnLan) {
             await queueBox.delete(k);
+            continue;
+          }
+
+          // Gate 1a: a patient queued on a LAN desk (patient repair, sweeps, offline edits) was
+          // only ever set aside below, and nothing sent it to the LAN server, so it sat in this
+          // PC's queue for good (17 repaired children on the HQ PC, 2026-12-01). It is now handed
+          // to the LAN server, and let go only once the server has ACKed it.
+          if (isClientOnLan && type == 'save_patient') {
+            await handOffPatientToLan(queueBox, k, map);
+            seenThisPass.add(k);
             continue;
           }
 
@@ -4123,7 +4183,9 @@ class SyncService {
                       ..['synced'] = true
                       ..['pendingSync'] = false
                       ..['remoteId'] = employeeId
-                      ..['lastSyncedAt'] = DateTime.now().toUtc().toIso8601String();
+                      ..['lastSyncedAt'] = DateTime.now().toUtc().toIso8601String()
+                      // Proof of a real upload (LocalStorageService.hasCloudUploadProof).
+                      ..['cloudSyncedAt'] = DateTime.now().toUtc().toIso8601String();
                     await aBox.put(k, updated);
                   }
                 }
@@ -5483,7 +5545,10 @@ class SyncService {
       _uploadingKey = null;
       uploadStatus?.end();
       // Only the current pass releases the flag (a hung pass the watchdog replaced does not).
-      if (myUploadGen == _uploadGen) _isUploading = false;
+      if (myUploadGen == _uploadGen) {
+        _isUploading = false;
+        SyncActivity.uploading.value = false;
+      }
       ServerSyncCoordinator.markFinished(isServer: false);
       if (_forceRequested) {
         _forceRequested = false;
@@ -5645,14 +5710,16 @@ class SyncService {
   Future<void> syncTodayOnly(String branchId) async {
     if (LanFirestoreGate.isLanDesk) return; // a dispensary desk on the LAN leaves Firestore to the LAN server
     final normBranchId = branchId.toLowerCase().trim();
-    await LocalStorageService.downloadTodayTokens(normBranchId);
-    await LocalStorageService.downloadDasterkhwaanTokens(normBranchId, days: 2);
-    await DonationsLocalStorage.downloadAllDonations(normBranchId);
-    if (CampSessionService.isKarachiFamily(normBranchId)) {
-      await LocalStorageService.restoreAndSyncKarachiInventory('karachi');
-    } else {
-      await LocalStorageService.downloadInventory(normBranchId, forceFull: true);
-    }
+    await SyncActivity.download("today's tokens", () => LocalStorageService.downloadTodayTokens(normBranchId));
+    await SyncActivity.download('food tokens', () => LocalStorageService.downloadDasterkhwaanTokens(normBranchId, days: 2));
+    await SyncActivity.download('donations', () => DonationsLocalStorage.downloadAllDonations(normBranchId));
+    await SyncActivity.download('medicine stock', () async {
+      if (CampSessionService.isKarachiFamily(normBranchId)) {
+        await LocalStorageService.restoreAndSyncKarachiInventory('karachi');
+      } else {
+        await LocalStorageService.downloadInventory(normBranchId, forceFull: true);
+      }
+    });
   }
 
   Future<void> initialFullDownload(String branchId) async {
@@ -5664,6 +5731,7 @@ class SyncService {
       await syncTodayOnly(normBranchId);
       return;
     }
+    final endDownload = SyncActivity.beginDownload('all data (first start)');
     try {
       if (!Hive.isBoxOpen(LocalStorageService.patientsBox) ||
           Hive.box(LocalStorageService.patientsBox).isEmpty) {
@@ -5702,6 +5770,8 @@ class SyncService {
       await settings.put(key, true);
     } catch (e) {
       Logger().d('Initial download failed: $e');
+    } finally {
+      endDownload();
     }
   }
 
@@ -5791,7 +5861,10 @@ class SyncService {
         'status': 'pending',
       };
       await failuresBox.put(docId, record);
-      
+      // A quota / offline failure is not an inventory problem, and writing a note about it
+      // to the cloud then only adds to the SDK's hidden queue (replayed at the next reset).
+      if (QuotaService.isQuotaError(errorMsg) || _isTransientError(errorMsg)) return;
+
       await _db
           .collection('branches')
           .doc(bId)
@@ -5812,8 +5885,11 @@ class SyncService {
     try {
       final docId = 'fail_$queueKey';
       final failuresBox = await Hive.openBox('inventory_sync_failures');
+      // Nothing failed before: no cloud failure note to close (this sent a write after every
+      // successful inventory upload).
+      if (!failuresBox.containsKey(docId)) return;
       await failuresBox.delete(docId);
-      
+
       await _db
           .collection('branches')
           .doc(branchId)

@@ -151,7 +151,7 @@ class NexusSidebar extends StatelessWidget {
                 _buildSectionHeader('SYSTEM'),
                 _buildNavItem(9, 'Multi-Server Mesh', Icons.hub_rounded),
                 _buildNavItem(10, 'Data Vault', Icons.storage_rounded),
-                _buildNavItem(11, 'Settings & Firewall', Icons.tune_outlined),
+                _buildNavItem(11, 'Settings', Icons.tune_outlined),
               ],
             ),
           ),

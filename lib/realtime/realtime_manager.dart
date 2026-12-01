@@ -959,6 +959,20 @@ class RealtimeManager {
     return false;
   }
 
+  /// Like [isRecordPendingOrUnacked], but also scans the stored outbox, so it stays right after
+  /// a restart (when the in-memory index is empty). Used to know a record handed to the LAN
+  /// server was ACKed before its cloud-queue item is let go.
+  bool hasUnackedRecord(String logicalKey) {
+    if (isRecordPendingOrUnacked(logicalKey)) return true;
+    for (final name in [_outboxBox, _failedOutboxBox]) {
+      if (!Hive.isBoxOpen(name)) continue;
+      for (final v in Hive.box(name).values) {
+        if (v is Map && _logicalKey(v) == logicalKey) return true;
+      }
+    }
+    return false;
+  }
+
   /// Triggers an immediate outbox flush so all queued messages are sent in order.
   Future<void> flushOutboxNow() => _flushOutbox();
 

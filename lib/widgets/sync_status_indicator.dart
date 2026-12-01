@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import '../services/cloud/cloud_db.dart';
 import '../services/local_storage_service.dart';
 import '../services/quota_service.dart';
+import '../services/sync_activity.dart';
 import '../services/sync_service.dart';
 
 import '../constants/navigator_key.dart';
@@ -22,13 +23,19 @@ class SyncStatusIndicator extends StatelessWidget {
       return const SizedBox.shrink();
     }
 
-    return ValueListenableBuilder<bool>(
-      valueListenable: QuotaService.isQuotaExhaustedNotifier,
-      builder: (context, _, _) => ValueListenableBuilder(
+    return AnimatedBuilder(
+      animation: Listenable.merge([
+        QuotaService.isQuotaExhaustedNotifier,
+        SyncActivity.uploading,
+        SyncActivity.downloads,
+      ]),
+      builder: (context, _) => ValueListenableBuilder(
         valueListenable: DebouncedBoxListenable.shared(Hive.box(LocalStorageService.syncBox)),
         builder: (context, box, widget) {
           final pendingCount = box.length;
           final isSynced = pendingCount == 0;
+          final uploadingNow = SyncActivity.uploading.value && pendingCount > 0;
+          final downloadLabel = SyncActivity.downloadLabel;
           // Firestore refused writes for the daily quota: data waits safely on this device.
           final pausedUntil = QuotaService.dailyResetPauseUntil;
           final isPaused = pausedUntil != null;
@@ -82,7 +89,7 @@ class SyncStatusIndicator extends StatelessWidget {
           // Not a Tooltip: this icon sits in the title bar above the Navigator, where there is
           // no Overlay, and a Tooltip threw "No Overlay widget found" on every rebuild.
           return Semantics(
-            label: _tooltip(pendingCount, pausedUntil),
+            label: _tooltip(pendingCount, pausedUntil, uploadingNow, downloadLabel),
             child: MouseRegion(
               cursor: SystemMouseCursors.click,
               child: GestureDetector(
@@ -109,21 +116,33 @@ class SyncStatusIndicator extends StatelessWidget {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
+                      // Upload side: ↑ and how many changes wait (or a done tick).
                       Icon(
                         isPaused
                             ? Icons.cloud_off
-                            : (isSynced ? Icons.cloud_done : Icons.sync),
+                            : (isSynced ? Icons.cloud_done : Icons.cloud_upload_outlined),
                         size: 14,
                         color: iconColor,
                       ),
                       if (!isSynced) ...[
-                        const SizedBox(width: 6),
+                        const SizedBox(width: 4),
                         Text(
-                          pendingCount.toString(),
-                          style: TextStyle(
-                            color: textColor,
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
+                          uploadingNow ? 'Uploading $pendingCount' : '$pendingCount to upload',
+                          style: TextStyle(color: textColor, fontSize: 11, fontWeight: FontWeight.bold),
+                        ),
+                      ],
+                      // Download side: shown only while data is arriving, so an empty
+                      // screen reads as "still downloading", not "nothing there".
+                      if (downloadLabel != null) ...[
+                        const SizedBox(width: 8),
+                        Icon(Icons.cloud_download_outlined, size: 14, color: iconColor),
+                        const SizedBox(width: 4),
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 150),
+                          child: Text(
+                            'Downloading $downloadLabel',
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(color: textColor, fontSize: 11, fontWeight: FontWeight.w600),
                           ),
                         ),
                       ],
@@ -138,14 +157,15 @@ class SyncStatusIndicator extends StatelessWidget {
     );
   }
 
-  static String _tooltip(int pending, DateTime? pausedUntil) {
+  static String _tooltip(int pending, DateTime? pausedUntil, bool uploadingNow, String? downloading) {
     final time = DateFormat('h:mm a');
     final lines = <String>[
       if (pausedUntil != null)
         'Daily cloud limit reached — uploads resume at ${time.format(pausedUntil.toLocal())}. All data is safe on this device.',
       pending == 0
           ? 'Everything is uploaded'
-          : '$pending item(s) waiting to upload',
+          : (uploadingNow ? 'Uploading: $pending item(s) left' : '$pending item(s) waiting to upload'),
+      if (downloading != null) 'Downloading $downloading — some screens fill in when it finishes',
       if (CloudDb.lastSuccessAt.value != null)
         'Last upload: ${time.format(CloudDb.lastSuccessAt.value!)}',
       'Cloud writes from this device today: ${QuotaService.dailyWriteCount}',

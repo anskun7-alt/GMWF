@@ -7,6 +7,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
+import 'package:gmwf/services/sync_activity.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:gmwf/services/quota_service.dart';
 import 'package:gmwf/services/cloud/cloud_db.dart';
@@ -4010,7 +4011,10 @@ class LocalStorageService {
 
   static DateTime? _lastUsersDownloadAt;
 
-  static Future<void> downloadUsers([String? branchId]) async {
+  static Future<void> downloadUsers([String? branchId]) =>
+      SyncActivity.download('user accounts', () => _downloadUsers(branchId));
+
+  static Future<void> _downloadUsers([String? branchId]) async {
     if (LanFirestoreGate.isLanDesk) return; // a dispensary desk on the LAN gets this from the LAN server
     UiStallMonitor.mark('sync: downloadUsers');
     try {
@@ -4273,6 +4277,13 @@ class LocalStorageService {
             sanitized['isRevoked'] = true;
             sanitized['accessRevoked'] = true;
           }
+
+          // A record read from the cloud is already in the cloud. Without this mark,
+          // pushLocalUsersToFirestore re-uploaded every downloaded user (~3 writes each, never
+          // "unchanged" because of the server timestamps) after each daily download, on every
+          // PC: a large share of the daily Firestore quota (2026-12-01). An unsent local edit
+          // stays pending so it still uploads.
+          markDownloadedUserUploaded(sanitized, existingRestore is Map ? existingRestore : null);
 
           final effectiveUid = uid.isNotEmpty ? uid : docId;
           if (effectiveUid.isNotEmpty) {
@@ -5751,6 +5762,17 @@ class LocalStorageService {
       }
     }
     return null;
+  }
+
+  /// Stamps a user record taken from the cloud as uploaded (`cloudPushedAt`), so the
+  /// re-push sweep skips it, unless this PC still holds an unsent edit of it.
+  static void markDownloadedUserUploaded(Map<String, dynamic> downloaded, Map? local) {
+    if (local != null && local['pendingSync'] == true) {
+      downloaded['pendingSync'] = true;
+      return;
+    }
+    downloaded['cloudPushedAt'] = (local?['cloudPushedAt'] ?? DateTime.now().toIso8601String()).toString();
+    downloaded['pendingSync'] = false;
   }
 
   /// Pushes all valid locally cached users back into Firestore (both root /users and /branches/{bId}/users)
@@ -11514,7 +11536,10 @@ class LocalStorageService {
   // FIRESTORE DOWNLOAD HELPERS
   // ════════════════════════════════════════════════════════════════════════════
 
-  static Future<void> downloadAllPatients(String branchId) async {
+  static Future<void> downloadAllPatients(String branchId) =>
+      SyncActivity.download('patients', () => _downloadAllPatients(branchId));
+
+  static Future<void> _downloadAllPatients(String branchId) async {
     branchId = branchId.toLowerCase().trim();
     try {
       final snapshot = await FirebaseFirestore.instance

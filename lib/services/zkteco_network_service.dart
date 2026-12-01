@@ -14,6 +14,8 @@ import 'cloud/sync_log.dart';
 import 'package:uuid/uuid.dart';
 import '../models/biometric_device_config.dart';
 import '../models/biometric_credential.dart';
+import 'biometric/biometric_engine.dart';
+import 'biometric/biometric_sync.dart';
 import 'local_storage_service.dart';
 import 'finance_local_storage.dart';
 import 'camp_session_service.dart';
@@ -156,43 +158,24 @@ class ZkTecoNetworkService {
     // competing with the branch PC's poller and draining the battery.
     if (kIsWeb || !(Platform.isWindows || Platform.isLinux || Platform.isMacOS)) return false;
     if (_isListening) {
-      if (_activePollingTimer == null || !_activePollingTimer!.isActive) {
-        _startActivePolling();
-      }
+      unawaited(BiometricEngine.instance.ensureState());
       return true;
     }
 
     try {
-      // 1. Start HTTP Server for ZKTeco ADMS Web Push
-      _httpServer = await HttpServer.bind(InternetAddress.anyIPv4, httpPort);
+      // 1–3. (Redesign 2026-12-01, decisions D1/D2.) The PC reads the devices on port 4370
+      // through the Python engine only, on the branch's reader PC. The port-8088 push
+      // listener, the UDP listener and the in-app (Dart) reader are no longer started: the
+      // Dart reader sent malformed packets and every device timed out.
       isServerRunningNotifier.value = true;
       _isListening = true;
-      debugPrint('[ZkTecoNetworkService] HTTP Listener started on port $httpPort');
-
-      _httpServer!.listen((HttpRequest request) {
-        _handleHttpRequest(request);
-      }, onError: (e) {
-        debugPrint('[ZkTecoNetworkService] HTTP Server error: $e');
-      });
-
-      // 2. Start UDP socket listener on port 4370 for legacy push/heartbeats
       try {
-        _udpSocket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, defaultSocketPort);
-        _udpSocket!.listen((RawSocketEvent event) {
-          if (event == RawSocketEvent.read) {
-            Datagram? dg = _udpSocket!.receive();
-            if (dg != null) {
-              _handleUdpPacket(dg);
-            }
-          }
-        });
-        debugPrint('[ZkTecoNetworkService] UDP Socket Listener started on port $defaultSocketPort');
-      } catch (e) {
-        debugPrint('[ZkTecoNetworkService] UDP Socket bind warning (port may be in use): $e');
-      }
-
-      // 3. Start active UDP polling timer to pull attendance logs from ZKTeco devices
-      _startActivePolling();
+        if (!Hive.isBoxOpen(LocalStorageService.biometricDevicesBox)) {
+          await LocalStorageService.openBoxSafe(LocalStorageService.biometricDevicesBox);
+        }
+      } catch (_) {}
+      unawaited(BiometricEngine.instance.ensureState());
+      BiometricSync.start();
 
       // 4. Ensure unmapped punches box is open and ready
       try {
@@ -214,7 +197,10 @@ class ZkTecoNetworkService {
       // screen thread: the ~60 s start-up freeze in the clinic perf log (it opened the
       // credentials → employees → attendance boxes, then the screen froze).
       _serviceStartedAt ??= DateTime.now();
+      // Old Python engines wrote to the cloud list 'biometric_punches'. Only the reader PC
+      // replays what is left there (every PC replaying it re-uploaded it as its own).
       Timer(const Duration(minutes: 2), () {
+        if (!BiometricEngine.instance.isReaderPc) return;
         UiStallMonitor.mark('zkteco: cloud punch replay');
         listenToFirestorePunches();
       });
@@ -242,7 +228,9 @@ class ZkTecoNetworkService {
       final scoped = branch.isNotEmpty && branch != 'all' && branch != 'global' ? branch : null;
       await syncBiometricDevicesFromFirestore(branchId: scoped);
       await syncBiometricCredentialsFromFirestore(branchId: scoped);
-      await flags?.put(flagKey, DateTime.now().toIso8601String());
+      if (getAllDevices().isNotEmpty) {
+        await flags?.put(flagKey, DateTime.now().toIso8601String());
+      }
     } catch (e) {
       debugPrint('[ZkTecoNetworkService] Startup cloud refresh notice: $e');
     }
@@ -1201,16 +1189,24 @@ class ZkTecoNetworkService {
   static BiometricDeviceConfig? getDeviceByIpOrSn(String ip, String sn) {
     if (!Hive.isBoxOpen(LocalStorageService.biometricDevicesBox)) return null;
     final box = Hive.box(LocalStorageService.biometricDevicesBox);
+    // Serial first (it is the device itself), then an active record with that IP. Retired /
+    // merged duplicates are only a last resort, so a punch gets the kept record's branch.
+    BiometricDeviceConfig? byIp, retiredMatch;
     for (var val in box.values) {
-      if (val != null) {
-        final cfg = BiometricDeviceConfig.fromMap(Map<String, dynamic>.from(val as Map));
-        if (isDeviceDeleted(cfg.deviceId) || isDeviceDeleted(cfg.deviceName)) continue;
-        if (cfg.ipAddress == ip || (sn.isNotEmpty && cfg.serialNumber == sn)) {
-          return cfg;
-        }
+      if (val is! Map) continue;
+      final cfg = BiometricDeviceConfig.fromMap(Map<String, dynamic>.from(val));
+      if (isDeviceDeleted(cfg.deviceId) || isDeviceDeleted(cfg.deviceName)) continue;
+      final snMatch = sn.isNotEmpty && cfg.serialNumber == sn;
+      final ipMatch = ip.isNotEmpty && cfg.ipAddress == ip;
+      if (!snMatch && !ipMatch) continue;
+      if (cfg.retired) {
+        retiredMatch ??= cfg;
+        continue;
       }
+      if (snMatch) return cfg;
+      byIp ??= cfg;
     }
-    return null;
+    return byIp ?? retiredMatch;
   }
 
   static List<BiometricDeviceConfig> getAllDevices() {
@@ -1231,7 +1227,7 @@ class ZkTecoNetworkService {
             continue;
           }
           final isRecentlyActive = cfg.lastHeartbeat != null &&
-              now.difference(cfg.lastHeartbeat!).inSeconds < 120;
+              now.difference(cfg.lastHeartbeat!).inSeconds < 600;
           result.add(cfg.copyWith(status: isRecentlyActive ? 'Online' : 'Offline'));
         } catch (_) {}
       }
@@ -1252,25 +1248,20 @@ class ZkTecoNetworkService {
 
     final existing = box.get(config.deviceId);
     bool hasChanged = true;
+    // Settings that people change (not the status the engine refreshes every minute).
+    const settingKeys = [
+      'ipAddress', 'port', 'commKey', 'branchId', 'campId', 'purpose', 'deviceName', 'enabled',
+      'buildingLocation', 'serialNumber', 'retired', 'retiredReason', 'mergedInto',
+    ];
     if (existing is Map) {
-      final oldIp = existing['ipAddress']?.toString().trim();
-      final oldPort = existing['port']?.toString().trim();
-      final oldBranch = existing['branchId']?.toString().trim();
-      final oldName = existing['deviceName']?.toString().trim();
-      final oldEnabled = existing['enabled'];
-      final oldLoc = existing['buildingLocation']?.toString().trim();
-
-      if (oldIp == config.ipAddress.trim() &&
-          oldPort == config.port.toString().trim() &&
-          oldBranch == config.branchId.trim() &&
-          oldName == config.deviceName.trim() &&
-          oldEnabled == config.enabled &&
-          oldLoc == config.buildingLocation.trim()) {
-        hasChanged = false;
-      }
+      final next = config.toMap();
+      hasChanged = settingKeys.any((k) => (existing[k]?.toString().trim() ?? '') != (next[k]?.toString().trim() ?? ''));
     }
+    if (hasChanged) config = config.copyWith(updatedAt: DateTime.now());
 
     await box.put(config.deviceId, config.toMap());
+    // The engine reads devices.json each cycle: a new / changed device is picked up at once.
+    unawaited(BiometricEngine.instance.writeDeviceList());
 
     if (localOnly || !hasChanged) {
       // Configuration is already current in local storage — do not bloat queue or spam network
@@ -1832,14 +1823,23 @@ class ZkTecoNetworkService {
     _activePollingTimer = Timer.periodic(const Duration(minutes: 5), (_) {
       syncAllDevices();
     });
-    // First poll after 90 s instead of at boot: by then a client PC has connected to the
-    // LAN server and leaves polling to it (syncAllDevices), instead of every PC downloading
-    // each device's full log while the app is still starting.
-    Timer(const Duration(seconds: 90), syncAllDevices);
+    // First poll after 15 s so devices are detected promptly after boot while still letting
+    // LAN clients connect to the server first.
+    Timer(const Duration(seconds: 15), syncAllDevices);
   }
 
   /// Manually or periodically triggers UDP hardware polling across all configured devices
   static Future<void> syncAllDevices() async {
+    // Redesign 2026-12-01: devices are read by the Python engine only. "Sync now" asks the
+    // engine to read at once (and ingests what it already wrote).
+    if (kIsWeb) return;
+    await BiometricEngine.instance.readNow();
+    await BiometricEngine.instance.ingestOutbox();
+  }
+
+  /// Old in-app (Dart) reader, no longer called. Kept until the redesign is checked on site.
+  // ignore: unused_element
+  static Future<void> _legacyDartPollAllDevices() async {
     UiStallMonitor.mark('zkteco: poll devices');
     if (kIsWeb) return;
     // One poller per LAN. Every PC used to poll every device every 5 min, and each poll
@@ -1872,24 +1872,45 @@ class ZkTecoNetworkService {
     }
   }
 
-  /// Connects to a ZKTeco device via UDP and requests attendance logs.
+  /// Connects to a ZKTeco device via TCP (preferred) or UDP on port 4370 and requests attendance logs.
   /// ZK Protocol flow: CMD_CONNECT → get session → CMD_ATTLOG_RRQ → read log data → CMD_FREE_DATA → CMD_EXIT
   static Future<void> _pullAttendanceLogsFromDevice(BiometricDeviceConfig device) async {
     final ip = device.ipAddress;
     final port = (device.port == 8088 || device.port <= 0) ? 4370 : device.port;
-    _ZkUdpSession? session;
+    _ZkSession? session;
 
     try {
-      session = await _ZkUdpSession.create();
-
-      // ── Step 1: CMD_CONNECT (0x03E8) ──
+      // ── Step 1: CMD_CONNECT (0x03E8) — try TCP 4370 first, then fall back to UDP 4370 ──
       final connectPacket = _buildZkPacket(command: 0x03E8, sessionId: 0, replyId: 0);
-      session.send(connectPacket, ip, port);
+      Uint8List? connectReply;
 
-      final connectReply = await session.waitForReply(timeout: const Duration(seconds: 3));
+      try {
+        final tcp = await _ZkTcpSession.connect(ip, port, timeout: const Duration(seconds: 2));
+        if (tcp != null) {
+          tcp.send(connectPacket, ip, port);
+          connectReply = await tcp.waitForReply(timeout: const Duration(seconds: 3));
+          if (connectReply != null && connectReply.length >= 8) {
+            session = tcp;
+          } else {
+            tcp.close();
+          }
+        }
+      } catch (_) {}
+
+      if (session == null) {
+        final udp = await _ZkUdpSession.create();
+        udp.send(connectPacket, ip, port);
+        connectReply = await udp.waitForReply(timeout: const Duration(seconds: 3));
+        if (connectReply != null && connectReply.length >= 8) {
+          session = udp;
+        } else {
+          udp.close();
+          return; // Device didn't respond on TCP or UDP
+        }
+      }
       if (connectReply == null || connectReply.length < 8) {
         session.close();
-        return; // Device didn't respond
+        return;
       }
 
       // Parse session ID from connect reply (bytes 4-5, little-endian)
@@ -4021,6 +4042,100 @@ class ZkTecoNetworkService {
     };
   }
 
+  /// Actively scans local /24 LAN subnets on port 4370 (TCP & UDP ZK handshake)
+  /// to detect ZKTeco biometric devices and register or update their Online status.
+  static Future<List<BiometricDeviceConfig>> discoverDevicesOnLan({String? branchId}) async {
+    if (kIsWeb) return [];
+    final effectiveBranch = LocalStorageService.sanitizeBranchId(
+      branchId ?? LocalStorageService.getActiveBranchId(),
+      fallback: 'karachi',
+    );
+    final foundIps = <String>{};
+
+    try {
+      final interfaces = await NetworkInterface.list(
+        type: InternetAddressType.IPv4,
+        includeLoopback: false,
+      );
+      final subnets = <String>{};
+      for (final iface in interfaces) {
+        for (final addr in iface.addresses) {
+          final parts = addr.address.split('.');
+          if (parts.length == 4 && !addr.address.startsWith('169.254.')) {
+            subnets.add('${parts[0]}.${parts[1]}.${parts[2]}');
+          }
+        }
+      }
+
+      final connectPacket = _buildZkPacket(command: 0x03E8, sessionId: 0, replyId: 0);
+
+      Future<void> probeHost(String ip) async {
+        // 1. Fast TCP 4370 check
+        try {
+          final s = await Socket.connect(ip, defaultSocketPort, timeout: const Duration(milliseconds: 350));
+          s.destroy();
+          foundIps.add(ip);
+          return;
+        } catch (_) {}
+
+        // 2. Fast UDP 4370 ZK handshake check
+        _ZkUdpSession? udp;
+        try {
+          udp = await _ZkUdpSession.create();
+          udp.send(connectPacket, ip, defaultSocketPort);
+          final reply = await udp.waitForReply(timeout: const Duration(milliseconds: 450));
+          if (reply != null && reply.length >= 8) {
+            foundIps.add(ip);
+          }
+        } catch (_) {
+        } finally {
+          udp?.close();
+        }
+      }
+
+      for (final subnet in subnets) {
+        for (var start = 1; start <= 254; start += 32) {
+          final end = (start + 31 > 254) ? 254 : start + 31;
+          final batch = <Future<void>>[];
+          for (var host = start; host <= end; host++) {
+            batch.add(probeHost('$subnet.$host'));
+          }
+          await Future.wait(batch);
+        }
+      }
+    } catch (e) {
+      debugPrint('[ZkTecoNetworkService] LAN scan error: $e');
+    }
+
+    final existing = getAllDevices();
+    final updatedOrAdded = <BiometricDeviceConfig>[];
+    for (final ip in foundIps) {
+      final match = existing.where((d) => d.ipAddress == ip).toList();
+      if (match.isNotEmpty) {
+        await _updateDeviceOnlineStatus(ip);
+        updatedOrAdded.add(match.first.copyWith(status: 'Online', lastHeartbeat: DateTime.now()));
+      } else {
+        final cfg = BiometricDeviceConfig(
+          deviceId: 'zk_${ip.replaceAll('.', '_')}',
+          deviceName: 'ZKTeco Scanner ($ip)',
+          ipAddress: ip,
+          port: defaultSocketPort,
+          buildingLocation: 'Office',
+          branchId: effectiveBranch,
+          status: 'Online',
+          lastHeartbeat: DateTime.now(),
+        );
+        await saveDeviceConfig(cfg);
+        updatedOrAdded.add(cfg);
+      }
+    }
+
+    if (updatedOrAdded.isNotEmpty) {
+      unawaited(syncAllDevices());
+    }
+    return updatedOrAdded;
+  }
+
   /// Clears all local historical punches and local attendance records across all boxes
   static Future<void> clearAllLocalAttendanceAndPunches() async {
     try {
@@ -4067,8 +4182,97 @@ class ZkTecoNetworkService {
   }
 }
 
+/// Shared transport interface for ZKTeco TCP and UDP sessions
+abstract class _ZkSession {
+  void send(Uint8List data, String ip, int port);
+  Future<Uint8List?> waitForReply({Duration timeout = const Duration(seconds: 3)});
+  void close();
+}
+
+/// Helper class for ZKTeco TCP sessions (port 4370 with 8-byte TCP framing)
+class _ZkTcpSession implements _ZkSession {
+  final Socket socket;
+  final StreamSubscription subscription;
+  final StreamController<Uint8List> _controller;
+  final List<int> _buffer = [];
+
+  _ZkTcpSession._(this.socket, this.subscription, this._controller);
+
+  static Future<_ZkTcpSession?> connect(String ip, int port, {Duration timeout = const Duration(seconds: 2)}) async {
+    try {
+      final socket = await Socket.connect(ip, port, timeout: timeout);
+      final controller = StreamController<Uint8List>.broadcast();
+      late _ZkTcpSession session;
+      final sub = socket.listen(
+        (chunk) => session._onData(chunk),
+        onError: (_) {},
+        onDone: () {
+          if (!controller.isClosed) controller.close();
+        },
+      );
+      session = _ZkTcpSession._(socket, sub, controller);
+      return session;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void _onData(Uint8List chunk) {
+    _buffer.addAll(chunk);
+    while (_buffer.length >= 8) {
+      if (_buffer[0] == 0x50 && _buffer[1] == 0x50 && _buffer[2] == 0x82 && _buffer[3] == 0x7D) {
+        final payloadLen = _buffer[4] | (_buffer[5] << 8) | (_buffer[6] << 16) | (_buffer[7] << 24);
+        if (_buffer.length < 8 + payloadLen) break;
+        final payload = Uint8List.fromList(_buffer.sublist(8, 8 + payloadLen));
+        _buffer.removeRange(0, 8 + payloadLen);
+        if (!_controller.isClosed) _controller.add(payload);
+      } else {
+        // Fallback if device sent raw packet without TCP header
+        final payload = Uint8List.fromList(_buffer);
+        _buffer.clear();
+        if (!_controller.isClosed) _controller.add(payload);
+        break;
+      }
+    }
+  }
+
+  @override
+  void send(Uint8List data, String ip, int port) {
+    try {
+      final len = data.length;
+      final framed = Uint8List(8 + len);
+      framed[0] = 0x50;
+      framed[1] = 0x50;
+      framed[2] = 0x82;
+      framed[3] = 0x7D;
+      framed[4] = len & 0xFF;
+      framed[5] = (len >> 8) & 0xFF;
+      framed[6] = (len >> 16) & 0xFF;
+      framed[7] = (len >> 24) & 0xFF;
+      framed.setRange(8, 8 + len, data);
+      socket.add(framed);
+    } catch (_) {}
+  }
+
+  @override
+  Future<Uint8List?> waitForReply({Duration timeout = const Duration(seconds: 3)}) async {
+    try {
+      return await _controller.stream.first.timeout(timeout);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  void close() {
+    subscription.cancel();
+    if (!_controller.isClosed) _controller.close();
+    socket.destroy();
+  }
+}
+
 /// Helper class for reliable, multi-step ZKTeco UDP sessions without socket listener collisions
-class _ZkUdpSession {
+class _ZkUdpSession implements _ZkSession {
   final RawDatagramSocket socket;
   final StreamSubscription subscription;
   final StreamController<Uint8List> _controller;
@@ -4097,12 +4301,14 @@ class _ZkUdpSession {
     return _ZkUdpSession._(socket, sub, controller);
   }
 
+  @override
   void send(Uint8List data, String ip, int port) {
     try {
       socket.send(data, InternetAddress(ip), port);
     } catch (_) {}
   }
 
+  @override
   Future<Uint8List?> waitForReply({Duration timeout = const Duration(seconds: 3)}) async {
     try {
       return await _controller.stream.first.timeout(timeout);
@@ -4111,6 +4317,7 @@ class _ZkUdpSession {
     }
   }
 
+  @override
   void close() {
     subscription.cancel();
     _controller.close();

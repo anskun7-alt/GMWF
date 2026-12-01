@@ -65,10 +65,10 @@ import '../widgets/server_overview_panel.dart';
 import '../widgets/stress_test_dialog.dart';
 import '../realtime/stress_test_engine.dart';
 import '../widgets/multi_server_control_widget.dart';
-import '../widgets/lan_hardware_status_widget.dart';
 import '../services/multi_server_service.dart';
 import '../services/zkteco_network_service.dart';
 import '../services/python_runner_service.dart';
+import '../services/biometric/biometric_engine.dart';
 import 'package:gmwf/design/design_system.dart';
 import '../services/system_metrics_service.dart';
 import '../services/user_theme_service.dart';
@@ -96,6 +96,9 @@ import '../widgets/nexus_server_dashboard/nexus_top_header.dart';
 import '../widgets/nexus_server_dashboard/nexus_sidebar.dart';
 import '../widgets/nexus_server_dashboard/nexus_views.dart';
 import '../widgets/nexus_server_dashboard/nexus_more_views.dart';
+import '../widgets/nexus_server_dashboard/server_erp_views.dart';
+import '../widgets/nexus_server_dashboard/server_erp_theme.dart';
+import '../widgets/erp/office_erp.dart';
 import '../widgets/nexus_server_dashboard/server_theme.dart';
 import '../widgets/nexus_server_dashboard/server_theme_selector.dart';
 
@@ -1016,29 +1019,19 @@ exit 0
       // [FIX-1.2] Enable attendance server role for this instance
       await LocalStorageService.setAttendanceServerRole(true);
 
-      // Start embedded ZKTeco Biometric listener on Port 8088 / 4370.
-      // A busy hardware port must not stop LAN token routing.
+      // Biometric devices: this server is its branch's reader PC (unless an admin chose
+      // another PC). The Python engine reads the devices on port 4370. A problem here must
+      // not stop LAN token routing.
       try {
         await ZkTecoNetworkService.startServer();
-        _addLog('✅ ZKTeco Biometric Listener active on Port 8088 / 4370');
-      } catch (e) {
-        _addLog('⚠️ Biometric listener unavailable; LAN tokens remain active: $e');
-      }
-
-      // Automatically start Python ZKTeco Sync Daemon when the Server starts
-      if (!kIsWeb) {
-        if (!PythonRunnerService.instance.isRunning) {
-          _addLog('🐍 Auto-starting Python ZKTeco Sync Daemon...');
-          unawaited(PythonRunnerService.instance.startScript('zkteco_sync_service.py', args: ['--config', 'config.json']).then((success) {
-            if (success) {
-              _addLog('🟢 Python ZKTeco Sync Daemon running (PID: ${PythonRunnerService.instance.runningPid})');
-            } else {
-              _addLog('⚠️ Python daemon start skipped (check Python Terminal for details)');
-            }
-          }));
-        } else {
-          _addLog('🟢 Python ZKTeco Sync Daemon already active (PID: ${PythonRunnerService.instance.runningPid})');
+        if (!kIsWeb) {
+          await BiometricEngine.instance.ensureState();
+          _addLog(BiometricEngine.instance.running
+              ? '🟢 Biometric reader running (${BiometricEngine.instance.devicesForThisPc().length} devices)'
+              : 'ℹ️ Biometric reader not started on this PC (not the reader PC, or Python missing)');
         }
+      } catch (e) {
+        _addLog('⚠️ Biometric reader unavailable; LAN tokens remain active: $e');
       }
 
       MultiServerService().startHeartbeatLoop(
@@ -1816,7 +1809,14 @@ exit 0
                     Expanded(
                       child: Container(
                         color: NexusColors.mainBg,
-                        child: LazyIndexedStack(
+                        // The top bar above already shows the page title, so the
+                        // Office ERP pages below show only their tabs and actions.
+                        // Pages inside use the server theme's colours (Midnight Plum /
+                        // Nexus Core) through gmwf_ui, so they match the sidebar.
+                        child: Theme(
+                         data: serverErpTheme(ServerThemeController.instance.currentTokens),
+                         child: OfficeErpOuterHeader(
+                         child: LazyIndexedStack(
                           index: _selectedTab,
                           children: [
                             _buildNexusOverviewView(), // Tab 0: Overview
@@ -1840,8 +1840,10 @@ exit 0
                               onTriggerSync: _manualSync,
                             ),
                             ServerDataViewer(branchId: _serverBranch, isEmbedded: true), // Tab 10: Data Vault
-                            _buildNexusSettingsView(), // Tab 11: Settings & Firewall
+                            _buildNexusSettingsView(), // Tab 11: Settings (firewall is under Network & Interfaces)
                           ],
+                         ),
+                         ),
                         ),
                       ),
                     ),
@@ -1884,7 +1886,7 @@ exit 0
       8 => ('Observability', 'Network & Interfaces'),
       9 => ('Storage & Clustering', 'Multi-Server Mesh'),
       10 => ('Storage & Clustering', 'Data Vault'),
-      11 => ('System', 'Settings & Firewall'),
+      11 => ('System', 'Settings'),
       _ => ('Workspace', 'Overview'),
     };
   }
@@ -2018,24 +2020,21 @@ exit 0
 
   Widget _buildNexusDevicesView() {
     final devices = _buildNexusDeviceItems();
-    return NexusDevicesView(
-      devices: devices,
-      hardwareStatusWidget: const LanHardwareStatusWidget(),
-    );
+    return ServerDevicesView(devices: devices);
   }
 
   Widget _buildNexusUsersView() {
     final devices = _buildNexusDeviceItems();
-    return NexusUsersView(
+    // Department activity has its own tab (1); it is no longer repeated here.
+    return ServerUsersView(
       devices: devices,
-      departmentActivityWidget: DepartmentActivityWidget(branchId: _serverBranch),
       branchDisplay: _resolveBranchAndCampDisplay(),
     );
   }
 
   Widget _buildNexusResourcesView() {
     final snap = SystemMetricsService().currentSnapshot;
-    return NexusResourcesView(
+    return ServerResourcesView(
       cpuPercent: snap.cpuPercent,
       cpuKnown: snap.cpuKnown,
       cpuStatus: snap.cpuStatus,
@@ -2054,7 +2053,7 @@ exit 0
   }
 
   Widget _buildNexusLogsView() {
-    return NexusLogsView(
+    return ServerLogsView(
       rawLogs: _activityLog,
       onClearLogs: () {
         setState(() => _activityLog.clear());
@@ -2064,7 +2063,7 @@ exit 0
 
   Widget _buildNexusNetworkView() {
     final showFirewall = !kIsWeb && io.Platform.isWindows && _firewallBlocked && !_isFirewallBannerDismissed;
-    return NexusNetworkView(
+    return ServerNetworkView(
       serverIp: _serverIp ?? '127.0.0.1',
       port: AppNetwork.websocketPort,
       lanThroughput: _lanStats().text,
@@ -2076,23 +2075,9 @@ exit 0
   }
 
   Widget _buildNexusSettingsView() {
-    return NexusSettingsView(
-      branchId: _serverBranch,
-      multiServerControl: MultiServerControlWidget(
-        branchId: _serverBranch,
-        onTriggerSync: _manualSync,
-      ),
-      biometricDeviceManager: BiometricDeviceManagerPage(
-        branchId: _serverBranch,
-        isEmbedded: true,
-        onBack: null,
-      ),
-      pythonTerminal: PythonTerminalScreen(
-        isEmbedded: true,
-        onBack: null,
-      ),
-      dataVaultViewer: ServerDataViewer(branchId: _serverBranch, isEmbedded: true),
-    );
+    // Multi-server mesh, biometric devices, Python engine and data vault each have
+    // their own sidebar tab, so Settings no longer repeats them as sub-tabs.
+    return NexusSettingsView(branchId: _serverBranch);
   }
 
   // ── Sleek Desktop Server Sidebar ──────────────────────────────────────────

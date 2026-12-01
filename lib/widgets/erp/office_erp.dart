@@ -123,6 +123,18 @@ class OfficeErpAllBranchesNotice extends StatelessWidget {
 
 // ── Page ────────────────────────────────────────────────────────────────────
 
+/// Put above pages whose parent screen already shows the title (for example the
+/// Server dashboard top bar with its breadcrumb). [OfficeErpPage] then drops its
+/// own title row, the same as inside the executive shell (one header rule).
+class OfficeErpOuterHeader extends InheritedWidget {
+  const OfficeErpOuterHeader({super.key, required super.child});
+
+  static bool present(BuildContext context) => context.getInheritedWidgetOfExactType<OfficeErpOuterHeader>() != null;
+
+  @override
+  bool updateShouldNotify(OfficeErpOuterHeader oldWidget) => false;
+}
+
 class OfficeErpPage extends StatelessWidget {
   const OfficeErpPage({
     super.key,
@@ -191,7 +203,7 @@ class OfficeErpPage extends StatelessWidget {
 
     // One header (user rule 2026-11-17): inside the executive shell the shell
     // already shows the title, so only actions and tabs stay, in a slim row.
-    final hosted = HomeModuleHost.isModuleRoot(context);
+    final hosted = HomeModuleHost.isModuleRoot(context) || OfficeErpOuterHeader.present(context);
     final Widget? header;
     if (hosted) {
       header = (actions.isEmpty && tabs == null)
