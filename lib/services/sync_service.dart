@@ -28,6 +28,7 @@ import 'package:gmwf/services/sync_activity.dart';
 import 'package:gmwf/services/cloud/cloud_db.dart';
 import 'package:gmwf/services/cloud/sync_log.dart';
 import 'package:gmwf/services/cloud/lan_firestore_gate.dart';
+import 'package:gmwf/services/branch_desk_settings.dart';
 import 'package:collection/collection.dart';
 import 'package:uuid/uuid.dart';
 import 'package:gmwf/services/serials_service.dart';
@@ -331,6 +332,8 @@ class SyncService {
       }
     }());
     LanFirestoreGate.start(); // dispensary desks on the LAN leave Firestore to the server
+    // Branch settings the desks follow (dual-token switch): this branch's cloud document.
+    if (!suppressUploadsForTests) BranchDeskSettings.follow(cleanBranch);
 
     ConnectionManager().removeReconnectListener(_onLanReconnected);
     ConnectionManager().addReconnectListener(_onLanReconnected);

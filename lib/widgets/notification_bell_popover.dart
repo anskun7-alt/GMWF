@@ -8,6 +8,7 @@ import '../design/design_system.dart';
 import '../pages/request.dart';
 import '../services/cloud_messaging_service.dart';
 import '../services/local_storage_service.dart';
+import '../services/request_cloud_feed.dart';
 import '../utils/debounced_box_listenable.dart';
 
 /// Shared helper & anchored popover dialog for the top-bar Notification Bell icon.
@@ -45,23 +46,15 @@ class NotificationBellHelper {
       for (final bId in branches) {
         for (final col in const ['edit_requests', 'dispense_edit_requests', 'restock_requests']) {
           try {
-            final sub = FirebaseFirestore.instance
-                .collection('branches')
-                .doc(bId)
-                .collection(col)
-                .limit(100)
-                .snapshots()
-                .listen((snap) {
+            // Every pending request (was: the first 100 document ids, see RequestCloudFeed).
+            final sub = RequestCloudFeed.pending(bId, col).snapshots().listen((snap) {
               if (!Hive.isBoxOpen('local_edit_requests')) return;
               final box = Hive.box('local_edit_requests');
               for (final change in snap.docChanges) {
                 final doc = change.doc;
                 if (change.type == DocumentChangeType.removed) {
-                  box.delete(doc.id);
-                  if (col == 'restock_requests' &&
-                      Hive.isBoxOpen(LocalStorageService.restockRequestsBox)) {
-                    Hive.box(LocalStorageService.restockRequestsBox).delete(doc.id);
-                  }
+                  // Decided on another PC (or deleted): take what the cloud holds now.
+                  unawaited(RequestCloudFeed.leftPending(doc, bId, col));
                   continue;
                 }
                 final d = Map<String, dynamic>.from(doc.data() ?? {});
@@ -99,7 +92,11 @@ class NotificationBellHelper {
                 }
                 box.put(doc.id, d);
               }
-            }, onError: (_) {});
+            }, onError: (_) {
+              // A failed listener (no internet, daily limit) used to stay dead until the
+              // app was restarted: the next call to ensureInitialized starts them again.
+              if (_listeningBranchKey == normBranch) _listeningBranchKey = null;
+            });
             _firestoreSubs.add(sub);
           } catch (_) {}
         }
@@ -117,34 +114,7 @@ class NotificationBellHelper {
   }
 
   static List<String> _resolveTargetBranches(String b) {
-    if (b.isEmpty || b == 'all' || b == 'global') {
-      final Set<String> all = {
-        'karachi',
-        'gujrat',
-        'grt',
-        'sialkot',
-        'skt',
-        'rawalpindi',
-        'rwp',
-        'main',
-      };
-      if (Hive.isBoxOpen(LocalStorageService.branchesBox)) {
-        final box = Hive.box(LocalStorageService.branchesBox);
-        for (final item in box.values) {
-          if (item is Map && item['id'] != null) {
-            final id = item['id'].toString().toLowerCase().trim();
-            if (id.isNotEmpty && id != 'all' && id != 'global') {
-              all.add(id);
-            }
-          }
-        }
-      }
-      return all.toList();
-    }
-    if (b.contains('gujrat') || b == 'grt' || b == 'gjt') return ['gujrat', 'grt'];
-    if (b.contains('sialkot') || b == 'skt') return ['sialkot', 'skt'];
-    if (b.contains('rawalpindi') || b == 'rwp') return ['rawalpindi', 'rwp'];
-    return [b];
+    return RequestCloudFeed.branchesFor(b, known: RequestCloudFeed.knownBranchIds());
   }
 
   static Listenable buildCombinedListenable() {
@@ -183,6 +153,11 @@ class NotificationBellHelper {
       return true;
     }
     if (targetBranch == 'rwp' && docBranch.contains('rawalpindi')) return true;
+    // 'jalalpur_jattan' on screen, 'jalalpurjattan' in the cloud.
+    if ((targetBranch.contains('jalalpur') || targetBranch == 'jlj') &&
+        (docBranch.contains('jalalpur') || docBranch == 'jlj')) {
+      return true;
+    }
     return false;
   }
 

@@ -33,6 +33,7 @@ import 'package:intl/intl.dart';
 import '../services/local_storage_service.dart';
 import '../services/master_proforma_service.dart';
 import '../services/stock/proforma_branch_access.dart';
+import '../services/branch_desk_settings.dart';
 import '../services/pre_login_security_service.dart';
 import '../services/camp_session_service.dart';
 import '../services/sync_service.dart';
@@ -535,6 +536,11 @@ Serial: ${data['serial'] ?? 'N/A'}
       // Which proforma medicines each branch sees (ProformaBranchAccess).
       case ProformaBranchAccess.changedEvent:
         await ProformaBranchAccess.applyRemote(data);
+        break;
+
+      // Branch settings the desks follow (dual-token switch), from the LAN server.
+      case BranchDeskSettings.changedEvent:
+        await BranchDeskSettings.handleLanMessage(data);
         break;
 
       // ── TOKEN REVERSAL APPROVED / REJECTED ─────────────────────────────────

@@ -16,6 +16,7 @@ import 'package:rxdart/rxdart.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import '../services/sync_service.dart';
 import '../services/local_storage_service.dart';
+import '../services/request_cloud_feed.dart';
 import '../services/camp_session_service.dart';
 import '../services/stock/expiry_service.dart';
 import '../services/stock/stock_actions.dart';
@@ -624,6 +625,8 @@ class _StableRequestTabState extends State<_StableRequestTab>
   }
 
   void _cancelSubscriptions() {
+    _listenRetry?.cancel();
+    _listenRetry = null;
     for (final s in _firestoreSubs) {
       s.cancel();
     }
@@ -647,23 +650,7 @@ class _StableRequestTabState extends State<_StableRequestTab>
   }
 
   List<String> _resolveTargetBranches() {
-    final b = widget.branchId.toLowerCase().trim();
-    if (b.isEmpty || b == 'all' || b == 'global') {
-      final Set<String> all = {'karachi', 'gujrat', 'grt', 'sialkot', 'skt', 'rawalpindi', 'rwp', 'main'};
-      if (Hive.isBoxOpen(LocalStorageService.branchesBox)) {
-        final box = Hive.box(LocalStorageService.branchesBox);
-        for (final item in box.values) {
-          if (item is Map && item['id'] != null) {
-            all.add(item['id'].toString().toLowerCase().trim());
-          }
-        }
-      }
-      return all.toList();
-    }
-    if (b.contains('gujrat') || b == 'grt' || b == 'gjt') return ['gujrat', 'grt'];
-    if (b.contains('sialkot') || b == 'skt') return ['sialkot', 'skt'];
-    if (b.contains('rawalpindi') || b == 'rwp') return ['rawalpindi', 'rwp'];
-    return [b];
+    return RequestCloudFeed.branchesFor(widget.branchId, known: RequestCloudFeed.knownBranchIds());
   }
 
   Future<void> _syncFromFirestore() async {
@@ -676,12 +663,11 @@ class _StableRequestTabState extends State<_StableRequestTab>
 
       for (final bId in branches) {
         for (final col in ['edit_requests', 'dispense_edit_requests', 'restock_requests']) {
+          // Every pending request, then the latest decided ones (history). It used to be
+          // "the first 100 document ids", which left out the newest requests of a busy branch.
+          for (final query in [RequestCloudFeed.pending(bId, col), RequestCloudFeed.recentDecided(bId, col)])
           try {
-            final snap = await FirebaseFirestore.instance
-                .collection('branches')
-                .doc(bId)
-                .collection(col)
-                .limit(100)
+            final snap = await query
                 .get(const GetOptions(source: Source.serverAndCache))
                 .timeout(const Duration(seconds: 8));
 
@@ -731,28 +717,26 @@ class _StableRequestTabState extends State<_StableRequestTab>
     }
   }
 
+  Timer? _listenRetry;
+
   void _listenToFirestore() {
     _cancelSubscriptions();
     final branches = _resolveTargetBranches();
     for (final bId in branches) {
       for (final col in ['edit_requests', 'dispense_edit_requests', 'restock_requests']) {
         try {
-          final sub = FirebaseFirestore.instance
-              .collection('branches')
-              .doc(bId)
-              .collection(col)
-              .limit(100)
-              .snapshots()
-              .listen((snap) {
+          final sub = RequestCloudFeed.pending(bId, col).snapshots().listen((snap) {
             if (!Hive.isBoxOpen('local_edit_requests')) return;
             final box = Hive.box('local_edit_requests');
             for (final change in snap.docChanges) {
               final doc = change.doc;
               if (change.type == DocumentChangeType.removed) {
-                box.delete(doc.id);
-                if (col == 'restock_requests' && Hive.isBoxOpen(LocalStorageService.restockRequestsBox)) {
-                  Hive.box(LocalStorageService.restockRequestsBox).delete(doc.id);
-                }
+                // Decided on another PC (or deleted): take what the cloud holds now.
+                // It used to be deleted here, also when it had only left the 100-row window.
+                _cloudBranchOf[doc.id] = bId;
+                unawaited(RequestCloudFeed.leftPending(doc, bId, col).then((_) {
+                  if (mounted) setState(() {});
+                }));
                 continue;
               }
               final d = Map<String, dynamic>.from(doc.data() ?? {});
@@ -792,6 +776,12 @@ class _StableRequestTabState extends State<_StableRequestTab>
             if (mounted) setState(() {});
           }, onError: (e) {
             debugPrint('[RequestPage] snapshot error on $col for $bId: $e');
+            // A listener that failed (no internet, daily limit) used to stay dead while the
+            // screen was open: start them again in a minute.
+            _listenRetry ??= Timer(const Duration(minutes: 1), () {
+              _listenRetry = null;
+              if (mounted) _listenToFirestore();
+            });
           });
           _firestoreSubs.add(sub);
         } catch (_) {}
@@ -1005,6 +995,8 @@ class _StableRequestTabState extends State<_StableRequestTab>
       if (targetBranch == 'skt' && (docBranch.contains('sialkot'))) return true;
       if (targetBranch.contains('rawalpindi') && (docBranch == 'rwp' || docBranch.contains('rawalpindi'))) return true;
       if (targetBranch == 'rwp' && (docBranch.contains('rawalpindi'))) return true;
+      // 'jalalpur_jattan' on screen, 'jalalpurjattan' in the cloud.
+      if ((targetBranch.contains('jalalpur') || targetBranch == 'jlj') && (docBranch.contains('jalalpur') || docBranch == 'jlj')) return true;
       return false;
     }
 

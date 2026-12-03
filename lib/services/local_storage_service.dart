@@ -2,6 +2,7 @@
 
 import '../utils/ui_stall_monitor.dart';
 import 'busy_status.dart';
+import 'branch_desk_settings.dart';
 import 'pre_login_security_service.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -463,63 +464,8 @@ class LocalStorageService {
   }
 
   static bool isVitalsTokenAllowed(String branchId) {
-    final b = branchId.toLowerCase().trim();
-    if (b.isEmpty || b == 'all' || b == 'global') return true;
-
-    if (Hive.isBoxOpen(branchesBox)) {
-      final box = Hive.box(branchesBox);
-      dynamic raw = box.get('branch:$b') ?? box.get(b);
-      if (raw == null) {
-        for (final val in box.values) {
-          if (val is Map) {
-            final id = (val['id'] ?? val['branchId'] ?? '').toString().toLowerCase().trim();
-            if (id == b) {
-              raw = val;
-              break;
-            }
-          }
-        }
-      }
-
-      if (raw is Map) {
-        if (raw['allowVitalsToken'] != null) {
-          final v = raw['allowVitalsToken'];
-          return v == true || v == 'true' || v == 1;
-        }
-        if (raw['vitalsTokenEnabled'] != null) {
-          final v = raw['vitalsTokenEnabled'];
-          return v == true || v == 'true' || v == 1;
-        }
-        if (raw['sessionsConfig.dispensary.allowVitalsToken'] != null) {
-          final v = raw['sessionsConfig.dispensary.allowVitalsToken'];
-          return v == true || v == 'true' || v == 1;
-        }
-        if (raw['sessionsConfig.allowVitalsToken'] != null) {
-          final v = raw['sessionsConfig.allowVitalsToken'];
-          return v == true || v == 'true' || v == 1;
-        }
-        if (raw['sessionsConfig'] is Map) {
-          final s = raw['sessionsConfig'] as Map;
-          if (s['dispensary'] is Map && s['dispensary']['allowVitalsToken'] != null) {
-            final v = s['dispensary']['allowVitalsToken'];
-            return v == true || v == 'true' || v == 1;
-          }
-          if (s['dispensary'] is Map && s['dispensary']['vitalsTokenEnabled'] != null) {
-            final v = s['dispensary']['vitalsTokenEnabled'];
-            return v == true || v == 'true' || v == 1;
-          }
-          if (s['allowVitalsToken'] != null) {
-            final v = s['allowVitalsToken'];
-            return v == true || v == 'true' || v == 1;
-          }
-          if (s['vitalsTokenEnabled'] != null) {
-            final v = s['vitalsTokenEnabled'];
-            return v == true || v == 'true' || v == 1;
-          }
-        }
-      }
-    }
-    return true; // Default is allowed
+    // One rule, in BranchDeskSettings (same lookup and field order as before).
+    return BranchDeskSettings.isVitalsTokenAllowed(branchId);
   }
 
   static bool isDoctorInventoryApprovalAllowed(String branchId) {
@@ -607,37 +553,9 @@ class LocalStorageService {
   }
 
   static Future<void> setVitalsTokenAllowed(String branchId, bool allowed) async {
-    final b = branchId.toLowerCase().trim();
-    if (b.isEmpty || b == 'all' || b == 'global') return;
-
-    if (Hive.isBoxOpen(branchesBox)) {
-      final box = Hive.box(branchesBox);
-      final raw = box.get('branch:$b');
-      final map = raw is Map ? Map<String, dynamic>.from(raw) : <String, dynamic>{'id': b};
-      map['allowVitalsToken'] = allowed;
-      if (map['sessionsConfig'] is Map) {
-        final s = Map<String, dynamic>.from(map['sessionsConfig'] as Map);
-        if (s['dispensary'] is Map) {
-          final d = Map<String, dynamic>.from(s['dispensary'] as Map);
-          d['allowVitalsToken'] = allowed;
-          s['dispensary'] = d;
-        }
-        s['allowVitalsToken'] = allowed;
-        map['sessionsConfig'] = s;
-      }
-      await box.put('branch:$b', map);
-    }
-
-    try {
-      await FirebaseFirestore.instance.collection('branches').doc(b).set({
-        'allowVitalsToken': allowed,
-        'sessionsConfig.dispensary.allowVitalsToken': allowed,
-        'sessionsConfig.allowVitalsToken': allowed,
-        'updatedAt': FieldValue.serverTimestamp(),
-      }, SetOptions(merge: true));
-    } catch (e) {
-      debugPrint('[LocalStorageService] setVitalsTokenAllowed firestore error: $e');
-    }
+    // Saved in every stored copy of the branch record, dated, sent to the cloud and
+    // (from the LAN server) to the desks: see BranchDeskSettings.
+    await BranchDeskSettings.setVitalsTokenAllowed(branchId, allowed);
   }
 
   static Future<void> setDonationBoxAllowed(String branchId, bool allowed) async {

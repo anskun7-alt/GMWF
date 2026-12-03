@@ -13,6 +13,7 @@ import 'package:hive_flutter/hive_flutter.dart';
 import 'package:intl/intl.dart';
 
 import 'package:gmwf/services/local_storage_service.dart';
+import 'package:gmwf/services/branch_desk_settings.dart';
 import 'package:gmwf/services/camp_session_service.dart';
 import 'package:gmwf/services/network_health_service.dart';
 import 'package:gmwf/services/sync_service.dart';
@@ -76,7 +77,11 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
   Timer? _debounceListenerTimer;
   Timer? _searchDebounceTimer;
 
-  bool get _isVitalsTokenAllowed => LocalStorageService.isVitalsTokenAllowed(widget.branchId);
+  bool get _isVitalsTokenAllowed => BranchDeskSettings.isVitalsTokenAllowed(widget.branchId);
+
+  void _onBranchSettingsChanged() {
+    if (mounted) setState(() {});
+  }
 
   String? _capturedDispensaryId;
 
@@ -129,6 +134,8 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
     LocalStorageService.ensureBoxOpen(LocalStorageService.entriesBox);
     _capturedDispensaryId = PerfTrace.measure('TokenScreen.initState: _computeInitialDispensaryId', _computeInitialDispensaryId);
     CampSessionService.activeCampNotifier.addListener(_onActiveCampChanged);
+    // Dual-token switch changed (HQ Manager screen): show / hide the vitals token button now.
+    BranchDeskSettings.revision.addListener(_onBranchSettingsChanged);
     PerfTrace.measureAsync('TokenScreen.initState: _estimateNextSerial', _estimateNextSerial);
 
     // Background CNIC standardization & deduplication check for active branch
@@ -447,6 +454,7 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
   @override
   void dispose() {
     CampSessionService.activeCampNotifier.removeListener(_onActiveCampChanged);
+    BranchDeskSettings.revision.removeListener(_onBranchSettingsChanged);
     _debounceListenerTimer?.cancel();  // ← HANG FIX: Clean up debounce timer
     _searchDebounceTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);

@@ -58,6 +58,7 @@ import '../services/stock/stock_log.dart';
 import '../services/stock/stock_sync.dart';
 import '../services/master_proforma_service.dart';
 import '../services/stock/proforma_branch_access.dart';
+import '../services/branch_desk_settings.dart';
 import '../services/camp_session_service.dart';
 import '../utils/branch_labels.dart';
 import '../widgets/department_activity_widget.dart';
@@ -2995,6 +2996,9 @@ class ServerSyncManager {
           'branchId': 'all',
           'data': ProformaBranchAccess.fullState(),
         });
+        // Branch settings the desks follow (dual-token switch). Older desks ignore it.
+        final settings = BranchDeskSettings.payloadFor(branchId);
+        if (settings != null) _sendToSocket(socketId, settings);
       });
       // Again a few seconds later: tokens that reached the server while this desk was
       // reconnecting may still have been saving during the first push (it reads the store).
@@ -3041,6 +3045,15 @@ class ServerSyncManager {
         debugPrint('[SSM] proforma access broadcast failed: $e');
       }
     };
+    // Branch settings (dual-token switch): follow the cloud document, pass changes to the desks.
+    BranchDeskSettings.serverBroadcast = (payload) {
+      try {
+        server.broadcast(jsonEncode(payload));
+      } catch (e) {
+        debugPrint('[SSM] branch settings broadcast failed: $e');
+      }
+    };
+    BranchDeskSettings.follow(branchId);
     // Desk messages are ACKed (and leave the desk's outbox) only from here on.
     server.persistenceReady = true;
 

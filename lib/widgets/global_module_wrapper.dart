@@ -359,7 +359,11 @@ class _GlobalModuleWrapperState extends State<GlobalModuleWrapper>
         final name = (data['name'] as String?) ?? myBranchId;
         final isOffboarded = data['isOffboarded'] == true || data['status'] == 'offboarded';
         final localBranchesBox = Hive.box(LocalStorageService.branchesBox);
+        // Keep the branch's settings (dual tokens, sessions, facilities): this used to
+        // replace the whole record with these four fields every six hours.
+        final kept = localBranchesBox.get('branch:$myBranchId');
         await localBranchesBox.put('branch:$myBranchId', {
+          if (kept is Map) ...Map<String, dynamic>.from(kept),
           'id': myBranchId,
           'name': name,
           'isOffboarded': isOffboarded,
@@ -384,7 +388,9 @@ class _GlobalModuleWrapperState extends State<GlobalModuleWrapper>
         final id = d.id;
         final name = data['name'] as String? ?? id;
         final isOffboarded = data['isOffboarded'] == true || data['status'] == 'offboarded';
+        final kept = localBranchesBox.get('branch:$id'); // keep the branch's settings
         await localBranchesBox.put('branch:$id', {
+          if (kept is Map) ...Map<String, dynamic>.from(kept),
           'id': id,
           'name': name,
           'isOffboarded': isOffboarded,

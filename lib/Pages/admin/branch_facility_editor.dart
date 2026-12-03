@@ -1,9 +1,12 @@
 // lib/pages/admin/branch_facility_editor.dart
 //
-// Look restyled 2026-12-02 (Office ERP): offboard_dialog shell, dense bordered
-// groups, theme colours only (context.comfort). Logic unchanged.
+// Layout simplified 2026-12-03 (user: "way too much data like text"): one tab
+// per department (Timings · Rules · Units), one short line per setting with the
+// detail in a tooltip, saved state in the footer. Office ERP kit + theme tokens
+// (context.comfort, GIcons). Settings and what they do are unchanged.
 
 import 'dart:async';
+import 'dart:convert';
 import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
 import 'package:flutter/material.dart';
 import 'package:gmwf/design/components/app_toast.dart';
@@ -11,6 +14,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import '../../services/local_storage_service.dart';
 import '../../services/camp_session_service.dart';
+import '../../widgets/erp/office_erp.dart';
+import '../../services/branch_desk_settings.dart';
 
 class BranchFacilityEditorDialog extends StatefulWidget {
   final String branchId;
@@ -577,6 +582,8 @@ class _BranchFacilityEditorDialogState
         'madrassaNazraOnly': isNazra,
         'isNazraOnly': isNazra,
         'allowVitalsToken': _allowVitalsToken,
+        // Dated, so the branch's desks take this value (BranchDeskSettings: newest wins).
+        'allowVitalsTokenAt': DateTime.now().toUtc().toIso8601String(),
         'allowDoctorInventoryApproval': _allowDoctorInventoryApproval,
         'dispensaries': _dispensaries,
         'dasterkhwaans': _dasterkhwaans,
@@ -600,6 +607,7 @@ class _BranchFacilityEditorDialogState
         final box = Hive.box('local_branches');
         await box.put('branch:${widget.branchId}', localPayload);
         await box.put(widget.branchId, localPayload);
+        BranchDeskSettings.revision.value++; // open desk screens re-read the dual-token switch
       }
       unawaited(LocalStorageService.setDasterkhwaanFoodDetailsPolicy(widget.branchId, _foodDetailsPolicy));
 
@@ -653,75 +661,44 @@ class _BranchFacilityEditorDialogState
     }
   }
 
-  // ── Look (Office ERP, 2026-12-02) ──────────────────────────────────────────
-  // Dialog on the offboard_dialog shell; each department is one dense bordered
-  // group. Colours from the theme only (context.comfort). Every control and
-  // handler below is the same as before; only the look changed.
+  // ── Look (2026-12-03: simpler) ─────────────────────────────────────────────
+  // User: "looks good but way too much data like text". One tab per department,
+  // three plain groups in each (Timings · Rules · Units), one short line per
+  // setting with the detail in a tooltip, and the saved state always in the
+  // footer. Every control and handler is the same as before; only layout,
+  // wording and grouping changed. Office ERP kit + theme tokens only.
 
-  static const _sessionKeysDisp = [
-    {'key': 'morning', 'label': 'Morning', 'icon': Icons.wb_sunny_rounded},
-    {'key': 'evening', 'label': 'Evening', 'icon': Icons.nights_stay_rounded},
-    {'key': 'night',   'label': 'Night',   'icon': Icons.dark_mode_rounded},
+  int _tab = 0;
+  String? _savedSignature;
+
+  static const _sessionsStd = [('morning', 'Morning'), ('evening', 'Evening'), ('night', 'Night')];
+  static const _sessionsDast = [
+    ('evening', 'Evening / Dinner'),
+    ('night', 'Night / Sehri'),
+    ('morning', 'Breakfast'),
+    ('lunch', 'Lunch'),
   ];
 
-  /// A titled, bordered group (header strip + body).
-  Widget _group({
-    required String title,
-    String? subtitle,
-    IconData? icon,
-    List<Widget> trailing = const [],
-    required List<Widget> children,
-  }) {
-    final c = context.comfort;
-    return Container(
-      decoration: BoxDecoration(
-        color: c.surface,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: c.border),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Container(
-            color: c.surfaceSunken,
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (icon != null) ...[
-                  Padding(padding: const EdgeInsets.only(top: 1), child: Icon(icon, size: 18, color: c.textSecondary)),
-                  const SizedBox(width: 8),
-                ],
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(title, style: GText.body2Bold(c.textPrimary)),
-                      if (subtitle != null) Text(subtitle, style: GText.caption(c.textMuted)),
-                    ],
-                  ),
-                ),
-                ...trailing,
-              ],
-            ),
-          ),
-          Divider(height: 1, color: c.border),
-          Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
-          ),
-        ],
-      ),
-    );
-  }
+  /// Everything Save writes, as text: differs from the opened copy = not saved yet.
+  String _signature() => jsonEncode({
+        'name': _nameController.text.trim(),
+        'camps': _camps,
+        'disp': _dispensaries,
+        'dast': _dasterkhwaans,
+        'mad': _madrassas,
+        'sch': _schools,
+        'conf': _sessionsConfig,
+      }, toEncodable: (o) => o.toString());
 
-  /// Small caps label inside a group.
-  Widget _label(String text) {
+  /// Small-caps group heading.
+  Widget _heading(String text, {Widget? trailing}) {
     final c = context.comfort;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: Text(text.toUpperCase(), style: GText.overline(c.textMuted)),
+      padding: const EdgeInsets.only(top: Gsp.sp4, bottom: Gsp.sp2),
+      child: Row(children: [
+        Expanded(child: Text(text.toUpperCase(), style: GText.overline(c.textMuted))),
+        ?trailing,
+      ]),
     );
   }
 
@@ -729,7 +706,7 @@ class _BranchFacilityEditorDialogState
   Widget _rows(List<Widget> rows) {
     final c = context.comfort;
     return Container(
-      decoration: BoxDecoration(borderRadius: BorderRadius.circular(8), border: Border.all(color: c.border)),
+      decoration: BoxDecoration(color: c.surface, borderRadius: OfficeErp.radius, border: Border.all(color: c.border)),
       clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -744,113 +721,54 @@ class _BranchFacilityEditorDialogState
     );
   }
 
-  Widget _pill(String text, Color tone) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-      decoration: BoxDecoration(color: tone.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(6)),
-      child: Text(text, style: GText.caption(tone).copyWith(fontWeight: FontWeight.w600, fontSize: 10.5)),
-    );
-  }
-
-  /// A policy row: icon, title + state pill, description, switch.
-  Widget _switchRow({
-    required IconData icon,
+  /// One setting: title, at most one short line, details behind the (i), control on the right.
+  Widget _setting({
     required String title,
-    required String state,
-    required Color stateTone,
-    required String description,
-    required bool value,
-    required ValueChanged<bool>? onChanged,
+    String? line,
+    String? tip,
+    bool muted = false,
+    List<Widget> trailing = const [],
+    Widget? below,
   }) {
     final c = context.comfort;
     return Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(12, 8, 4, 8),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      padding: const EdgeInsetsDirectional.fromSTEB(Gsp.sp3, Gsp.sp2, Gsp.sp2, Gsp.sp2),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(padding: const EdgeInsets.only(top: 2), child: Icon(icon, size: 18, color: c.textSecondary)),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+          ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 32),
+            child: Row(
               children: [
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 4,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Text(title, style: GText.body2Bold(c.textPrimary)),
-                    _pill(state, stateTone),
-                  ],
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(mainAxisSize: MainAxisSize.min, children: [
+                        Flexible(
+                          child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.body2(muted ? c.textMuted : c.textPrimary)),
+                        ),
+                        if (tip != null) ...[
+                          const SizedBox(width: Gsp.sp1),
+                          Tooltip(message: tip, child: Icon(GIcons.info, size: 14, color: c.textMuted)),
+                        ],
+                      ]),
+                      if (line != null) Text(line, maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.caption(c.textMuted)),
+                    ],
+                  ),
                 ),
-                const SizedBox(height: 2),
-                Text(description, style: GText.caption(c.textSecondary)),
+                ...trailing,
               ],
             ),
           ),
-          const SizedBox(width: 8),
-          Switch(value: value, onChanged: onChanged),
+          if (below != null) Padding(padding: const EdgeInsets.only(top: Gsp.sp2, bottom: Gsp.sp1), child: below),
         ],
       ),
     );
   }
 
-  /// One option of a single-choice list (radio look).
-  Widget _choiceRow({
-    required bool selected,
-    required IconData icon,
-    required String title,
-    required String urdu,
-    required String badge,
-    required String description,
-    required VoidCallback onTap,
-    Widget? trailing,
-  }) {
-    final c = context.comfort;
-    return Material(
-      color: selected ? c.brandSoft : Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(
-                selected ? Icons.radio_button_checked_rounded : Icons.radio_button_unchecked_rounded,
-                color: selected ? c.brand : c.textMuted,
-                size: 18,
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Icon(icon, size: 15, color: c.textSecondary),
-                        Text(title, style: GText.body2Bold(c.textPrimary)),
-                        Text('($urdu)', style: GText.caption(c.textSecondary)),
-                        _pill(badge, selected ? c.brand : c.textMuted),
-                      ],
-                    ),
-                    const SizedBox(height: 2),
-                    Text(description, style: GText.caption(c.textSecondary)),
-                  ],
-                ),
-              ),
-              ?trailing,
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// Quiet selectable chip (sessions, departments).
+  /// Quiet selectable chip (sessions, departments, single choices).
   Widget _toggleChip({required Widget label, required bool selected, required ValueChanged<bool> onSelected}) {
     final c = context.comfort;
     return FilterChip(
@@ -870,7 +788,26 @@ class _BranchFacilityEditorDialogState
     );
   }
 
-  /// Small bordered "Open: 8:00 AM" button.
+  /// One choice out of a few: (key, label, tooltip).
+  Widget _choice({
+    required List<(String, String, String)> options,
+    required String? value,
+    required ValueChanged<String> onChanged,
+  }) {
+    return Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      children: [
+        for (final o in options)
+          Tooltip(
+            message: o.$3,
+            child: _toggleChip(label: Text(o.$2), selected: value == o.$1, onSelected: (_) => onChanged(o.$1)),
+          ),
+      ],
+    );
+  }
+
+  /// Small bordered time button.
   Widget _timeButton(String text, VoidCallback onTap) {
     final c = context.comfort;
     return InkWell(
@@ -878,19 +815,8 @@ class _BranchFacilityEditorDialogState
       borderRadius: BorderRadius.circular(6),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        decoration: BoxDecoration(
-          color: c.surface,
-          borderRadius: BorderRadius.circular(6),
-          border: Border.all(color: c.border),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(text, style: GText.caption(c.textPrimary).copyWith(fontWeight: FontWeight.w600)),
-            const SizedBox(width: 4),
-            Icon(Icons.edit_calendar_rounded, size: 12, color: c.textMuted),
-          ],
-        ),
+        decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(6), border: Border.all(color: c.border)),
+        child: Text(text, style: GText.caption(c.textPrimary).copyWith(fontWeight: FontWeight.w600)),
       ),
     );
   }
@@ -901,7 +827,6 @@ class _BranchFacilityEditorDialogState
     required String hint,
     required VoidCallback onAdd,
     required String buttonLabel,
-    required IconData buttonIcon,
   }) {
     return Row(
       children: [
@@ -913,12 +838,66 @@ class _BranchFacilityEditorDialogState
             onSubmitted: (_) => onAdd(),
           ),
         ),
-        const SizedBox(width: 8),
-        OutlinedButton.icon(
-          onPressed: onAdd,
-          icon: Icon(buttonIcon, size: 16),
-          label: Text(buttonLabel),
-        ),
+        const SizedBox(width: Gsp.sp2),
+        OutlinedButton.icon(onPressed: onAdd, icon: const Icon(GIcons.add, size: 16), label: Text(buttonLabel)),
+      ],
+    );
+  }
+
+  Widget _emptyNote(String text) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: Gsp.sp2),
+        child: Text(text, style: GText.caption(context.comfort.textMuted)),
+      );
+
+  /// Session chips of a unit or camp; a chosen session shows its hours (tap to change).
+  Widget _sessionChips({
+    required Map<String, dynamic> owner,
+    required List<(String, String)> options,
+    required (String, String) Function(String sessionKey) defaultHours,
+  }) {
+    final c = context.comfort;
+    final active = (owner['sessions'] as List<dynamic>?)?.map((e) => e.toString()).toList() ?? [];
+    final custom = owner['sessionTimings'] as Map<String, dynamic>? ?? {};
+    return Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      children: [
+        for (final (sKey, sLabel) in options)
+          Builder(builder: (_) {
+            final isSelected = active.contains(sKey);
+            final (defOpen, defClose) = defaultHours(sKey);
+            final customSess = custom[sKey] as Map<String, dynamic>? ?? {};
+            final effOpen = customSess['openTime']?.toString() ?? defOpen;
+            final effClose = customSess['closeTime']?.toString() ?? defClose;
+            return _toggleChip(
+              selected: isSelected,
+              onSelected: (_) => _toggleSession(owner, sKey),
+              label: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(sLabel),
+                  if (isSelected) ...[
+                    const SizedBox(width: 6),
+                    Tooltip(
+                      message: 'Change hours',
+                      child: InkWell(
+                        onTap: () async {
+                          await _pickFacilityCustomTime(context, owner, sKey, 'openTime', defOpen);
+                          if (mounted) {
+                            await _pickFacilityCustomTime(context, owner, sKey, 'closeTime', defClose);
+                          }
+                        },
+                        child: Text(
+                          '${_formatTimeStr(effOpen)} – ${_formatTimeStr(effClose)}',
+                          style: GText.caption(c.textSecondary).copyWith(fontSize: 10.5, fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            );
+          }),
       ],
     );
   }
@@ -926,45 +905,41 @@ class _BranchFacilityEditorDialogState
   @override
   Widget build(BuildContext context) {
     final c = context.comfort;
+    _savedSignature ??= _signature();
+    final dirty = _signature() != _savedSignature;
 
     return Dialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
       clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 820, maxHeight: 920),
+        constraints: const BoxConstraints(maxWidth: 760, maxHeight: 820),
         child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Header
-            Container(
-              padding: const EdgeInsetsDirectional.fromSTEB(20, 16, 12, 14),
-              decoration: BoxDecoration(
-                border: Border(bottom: BorderSide(color: c.border)),
-              ),
+            // Header: what this is, for which branch.
+            Padding(
+              padding: const EdgeInsetsDirectional.fromSTEB(Gsp.sp4, Gsp.sp3, Gsp.sp2, Gsp.sp2),
               child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Container(
-                    width: 32,
-                    height: 32,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: c.brand.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Icon(GIcons.branch, color: c.brand, size: 18),
-                  ),
-                  const SizedBox(width: 12),
+                  Icon(GIcons.branch, color: c.brand, size: 20),
+                  const SizedBox(width: Gsp.sp2),
+                  Text('Facilities', style: GText.h3(c.textPrimary)),
+                  const SizedBox(width: Gsp.sp3),
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('Branch Facilities & Operational Schedules', style: GText.h3(c.textPrimary)),
-                        const SizedBox(height: 2),
-                        Text(
-                          'Configure separate operational timings, shift windows & facilities for ${widget.currentBranchName} (${widget.branchId})',
-                          style: GText.caption(c.textSecondary),
+                    child: Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 300),
+                        child: Tooltip(
+                          message: 'Branch name (ID: ${widget.branchId})',
+                          child: TextField(
+                            controller: _nameController,
+                            onChanged: (_) => setState(() {}),
+                            style: GText.body2(c.textPrimary).copyWith(fontWeight: FontWeight.w600),
+                            decoration: const InputDecoration(isDense: true, hintText: 'Branch name'),
+                          ),
                         ),
-                      ],
+                      ),
                     ),
                   ),
                   IconButton(
@@ -976,125 +951,104 @@ class _BranchFacilityEditorDialogState
               ),
             ),
 
-            // Form Body
+            // One tab per department.
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: Gsp.sp2),
+              decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border))),
+              child: OfficeErpTabs(
+                labels: const ['Dispensary', 'Dasterkhwaan', 'Madrassa', 'School', 'Camps'],
+                icons: const [GIcons.dispensary, GIcons.food, GIcons.quran, GIcons.student, GIcons.location],
+                counts: [_dispensaries.length, _dasterkhwaans.length, _madrassas.length, _schools.length, _camps.length],
+                selected: _tab,
+                onChanged: (i) => setState(() => _tab = i),
+              ),
+            ),
+
             Expanded(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(20),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    // Branch Name
-                    TextField(
-                      controller: _nameController,
-                      style: GText.body2(c.textPrimary).copyWith(fontWeight: FontWeight.w600),
-                      decoration: const InputDecoration(
-                        isDense: true,
-                        labelText: 'Branch Name',
-                        prefixIcon: Icon(GIcons.branch, size: 18),
+              child: ColoredBox(
+                color: c.background,
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(Gsp.sp4, 0, Gsp.sp4, Gsp.sp4),
+                  child: switch (_tab) {
+                    0 => _departmentTab(
+                        deptKey: 'dispensary',
+                        unitWord: 'dispensary',
+                        ctrl: _dispensaryInputCtrl,
+                        hint: 'e.g. Saddar Dispensary',
+                        onAdd: _addDispensary,
+                        items: _dispensaries,
+                        sessions: _sessionsStd,
+                        onDelete: (id) => setState(() => _dispensaries.removeWhere((i) => i['id'] == id)),
+                        rules: [_vitalsTokenRule(), _doctorApprovalRule()],
                       ),
-                    ),
-                    const SizedBox(height: 16),
-
-                    // ── Section 0: Camps & Field Sub-Locations ──
-                    _buildCampsCard(),
-                    const SizedBox(height: 16),
-
-                    // ── Section 1: Dispensary Camps & Separate Shift Timings ──
-                    _buildFacilityCard(
-                      deptKey: 'dispensary',
-                      title: 'Dispensary Camps / Desks (${_dispensaries.length})',
-                      subtitle: 'Medical clinical consultations, patient registration & medicine dispensing',
-                      icon: GIcons.dispensary,
-                      ctrl: _dispensaryInputCtrl,
-                      hint: 'e.g. Saddar Dispensary, Haji Camp',
-                      onAdd: _addDispensary,
-                      items: _dispensaries,
-                      sessionOptions: _sessionKeysDisp,
-                      onDelete: (id) => setState(() => _dispensaries.removeWhere((i) => i['id'] == id)),
-                    ),
-                    const SizedBox(height: 16),
-
-                    // ── Section 2: Dasterkhwaan Meal Desks & Separate Shift Timings ──
-                    _buildFacilityCard(
-                      deptKey: 'dasterkhwaan',
-                      title: 'Dasterkhwaan Meal Units & Desks (${_dasterkhwaans.length})',
-                      subtitle: 'Kitchen food distribution, breakfast, lunch, dinner & special meal shifts',
-                      icon: GIcons.food,
-                      ctrl: _dasterkhwaanInputCtrl,
-                      hint: 'e.g. Unit 1 - Main Dasterkhwaan, Camp 2 Desks',
-                      onAdd: _addDasterkhwaan,
-                      items: _dasterkhwaans,
-                      sessionOptions: const [
-                        {'key': 'evening', 'label': 'Evening / Dinner (شام)', 'icon': Icons.wb_sunny_rounded},
-                        {'key': 'night',   'label': 'Night / Sehri (رات)',     'icon': Icons.dark_mode_rounded},
-                        {'key': 'morning', 'label': 'Morning / Breakfast',     'icon': Icons.free_breakfast_rounded},
-                        {'key': 'lunch',   'label': 'Lunch / Afternoon',       'icon': Icons.lunch_dining_rounded},
-                      ],
-                      onDelete: (id) => setState(() => _dasterkhwaans.removeWhere((i) => i['id'] == id)),
-                    ),
-                    const SizedBox(height: 16),
-
-                    // ── Section 3: Madrassa Campuses & Separate Shift Timings ──
-                    _buildFacilityCard(
-                      deptKey: 'madrassa',
-                      title: 'Madrassa Campuses (${_madrassas.length})',
-                      subtitle: 'Quranic education, student attendance, Hifz & Nazra classes',
-                      icon: GIcons.quran,
-                      ctrl: _madrassaInputCtrl,
-                      hint: 'e.g. Main Madrassa, Hifz Section',
-                      onAdd: _addMadrassa,
-                      items: _madrassas,
-                      sessionOptions: const [
-                        {'key': 'morning', 'label': 'Morning / Day', 'icon': Icons.wb_sunny_rounded},
-                        {'key': 'evening', 'label': 'Evening',       'icon': Icons.nights_stay_rounded},
-                        {'key': 'night',   'label': 'Night',         'icon': Icons.dark_mode_rounded},
-                      ],
-                      onDelete: (id) => setState(() => _madrassas.removeWhere((i) => i['id'] == id)),
-                    ),
-                    const SizedBox(height: 16),
-
-                    // ── Section 4: School Wings & Separate Shift Timings ──
-                    _buildFacilityCard(
-                      deptKey: 'school',
-                      title: 'School Wings / Campus (${_schools.length})',
-                      subtitle: 'Taleem-wa-Tarbiyat academic classes, faculty & student schedules',
-                      icon: GIcons.student,
-                      ctrl: _schoolInputCtrl,
-                      hint: 'e.g. Primary Wing, Girls Section',
-                      onAdd: _addSchool,
-                      items: _schools,
-                      sessionOptions: const [
-                        {'key': 'morning', 'label': 'Morning / Day Shift',        'icon': Icons.wb_sunny_rounded},
-                        {'key': 'evening', 'label': 'Evening / Afternoon Shift',  'icon': Icons.nights_stay_rounded},
-                        {'key': 'night',   'label': 'Night Shift',                'icon': Icons.dark_mode_rounded},
-                      ],
-                      onDelete: (id) => setState(() => _schools.removeWhere((i) => i['id'] == id)),
-                    ),
-                  ],
+                    1 => _departmentTab(
+                        deptKey: 'dasterkhwaan',
+                        unitWord: 'unit',
+                        ctrl: _dasterkhwaanInputCtrl,
+                        hint: 'e.g. Main Dasterkhwaan',
+                        onAdd: _addDasterkhwaan,
+                        items: _dasterkhwaans,
+                        sessions: _sessionsDast,
+                        onDelete: (id) => setState(() => _dasterkhwaans.removeWhere((i) => i['id'] == id)),
+                        rules: [_foodDetailsRule()],
+                      ),
+                    2 => _departmentTab(
+                        deptKey: 'madrassa',
+                        unitWord: 'campus',
+                        ctrl: _madrassaInputCtrl,
+                        hint: 'e.g. Main Madrassa',
+                        onAdd: _addMadrassa,
+                        items: _madrassas,
+                        sessions: _sessionsStd,
+                        onDelete: (id) => setState(() => _madrassas.removeWhere((i) => i['id'] == id)),
+                        rules: [_madrassaShiftsRule(), _madrassaProgrammeRule(), _madrassaFeesRule()],
+                      ),
+                    3 => _departmentTab(
+                        deptKey: 'school',
+                        unitWord: 'wing',
+                        ctrl: _schoolInputCtrl,
+                        hint: 'e.g. Primary Wing',
+                        onAdd: _addSchool,
+                        items: _schools,
+                        sessions: _sessionsStd,
+                        onDelete: (id) => setState(() => _schools.removeWhere((i) => i['id'] == id)),
+                        rules: const [],
+                      ),
+                    _ => _campsTab(),
+                  },
                 ),
               ),
             ),
 
-            // Footer Actions
+            // Footer: saved state always visible.
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-              decoration: BoxDecoration(
-                border: Border(top: BorderSide(color: c.border)),
-              ),
+              padding: const EdgeInsets.symmetric(horizontal: Gsp.sp4, vertical: Gsp.sp3),
+              decoration: BoxDecoration(border: Border(top: BorderSide(color: c.border))),
               child: Row(
-                mainAxisAlignment: MainAxisAlignment.end,
                 children: [
+                  Icon(
+                    dirty ? GIcons.edit : GIcons.checkCircle,
+                    size: 16,
+                    color: _isSaving ? c.textMuted : (dirty ? c.warning : c.success),
+                  ),
+                  const SizedBox(width: Gsp.sp2),
+                  Expanded(
+                    child: Text(
+                      _isSaving ? 'Saving…' : (dirty ? 'Changes not saved yet' : 'Saved'),
+                      style: GText.caption(_isSaving ? c.textMuted : (dirty ? c.warning : c.success)).copyWith(fontWeight: FontWeight.w600),
+                    ),
+                  ),
                   TextButton(
                     onPressed: _isSaving ? null : () => Navigator.pop(context),
-                    child: const Text('Cancel'),
+                    child: Text(dirty ? 'Cancel' : 'Close'),
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: Gsp.sp2),
                   FilledButton.icon(
-                    onPressed: _isSaving ? null : _saveBranchData,
+                    onPressed: (_isSaving || !dirty) ? null : _saveBranchData,
                     icon: _isSaving
                         ? SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: c.onBrand))
-                        : const Icon(GIcons.checkCircle, size: 18),
-                    label: Text(_isSaving ? 'Saving Configurations...' : 'Save & Sync All Schedules'),
+                        : const Icon(GIcons.save, size: 18),
+                    label: const Text('Save'),
                   ),
                 ],
               ),
@@ -1105,35 +1059,29 @@ class _BranchFacilityEditorDialogState
     );
   }
 
-  Widget _buildFacilityCard({
+  // ── A department tab: Timings · Rules · Units ──────────────────────────────
+
+  Widget _departmentTab({
     required String deptKey,
-    required String title,
-    required String subtitle,
-    required IconData icon,
+    required String unitWord,
     required TextEditingController ctrl,
     required String hint,
     required VoidCallback onAdd,
     required List<Map<String, dynamic>> items,
-    required List<Map<String, dynamic>> sessionOptions,
+    required List<(String, String)> sessions,
     required Function(String id) onDelete,
+    required List<Widget> rules,
   }) {
     final c = context.comfort;
     final deptConf = _sessionsConfig[deptKey] as Map<String, dynamic>? ?? {};
 
-    return _group(
-      title: title,
-      subtitle: subtitle,
-      icon: icon,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // ── Department Dedicated Shift Timings & Allowance Panel ──
-        _label('Operational Hours & Shift Timings · Department Specific'),
+        _heading('Timings'),
         _rows([
-          for (final opt in sessionOptions)
+          for (final (sKey, sLabel) in sessions)
             Builder(builder: (_) {
-              final sKey = opt['key'] as String;
-              final sLabel = opt['label'] as String;
-              final sIcon = opt['icon'] as IconData? ?? Icons.schedule_rounded;
-
               final sConf = deptConf[sKey] as Map<String, dynamic>? ?? {
                 'enabled': sKey != 'night',
                 'openTime': '08:00',
@@ -1143,188 +1091,75 @@ class _BranchFacilityEditorDialogState
               final openTime = sConf['openTime']?.toString() ?? '08:00';
               final closeTime = sConf['closeTime']?.toString() ?? '14:00';
 
-              return Padding(
-                padding: const EdgeInsetsDirectional.fromSTEB(12, 4, 8, 4),
-                child: Row(
-                  children: [
-                    Icon(sIcon, size: 16, color: isEnabled ? c.textSecondary : c.textMuted),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      flex: 2,
-                      child: Text(sLabel, style: GText.body2(isEnabled ? c.textPrimary : c.textMuted)),
+              return _setting(
+                title: sLabel,
+                muted: !isEnabled,
+                trailing: [
+                  if (isEnabled) ...[
+                    _timeButton(_formatTimeStr(openTime), () => _pickDeptTime(context, deptKey, sKey, 'openTime')),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      child: Text('–', style: GText.caption(c.textMuted)),
                     ),
-
-                    // Allowed Switch
-                    Transform.scale(
-                      scale: 0.75,
-                      child: Switch(
-                        value: isEnabled,
-                        onChanged: (val) {
-                          setState(() {
-                            if (deptConf[sKey] is! Map) {
-                              deptConf[sKey] = <String, dynamic>{};
-                            }
-                            (deptConf[sKey] as Map)['enabled'] = val;
-                            if (deptKey == 'dispensary') {
-                              if (_sessionsConfig[sKey] is Map) {
-                                (_sessionsConfig[sKey] as Map)['enabled'] = val;
-                              }
-                            }
-                          });
-                        },
-                      ),
-                    ),
-
-                    if (isEnabled) ...[
-                      const SizedBox(width: 8),
-                      // Open Time Picker
-                      _timeButton('Open: ${_formatTimeStr(openTime)}', () => _pickDeptTime(context, deptKey, sKey, 'openTime')),
-                      const SizedBox(width: 6),
-                      Text('-', style: GText.caption(c.textMuted)),
-                      const SizedBox(width: 6),
-                      // Close Time Picker
-                      _timeButton('Close: ${_formatTimeStr(closeTime)}', () => _pickDeptTime(context, deptKey, sKey, 'closeTime')),
-                    ] else ...[
-                      const SizedBox(width: 12),
-                      _pill('DISALLOWED / CLOSED', c.danger),
-                    ],
-                  ],
-                ),
+                    _timeButton(_formatTimeStr(closeTime), () => _pickDeptTime(context, deptKey, sKey, 'closeTime')),
+                  ] else
+                    Text('Closed', style: GText.caption(c.textMuted)),
+                  const SizedBox(width: Gsp.sp2),
+                  Switch(
+                    value: isEnabled,
+                    onChanged: (val) {
+                      setState(() {
+                        if (deptConf[sKey] is! Map) {
+                          deptConf[sKey] = <String, dynamic>{};
+                        }
+                        (deptConf[sKey] as Map)['enabled'] = val;
+                        if (deptKey == 'dispensary') {
+                          if (_sessionsConfig[sKey] is Map) {
+                            (_sessionsConfig[sKey] as Map)['enabled'] = val;
+                          }
+                        }
+                      });
+                    },
+                  ),
+                ],
               );
             }),
         ]),
 
-        if (deptKey == 'dispensary') ...[
-          const SizedBox(height: 12),
-          _label('Policies'),
-          _rows([
-            _buildVitalsTokenToggle(),
-            _buildDoctorInventoryApprovalToggle(),
-          ]),
+        if (rules.isNotEmpty) ...[
+          _heading('Rules'),
+          _rows(rules),
         ],
 
-        if (deptKey == 'dasterkhwaan') ...[
-          const SizedBox(height: 12),
-          _buildDasterkhwaanFoodDetailsPolicySelector(),
-        ],
-
-        if (deptKey == 'madrassa') ...[
-          const SizedBox(height: 12),
-          _buildMadrassaSessionPresets(deptConf: deptConf),
-          const SizedBox(height: 12),
-          _buildMadrassaProgramModeSelector(),
-          const SizedBox(height: 12),
-          _rows([_buildMadrassaMoneyFactorToggle()]),
-        ],
-
-        const SizedBox(height: 12),
-
-        // ── Registered Facility Desks & Individual Schedule Overrides ──
-        _label('Registered Units & Sub-Facility Desks'),
-        _addLine(ctrl: ctrl, hint: hint, onAdd: onAdd, buttonLabel: 'Add Desk/Unit', buttonIcon: GIcons.add),
-        const SizedBox(height: 8),
-
-        // Facility Items List
+        _heading('Units (${items.length})'),
+        _addLine(ctrl: ctrl, hint: hint, onAdd: onAdd, buttonLabel: 'Add $unitWord'),
+        const SizedBox(height: Gsp.sp2),
         if (items.isEmpty)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            child: Text(
-              'No units or desks registered for this department yet.',
-              style: GText.caption(c.textMuted).copyWith(fontStyle: FontStyle.italic),
-            ),
-          )
+          _emptyNote('None yet.')
         else
           _rows([
             for (final facility in items)
               Builder(builder: (_) {
                 final id = facility['id']?.toString() ?? '';
                 final name = facility['name']?.toString() ?? id;
-                final activeSessions = (facility['sessions'] as List<dynamic>?)?.map((e) => e.toString()).toList() ?? [];
-                final customTimings = facility['sessionTimings'] as Map<String, dynamic>? ?? {};
-
-                return Padding(
-                  padding: const EdgeInsetsDirectional.fromSTEB(12, 6, 4, 8),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Flexible(child: Text(name, style: GText.body2Bold(c.textPrimary))),
-                          const SizedBox(width: 8),
-                          Text('ID: $id', style: GText.caption(c.textMuted)),
-                          const Spacer(),
-                          IconButton(
-                            icon: Icon(GIcons.delete, color: c.danger, size: 18),
-                            tooltip: 'Remove unit',
-                            visualDensity: VisualDensity.compact,
-                            onPressed: () => onDelete(id),
-                          ),
-                        ],
-                      ),
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.only(top: 6),
-                            child: Text('Active Sessions: ', style: GText.caption(c.textMuted)),
-                          ),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Wrap(
-                              spacing: 6,
-                              runSpacing: 6,
-                              children: sessionOptions.map((opt) {
-                                final sKey = opt['key'] as String;
-                                final sLabel = opt['label'] as String;
-                                final isSelected = activeSessions.contains(sKey);
-
-                                // Effective timing for this session
-                                final deptSessConf = deptConf[sKey] as Map<String, dynamic>? ?? {};
-                                final defaultOpen = deptSessConf['openTime']?.toString() ?? '08:00';
-                                final defaultClose = deptSessConf['closeTime']?.toString() ?? '14:00';
-
-                                final customSess = customTimings[sKey] as Map<String, dynamic>? ?? {};
-                                final effOpen = customSess['openTime']?.toString() ?? defaultOpen;
-                                final effClose = customSess['closeTime']?.toString() ?? defaultClose;
-
-                                return _toggleChip(
-                                  selected: isSelected,
-                                  onSelected: (_) => _toggleSession(facility, sKey),
-                                  label: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Text(sLabel),
-                                      if (isSelected) ...[
-                                        const SizedBox(width: 6),
-                                        InkWell(
-                                          onTap: () async {
-                                            await _pickFacilityCustomTime(context, facility, sKey, 'openTime', defaultOpen);
-                                            if (mounted) {
-                                              await _pickFacilityCustomTime(context, facility, sKey, 'closeTime', defaultClose);
-                                            }
-                                          },
-                                          child: Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              Text(
-                                                '${_formatTimeStr(effOpen)} - ${_formatTimeStr(effClose)}',
-                                                style: GText.caption(c.textSecondary).copyWith(fontSize: 10, fontWeight: FontWeight.w600),
-                                              ),
-                                              const SizedBox(width: 3),
-                                              Icon(GIcons.edit, size: 10, color: c.textSecondary),
-                                            ],
-                                          ),
-                                        ),
-                                      ],
-                                    ],
-                                  ),
-                                );
-                              }).toList(),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
+                return _setting(
+                  title: name,
+                  tip: 'ID: $id',
+                  trailing: [
+                    IconButton(
+                      icon: Icon(GIcons.delete, color: c.danger, size: 18),
+                      tooltip: 'Remove',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => onDelete(id),
+                    ),
+                  ],
+                  below: _sessionChips(
+                    owner: facility,
+                    options: sessions,
+                    defaultHours: (sKey) {
+                      final d = deptConf[sKey] as Map<String, dynamic>? ?? {};
+                      return (d['openTime']?.toString() ?? '08:00', d['closeTime']?.toString() ?? '14:00');
+                    },
                   ),
                 );
               }),
@@ -1333,266 +1168,122 @@ class _BranchFacilityEditorDialogState
     );
   }
 
-  Widget _buildVitalsTokenToggle() {
-    final c = context.comfort;
-    return _switchRow(
-      icon: _allowVitalsToken ? Icons.monitor_heart : Icons.heart_broken_rounded,
-      title: 'Dual Token Feasibility (Vitals + Doctor)',
-      state: _allowVitalsToken ? 'DUAL TOKEN ALLOWED' : 'SINGLE TOKEN ONLY',
-      stateTone: _allowVitalsToken ? c.success : c.danger,
-      description: _allowVitalsToken
-          ? 'Dual Token Allowed: Receptionist can issue both Vitals-Only and Regular Consultation tokens for the same patient in one day.'
-          : 'Single Token Only: Strict limit of 1 token per patient per day. Once any token is issued today, no further tokens can be issued without Doctor approval.',
-      value: _allowVitalsToken,
-      onChanged: (val) {
-        setState(() {
-          _allowVitalsToken = val;
-          if (_sessionsConfig['dispensary'] is Map) {
-            (_sessionsConfig['dispensary'] as Map)['allowVitalsToken'] = val;
-          }
-          _sessionsConfig['allowVitalsToken'] = val;
-        });
-      },
-    );
-  }
+  // ── Dispensary rules ───────────────────────────────────────────────────────
 
-  Widget _buildDoctorInventoryApprovalToggle() {
-    final c = context.comfort;
-    return _switchRow(
-      icon: _allowDoctorInventoryApproval ? Icons.approval_rounded : Icons.lock_outline_rounded,
-      title: 'Doctor Medicine & Request Approvals',
-      state: _allowDoctorInventoryApproval ? 'ENABLED' : 'DISABLED',
-      stateTone: _allowDoctorInventoryApproval ? c.success : c.textMuted,
-      description: _allowDoctorInventoryApproval
-          ? 'Doctor panel includes full medicine inventory access and supervisor-level request approval powers (medicine restock, add medicine, stock edits).'
-          : 'Doctor panel is restricted to clinical consultation and prescriptions only.',
-      value: _allowDoctorInventoryApproval,
-      onChanged: (val) {
-        setState(() {
-          _allowDoctorInventoryApproval = val;
-          if (_sessionsConfig['dispensary'] is Map) {
-            (_sessionsConfig['dispensary'] as Map)['allowDoctorInventoryApproval'] = val;
-          }
-          _sessionsConfig['allowDoctorInventoryApproval'] = val;
-        });
-      },
-    );
-  }
-
-  Widget _buildDasterkhwaanFoodDetailsPolicySelector() {
-    final policies = [
-      {
-        'key': LocalStorageService.dasterkhwaanFoodDetailsPolicyDisabled,
-        'title': 'Disabled (Default)',
-        'urdu': 'بند ہے (عام حالت)',
-        'desc': 'Food details logging is turned off. Staff cannot log cooked/procured food details.',
-        'badge': 'DISABLED',
-        'icon': Icons.block_rounded,
-      },
-      {
-        'key': LocalStorageService.dasterkhwaanFoodDetailsPolicyOfficeBoy,
-        'title': 'Office Boy Only',
-        'urdu': 'صرف آفس بوائے',
-        'desc': 'Allows the branch Office Boy to record cooked and hotel food procurement entries.',
-        'badge': 'OFFICE BOY',
-        'icon': Icons.badge_rounded,
-      },
-      {
-        'key': LocalStorageService.dasterkhwaanFoodDetailsPolicyKitchen,
-        'title': 'Kitchen User Only',
-        'urdu': 'صرف کچن عملہ',
-        'desc': 'Allows kitchen staff to record cooking sessions and outside food entries.',
-        'badge': 'KITCHEN',
-        'icon': Icons.restaurant_rounded,
-      },
-      {
-        'key': LocalStorageService.dasterkhwaanFoodDetailsPolicyBoth,
-        'title': 'Both (Office Boy & Kitchen)',
-        'urdu': 'آفس بوائے اور کچن دونوں',
-        'desc': 'Both Office Boy and Kitchen personnel are authorized to log food details.',
-        'badge': 'BOTH AUTHORIZED',
-        'icon': Icons.groups_rounded,
-      },
-    ];
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _label('Food Details Logging Permission (کھانے کی تفصیلات کا اندراج)'),
-        Padding(
-          padding: const EdgeInsets.only(bottom: 6),
-          child: Text(
-            'Determine who can record meal cooking & outside food details. Disabled by default.',
-            style: GText.caption(context.comfort.textSecondary),
-          ),
-        ),
-        _rows([
-          for (final p in policies)
-            _choiceRow(
-              selected: _foodDetailsPolicy == p['key'],
-              icon: p['icon'] as IconData,
-              title: p['title'] as String,
-              urdu: p['urdu'] as String,
-              badge: p['badge'] as String,
-              description: p['desc'] as String,
-              onTap: () {
-                setState(() {
-                  _foodDetailsPolicy = p['key'] as String;
-                  if (_sessionsConfig['dasterkhwaan'] is Map) {
-                    (_sessionsConfig['dasterkhwaan'] as Map)['foodDetailsPolicy'] = _foodDetailsPolicy;
-                    (_sessionsConfig['dasterkhwaan'] as Map)['dasterkhwaanFoodDetailsPolicy'] = _foodDetailsPolicy;
-                  }
-                  _sessionsConfig['foodDetailsPolicy'] = _foodDetailsPolicy;
-                  _sessionsConfig['dasterkhwaanFoodDetailsPolicy'] = _foodDetailsPolicy;
-                });
-              },
-            ),
-        ]),
-      ],
-    );
-  }
-
-  Widget _buildMadrassaSessionPresets({
-    required Map<String, dynamic> deptConf,
-  }) {
-    final c = context.comfort;
-    final mornEnabled = (deptConf['morning'] as Map?)?['enabled'] == true;
-    final eveEnabled  = (deptConf['evening'] as Map?)?['enabled'] == true;
-    final nightEnabled = (deptConf['night'] as Map?)?['enabled'] == true;
-
-    final int activeCount = (mornEnabled ? 1 : 0) + (eveEnabled ? 1 : 0) + (nightEnabled ? 1 : 0);
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            Expanded(child: _label('Madrassa Shift / Session Presets (شعبہ حفظ و ناظرہ کے اوقات)')),
-            Padding(padding: const EdgeInsets.only(bottom: 6), child: _pill('$activeCount Active Shifts', c.textSecondary)),
-          ],
-        ),
-        Text(
-          'Quickly configure whether this Madrassa operates on 1, 2, or 3 shifts daily. Teachers and students are assigned to these operational sessions.',
-          style: GText.caption(c.textSecondary),
-        ),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            // 1 Session
-            _sessionPresetButton(
-              label: '1 Session (Morning Only)',
-              urduLabel: 'صرف صبح کا سیشن',
-              isSelected: mornEnabled && !eveEnabled && !nightEnabled,
-              onTap: () {
-                setState(() {
-                  if (deptConf['morning'] is Map) (deptConf['morning'] as Map)['enabled'] = true;
-                  if (deptConf['evening'] is Map) (deptConf['evening'] as Map)['enabled'] = false;
-                  if (deptConf['night'] is Map) (deptConf['night'] as Map)['enabled'] = false;
-                });
-              },
-            ),
-            // 2 Sessions
-            _sessionPresetButton(
-              label: '2 Sessions (Morning + Evening)',
-              urduLabel: 'صبح اور شام سیشن',
-              isSelected: mornEnabled && eveEnabled && !nightEnabled,
-              onTap: () {
-                setState(() {
-                  if (deptConf['morning'] is Map) (deptConf['morning'] as Map)['enabled'] = true;
-                  if (deptConf['evening'] is Map) (deptConf['evening'] as Map)['enabled'] = true;
-                  if (deptConf['night'] is Map) (deptConf['night'] as Map)['enabled'] = false;
-                });
-              },
-            ),
-            // 3 Sessions
-            _sessionPresetButton(
-              label: '3 Sessions (Morning + Evening + Night)',
-              urduLabel: 'صبح، شام اور رات (تین سیشن)',
-              isSelected: mornEnabled && eveEnabled && nightEnabled,
-              onTap: () {
-                setState(() {
-                  if (deptConf['morning'] is Map) (deptConf['morning'] as Map)['enabled'] = true;
-                  if (deptConf['evening'] is Map) (deptConf['evening'] as Map)['enabled'] = true;
-                  if (deptConf['night'] is Map) (deptConf['night'] as Map)['enabled'] = true;
-                });
-              },
-            ),
-          ],
+  Widget _vitalsTokenRule() {
+    return _setting(
+      title: 'Dual tokens',
+      line: _allowVitalsToken ? 'On — vitals token and doctor token' : 'Off — one token per patient per day',
+      tip: 'On: reception can issue a vitals-only token and a regular token for the same patient in one day.\n'
+          'Off: one token per patient per day; another one needs the doctor\'s approval.',
+      trailing: [
+        Switch(
+          value: _allowVitalsToken,
+          onChanged: (val) {
+            setState(() {
+              _allowVitalsToken = val;
+              if (_sessionsConfig['dispensary'] is Map) {
+                (_sessionsConfig['dispensary'] as Map)['allowVitalsToken'] = val;
+              }
+              _sessionsConfig['allowVitalsToken'] = val;
+            });
+          },
         ),
       ],
     );
   }
 
-  Widget _sessionPresetButton({
-    required String label,
-    required String urduLabel,
-    required bool isSelected,
-    required VoidCallback onTap,
-  }) {
-    final c = context.comfort;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(6),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        decoration: BoxDecoration(
-          color: isSelected ? c.brandSoft : c.surface,
-          borderRadius: BorderRadius.circular(6),
-          border: Border.all(color: isSelected ? c.brand : c.border),
+  Widget _doctorApprovalRule() {
+    return _setting(
+      title: 'Doctor approves stock requests',
+      line: _allowDoctorInventoryApproval ? 'On — doctor sees inventory and approves' : 'Off — consultation and prescriptions only',
+      tip: 'On: the doctor desk has the medicine inventory and can approve restock, add-medicine and stock-edit requests.\n'
+          'Off: the doctor desk is for consultation and prescriptions only.',
+      trailing: [
+        Switch(
+          value: _allowDoctorInventoryApproval,
+          onChanged: (val) {
+            setState(() {
+              _allowDoctorInventoryApproval = val;
+              if (_sessionsConfig['dispensary'] is Map) {
+                (_sessionsConfig['dispensary'] as Map)['allowDoctorInventoryApproval'] = val;
+              }
+              _sessionsConfig['allowDoctorInventoryApproval'] = val;
+            });
+          },
         ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              isSelected ? Icons.radio_button_checked_rounded : Icons.radio_button_unchecked_rounded,
-              size: 14,
-              color: isSelected ? c.brand : c.textMuted,
-            ),
-            const SizedBox(width: 6),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(label, style: GText.caption(isSelected ? c.brandStrong : c.textPrimary).copyWith(fontWeight: FontWeight.w600)),
-                Text(urduLabel, style: GText.caption(c.textMuted).copyWith(fontSize: 10)),
-              ],
-            ),
-          ],
-        ),
+      ],
+    );
+  }
+
+  // ── Dasterkhwaan rule ──────────────────────────────────────────────────────
+
+  Widget _foodDetailsRule() {
+    return _setting(
+      title: 'Who records food details',
+      tip: 'Who may record cooked food and food brought from outside (کھانے کی تفصیلات کا اندراج).',
+      below: _choice(
+        value: _foodDetailsPolicy,
+        options: const [
+          (LocalStorageService.dasterkhwaanFoodDetailsPolicyDisabled, 'Nobody', 'Food details are not recorded (بند ہے).'),
+          (LocalStorageService.dasterkhwaanFoodDetailsPolicyOfficeBoy, 'Office boy', 'Only the office boy records them (صرف آفس بوائے).'),
+          (LocalStorageService.dasterkhwaanFoodDetailsPolicyKitchen, 'Kitchen', 'Only kitchen staff record them (صرف کچن عملہ).'),
+          (LocalStorageService.dasterkhwaanFoodDetailsPolicyBoth, 'Both', 'Office boy and kitchen staff (دونوں).'),
+        ],
+        onChanged: (key) {
+          setState(() {
+            _foodDetailsPolicy = key;
+            if (_sessionsConfig['dasterkhwaan'] is Map) {
+              (_sessionsConfig['dasterkhwaan'] as Map)['foodDetailsPolicy'] = _foodDetailsPolicy;
+              (_sessionsConfig['dasterkhwaan'] as Map)['dasterkhwaanFoodDetailsPolicy'] = _foodDetailsPolicy;
+            }
+            _sessionsConfig['foodDetailsPolicy'] = _foodDetailsPolicy;
+            _sessionsConfig['dasterkhwaanFoodDetailsPolicy'] = _foodDetailsPolicy;
+          });
+        },
       ),
     );
   }
 
-  Widget _buildMadrassaProgramModeSelector() {
-    final modes = [
-      {
-        'key': 'both',
-        'title': 'Both Hifz & Nazra',
-        'urdu': 'حفظ اور ناظرہ دونوں',
-        'desc': 'Offers both programs. In student enrollment, teachers/admins select whether each student fits into Hifz or Nazra.',
-        'badge': 'BOTH AVAILABLE',
-        'icon': Icons.auto_stories_rounded,
-      },
-      {
-        'key': 'hifz_only',
-        'title': 'Hifz Only Campus',
-        'urdu': 'صرف حفظ قرآن کیمپس',
-        'desc': 'Dedicated Quran memorization. All enrolled students are set to Hifz with Sabak, Sabqi, and Manzil progression.',
-        'badge': 'HIFZ ONLY',
-        'icon': Icons.mosque_rounded,
-      },
-      {
-        'key': 'nazra_only',
-        'title': 'Nazra Only Campus',
-        'urdu': 'صرف ناظرہ قرآن کیمپس',
-        'desc': 'Dedicated Nazra reading. All students are enrolled into Nazra (Sabak & Attendance only). 100% Free / No fees.',
-        'badge': 'NAZRA ONLY',
-        'icon': Icons.menu_book_rounded,
-      },
-    ];
+  // ── Madrassa rules ─────────────────────────────────────────────────────────
 
+  Widget _madrassaShiftsRule() {
+    final deptConf = _sessionsConfig['madrassa'] as Map<String, dynamic>? ?? {};
+    final mornEnabled = (deptConf['morning'] as Map?)?['enabled'] == true;
+    final eveEnabled = (deptConf['evening'] as Map?)?['enabled'] == true;
+    final nightEnabled = (deptConf['night'] as Map?)?['enabled'] == true;
+    final value = (mornEnabled && !eveEnabled && !nightEnabled)
+        ? '1'
+        : (mornEnabled && eveEnabled && !nightEnabled)
+            ? '2'
+            : (mornEnabled && eveEnabled && nightEnabled)
+                ? '3'
+                : null;
+
+    void apply(bool morning, bool evening, bool night) {
+      setState(() {
+        if (deptConf['morning'] is Map) (deptConf['morning'] as Map)['enabled'] = morning;
+        if (deptConf['evening'] is Map) (deptConf['evening'] as Map)['enabled'] = evening;
+        if (deptConf['night'] is Map) (deptConf['night'] as Map)['enabled'] = night;
+      });
+    }
+
+    return _setting(
+      title: 'Shifts per day',
+      tip: 'A shortcut for the three switches under Timings.',
+      below: _choice(
+        value: value,
+        options: const [
+          ('1', '1 · Morning', 'Morning only (صرف صبح).'),
+          ('2', '2 · Morning + Evening', 'Morning and evening (صبح اور شام).'),
+          ('3', '3 · With night', 'Morning, evening and night (صبح، شام اور رات).'),
+        ],
+        onChanged: (key) => apply(true, key != '1', key == '3'),
+      ),
+    );
+  }
+
+  Widget _madrassaProgrammeRule() {
     void selectMode(String modeKey) {
       setState(() {
         _madrassaProgramMode = modeKey;
@@ -1616,111 +1307,78 @@ class _BranchFacilityEditorDialogState
       });
     }
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _label('Madrassa Educational Programs (تعلیمی پروگرامز)'),
-        Padding(
-          padding: const EdgeInsets.only(bottom: 6),
-          child: Text(
-            'Choose whether this Madrassa offers Both Hifz & Nazra, or specializes in Hifz Only or Nazra Only.',
-            style: GText.caption(context.comfort.textSecondary),
-          ),
+    return _setting(
+      title: 'Programme',
+      below: _choice(
+        value: _madrassaProgramMode,
+        options: const [
+          ('both', 'Hifz and Nazra', 'Both programmes; each student is enrolled in Hifz or Nazra (حفظ اور ناظرہ دونوں).'),
+          ('hifz_only', 'Hifz only', 'Every student is enrolled in Hifz: Sabak, Sabqi and Manzil (صرف حفظ).'),
+          ('nazra_only', 'Nazra only', 'Every student is enrolled in Nazra: Sabak and attendance only. Always free (صرف ناظرہ).'),
+        ],
+        onChanged: selectMode,
+      ),
+    );
+  }
+
+  Widget _madrassaFeesRule() {
+    final isLockedByNazra = _madrassaProgramMode == 'nazra_only';
+    return _setting(
+      title: 'Fees',
+      muted: isLockedByNazra,
+      line: isLockedByNazra
+          ? 'Off — Nazra only is always free'
+          : (_madrassaFeeEnabled ? 'On — monthly dues and payments' : 'Off — free, fee screens hidden'),
+      tip: 'On: monthly dues, fee credits and payment cards work on the parent, teacher and principal screens.\n'
+          'Off: fees, dues, discounts and payment records are stopped and hidden on those screens.',
+      trailing: [
+        Switch(
+          value: isLockedByNazra ? false : _madrassaFeeEnabled,
+          onChanged: isLockedByNazra
+              ? null
+              : (val) {
+                  setState(() {
+                    _madrassaFeeEnabled = val;
+                    if (_sessionsConfig['madrassa'] is Map) {
+                      (_sessionsConfig['madrassa'] as Map)['enableFees'] = val;
+                    }
+                    _sessionsConfig['madrassaFeeEnabled'] = val;
+                  });
+                },
         ),
-        _rows([
-          for (final m in modes)
-            _choiceRow(
-              selected: _madrassaProgramMode == m['key'],
-              icon: m['icon'] as IconData,
-              title: m['title'] as String,
-              urdu: m['urdu'] as String,
-              badge: m['badge'] as String,
-              description: m['desc'] as String,
-              onTap: () => selectMode(m['key'] as String),
-            ),
-        ]),
       ],
     );
   }
 
-  Widget _buildMadrassaMoneyFactorToggle() {
-    final c = context.comfort;
-    final isLockedByNazra = _madrassaProgramMode == 'nazra_only';
+  // ── Camps tab ──────────────────────────────────────────────────────────────
 
-    return _switchRow(
-      icon: isLockedByNazra
-          ? Icons.money_off_rounded
-          : (_madrassaFeeEnabled ? Icons.payments_rounded : Icons.money_off_rounded),
-      title: 'Madrassa Financial System & Fees (Money Factor)',
-      state: isLockedByNazra
-          ? 'FREE / NO FEES (LOCKED BY NAZRA-ONLY)'
-          : (_madrassaFeeEnabled ? 'FEES ACTIVE' : 'FREE / NO FEES'),
-      stateTone: isLockedByNazra ? c.textMuted : (_madrassaFeeEnabled ? c.success : c.warning),
-      description: isLockedByNazra
-          ? 'Fees are completely disabled and locked because this campus is set to "Nazra Only". Nazra facilities are 100% Free / Non-Fee.'
-          : (_madrassaFeeEnabled
-              ? 'Keep money factor active: Student monthly dues, base tuition, fee deduction rewards, and payment cards operate as standard across Parent, Teacher, and Principal screens.'
-              : 'Remove money factor: All student fees, monthly dues, discounts, and payment records are completely stopped and hidden across Parent, Teacher, and Principal screens (100% Free / Non-Fee Facility).'),
-      value: isLockedByNazra ? false : _madrassaFeeEnabled,
-      onChanged: isLockedByNazra
-          ? null
-          : (val) {
-              setState(() {
-                _madrassaFeeEnabled = val;
-                if (_sessionsConfig['madrassa'] is Map) {
-                  (_sessionsConfig['madrassa'] as Map)['enableFees'] = val;
-                }
-                _sessionsConfig['madrassaFeeEnabled'] = val;
-              });
-            },
-    );
-  }
-
-  Widget _buildCampsCard() {
+  Widget _campsTab() {
     final c = context.comfort;
 
     const deptDefinitions = [
-      {'key': 'dispensary',   'label': 'Dispensary'},
-      {'key': 'dasterkhwaan', 'label': 'Dasterkhwaan'},
-      {'key': 'madrassa',     'label': 'Madrassa'},
-      {'key': 'school',       'label': 'School'},
+      ('dispensary', 'Dispensary'),
+      ('dasterkhwaan', 'Dasterkhwaan'),
+      ('madrassa', 'Madrassa'),
+      ('school', 'School'),
     ];
+    final open = _camps.where((c) => c['isClosed'] != true).length;
 
-    const sessionOptions = [
-      {'key': 'morning', 'label': 'Morning'},
-      {'key': 'evening', 'label': 'Evening'},
-      {'key': 'night',   'label': 'Night'},
-    ];
-
-    return _group(
-      title: 'Camps & Field Sub-Locations (${_camps.length})',
-      subtitle: 'Manage branch camps, assign operational departments (Dispensary, Dasterkhwaan, Madrassa, School), configure timings, and close/reopen camps just like branches.',
-      icon: GIcons.location,
-      trailing: [_pill('${_camps.where((c) => c['isClosed'] != true).length} Active', c.success)],
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Add New Camp
-        _label('Register New Camp / Sub-Facility'),
-        _addLine(
-          ctrl: _campInputCtrl,
-          hint: 'e.g. Model Town Camp, DHA Medical Center, Kapayya Desk',
-          onAdd: _addCamp,
-          buttonLabel: 'Add Camp',
-          buttonIcon: Icons.add_location_alt_rounded,
-        ),
-        const SizedBox(height: 8),
+        _heading('New camp'),
+        _addLine(ctrl: _campInputCtrl, hint: 'e.g. Model Town Camp', onAdd: _addCamp, buttonLabel: 'Add camp'),
+        const SizedBox(height: Gsp.sp2),
         Wrap(
           spacing: 6,
           runSpacing: 6,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            Text('Initial Departments: ', style: GText.caption(c.textMuted)),
-            ...deptDefinitions.map((d) {
-              final key = d['key'] as String;
-              final label = d['label'] as String;
-              final isSelected = _newCampDepts.contains(key);
-              return _toggleChip(
+            Text('Has', style: GText.caption(c.textMuted)),
+            for (final (key, label) in deptDefinitions)
+              _toggleChip(
                 label: Text(label),
-                selected: isSelected,
+                selected: _newCampDepts.contains(key),
                 onSelected: (val) {
                   setState(() {
                     if (val) {
@@ -1730,21 +1388,13 @@ class _BranchFacilityEditorDialogState
                     }
                   });
                 },
-              );
-            }),
+              ),
           ],
         ),
-        const SizedBox(height: 12),
 
-        // Camps List
+        _heading('Camps (${_camps.length})', trailing: Text('$open open', style: GText.caption(c.textMuted))),
         if (_camps.isEmpty)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            child: Text(
-              'No camps registered for this branch yet. Add camps above to enable multi-location operations.',
-              style: GText.caption(c.textMuted).copyWith(fontStyle: FontStyle.italic),
-            ),
-          )
+          _emptyNote('None yet.')
         else
           _rows([
             for (final camp in _camps)
@@ -1753,155 +1403,53 @@ class _BranchFacilityEditorDialogState
                 final name = (camp['name'] ?? id).toString();
                 final isClosed = camp['isClosed'] == true;
                 final depts = List<String>.from(camp['departments'] as List? ?? ['dispensary']);
-                final activeSessions = List<String>.from(camp['sessions'] as List? ?? ['morning', 'evening']);
-                final customTimings = camp['sessionTimings'] as Map<String, dynamic>? ?? {};
 
-                return Padding(
-                  padding: const EdgeInsetsDirectional.fromSTEB(12, 6, 4, 10),
-                  child: Column(
+                return _setting(
+                  title: name,
+                  tip: 'ID: $id',
+                  muted: isClosed,
+                  trailing: [
+                    isClosed ? OfficeErpChip('Closed', color: c.danger) : OfficeErpChip('Open', color: c.success),
+                    const SizedBox(width: Gsp.sp1),
+                    TextButton(
+                      style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                      onPressed: () => _toggleCampClose(camp),
+                      child: Text(isClosed ? 'Reopen' : 'Close'),
+                    ),
+                    IconButton(
+                      icon: Icon(GIcons.delete, color: c.danger, size: 18),
+                      tooltip: 'Remove',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () {
+                        setState(() {
+                          _camps.removeWhere((c) => c['id'] == id);
+                        });
+                      },
+                    ),
+                  ],
+                  below: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      // Camp Header Row
-                      Row(
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
                         children: [
-                          Icon(
-                            isClosed ? Icons.location_off_rounded : GIcons.location,
-                            color: isClosed ? c.textMuted : c.textSecondary,
-                            size: 18,
-                          ),
-                          const SizedBox(width: 8),
-                          Flexible(
-                            child: Text(
-                              name,
-                              style: GText.body2Bold(isClosed ? c.textMuted : c.textPrimary)
-                                  .copyWith(decoration: isClosed ? TextDecoration.lineThrough : null),
+                          for (final (dKey, dLabel) in deptDefinitions)
+                            _toggleChip(
+                              label: Text(dLabel),
+                              selected: depts.contains(dKey),
+                              onSelected: (_) => _toggleCampDept(camp, dKey),
                             ),
-                          ),
-                          const SizedBox(width: 8),
-                          _pill(isClosed ? 'CLOSED / ARCHIVED' : 'ACTIVE', isClosed ? c.danger : c.success),
-                          const SizedBox(width: 8),
-                          Text('ID: $id', style: GText.caption(c.textMuted)),
-                          const Spacer(),
-
-                          // Close / Reopen Toggle Button
-                          TextButton.icon(
-                            style: TextButton.styleFrom(
-                              visualDensity: VisualDensity.compact,
-                              foregroundColor: isClosed ? c.success : c.warning,
-                            ),
-                            onPressed: () => _toggleCampClose(camp),
-                            icon: Icon(
-                              isClosed ? Icons.published_with_changes_rounded : Icons.archive_rounded,
-                              size: 14,
-                            ),
-                            label: Text(isClosed ? 'Reopen Camp' : 'Close Camp'),
-                          ),
-
-                          IconButton(
-                            icon: Icon(GIcons.delete, color: c.danger, size: 18),
-                            tooltip: 'Remove Camp',
-                            visualDensity: VisualDensity.compact,
-                            onPressed: () {
-                              setState(() {
-                                _camps.removeWhere((c) => c['id'] == id);
-                              });
-                            },
-                          ),
                         ],
                       ),
                       const SizedBox(height: 6),
-
-                      // Included Departments Row
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          SizedBox(
-                            width: 120,
-                            child: Padding(
-                              padding: const EdgeInsets.only(top: 6),
-                              child: Text('Active Departments: ', style: GText.caption(c.textMuted)),
-                            ),
-                          ),
-                          Expanded(
-                            child: Wrap(
-                              spacing: 6,
-                              runSpacing: 6,
-                              children: deptDefinitions.map((d) {
-                                final dKey = d['key'] as String;
-                                final dLabel = d['label'] as String;
-                                final isSelected = depts.contains(dKey);
-                                return _toggleChip(
-                                  label: Text(dLabel),
-                                  selected: isSelected,
-                                  onSelected: (_) => _toggleCampDept(camp, dKey),
-                                );
-                              }).toList(),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-
-                      // Active Sessions Row
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          SizedBox(
-                            width: 120,
-                            child: Padding(
-                              padding: const EdgeInsets.only(top: 6),
-                              child: Text('Active Shifts: ', style: GText.caption(c.textMuted)),
-                            ),
-                          ),
-                          Expanded(
-                            child: Wrap(
-                              spacing: 6,
-                              runSpacing: 6,
-                              children: sessionOptions.map((opt) {
-                                final sKey = opt['key'] as String;
-                                final sLabel = opt['label'] as String;
-                                final isSelected = activeSessions.contains(sKey);
-
-                                final customSess = customTimings[sKey] as Map<String, dynamic>? ?? {};
-                                final effOpen = customSess['openTime']?.toString() ?? (sKey == 'morning' ? '08:00' : (sKey == 'evening' ? '16:00' : '22:00'));
-                                final effClose = customSess['closeTime']?.toString() ?? (sKey == 'morning' ? '14:00' : (sKey == 'evening' ? '22:00' : '04:00'));
-
-                                return _toggleChip(
-                                  selected: isSelected,
-                                  onSelected: (_) => _toggleSession(camp, sKey),
-                                  label: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Text(sLabel),
-                                      if (isSelected) ...[
-                                        const SizedBox(width: 5),
-                                        InkWell(
-                                          onTap: () async {
-                                            await _pickFacilityCustomTime(context, camp, sKey, 'openTime', effOpen);
-                                            if (mounted) {
-                                              await _pickFacilityCustomTime(context, camp, sKey, 'closeTime', effClose);
-                                            }
-                                          },
-                                          child: Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              Text(
-                                                '${_formatTimeStr(effOpen)} - ${_formatTimeStr(effClose)}',
-                                                style: GText.caption(c.textSecondary).copyWith(fontSize: 10, fontWeight: FontWeight.w600),
-                                              ),
-                                              const SizedBox(width: 2),
-                                              Icon(GIcons.edit, size: 9, color: c.textSecondary),
-                                            ],
-                                          ),
-                                        ),
-                                      ],
-                                    ],
-                                  ),
-                                );
-                              }).toList(),
-                            ),
-                          ),
-                        ],
+                      _sessionChips(
+                        owner: camp,
+                        options: _sessionsStd,
+                        defaultHours: (sKey) => (
+                          sKey == 'morning' ? '08:00' : (sKey == 'evening' ? '16:00' : '22:00'),
+                          sKey == 'morning' ? '14:00' : (sKey == 'evening' ? '22:00' : '04:00'),
+                        ),
                       ),
                     ],
                   ),

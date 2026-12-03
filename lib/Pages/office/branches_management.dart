@@ -1724,7 +1724,7 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
 
           return OfficeErpPage(
             title: 'Branches Management',
-            subtitle: 'Register, configure facilities, field camps, and manage operational branch lifecycles.',
+            subtitle: 'Branches, their facilities, camps and rules.',
             icon: GIcons.branch,
             breadcrumbs: const ['Administration'],
             actions: [
@@ -1834,15 +1834,20 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
           ]),
         );
 
-    Widget policyRow(IconData icon, String label, String state, bool on, Future<void> Function() toggle) => Padding(
+    // One rule: name, one short line saying what is saved now, details in the (i).
+    Widget policyRow(IconData icon, String label, String state, String tip, bool on, Future<void> Function() toggle) => Padding(
           padding: const EdgeInsetsDirectional.fromSTEB(Gsp.sp3, Gsp.sp1, Gsp.sp1, Gsp.sp1),
           child: Row(children: [
             Icon(icon, size: 16, color: c.textSecondary),
             const SizedBox(width: Gsp.sp2),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(label, style: GText.body2(c.textPrimary)),
-                Text(state, style: GText.caption(on ? c.success : c.danger).copyWith(fontWeight: FontWeight.w600)),
+                Row(mainAxisSize: MainAxisSize.min, children: [
+                  Flexible(child: Text(label, style: GText.body2(c.textPrimary))),
+                  const SizedBox(width: Gsp.sp1),
+                  Tooltip(message: tip, child: Icon(GIcons.info, size: 14, color: c.textMuted)),
+                ]),
+                Text(state, maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.caption(on ? c.success : c.textMuted)),
               ]),
             ),
             Switch(value: on, onChanged: (_) => toggle()),
@@ -1891,16 +1896,16 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
       madrassaFacts.add((
         'Programme',
         isNazra
-            ? 'Only Nazra System (صرف ناظرہ)'
-            : (isHifz ? 'Only Hifz Campus (صرف حفظ)' : 'Both Hifz & Nazra (حفظ و ناظرہ)'),
+            ? 'Nazra only'
+            : (isHifz ? 'Hifz only' : 'Hifz and Nazra'),
       ));
       if (!(branch['isNazraOnly'] == true || branch['madrassaNazraOnly'] == true || LocalStorageService.isMadrassaNazraOnly(branchId))) {
         final feeEnabled = branch['madrassaFeeEnabled'] ?? (branch['sessionsConfig'] is Map ? branch['sessionsConfig']['madrassaFeeEnabled'] : null) ?? LocalStorageService.isMadrassaFeeEnabled(branchId);
-        madrassaFacts.add(('Fees', feeEnabled ? 'Madrassa: FEES ACTIVE' : 'Madrassa: FREE (NO FEES)'));
+        madrassaFacts.add(('Fees', feeEnabled ? 'Fees on' : 'Free'));
       }
       final sessions = CampSessionService.getMadrassaSessions(branchId);
-      final labels = sessions.map(sessionLabel).join(' • ');
-      madrassaFacts.add(('Shifts', '${sessions.length} Shift${sessions.length > 1 ? "s" : ""}: ${labels.isNotEmpty ? labels : "Morning"}'));
+      final labels = sessions.map(sessionLabel).join(' · ');
+      madrassaFacts.add(('Shifts', labels.isNotEmpty ? labels : 'Morning'));
     }
 
     final units = <Widget>[
@@ -1920,13 +1925,13 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
       actions: [
         FilledButton.icon(
           onPressed: () => _openFacilityEditor(context, branchId, branchName, branch),
-          icon: const Icon(GIcons.lock, size: 16),
-          label: const Text('Configure Facilities'),
+          icon: const Icon(GIcons.edit, size: 16),
+          label: const Text('Edit facilities'),
         ),
         OutlinedButton.icon(
           onPressed: () => _openAddOrEditCampDialog(context, branchId, branchName),
           icon: const Icon(GIcons.location, size: 16),
-          label: const Text('Add Camp'),
+          label: const Text('Add camp'),
         ),
         PopupMenuButton<String>(
           tooltip: 'Branch Options',
@@ -1951,7 +1956,7 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
               child: Row(children: [
                 Icon(GIcons.time, size: 16, color: ctx.comfort.textSecondary),
                 const SizedBox(width: 10),
-                const Text('Dasterkhwaan Timings'),
+                const Text('Dasterkhwaan timings'),
               ]),
             ),
             PopupMenuItem(
@@ -1960,7 +1965,7 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
               child: Row(children: [
                 Icon(GIcons.phone, size: 16, color: ctx.comfort.textSecondary),
                 const SizedBox(width: 10),
-                const Text('Helpline & Complaint Contact'),
+                const Text('Helpline and contacts'),
               ]),
             ),
             if (_isAdminOrExecutive)
@@ -1974,7 +1979,7 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
                     color: isOffboarded ? ctx.comfort.success : ctx.comfort.warning,
                   ),
                   const SizedBox(width: 10),
-                  Text(isOffboarded ? 'Reactivate Branch' : 'Offboard & Archive'),
+                  Text(isOffboarded ? 'Reactivate branch' : 'Offboard branch'),
                 ]),
               ),
           ],
@@ -1997,24 +2002,31 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
           ...units,
         ]),
 
-        sectionTitle('Policies'),
+        sectionTitle('Rules'),
         box([
-          policyRow(GIcons.token, 'Dual Vitals Tokens', vitalsOn ? 'ON' : 'OFF', vitalsOn, () => _toggleVitalsToken(branch, branchId)),
-          policyRow(GIcons.donationBox, 'Donation Box', donationOn ? 'ALLOWED' : 'RESTRICTED', donationOn, () => _toggleDonationBox(branch, branchId)),
+          policyRow(
+            GIcons.token,
+            'Dual tokens',
+            vitalsOn ? 'On — vitals token and doctor token' : 'Off — one token per patient per day',
+            'On: reception can issue a vitals-only token and a regular token for the same patient in one day.\n'
+                'Off: one token per patient per day, and the vitals token button is hidden on the reception and hybrid desks.',
+            vitalsOn,
+            () => _toggleVitalsToken(branch, branchId),
+          ),
+          policyRow(
+            GIcons.donationBox,
+            'Donation box',
+            donationOn ? 'On' : 'Off',
+            'On: this branch can use donation boxes.',
+            donationOn,
+            () => _toggleDonationBox(branch, branchId),
+          ),
         ]),
 
         if (madrassaFacts.isNotEmpty) OfficeErpFacts(title: 'Madrassa', facts: madrassaFacts),
 
         if (f.camps.isNotEmpty) ...[
-          sectionTitle(
-            'Camps & Field Sub-Locations (${f.camps.length})',
-            trailing: TextButton.icon(
-              style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
-              onPressed: () => _openAddOrEditCampDialog(context, branchId, branchName),
-              icon: const Icon(GIcons.add, size: 15),
-              label: const Text('Add Camp'),
-            ),
-          ),
+          sectionTitle('Camps (${f.camps.length})'),
           box([
             for (final camp in f.camps) _campRow(branchId, branchName, camp),
           ]),
