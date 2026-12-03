@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:gmwf/design/tokens/soft_palette.dart';
+import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../design/components/app_toast.dart';
 
@@ -25,10 +25,8 @@ class AppFeedback {
       context,
       message: message,
       subtitle: subtitle ?? 'Saved locally • Syncing to cloud',
-      backgroundColor: SoftPalette.emerald600, // Deep emerald
-      borderColor: SoftPalette.emerald350,
+      kind: GToastKind.success,
       icon: Icons.check_circle_rounded,
-      iconColor: SoftPalette.emerald300,
       duration: duration,
       onAction: onAction,
       actionLabel: actionLabel,
@@ -49,10 +47,8 @@ class AppFeedback {
       context,
       message: message,
       subtitle: subtitle,
-      backgroundColor: SoftPalette.orange700, // Warm amber-brown
-      borderColor: SoftPalette.amber300,
+      kind: GToastKind.warning,
       icon: Icons.warning_amber_rounded,
-      iconColor: SoftPalette.amber200,
       duration: duration,
       onAction: onAction,
       actionLabel: actionLabel,
@@ -73,10 +69,8 @@ class AppFeedback {
       context,
       message: message,
       subtitle: subtitle,
-      backgroundColor: SoftPalette.red700, // Deep crimson
-      borderColor: SoftPalette.red400,
+      kind: GToastKind.error,
       icon: Icons.error_outline_rounded,
-      iconColor: SoftPalette.red350,
       duration: duration,
       onAction: onAction,
       actionLabel: actionLabel,
@@ -97,10 +91,8 @@ class AppFeedback {
       context,
       message: message,
       subtitle: subtitle,
-      backgroundColor: SoftPalette.slate800, // Slate / Navy
-      borderColor: SoftPalette.sky350,
+      kind: GToastKind.info,
       icon: Icons.info_outline_rounded,
-      iconColor: SoftPalette.sky350,
       duration: duration,
       onAction: onAction,
       actionLabel: actionLabel,
@@ -111,10 +103,8 @@ class AppFeedback {
     BuildContext context, {
     required String message,
     String? subtitle,
-    required Color backgroundColor,
-    required Color borderColor,
+    required GToastKind kind,
     required IconData icon,
-    required Color iconColor,
     required Duration duration,
     VoidCallback? onAction,
     String? actionLabel,
@@ -125,8 +115,8 @@ class AppFeedback {
       title: hasDetail ? message : null,
       message: hasDetail ? subtitle : message,
       icon: icon,
-      background: backgroundColor,
-      accent: iconColor,
+      // Colour from the kind and the active theme (GMWF / Nexus / Twilight).
+      kind: kind,
       duration: duration,
       actionLabel: actionLabel,
       onAction: onAction,
@@ -152,7 +142,11 @@ class AppFeedbackNoticeCard extends StatelessWidget {
     this.color,
     this.backgroundColor,
     this.trailing,
+    this.tone,
   });
+
+  /// Theme tone used when [color] / [backgroundColor] are not given.
+  final GToastKind? tone;
 
   factory AppFeedbackNoticeCard.warning({
     required String title,
@@ -163,8 +157,7 @@ class AppFeedbackNoticeCard extends StatelessWidget {
         title: title,
         subtitle: subtitle,
         icon: Icons.warning_amber_rounded,
-        color: SoftPalette.orange400,
-        backgroundColor: SoftPalette.yellow100,
+        tone: GToastKind.warning,
         trailing: trailing,
       );
 
@@ -177,8 +170,7 @@ class AppFeedbackNoticeCard extends StatelessWidget {
         title: title,
         subtitle: subtitle,
         icon: Icons.info_outline_rounded,
-        color: SoftPalette.sky500,
-        backgroundColor: SoftPalette.slate100,
+        tone: GToastKind.info,
         trailing: trailing,
       );
 
@@ -191,15 +183,22 @@ class AppFeedbackNoticeCard extends StatelessWidget {
         title: title,
         subtitle: subtitle,
         icon: Icons.check_circle_outline_rounded,
-        color: SoftPalette.emerald500,
-        backgroundColor: SoftPalette.emerald100,
+        tone: GToastKind.success,
         trailing: trailing,
       );
 
   @override
   Widget build(BuildContext context) {
-    final effectiveColor = color ?? SoftPalette.indigo550;
-    final effectiveBg = backgroundColor ?? effectiveColor.withValues(alpha: 0.08);
+    final c = context.comfort;
+    final (Color toneColor, Color? toneBg) = switch (tone) {
+      GToastKind.success => (c.success, c.successBg),
+      GToastKind.warning => (c.warning, c.warningBg),
+      GToastKind.error => (c.danger, c.dangerBg),
+      GToastKind.info => (c.info, c.infoBg),
+      null => (c.info, null),
+    };
+    final effectiveColor = color ?? toneColor;
+    final effectiveBg = backgroundColor ?? toneBg ?? effectiveColor.withValues(alpha: 0.08);
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),

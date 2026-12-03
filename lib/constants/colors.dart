@@ -18,14 +18,16 @@ import '../theme/app_theme.dart' show RoleThemeData;
 
 class AppColors {
   /// The design-system colours of the user's theme, in dark or light mode.
+  // One colour set per (theme, mode, accent), reused (speed, 2026-12-03).
+  static final Map<String, ui.GComfortColors> _sets = {};
+
   static ui.GComfortColors _set({required bool dark}) {
     final brightness = dark ? Brightness.dark : Brightness.light;
     try {
-      return ui.GTheme.colors(
-        brightness,
-        family: UserThemeService.getThemeChoice().family,
-        brandOverride: RoleThemeData.savedCustomAccent(),
-      );
+      final family = UserThemeService.getThemeChoice().family;
+      final accent = RoleThemeData.savedCustomAccent();
+      return _sets['$family|$dark|${accent?.toARGB32()}'] ??=
+          ui.GTheme.colors(brightness, family: family, brandOverride: accent);
     } catch (_) {
       return ui.GTheme.colors(brightness);
     }

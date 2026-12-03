@@ -1,7 +1,6 @@
 // lib/pages/dispensary/doctor/patient_info.dart (updated)
 
 import 'package:flutter/material.dart';
-import 'package:gmwf/design/tokens/soft_palette.dart';
 import 'package:flutter/services.dart';
 import 'package:hive/hive.dart';
 import 'package:gmwf/design/components/flushbar_compat.dart';
@@ -10,6 +9,7 @@ import '../../../services/staff_patient_link_service.dart';
 import '../../../realtime/realtime_manager.dart';
 import '../../../realtime/realtime_events.dart';
 import 'package:gmwf/design/design_system.dart';
+import 'doctor_right_panel.dart' show DoctorDeskDialog;
 
 enum VitalStatus {
   normal,      // Safe: Green
@@ -65,7 +65,11 @@ class PatientInfo extends StatelessWidget {
     this.onSkipPatient,
   });
 
-  static const Color _amber = SoftPalette.amber300;
+  /// Colours of the vital statuses (critical = danger, warning, normal = success).
+  /// This screen passes `colors: context.comfort` so the user's theme is followed;
+  /// other callers (no colours given) get the standard light / dark set.
+  static GComfortColors _vitalColors(bool isDark, GComfortColors? colors) =>
+      colors ?? (isDark ? GComfortColors.dark : GComfortColors.light);
 
   /// Extract a clean token number (e.g. '#005' or '#002') strictly within 001..999
   static String formatDisplayToken(String? serial) {
@@ -74,12 +78,13 @@ class PatientInfo extends StatelessWidget {
     return token.isNotEmpty ? '#$token' : '-';
   }
 
-  static VitalEvaluation evaluateBp(dynamic rawBp, bool isDark) {
+  static VitalEvaluation evaluateBp(dynamic rawBp, bool isDark, {GComfortColors? colors}) {
+    final c = _vitalColors(isDark, colors);
     if (rawBp == null) {
       return VitalEvaluation(
         displayValue: 'N/A',
         status: VitalStatus.neutral,
-        color: isDark ? SoftPalette.slate350 : SoftPalette.slate550,
+        color: c.textSecondary,
       );
     }
     final s = rawBp.toString().trim();
@@ -87,7 +92,7 @@ class PatientInfo extends StatelessWidget {
       return VitalEvaluation(
         displayValue: 'N/A',
         status: VitalStatus.neutral,
-        color: isDark ? SoftPalette.slate350 : SoftPalette.slate550,
+        color: c.textSecondary,
       );
     }
 
@@ -107,7 +112,7 @@ class PatientInfo extends StatelessWidget {
       return VitalEvaluation(
         displayValue: s,
         status: VitalStatus.neutral,
-        color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
+        color: c.textPrimary,
       );
     }
 
@@ -123,7 +128,7 @@ class PatientInfo extends StatelessWidget {
       return VitalEvaluation(
         displayValue: s,
         status: VitalStatus.critical,
-        color: isDark ? SoftPalette.red350 : SoftPalette.red500, // Vivid Red
+        color: c.danger, // Vivid Red
         // A high reading wins if one number is high and the other low.
         isLow: isCritLow && !isCritHigh,
       );
@@ -131,23 +136,24 @@ class PatientInfo extends StatelessWidget {
       return VitalEvaluation(
         displayValue: s,
         status: VitalStatus.warning,
-        color: isDark ? SoftPalette.amber200 : SoftPalette.orange400, // Amber / Yellow
+        color: c.warning, // Amber / Yellow
       );
     } else {
       return VitalEvaluation(
         displayValue: s,
         status: VitalStatus.normal,
-        color: isDark ? SoftPalette.green300 : SoftPalette.green400, // Green
+        color: c.success, // Green
       );
     }
   }
 
-  static VitalEvaluation evaluateTemp(dynamic rawTemp, bool isDark) {
+  static VitalEvaluation evaluateTemp(dynamic rawTemp, bool isDark, {GComfortColors? colors}) {
+    final c = _vitalColors(isDark, colors);
     if (rawTemp == null) {
       return VitalEvaluation(
         displayValue: 'N/A',
         status: VitalStatus.neutral,
-        color: isDark ? SoftPalette.slate350 : SoftPalette.slate550,
+        color: c.textSecondary,
       );
     }
     final s = rawTemp.toString().trim();
@@ -155,7 +161,7 @@ class PatientInfo extends StatelessWidget {
       return VitalEvaluation(
         displayValue: 'N/A',
         status: VitalStatus.neutral,
-        color: isDark ? SoftPalette.slate350 : SoftPalette.slate550,
+        color: c.textSecondary,
       );
     }
 
@@ -165,7 +171,7 @@ class PatientInfo extends StatelessWidget {
       return VitalEvaluation(
         displayValue: s.replaceAll('°F', '°C'),
         status: VitalStatus.neutral,
-        color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
+        color: c.textPrimary,
       );
     }
 
@@ -194,30 +200,31 @@ class PatientInfo extends StatelessWidget {
       return VitalEvaluation(
         displayValue: displayVal,
         status: VitalStatus.critical,
-        color: isDark ? SoftPalette.red350 : SoftPalette.red500, // Vivid Red
+        color: c.danger, // Vivid Red
         isLow: isCelsius ? val < 35.0 : val < 95.0,
       );
     } else if (isWarning) {
       return VitalEvaluation(
         displayValue: displayVal,
         status: VitalStatus.warning,
-        color: isDark ? SoftPalette.amber200 : SoftPalette.orange400, // Amber / Yellow
+        color: c.warning, // Amber / Yellow
       );
     } else {
       return VitalEvaluation(
         displayValue: displayVal,
         status: VitalStatus.normal,
-        color: isDark ? SoftPalette.green300 : SoftPalette.green400, // Green
+        color: c.success, // Green
       );
     }
   }
 
-  static VitalEvaluation evaluateSugar(dynamic rawSugar, bool isDark) {
+  static VitalEvaluation evaluateSugar(dynamic rawSugar, bool isDark, {GComfortColors? colors}) {
+    final c = _vitalColors(isDark, colors);
     if (rawSugar == null) {
       return VitalEvaluation(
         displayValue: 'N/A',
         status: VitalStatus.neutral,
-        color: isDark ? SoftPalette.slate350 : SoftPalette.slate550,
+        color: c.textSecondary,
       );
     }
     final s = rawSugar.toString().trim();
@@ -225,7 +232,7 @@ class PatientInfo extends StatelessWidget {
       return VitalEvaluation(
         displayValue: 'N/A',
         status: VitalStatus.neutral,
-        color: isDark ? SoftPalette.slate350 : SoftPalette.slate550,
+        color: c.textSecondary,
       );
     }
 
@@ -235,7 +242,7 @@ class PatientInfo extends StatelessWidget {
       return VitalEvaluation(
         displayValue: s,
         status: VitalStatus.neutral,
-        color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
+        color: c.textPrimary,
       );
     }
 
@@ -245,30 +252,31 @@ class PatientInfo extends StatelessWidget {
       return VitalEvaluation(
         displayValue: displayVal,
         status: VitalStatus.critical,
-        color: isDark ? SoftPalette.red350 : SoftPalette.red500, // Vivid Red
+        color: c.danger, // Vivid Red
         isLow: val < 70,
       );
     } else if (val >= 141 && val < 200) {
       return VitalEvaluation(
         displayValue: displayVal,
         status: VitalStatus.warning,
-        color: isDark ? SoftPalette.amber200 : SoftPalette.orange400, // Amber / Yellow
+        color: c.warning, // Amber / Yellow
       );
     } else {
       return VitalEvaluation(
         displayValue: displayVal,
         status: VitalStatus.normal,
-        color: isDark ? SoftPalette.green300 : SoftPalette.green400, // Green
+        color: c.success, // Green
       );
     }
   }
 
-  static VitalEvaluation evaluateWeight(dynamic rawWeight, bool isDark) {
+  static VitalEvaluation evaluateWeight(dynamic rawWeight, bool isDark, {GComfortColors? colors}) {
+    final c = _vitalColors(isDark, colors);
     if (rawWeight == null) {
       return VitalEvaluation(
         displayValue: 'N/A kg',
         status: VitalStatus.neutral,
-        color: isDark ? SoftPalette.slate350 : SoftPalette.slate550,
+        color: c.textSecondary,
       );
     }
     final s = rawWeight.toString().trim();
@@ -276,7 +284,7 @@ class PatientInfo extends StatelessWidget {
       return VitalEvaluation(
         displayValue: 'N/A kg',
         status: VitalStatus.neutral,
-        color: isDark ? SoftPalette.slate350 : SoftPalette.slate550,
+        color: c.textSecondary,
       );
     }
 
@@ -286,7 +294,7 @@ class PatientInfo extends StatelessWidget {
       return VitalEvaluation(
         displayValue: s,
         status: VitalStatus.neutral,
-        color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
+        color: c.textPrimary,
       );
     }
 
@@ -302,50 +310,51 @@ class PatientInfo extends StatelessWidget {
       return VitalEvaluation(
         displayValue: displayVal,
         status: VitalStatus.critical,
-        color: isDark ? SoftPalette.red350 : SoftPalette.red500, // Red (Dangerous)
+        color: c.danger, // Red (Dangerous)
       );
     } else if (val >= 85) {
       return VitalEvaluation(
         displayValue: displayVal,
         status: VitalStatus.warning,
-        color: isDark ? SoftPalette.amber200 : SoftPalette.orange400, // Amber / Yellow (High)
+        color: c.warning, // Amber / Yellow (High)
       );
     } else if (val < 35) {
       return VitalEvaluation(
         displayValue: displayVal,
         status: VitalStatus.critical,
-        color: isDark ? SoftPalette.red350 : SoftPalette.red500, // Red (Severe low)
+        color: c.danger, // Red (Severe low)
         isLow: true,
       );
     } else if (val < 45) {
       return VitalEvaluation(
         displayValue: displayVal,
         status: VitalStatus.warning,
-        color: isDark ? SoftPalette.amber200 : SoftPalette.orange400, // Amber / Yellow (Low)
+        color: c.warning, // Amber / Yellow (Low)
         isLow: true,
       );
     } else {
       return VitalEvaluation(
         displayValue: displayVal,
         status: VitalStatus.normal,
-        color: isDark ? SoftPalette.green300 : SoftPalette.green400, // Green (Normal)
+        color: c.success, // Green (Normal)
       );
     }
   }
 
-  static VitalEvaluation evaluateBloodGroup(dynamic rawBg, bool isDark) {
+  static VitalEvaluation evaluateBloodGroup(dynamic rawBg, bool isDark, {GComfortColors? colors}) {
+    final c = _vitalColors(isDark, colors);
     final s = (rawBg ?? '').toString().trim();
     final isMissing = s.isEmpty || s == '-' || s.toUpperCase() == 'N/A';
     return VitalEvaluation(
       displayValue: isMissing ? 'N/A' : s,
       status: VitalStatus.neutral,
-      color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
+      color: c.textPrimary,
     );
   }
 
   Widget _buildVitalCell({
     required Map<String, dynamic> vital,
-    required bool isDark,
+    required GComfortColors c,
     required bool compact,
   }) {
     final label = vital['label'] as String;
@@ -364,40 +373,32 @@ class PatientInfo extends StatelessWidget {
     final Color tagColor;
 
     if (isCrit) {
-      bgColor = isDark
-          ? SoftPalette.red700.withValues(alpha: 0.22)
-          : SoftPalette.red50;
-      borderColor = isDark
-          ? SoftPalette.red400.withValues(alpha: 0.45)
-          : SoftPalette.red200;
-      valueColor = isDark ? SoftPalette.red300 : SoftPalette.red600;
+      bgColor = c.dangerBg;
+      borderColor = c.danger.withValues(alpha: 0.45);
+      valueColor = c.danger;
       statusTag = eval.statusTag;
-      tagColor = isDark ? SoftPalette.red300 : SoftPalette.red600;
+      tagColor = c.danger;
     } else if (isWarn) {
-      bgColor = isDark
-          ? SoftPalette.amber800.withValues(alpha: 0.35)
-          : SoftPalette.amber50m;
-      borderColor = isDark
-          ? SoftPalette.amber400.withValues(alpha: 0.45)
-          : SoftPalette.amber200;
-      valueColor = isDark ? SoftPalette.amber300 : SoftPalette.amber500;
+      bgColor = c.warningBg;
+      borderColor = c.warning.withValues(alpha: 0.45);
+      valueColor = c.warning;
       statusTag = eval.statusTag;
-      tagColor = isDark ? SoftPalette.amber300 : SoftPalette.amber500;
+      tagColor = c.warning;
     } else if (eval.status == VitalStatus.normal) {
       final Color accent = label == 'Sugar'
-          ? SoftPalette.sky500
+          ? c.info
           : (label == 'Blood'
-              ? SoftPalette.red500
-              : (label == 'Weight' ? SoftPalette.emerald500 : SoftPalette.teal500));
-      bgColor = accent.withValues(alpha: isDark ? 0.14 : 0.07);
-      borderColor = accent.withValues(alpha: isDark ? 0.35 : 0.25);
-      valueColor = isDark ? SoftPalette.gray50 : SoftPalette.slate900;
+              ? c.danger
+              : (label == 'Weight' ? c.success : c.brand));
+      bgColor = Color.alphaBlend(accent.withValues(alpha: 0.08), c.surface);
+      borderColor = accent.withValues(alpha: 0.3);
+      valueColor = c.textPrimary;
       statusTag = null;
       tagColor = accent;
     } else {
-      bgColor = isDark ? SoftPalette.slate900 : SoftPalette.slate50;
-      borderColor = isDark ? SoftPalette.slate700 : SoftPalette.slate150;
-      valueColor = isDark ? SoftPalette.slate550 : SoftPalette.slate400;
+      bgColor = c.surfaceSunken;
+      borderColor = c.border;
+      valueColor = c.textMuted;
       statusTag = null;
       tagColor = Colors.transparent;
     }
@@ -406,7 +407,7 @@ class PatientInfo extends StatelessWidget {
         ? tagColor
         : (eval.status == VitalStatus.normal
             ? tagColor
-            : (isDark ? SoftPalette.slate350 : SoftPalette.slate550));
+            : (c.textSecondary));
 
     // Strip unit from displayValue if we render unit separately for clean hierarchy
     String mainVal = eval.displayValue.replaceAll('°F', '°C');
@@ -446,7 +447,7 @@ class PatientInfo extends StatelessWidget {
                     letterSpacing: 0.4,
                     color: isCrit || isWarn
                         ? tagColor
-                        : (isDark ? SoftPalette.slate350 : SoftPalette.slate550),
+                        : (c.textSecondary),
                   ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -456,7 +457,7 @@ class PatientInfo extends StatelessWidget {
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
                   decoration: BoxDecoration(
-                    color: tagColor.withValues(alpha: isDark ? 0.25 : 0.14),
+                    color: tagColor.withValues(alpha: 0.18),
                     borderRadius: BorderRadius.circular(4),
                   ),
                   child: Text(
@@ -474,7 +475,7 @@ class PatientInfo extends StatelessWidget {
           const SizedBox(height: 5),
           FittedBox(
             fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
+            alignment: AlignmentDirectional.centerStart,
             child: Row(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.baseline,
@@ -500,7 +501,7 @@ class PatientInfo extends StatelessWidget {
                       fontWeight: FontWeight.w500,
                       color: isCrit || isWarn
                           ? tagColor.withValues(alpha: 0.85)
-                          : (isDark ? SoftPalette.slate400 : SoftPalette.slate550),
+                          : c.textMuted,
                     ),
                   ),
                 ],
@@ -514,7 +515,7 @@ class PatientInfo extends StatelessWidget {
               style: TextStyle(
                 fontSize: 8.5,
                 fontWeight: FontWeight.w600,
-                color: isDark ? SoftPalette.slate350 : SoftPalette.gray550,
+                color: c.textSecondary,
               ),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
@@ -559,32 +560,10 @@ class PatientInfo extends StatelessWidget {
       context: context,
       barrierDismissible: false,
       builder: (ctx) {
-        final isDark = Theme.of(ctx).brightness == Brightness.dark;
-        return AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          backgroundColor: isDark ? SoftPalette.slate800 : null,
-          title: Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: isDark ? SoftPalette.teal550.withValues(alpha: 0.25) : SoftPalette.teal100m,
-              borderRadius: BorderRadius.circular(12),
-              border: isDark ? Border.all(color: SoftPalette.teal350.withValues(alpha: 0.3)) : null,
-            ),
-            child: Row(
-              children: [
-                Icon(Icons.edit_note_rounded, color: isDark ? SoftPalette.teal300 : SoftPalette.teal600, size: 24),
-                const SizedBox(width: 10),
-                Text(
-                  'Edit Vitals & View Audit',
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    color: isDark ? SoftPalette.gray50 : SoftPalette.teal700,
-                    fontSize: 16,
-                  ),
-                ),
-              ],
-            ),
-          ),
+        final c = ctx.comfort;
+        return DoctorDeskDialog(
+          icon: Icons.edit_note_rounded,
+          title: 'Edit Vitals & View Audit',
           content: SizedBox(
             width: 440,
             child: SingleChildScrollView(
@@ -596,27 +575,27 @@ class PatientInfo extends StatelessWidget {
                   Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: isDark ? SoftPalette.blue700.withValues(alpha: 0.3) : SoftPalette.slate100,
+                      color: c.infoBg,
                       borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: isDark ? SoftPalette.blue500.withValues(alpha: 0.4) : SoftPalette.sky300),
+                      border: Border.all(color: c.info.withValues(alpha: 0.35)),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Row(
                           children: [
-                            Icon(Icons.support_agent_rounded, size: 18, color: isDark ? SoftPalette.blue350 : SoftPalette.blue550),
+                            Icon(Icons.support_agent_rounded, size: 18, color: c.info),
                             const SizedBox(width: 6),
                             Text(
                               'Added by Receptionist ($recBy)',
-                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: isDark ? SoftPalette.blue300 : SoftPalette.blue600),
+                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: c.info),
                             ),
                           ],
                         ),
                         const SizedBox(height: 6),
                         Text(
                           'BP: $recBp | Temp: $recTemp°C | Weight: ${recVitals['weight'] ?? 'N/A'} kg',
-                          style: TextStyle(fontSize: 12, color: isDark ? SoftPalette.slate150 : SoftPalette.blue600),
+                          style: TextStyle(fontSize: 12, color: c.textPrimary),
                         ),
                       ],
                     ),
@@ -626,27 +605,27 @@ class PatientInfo extends StatelessWidget {
                     Container(
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
-                        color: isDark ? SoftPalette.orange700.withValues(alpha: 0.3) : SoftPalette.yellow50,
+                        color: c.warningBg,
                         borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: isDark ? SoftPalette.amber300.withValues(alpha: 0.4) : SoftPalette.yellow200),
+                        border: Border.all(color: c.warning.withValues(alpha: 0.35)),
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Row(
                             children: [
-                              Icon(Icons.medical_services_rounded, size: 18, color: isDark ? SoftPalette.amber200 : SoftPalette.orange350),
+                              Icon(Icons.medical_services_rounded, size: 18, color: c.warning),
                               const SizedBox(width: 6),
                               Text(
                                 'Previous Doctor Update (${docVitals['updatedBy'] ?? 'Doctor'})',
-                                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: isDark ? SoftPalette.yellow150 : SoftPalette.orange350),
+                                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: c.warning),
                               ),
                             ],
                           ),
                           const SizedBox(height: 6),
                           Text(
                             'BP: ${docVitals['bp'] ?? 'N/A'} | Temp: ${docVitals['temp'] ?? 'N/A'}°C',
-                            style: TextStyle(fontSize: 12, color: isDark ? SoftPalette.yellow100 : SoftPalette.orange350),
+                            style: TextStyle(fontSize: 12, color: c.textPrimary),
                           ),
                         ],
                       ),
@@ -655,7 +634,7 @@ class PatientInfo extends StatelessWidget {
                   const SizedBox(height: 16),
                   Text(
                     'Update Vitals (Doctor):',
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: isDark ? SoftPalette.teal300 : SoftPalette.teal600),
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: c.brand),
                   ),
                   const SizedBox(height: 8),
                   Row(
@@ -677,7 +656,7 @@ class PatientInfo extends StatelessWidget {
                       ),
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 8),
-                        child: Text('/', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: isDark ? SoftPalette.gray50A70 : SoftPalette.gray900A87)),
+                        child: Text('/', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: c.textSecondary)),
                       ),
                     Expanded(
                       child: TextField(
@@ -755,12 +734,12 @@ class PatientInfo extends StatelessWidget {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: Text('Cancel', style: TextStyle(color: context.adapt(SoftPalette.gray350))),
+            child: Text('Cancel', style: TextStyle(color: c.textSecondary)),
           ),
           ElevatedButton.icon(
             style: ElevatedButton.styleFrom(
-              backgroundColor: context.comfort.brand,
-              foregroundColor: context.comfort.onBrand,
+              backgroundColor: c.brand,
+              foregroundColor: c.onBrand,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
             ),
             icon: const Icon(Icons.save_rounded, size: 18),
@@ -832,7 +811,7 @@ class PatientInfo extends StatelessWidget {
                 onVitalsUpdated?.call(vitals);
                 Flushbar(
                   message: '✅ Vitals updated and audit trail saved',
-                  backgroundColor: SoftPalette.teal550,
+                  backgroundColor: context.comfort.success,
                   duration: const Duration(seconds: 3),
                 ).show(context);
               }
@@ -877,11 +856,11 @@ class PatientInfo extends StatelessWidget {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.person_search, size: 50, color: context.adapt(SoftPalette.gray300)),
+            Icon(Icons.person_search, size: 50, color: context.comfort.textMuted),
             const SizedBox(height: 8),
             Text(
               "Select a patient to view details",
-              style: TextStyle(fontSize: 14, color: context.adapt(SoftPalette.gray550)),
+              style: TextStyle(fontSize: 14, color: context.comfort.textSecondary),
               textAlign: TextAlign.center,
             ),
           ],
@@ -914,21 +893,24 @@ class PatientInfo extends StatelessWidget {
     final genderStr = (vitals['gender'] ?? patient['gender'] ?? patient['patientGender'] ?? localPatient?['gender'] ?? '').toString().trim();
     final staffInfo = StaffPatientLinkService.getStaffInfoFromPatientMap(patient);
 
+    // Only for StaffPatientLinkService.buildStaffBadge and the vital rules' fallback
+    // set; every colour on this card comes from the theme (`c`).
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final c = context.comfort;
 
     return LayoutBuilder(builder: (context, constraints) {
       final isNarrow = GBreakpoint.isMobileC(constraints);
       final compact  = constraints.maxWidth < 450;
 
-      final bpEval     = evaluateBp(vitals['bp'], isDark);
-      final tempEval   = evaluateTemp(vitals['temp'], isDark);
-      final sugarEval  = evaluateSugar(vitals['sugar'], isDark);
-      final weightEval = evaluateWeight(vitals['weight'], isDark);
+      final bpEval     = evaluateBp(vitals['bp'], isDark, colors: c);
+      final tempEval   = evaluateTemp(vitals['temp'], isDark, colors: c);
+      final sugarEval  = evaluateSugar(vitals['sugar'], isDark, colors: c);
+      final weightEval = evaluateWeight(vitals['weight'], isDark, colors: c);
       final rawBgVal   = vitals['bloodGroup'] ?? patient['bloodGroup'];
       final effBgVal   = (rawBgVal == null || rawBgVal.toString().trim().isEmpty || rawBgVal.toString().trim().toUpperCase() == 'N/A')
           ? (localPatient?['bloodGroup'] ?? rawBgVal)
           : rawBgVal;
-      final bgEval     = evaluateBloodGroup(effBgVal, isDark);
+      final bgEval     = evaluateBloodGroup(effBgVal, isDark, colors: c);
 
       final clinicalVitals = [
         {
@@ -1018,7 +1000,7 @@ class PatientInfo extends StatelessWidget {
               ? labList.map((e) => e is Map ? (e['name'] ?? '').toString() : e.toString()).where((s) => s.isNotEmpty).join(', ')
               : '');
 
-      final brand = Theme.of(context).colorScheme.primary;
+      final brand = c.brand;
       return Padding(
         padding: EdgeInsets.all(isNarrow ? 10 : 14),
         child: Column(
@@ -1044,8 +1026,8 @@ class PatientInfo extends StatelessWidget {
                       displayToken,
                       maxLines: 1,
                       softWrap: false,
-                      style: const TextStyle(
-                        color: SoftPalette.gray50,
+                      style: TextStyle(
+                        color: c.onBrand,
                         fontSize: 15,
                         fontWeight: FontWeight.w800,
                       ),
@@ -1067,7 +1049,7 @@ class PatientInfo extends StatelessWidget {
                               style: TextStyle(
                                 fontSize: isNarrow ? 15 : 17,
                                 fontWeight: FontWeight.w800,
-                                color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
+                                color: c.textPrimary,
                                 letterSpacing: -0.2,
                               ),
                               overflow: TextOverflow.ellipsis,
@@ -1077,9 +1059,7 @@ class PatientInfo extends StatelessWidget {
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                             decoration: BoxDecoration(
-                              color: isDark
-                                  ? SoftPalette.emerald700.withValues(alpha: 0.45)
-                                  : SoftPalette.emerald100,
+                              color: c.brandSoft,
                               borderRadius: BorderRadius.circular(5),
                             ),
                             child: Text(
@@ -1088,7 +1068,7 @@ class PatientInfo extends StatelessWidget {
                                 fontSize: 9.5,
                                 fontWeight: FontWeight.w800,
                                 letterSpacing: 0.4,
-                                color: isDark ? SoftPalette.emerald300 : SoftPalette.emerald600,
+                                color: c.brandStrong,
                               ),
                             ),
                           ),
@@ -1101,7 +1081,7 @@ class PatientInfo extends StatelessWidget {
                           style: TextStyle(
                             fontSize: 11.5,
                             fontWeight: FontWeight.w500,
-                            color: isDark ? SoftPalette.slate350 : SoftPalette.slate550,
+                            color: c.textSecondary,
                           ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -1118,14 +1098,10 @@ class PatientInfo extends StatelessWidget {
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                             decoration: BoxDecoration(
-                              color: isDark
-                                  ? SoftPalette.indigo600.withValues(alpha: 0.28)
-                                  : SoftPalette.blue50,
+                              color: c.infoBg,
                               borderRadius: BorderRadius.circular(6),
                               border: Border.all(
-                                color: isDark
-                                    ? SoftPalette.indigo400.withValues(alpha: 0.4)
-                                    : SoftPalette.blue200,
+                                color: c.info.withValues(alpha: 0.35),
                                 width: 1,
                               ),
                             ),
@@ -1134,12 +1110,12 @@ class PatientInfo extends StatelessWidget {
                               children: [
                                 Icon(Icons.event_note_rounded,
                                     size: 11,
-                                    color: isDark ? SoftPalette.sky350 : SoftPalette.blue600),
+                                    color: c.info),
                                 const SizedBox(width: 4),
                                 Text(
                                   'Asks for $prescDays ${prescDays == 1 ? 'day' : 'days'}',
                                   style: TextStyle(
-                                    color: isDark ? SoftPalette.sky350 : SoftPalette.blue600,
+                                    color: c.info,
                                     fontSize: 10.5,
                                     fontWeight: FontWeight.w600,
                                   ),
@@ -1151,16 +1127,16 @@ class PatientInfo extends StatelessWidget {
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                               decoration: BoxDecoration(
-                                color: isDark ? SoftPalette.teal700 : SoftPalette.teal100m,
+                                color: c.brandSoft,
                                 borderRadius: BorderRadius.circular(6),
-                                border: Border.all(color: SoftPalette.teal300),
+                                border: Border.all(color: c.brand.withValues(alpha: 0.35)),
                               ),
                               child: Text(
                                 'Guardian: $guardianName',
                                 style: TextStyle(
                                   fontSize: 10.5,
                                   fontWeight: FontWeight.w600,
-                                  color: isDark ? SoftPalette.teal200 : SoftPalette.teal700,
+                                  color: c.brandStrong,
                                 ),
                               ),
                             ),
@@ -1168,18 +1144,18 @@ class PatientInfo extends StatelessWidget {
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                               decoration: BoxDecoration(
-                                color: isDark ? SoftPalette.violet600 : SoftPalette.purple600,
+                                color: c.info,
                                 borderRadius: BorderRadius.circular(6),
                               ),
-                              child: const Row(
+                              child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Icon(Icons.monitor_heart_rounded, size: 11, color: SoftPalette.gray50),
-                                  SizedBox(width: 4),
+                                  Icon(Icons.monitor_heart_rounded, size: 11, color: c.onBrand),
+                                  const SizedBox(width: 4),
                                   Text(
                                     'VITALS ONLY',
                                     style: TextStyle(
-                                      color: SoftPalette.gray50,
+                                      color: c.onBrand,
                                       fontSize: 9.5,
                                       fontWeight: FontWeight.w800,
                                       letterSpacing: 0.3,
@@ -1203,17 +1179,17 @@ class PatientInfo extends StatelessWidget {
                     constraints: const BoxConstraints(minHeight: 32),
                     padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
                     decoration: BoxDecoration(
-                      color: brand.withValues(alpha: isDark ? 0.22 : 0.08),
+                      color: c.brandSoft,
                       borderRadius: BorderRadius.circular(8),
                       border: Border.all(
-                        color: brand.withValues(alpha: isDark ? 0.5 : 0.3),
+                        color: brand.withValues(alpha: 0.35),
                       ),
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Icon(Icons.edit_outlined,
-                            color: isDark ? SoftPalette.gray50 : brand,
+                            color: brand,
                             size: 14),
                         const SizedBox(width: 5),
                         Text(
@@ -1221,7 +1197,7 @@ class PatientInfo extends StatelessWidget {
                           style: TextStyle(
                             fontSize: 11.5,
                             fontWeight: FontWeight.w600,
-                            color: isDark ? SoftPalette.gray50 : brand,
+                            color: c.brandStrong,
                           ),
                         ),
                       ],
@@ -1239,17 +1215,17 @@ class PatientInfo extends StatelessWidget {
                       constraints: const BoxConstraints(minHeight: 32),
                       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                       decoration: BoxDecoration(
-                        color: SoftPalette.amber500.withValues(alpha: isDark ? 0.2 : 0.09),
+                        color: c.warningBg,
                         borderRadius: BorderRadius.circular(8),
                         border: Border.all(
-                          color: SoftPalette.amber500.withValues(alpha: isDark ? 0.45 : 0.28),
+                          color: c.warning.withValues(alpha: 0.35),
                         ),
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Icon(Icons.skip_next_rounded,
-                              color: isDark ? SoftPalette.amber300 : SoftPalette.amber500,
+                              color: c.warning,
                               size: 15),
                           const SizedBox(width: 3),
                           Text(
@@ -1257,7 +1233,7 @@ class PatientInfo extends StatelessWidget {
                             style: TextStyle(
                               fontSize: 11.5,
                               fontWeight: FontWeight.w600,
-                              color: isDark ? SoftPalette.amber300 : SoftPalette.amber500,
+                              color: c.warning,
                             ),
                           ),
                         ],
@@ -1280,7 +1256,7 @@ class PatientInfo extends StatelessWidget {
                         width: (constraints.maxWidth - 44) / 3,
                         child: _buildVitalCell(
                           vital: v,
-                          isDark: isDark,
+                          c: c,
                           compact: true,
                         ),
                       );
@@ -1296,7 +1272,7 @@ class PatientInfo extends StatelessWidget {
                             flex: (clinicalVitals[i]['flex'] as int?) ?? 10,
                             child: _buildVitalCell(
                               vital: clinicalVitals[i],
-                              isDark: isDark,
+                              c: c,
                               compact: compact,
                             ),
                           ),
@@ -1311,21 +1287,17 @@ class PatientInfo extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                 decoration: BoxDecoration(
-                  color: isDark
-                      ? SoftPalette.indigo600.withValues(alpha: 0.2)
-                      : SoftPalette.blue50,
+                  color: c.infoBg,
                   borderRadius: BorderRadius.circular(8),
                   border: Border.all(
-                    color: isDark
-                        ? SoftPalette.indigo400.withValues(alpha: 0.35)
-                        : SoftPalette.blue200,
+                    color: c.info.withValues(alpha: 0.35),
                   ),
                 ),
                 child: Row(
                   children: [
                     Icon(Icons.science_outlined,
                         size: 15,
-                        color: isDark ? SoftPalette.sky350 : SoftPalette.blue600),
+                        color: c.info),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
@@ -1333,7 +1305,7 @@ class PatientInfo extends StatelessWidget {
                         style: TextStyle(
                           fontSize: 11.5,
                           fontWeight: FontWeight.w600,
-                          color: isDark ? SoftPalette.sky200 : SoftPalette.blue700,
+                          color: c.textPrimary,
                         ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -1344,7 +1316,7 @@ class PatientInfo extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 11.5,
                         fontWeight: FontWeight.w700,
-                        color: isDark ? SoftPalette.sky350 : SoftPalette.blue600,
+                        color: c.info,
                       ),
                     ),
                   ],

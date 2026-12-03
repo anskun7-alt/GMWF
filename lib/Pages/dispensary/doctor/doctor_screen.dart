@@ -1,5 +1,4 @@
 import 'package:gmwf/utils/debounced_box_listenable.dart';
-import 'package:gmwf/design/tokens/soft_palette.dart';
 import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -1048,7 +1047,7 @@ class _DoctorScreenState extends State<DoctorScreen>
     );
   }
 
-  Future<void> _openTemplatesManagerDialog(bool isDark) async {
+  Future<void> _openTemplatesManagerDialog() async {
     showDialog(
       context: context,
       builder: (dialogCtx) {
@@ -1063,52 +1062,16 @@ class _DoctorScreenState extends State<DoctorScreen>
                 final templates = snapshot.data ?? [];
                 final isLoading = snapshot.connectionState == ConnectionState.waiting;
 
-                return AlertDialog(
-                  clipBehavior: Clip.antiAlias,
-                  titlePadding: EdgeInsets.zero,
-                  contentPadding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
-                  title: Container(
-                    padding: const EdgeInsets.fromLTRB(20, 16, 12, 14),
-                    decoration: BoxDecoration(
-                      border: Border(bottom: BorderSide(color: context.comfort.border)),
+                return DoctorDeskDialog(
+                  icon: Icons.collections_bookmark_rounded,
+                  title: 'Disease Templates & Presets',
+                  subtitle: 'Manage re-usable clinical templates for rapid prescribing',
+                  headerActions: [
+                    IconButton(
+                      icon: Icon(Icons.close_rounded, color: context.comfort.textSecondary),
+                      onPressed: () => Navigator.pop(dialogCtx),
                     ),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Container(
-                          width: 32,
-                          height: 32,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: context.comfort.brand.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Icon(Icons.collections_bookmark_rounded, color: context.comfort.brand, size: 18),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Disease Templates & Presets',
-                                style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: context.comfort.textPrimary),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                'Manage re-usable clinical templates for rapid prescribing',
-                                style: TextStyle(color: context.comfort.textSecondary, fontSize: 12, fontWeight: FontWeight.w400),
-                              ),
-                            ],
-                          ),
-                        ),
-                        IconButton(
-                          icon: Icon(Icons.close_rounded, color: context.comfort.textSecondary),
-                          onPressed: () => Navigator.pop(dialogCtx),
-                        ),
-                      ],
-                    ),
-                  ),
+                  ],
                   content: SizedBox(
                     width: 580,
                     child: Column(
@@ -1235,8 +1198,10 @@ class _DoctorScreenState extends State<DoctorScreen>
                                             onPressed: () async {
                                               final confirmed = await showDialog<bool>(
                                                 context: context,
-                                                builder: (confirmCtx) => AlertDialog(
-                                                  title: const Text('Delete Template?'),
+                                                builder: (confirmCtx) => DoctorDeskDialog(
+                                                  icon: Icons.delete_outline_rounded,
+                                                  tone: confirmCtx.comfort.danger,
+                                                  title: 'Delete Template?',
                                                   content: Text('Are you sure you want to delete "$name"?'),
                                                   actions: [
                                                     TextButton(
@@ -1304,16 +1269,6 @@ class _DoctorScreenState extends State<DoctorScreen>
         );
       },
     );
-  }
-
-  bool get _isDark {
-    try {
-      if (Hive.isBoxOpen('app_settings')) {
-        final dark = Hive.box('app_settings').get('is_dark_mode');
-        if (dark != null) return dark == true;
-      }
-    } catch (_) {}
-    return Theme.of(context).brightness == Brightness.dark;
   }
 
   /// Pending requests (patient edits, token exceptions, stock requests, etc.)
@@ -1423,16 +1378,16 @@ class _DoctorScreenState extends State<DoctorScreen>
   }
 
   Widget _buildHeaderIconButton({
-    required bool isDark,
     required bool isMobile,
     required String tooltip,
     required IconData icon,
     required VoidCallback onTap,
     int badge = 0,
   }) {
+    final tc = context.comfort;
     final size = isMobile ? 36.0 : 40.0;
     final button = Material(
-      color: Colors.transparent,
+      type: MaterialType.transparency,
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(12),
@@ -1440,17 +1395,17 @@ class _DoctorScreenState extends State<DoctorScreen>
           height: size,
           width: size,
           decoration: BoxDecoration(
-            color: isDark ? SoftPalette.slate700 : SoftPalette.slate100,
+            color: tc.surfaceSunken,
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
-              color: isDark ? SoftPalette.slate600 : SoftPalette.slate200,
+              color: tc.border,
               width: 1,
             ),
           ),
           child: Icon(
             icon,
             size: 20,
-            color: isDark ? SoftPalette.slate350 : SoftPalette.emerald600,
+            color: tc.brand,
           ),
         ),
       ),
@@ -1461,13 +1416,13 @@ class _DoctorScreenState extends State<DoctorScreen>
       child: Badge(
         isLabelVisible: badge > 0,
         offset: const Offset(2, -2),
-        backgroundColor: SoftPalette.orange350,
+        backgroundColor: tc.warning,
         label: Text(
           badge > 99 ? '99+' : '$badge',
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 9,
             fontWeight: FontWeight.bold,
-            color: SoftPalette.gray50,
+            color: tc.onBrand,
           ),
         ),
         child: button,
@@ -1478,7 +1433,6 @@ class _DoctorScreenState extends State<DoctorScreen>
   /// Header action buttons placed between the connection pill and the ⋮ menu:
   /// Requests (notifications icon + pending count badge) and Stock (inventory).
   List<Widget> _buildDoctorHeaderButtons({
-    required bool isDark,
     required bool isMobile,
     required int pending,
   }) =>
@@ -1486,7 +1440,6 @@ class _DoctorScreenState extends State<DoctorScreen>
         KeyedSubtree(
           key: _doctorBellKey,
           child: _buildHeaderIconButton(
-            isDark: isDark,
             isMobile: isMobile,
             tooltip: pending > 0 ? 'Requests & approvals ($pending pending)' : 'Requests & approvals',
             icon: pending > 0 ? Icons.notifications_active_outlined : Icons.notifications_outlined,
@@ -1496,7 +1449,6 @@ class _DoctorScreenState extends State<DoctorScreen>
         ),
         SizedBox(width: isMobile ? 6 : 8),
         _buildHeaderIconButton(
-          isDark: isDark,
           isMobile: isMobile,
           tooltip: 'Medicine inventory (Stock)',
           icon: Icons.inventory_2_outlined,
@@ -1505,31 +1457,32 @@ class _DoctorScreenState extends State<DoctorScreen>
       ];
 
   /// The Doctor's own items, for the "Desk" group of the shared ⋮ menu.
-  List<GmwfMenuAction> _deskActions(bool isDark) => [
+  List<GmwfMenuAction> _deskActions() => [
         GmwfMenuAction(
           id: 'templates',
           label: 'Disease templates & presets',
           icon: Icons.collections_bookmark_outlined,
-          onTap: () => _openTemplatesManagerDialog(isDark),
+          onTap: () => _openTemplatesManagerDialog(),
         ),
       ];
 
   /// Small ⋮ menu for the slim row when the Doctor screen is embedded in the
   /// executive app (the app's own header already has sync, theme and logout).
-  Widget _buildDoctorActionMenu(bool isDark) {
+  Widget _buildDoctorActionMenu() {
+    final tc = context.comfort;
     final actions = [
-      ..._deskActions(isDark),
+      ..._deskActions(),
       GmwfMenuAction(id: 'settings', label: 'User settings', icon: Icons.manage_accounts_outlined, onTap: _openUserSettings),
     ];
     final menuBtn = Container(
       width: 36,
       height: 36,
       decoration: BoxDecoration(
-        color: isDark ? SoftPalette.slate700 : SoftPalette.slate100,
+        color: tc.surfaceSunken,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: isDark ? SoftPalette.slate600 : SoftPalette.slate200),
+        border: Border.all(color: tc.border),
       ),
-      child: Icon(Icons.more_vert_rounded, size: 20, color: isDark ? SoftPalette.slate350 : SoftPalette.emerald600),
+      child: Icon(Icons.more_vert_rounded, size: 20, color: tc.brand),
     );
     return PopupMenuButton<String>(
       tooltip: 'Menu',
@@ -1568,7 +1521,7 @@ class _DoctorScreenState extends State<DoctorScreen>
   /// The shared desk header (same as Hybrid, Dispensar and Receptionist): one
   /// connection pill, Requests (notifications) + Stock buttons, and the grouped
   /// ⋮ menu. Rebuilt when requests change, for the notifications badge.
-  PreferredSizeWidget _buildAppBar(bool isMobile, bool isDark) {
+  PreferredSizeWidget _buildAppBar(bool isMobile) {
     final docRaw = (_username?.isNotEmpty == true ? _username! : widget.doctorName).trim();
     final docDisplay = docRaw.isEmpty
         ? ''
@@ -1594,19 +1547,18 @@ class _DoctorScreenState extends State<DoctorScreen>
           onLogout: _logout,
           isFloating: false,
           trailingActions: _buildDoctorHeaderButtons(
-            isDark: isDark,
             isMobile: isMobile,
             pending: pending,
           ),
-          deskActions: _deskActions(isDark),
+          deskActions: _deskActions(),
           bottom: isMobile
               ? PreferredSize(
                   preferredSize: const Size.fromHeight(44),
                   child: TabBar(
                     controller: _tabController,
-                    indicatorColor: SoftPalette.emerald400,
-                    labelColor: SoftPalette.emerald400,
-                    unselectedLabelColor: SoftPalette.gray350,
+                    indicatorColor: context.comfort.brand,
+                    labelColor: context.comfort.brand,
+                    unselectedLabelColor: context.comfort.textMuted,
                     labelStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
                     tabs: const [
                       Tab(icon: Icon(Icons.people, size: 18), text: 'Queue'),
@@ -1628,7 +1580,7 @@ class _DoctorScreenState extends State<DoctorScreen>
   }
   Widget _buildPrescriptionPanel() {
     if (_selectedPatientData == null) {
-      final isDark = _isDark;
+      final tc = context.comfort;
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
@@ -1643,14 +1595,14 @@ class _DoctorScreenState extends State<DoctorScreen>
                 style: TextStyle(
                   fontSize: 15,
                   fontWeight: FontWeight.w700,
-                  color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
+                  color: tc.textPrimary,
                 ),
                 textAlign: TextAlign.center),
             const SizedBox(height: 4),
             Text('Vitals, prescription, and visit history will appear here',
                 style: TextStyle(
                   fontSize: 12.5,
-                  color: isDark ? SoftPalette.slate400 : SoftPalette.slate550,
+                  color: tc.textMuted,
                 ),
                 textAlign: TextAlign.center),
           ]),
@@ -1703,7 +1655,7 @@ class _DoctorScreenState extends State<DoctorScreen>
   }
 
   Widget _buildHistoryPanel() {
-    final isDark = _isDark;
+    final tc = context.comfort;
     if (_selectedPatientData == null) {
       return Center(
         child: Padding(
@@ -1721,7 +1673,7 @@ class _DoctorScreenState extends State<DoctorScreen>
                   style: TextStyle(
                     fontSize: 13.5,
                     fontWeight: FontWeight.w600,
-                    color: isDark ? SoftPalette.slate350 : SoftPalette.slate600,
+                    color: tc.textSecondary,
                   ),
                   textAlign: TextAlign.center),
             ],
@@ -1729,7 +1681,7 @@ class _DoctorScreenState extends State<DoctorScreen>
         ),
       );
     }
-    final brandColor = Theme.of(context).colorScheme.primary;
+    final brandColor = tc.brand;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1743,7 +1695,7 @@ class _DoctorScreenState extends State<DoctorScreen>
                   style: TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.w700,
-                      color: isDark ? SoftPalette.gray50 : SoftPalette.slate900)),
+                      color: tc.textPrimary)),
             ),
             InkWell(
               onTap: _openFullHistory,
@@ -1758,12 +1710,12 @@ class _DoctorScreenState extends State<DoctorScreen>
                       style: TextStyle(
                         fontSize: 11.5,
                         fontWeight: FontWeight.w600,
-                        color: isDark ? SoftPalette.slate350 : brandColor,
+                        color: brandColor,
                       ),
                     ),
                     const SizedBox(width: 3),
                     Icon(Icons.chevron_right_rounded,
-                        size: 14, color: isDark ? SoftPalette.slate350 : brandColor),
+                        size: 14, color: brandColor),
                   ],
                 ),
               ),
@@ -1772,7 +1724,7 @@ class _DoctorScreenState extends State<DoctorScreen>
         ),
         Divider(
           height: 1,
-          color: isDark ? SoftPalette.slate700.withValues(alpha: 0.7) : SoftPalette.slate150,
+          color: tc.border,
         ),
         Expanded(
           child: PatientHistory(
@@ -1789,7 +1741,6 @@ class _DoctorScreenState extends State<DoctorScreen>
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    final isDark = _isDark;
     final screenWidth = MediaQuery.of(context).size.width;
     final isMobile = screenWidth < 900;
 
@@ -1800,7 +1751,7 @@ class _DoctorScreenState extends State<DoctorScreen>
         children: [
           ClockSkewWarningBanner(branchId: widget.branchId),
           Expanded(
-            child: isMobile ? _buildMobileBody(isDark) : _buildDesktopBody(isDark),
+            child: isMobile ? _buildMobileBody() : _buildDesktopBody(),
           ),
         ],
       ),
@@ -1811,38 +1762,39 @@ class _DoctorScreenState extends State<DoctorScreen>
     // nowhere else, so they stay in one slim row.
     if (widget.isEmbedded) {
       return Column(children: [
-        _buildEmbeddedBar(isMobile, isDark),
+        _buildEmbeddedBar(isMobile),
         Expanded(child: body),
       ]);
     }
 
     return Scaffold(
       backgroundColor: scaffoldBg,
-      appBar: _buildAppBar(isMobile, isDark),
+      appBar: _buildAppBar(isMobile),
       body: body,
     );
   }
 
-  Widget _buildEmbeddedBar(bool isMobile, bool isDark) {
+  Widget _buildEmbeddedBar(bool isMobile) {
     return ListenableBuilder(
       listenable: _requestsListenable,
       builder: (context, _) {
         final pending = _pendingApprovals();
+        final tc = context.comfort;
         return Material(
-          color: isDark ? SoftPalette.slate800 : SoftPalette.gray50,
+          color: tc.surface,
           child: Container(
             height: 48,
             decoration: BoxDecoration(
-              border: Border(bottom: BorderSide(color: isDark ? SoftPalette.slate700 : SoftPalette.slate150)),
+              border: Border(bottom: BorderSide(color: tc.border)),
             ),
             child: Row(children: [
               if (isMobile)
                 Expanded(
                   child: TabBar(
                     controller: _tabController,
-                    indicatorColor: isDark ? SoftPalette.emerald400 : SoftPalette.emerald600,
-                    labelColor: isDark ? SoftPalette.emerald400 : SoftPalette.emerald600,
-                    unselectedLabelColor: isDark ? SoftPalette.slate350 : SoftPalette.slate550,
+                    indicatorColor: tc.brand,
+                    labelColor: tc.brand,
+                    unselectedLabelColor: tc.textMuted,
                     labelStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
                     tabs: const [
                       Tab(height: 46, iconMargin: EdgeInsets.zero, icon: Icon(Icons.people, size: 16), text: 'Queue'),
@@ -1854,12 +1806,11 @@ class _DoctorScreenState extends State<DoctorScreen>
               else
                 const Spacer(),
               ..._buildDoctorHeaderButtons(
-                isDark: isDark,
                 isMobile: true,
                 pending: pending,
               ),
               const SizedBox(width: 6),
-              _buildDoctorActionMenu(isDark),
+              _buildDoctorActionMenu(),
               const SizedBox(width: 8),
             ]),
           ),
@@ -1868,7 +1819,7 @@ class _DoctorScreenState extends State<DoctorScreen>
     );
   }
 
-  Widget _buildMobileBody(bool isDark) {
+  Widget _buildMobileBody() {
     return TabBarView(
       controller: _tabController,
       children: [
@@ -1933,7 +1884,7 @@ class _DoctorScreenState extends State<DoctorScreen>
     );
   }
 
-  Widget _buildDesktopBody(bool isDark) {
+  Widget _buildDesktopBody() {
     return Padding(
       padding: const EdgeInsets.all(14),
       child: Row(

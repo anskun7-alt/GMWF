@@ -4723,7 +4723,7 @@ class _InventoryPageState extends State<InventoryPage>
                   Container(
                     width: 6,
                     height: 6,
-                    margin: const EdgeInsets.only(right: 9),
+                    margin: const EdgeInsetsDirectional.only(end: 9),
                     decoration: BoxDecoration(
                       color: rawName.isEmpty ? c.warning : statusDotColor,
                       shape: BoxShape.circle,
@@ -4805,7 +4805,7 @@ class _InventoryPageState extends State<InventoryPage>
             _dCell(
               cols[5].w,
               Align(
-                alignment: Alignment.centerRight,
+                alignment: AlignmentDirectional.centerEnd,
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -4889,7 +4889,7 @@ class _InventoryPageState extends State<InventoryPage>
               _dCell(
                 actionW,
                 Align(
-                  alignment: Alignment.centerRight,
+                  alignment: AlignmentDirectional.centerEnd,
                   child: Tooltip(
                     message: 'Request restock from Dispensary',
                     child: InkWell(
@@ -5059,7 +5059,7 @@ class _InventoryPageState extends State<InventoryPage>
                   Row(children: [
                     if (_isSelectMode)
                       Padding(
-                        padding: const EdgeInsets.only(right: 8),
+                        padding: const EdgeInsetsDirectional.only(end: 8),
                         child: SizedBox(
                           width: 22,
                           height: 22,
@@ -5097,7 +5097,7 @@ class _InventoryPageState extends State<InventoryPage>
                     )),
                     if (_canDeleteInventoryItem && !_isSelectMode)
                       Padding(
-                        padding: const EdgeInsets.only(left: 6),
+                        padding: const EdgeInsetsDirectional.only(start: 6),
                         child: _InventoryRowDeleteButton(
                           rowHovered: true,
                           onTap: () => _showDeleteInventoryDialog(b),
@@ -5105,7 +5105,7 @@ class _InventoryPageState extends State<InventoryPage>
                       )
                     else if (_isDoctorUser && !_isSelectMode)
                       Padding(
-                        padding: const EdgeInsets.only(left: 8),
+                        padding: const EdgeInsetsDirectional.only(start: 8),
                         child: Tooltip(
                           message: 'Request restock from Dispensary',
                           child: InkWell(
@@ -7473,7 +7473,6 @@ class _InvDialogShell extends StatelessWidget {
   final IconData icon;
   final Color? tone;
   final String title;
-  final String? subtitle;
   final Widget body;
   final List<Widget> actions;
   final double maxWidth;
@@ -7485,7 +7484,6 @@ class _InvDialogShell extends StatelessWidget {
     required this.body,
     required this.actions,
     this.tone,
-    this.subtitle,
     this.maxWidth = 520,
     this.showClose = true,
   });
@@ -7529,10 +7527,6 @@ class _InvDialogShell extends StatelessWidget {
                           title,
                           style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: c.textPrimary),
                         ),
-                        if (subtitle != null) ...[
-                          const SizedBox(height: 2),
-                          Text(subtitle!, style: TextStyle(fontSize: 12, color: c.textSecondary)),
-                        ],
                       ],
                     ),
                   ),

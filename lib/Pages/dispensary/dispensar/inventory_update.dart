@@ -59,8 +59,8 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
     with TickerProviderStateMixin {
   // ── Palette ───────────────────────────────────────────────────────────────
   Color get _teal => context.comfort.brand;
-  static const _red = SoftPalette.red500; // Vibrant red
-  static const _shadow = SoftPalette.teal600A9;
+  Color get _red => context.comfort.danger;
+  Color get _shadow => context.comfort.textPrimary.withValues(alpha: 0.09);
 
   late TabController _tabCtrl;
   late AnimationController _fadeCtrl;
@@ -744,25 +744,19 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       margin: const EdgeInsets.only(top: 6),
       decoration: BoxDecoration(
-        color: _red, // Solid red background
+        color: _red.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(4),
-        boxShadow: [
-          BoxShadow(
-            color: _red.withValues(alpha: 0.3),
-            blurRadius: 4,
-            offset: const Offset(0, 2),
-          )
-        ],
+        border: Border.all(color: _red.withValues(alpha: 0.45)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(Icons.warning_amber_rounded, color: SoftPalette.gray50, size: 12),
+          Icon(Icons.warning_amber_rounded, color: _red, size: 12),
           const SizedBox(width: 4),
           Text(
             label,
-            style: const TextStyle(
-              color: SoftPalette.gray50, // High contrast white text
+            style: TextStyle(
+              color: _red,
               fontSize: 10,
               fontWeight: FontWeight.w900,
               letterSpacing: 0.5,
@@ -1012,15 +1006,12 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
       await showDialog<bool>(
         context: context,
         barrierDismissible: false,
-        builder: (context) => AlertDialog(
-          title: Row(
-            children: [
-              Icon(FontAwesomeIcons.circleExclamation, color: context.comfort.warning, size: 22),
-              const SizedBox(width: 10),
-              const Expanded(child: Text('Medicine Exists in Catalog')),
-            ],
-          ),
-          content: Column(
+        builder: (context) => _UpdDialogShell(
+          icon: FontAwesomeIcons.circleExclamation,
+          tone: context.comfort.warning,
+          title: 'Medicine Exists in Catalog',
+          maxWidth: 480,
+          body: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -1083,15 +1074,14 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
         final choice = await showDialog<String>(
           context: context,
           barrierDismissible: false,
-          builder: (context) { final c = context.comfort; return AlertDialog(
-            title: Row(
-              children: [
-                Icon(FontAwesomeIcons.lightbulb, color: c.info, size: 22),
-                const SizedBox(width: 10),
-                const Expanded(child: Text('Did You Mean...?')),
-              ],
-            ),
-            content: Column(
+          builder: (context) { final c = context.comfort; return _UpdDialogShell(
+            icon: FontAwesomeIcons.lightbulb,
+            tone: c.info,
+            title: 'Did You Mean...?',
+            maxWidth: 480,
+            // Only the two answers below, as before (no close-without-choosing).
+            showClose: false,
+            body: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -1294,33 +1284,14 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
 
 
 
+  /// Follows the theme actually shown, so per-form colours pick their dark set.
   bool get _isDark {
-    try {
-      if (Hive.isBoxOpen('app_settings')) {
-        final val = Hive.box('app_settings').get('is_dark_mode');
-        if (val != null) return val == true;
-      }
-    } catch (_) {}
     if (!mounted) return false;
     return Theme.of(context).brightness == Brightness.dark;
   }
 
-  static Color _typeColor(String t) => switch (t.trim()) {
-        'Tablet' => SoftPalette.blue550,
-        'Capsule' => SoftPalette.purple600,
-        'Syrup' => SoftPalette.orange350,
-        'Injection' => SoftPalette.red550,
-        'Infusion' => SoftPalette.teal600,
-        'Drip' => SoftPalette.teal600,
-        'Drip Set' => SoftPalette.cyan500,
-        'Syringe' => SoftPalette.pink550,
-        'Cannula' => SoftPalette.red500,
-        'Needle' => SoftPalette.purple550,
-        'Nebulization' => SoftPalette.indigo700,
-        'Dressing Item' => SoftPalette.teal550,
-        'Consumables' => SoftPalette.green550,
-        _ => SoftPalette.slate700,
-      };
+  /// One shared per-form colour table (MedicineIconBadge), already split light / dark.
+  Color _typeColor(String t) => MedicineIconBadge.typeColor(t.trim(), dark: _isDark);
 
   InputDecoration _inputDec(String label, {IconData? icon, String? hint}) {
     final c = context.comfort;
@@ -1356,17 +1327,17 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
   }
 
   PreferredSizeWidget _buildAppBar() => AppBar(
-        backgroundColor: _isDark ? SoftPalette.slate900 : _teal,
+        backgroundColor: _teal,
         elevation: 4,
         shadowColor: _shadow,
         automaticallyImplyLeading: false,
         leading: (!widget.isEmbedded && Navigator.canPop(context))
-            ? AppBackButton(color: SoftPalette.gray50)
+            ? AppBackButton(color: context.comfort.onBrand)
             : null,
-        iconTheme: const IconThemeData(color: SoftPalette.gray50),
-        title: const Text('Inventory Update',
+        iconTheme: IconThemeData(color: context.comfort.onBrand),
+        title: Text('Inventory Update',
             style: TextStyle(
-                color: SoftPalette.gray50,
+                color: context.comfort.onBrand,
                 fontSize: 16,
                 fontWeight: FontWeight.bold)),
         actions: [
@@ -1386,10 +1357,10 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
         bottom: _canRegisterMedicine
             ? TabBar(
                 controller: _tabCtrl,
-                indicatorColor: SoftPalette.gray50,
+                indicatorColor: context.comfort.onBrand,
                 indicatorWeight: 3,
-                labelColor: SoftPalette.gray50,
-                unselectedLabelColor: SoftPalette.gray50A60,
+                labelColor: context.comfort.onBrand,
+                unselectedLabelColor: context.comfort.onBrand.withValues(alpha: 0.6),
                 labelStyle: const TextStyle(
                     fontWeight: FontWeight.bold, fontSize: 13),
                 tabs: const [
@@ -1442,7 +1413,7 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
                 height: 38,
                 decoration: BoxDecoration(
                   color: isActive
-                      ? accentColor.withValues(alpha: _isDark ? 0.28 : 0.18)
+                      ? accentColor.withValues(alpha: 0.22)
                       : bgTint,
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(
@@ -1873,9 +1844,7 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
             final t = types[i];
             final isSel = _selectedTypeFilter == t;
             final rawCol = t == 'All' ? c.brand : _typeColor(t);
-            final iconCol = isSel
-                ? c.onBrand
-                : (_isDark ? Color.lerp(rawCol, SoftPalette.gray50, 0.35)! : rawCol);
+            final iconCol = isSel ? c.onBrand : rawCol;
             return InkWell(
               onTap: () {
                 setState(() {
@@ -2259,7 +2228,7 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
           SizedBox(
             width: _colActionsWidth,
             child: Align(
-              alignment: Alignment.centerRight,
+              alignment: AlignmentDirectional.centerEnd,
               child: Text('ACTIONS', style: colHeaderStyle()),
             ),
           ),
@@ -2273,9 +2242,9 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
       width: 40,
       height: 40,
       decoration: BoxDecoration(
-        color: typeColor.withValues(alpha: isDark ? 0.20 : 0.11),
+        color: typeColor.withValues(alpha: 0.14),
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: typeColor.withValues(alpha: isDark ? 0.38 : 0.25)),
+        border: Border.all(color: typeColor.withValues(alpha: 0.30)),
       ),
       alignment: Alignment.center,
       child: MedicineTypeIcon(type: type, size: 21, color: typeColor),
@@ -2323,9 +2292,9 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
       height: 28,
       padding: const EdgeInsets.symmetric(horizontal: 9),
       decoration: BoxDecoration(
-        color: typeColor.withValues(alpha: isDark ? 0.18 : 0.09),
+        color: typeColor.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(7),
-        border: Border.all(color: typeColor.withValues(alpha: isDark ? 0.34 : 0.24)),
+        border: Border.all(color: typeColor.withValues(alpha: 0.28)),
       ),
       child: Row(
         mainAxisSize: width != null ? MainAxisSize.max : MainAxisSize.min,
@@ -2573,8 +2542,7 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
       campTag = 'General Stock';
     }
 
-    final rawTypeColor = _typeColor(type);
-    final typeColor = isDark ? Color.lerp(rawTypeColor, SoftPalette.gray50, 0.35)! : rawTypeColor;
+    final typeColor = _typeColor(type);
 
     return _StructuredMedicineRowCard(
       onTap: () => _showAddStockDialog(med),
@@ -3002,7 +2970,7 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
                 children: [
                   // Header
                   Container(
-                    padding: const EdgeInsets.fromLTRB(20, 16, 12, 14),
+                    padding: const EdgeInsetsDirectional.fromSTEB(20, 16, 12, 14),
                     decoration: BoxDecoration(
                       border: Border(bottom: BorderSide(color: c.border)),
                     ),
@@ -3058,10 +3026,7 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
                     children: [
                       // Med Info Card
                       Builder(builder: (_) {
-                        final rawTypeCol = _typeColor(medType);
-                        final typeCol = _isDark
-                            ? Color.lerp(rawTypeCol, SoftPalette.gray50, 0.35)!
-                            : rawTypeCol;
+                        final typeCol = _typeColor(medType);
                         final barcodeStr = (med['barcode'] ?? med['rollNo'] ?? '').toString().trim();
                         return Container(
                           padding: const EdgeInsets.all(12),
@@ -4327,7 +4292,7 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
                   _sectionLabel('Register Medicine to Catalog'),
                   const SizedBox(height: 4),
                   Padding(
-                    padding: const EdgeInsets.only(left: 14),
+                    padding: const EdgeInsetsDirectional.only(start: 14),
                     child: Text(
                       'Creates a permanent generic catalog item available to all branches and camps.',
                       style: TextStyle(fontSize: 12, color: c.textSecondary),
@@ -5207,7 +5172,6 @@ class _UpdDialogShell extends StatelessWidget {
   final IconData icon;
   final Color? tone;
   final String title;
-  final String? subtitle;
   final Widget body;
   final List<Widget> actions;
   final double maxWidth;
@@ -5219,7 +5183,6 @@ class _UpdDialogShell extends StatelessWidget {
     required this.body,
     required this.actions,
     this.tone,
-    this.subtitle,
     this.maxWidth = 520,
     this.showClose = true,
   });
@@ -5263,10 +5226,6 @@ class _UpdDialogShell extends StatelessWidget {
                           title,
                           style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: c.textPrimary),
                         ),
-                        if (subtitle != null) ...[
-                          const SizedBox(height: 2),
-                          Text(subtitle!, style: TextStyle(fontSize: 12, color: c.textSecondary)),
-                        ],
                       ],
                     ),
                   ),

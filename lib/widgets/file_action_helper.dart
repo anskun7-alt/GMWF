@@ -11,6 +11,8 @@ import 'package:printing/printing.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter/services.dart';
+import 'package:gmwf/services/whatsapp_desktop_sender.dart';
+import 'package:gmwf/widgets/whatsapp_send_confirm.dart';
 
 class FileActionHelper {
   static const MethodChannel _whatsappChannel = MethodChannel('com.gmwf.app/whatsapp_share');
@@ -46,6 +48,11 @@ class FileActionHelper {
     String title = 'Document Ready',
     String? phoneNumber,
     String? shareText,
+
+    /// Patient / donor documents (user, 2026-12-03): WhatsApp is disabled without a phone
+    /// number, and with one the user confirms person + number, then the app sends it.
+    String? recipientName,
+    bool personalDocument = false,
   }) async {
     String? resolvedPath = filePath;
     if (bytes != null && bytes.isNotEmpty && !kIsWeb) {
@@ -120,14 +127,19 @@ class FileActionHelper {
                 const Divider(height: 1),
                 const SizedBox(height: 8),
 
-                // 1. WhatsApp Share
+                // 1. WhatsApp Share (WhatsApp logo; personal documents need a phone number)
                 ListTile(
-                  leading: Icon(Icons.share_rounded, color: comfort.success),
+                  enabled: !personalDocument || WhatsAppSendConfirm.hasPhone(phoneNumber),
+                  leading: WhatsAppSendConfirm.icon(ctx,
+                      size: 22,
+                      color: (!personalDocument || WhatsAppSendConfirm.hasPhone(phoneNumber)) ? comfort.success : comfort.textMuted),
                   title: const Text('Send via WhatsApp', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
                   subtitle: Text(
-                    phoneNumber != null && phoneNumber.isNotEmpty
-                        ? 'Send directly to $phoneNumber'
-                        : 'Open chat with prefilled message & attached PDF',
+                    personalDocument && !WhatsAppSendConfirm.hasPhone(phoneNumber)
+                        ? 'No phone number on record'
+                        : (phoneNumber != null && phoneNumber.isNotEmpty
+                            ? 'Send to ${WhatsAppSendConfirm.readable(phoneNumber)}'
+                            : 'Open chat with prefilled message & attached PDF'),
                     style: const TextStyle(fontSize: 11),
                   ),
                   onTap: () async {
@@ -135,6 +147,21 @@ class FileActionHelper {
                     Uint8List? rawBytes = bytes;
                     if (rawBytes == null && resolvedPath != null && File(resolvedPath).existsSync()) {
                       rawBytes = await File(resolvedPath).readAsBytes();
+                    }
+                    final readyBytes = rawBytes;
+                    if (personalDocument && readyBytes != null && context.mounted) {
+                      // Confirm person + number, then the app sends it.
+                      await WhatsAppSendConfirm.confirmAndSend(
+                        context,
+                        recipientName: recipientName ?? 'Patient',
+                        phone: phoneNumber!,
+                        document: title,
+                        fileName: fileName,
+                        text: shareText ?? 'Assalam-o-Alaikum, here is your medical prescription document from Gulzar Madina Free Dispensary.',
+                        buildPdf: () async => readyBytes,
+                        fallback: (b) => sharePdfToWhatsApp(bytes: b, fileName: fileName, phoneNumber: phoneNumber, text: shareText ?? ''),
+                      );
+                      return;
                     }
                     if (rawBytes != null) {
                       await sharePdfToWhatsApp(
@@ -221,12 +248,28 @@ class FileActionHelper {
     required String fileName,
     String? phoneNumber,
     String text = '',
+
+    /// Branch whose "WhatsApp number for reports" is used when [phoneNumber] is empty.
+    String? branchId,
   }) async {
     final cleanName = fileName.toLowerCase().endsWith('.pdf') ? fileName : '$fileName.pdf';
 
     if (kIsWeb) {
       await Printing.sharePdf(bytes: bytes, filename: cleanName);
       return;
+    }
+
+    // Windows desks (user, 2026-12-03): open the chat with the PDF already pasted — the
+    // user only presses Send. No Explorer window stealing focus from WhatsApp.
+    if (Platform.isWindows) {
+      final r = await WhatsAppDesktopSender.sendPdf(
+        bytes: bytes,
+        fileName: cleanName,
+        phone: phoneNumber,
+        branchId: branchId,
+        text: text,
+      );
+      if (r != WhatsAppSendResult.notWindows) return;
     }
 
     String? cleanPhone;

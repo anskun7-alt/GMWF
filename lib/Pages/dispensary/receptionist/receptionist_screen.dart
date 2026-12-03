@@ -1888,278 +1888,272 @@ class _ReceptionistScreenState extends State<ReceptionistScreen>
         final isDispensingRow = dispensingSerial.isNotEmpty && serial.trim().toUpperCase() == dispensingSerial;
         const VoidCallback? onRowTap = null;
 
+        final tokenPill = Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            color: c.brandSoft,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: c.brand.withValues(alpha: 0.35)),
+          ),
+          child: Text(
+            '#$seqNumber',
+            style: TextStyle(
+              color: c.brand,
+              fontWeight: FontWeight.w800,
+              fontSize: 13,
+            ),
+          ),
+        );
+
+        final nameRow = Row(
+          children: [
+            Flexible(
+              child: Text(
+                name,
+                style: TextStyle(
+                  fontWeight: FontWeight.w700,
+                  fontSize: isMobile ? 13 : 14,
+                  color: c.textPrimary,
+                ),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            if (days > 1) ...[
+              const SizedBox(width: 4),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                decoration: BoxDecoration(
+                  color: c.danger,
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  '×$days d',
+                  style: TextStyle(
+                      color: c.onBrand,
+                      fontSize: 9,
+                      fontWeight: FontWeight.bold),
+                ),
+              ),
+            ],
+          ],
+        );
+
+        Widget dotItem(Widget child) => Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text('•', style: TextStyle(fontSize: 9, color: c.borderStrong)),
+                const SizedBox(width: 4),
+                child,
+              ],
+            );
+
+        final metaWrap = Wrap(
+          spacing: 5,
+          runSpacing: 2,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Tooltip(
+              message: 'Click to copy CNIC',
+              child: InkWell(
+                onTap: (displayCnic.isEmpty || displayCnic == '-')
+                    ? null
+                    : () {
+                        Clipboard.setData(ClipboardData(text: displayCnic));
+                        AppToast.clear();
+                        AppToast.showSnackBar(
+                          context,
+                          SnackBar(
+                            content: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.check_circle, color: c.onBrand, size: 16),
+                                const SizedBox(width: 8),
+                                Text('Copied: $displayCnic', style: const TextStyle(fontSize: 12)),
+                              ],
+                            ),
+                            duration: const Duration(seconds: 2),
+                            behavior: SnackBarBehavior.floating,
+                            backgroundColor: _teal,
+                            width: 250,
+                          ),
+                        );
+                      },
+                borderRadius: BorderRadius.circular(4),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 1),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        displayCnic,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: _teal,
+                          decoration: (displayCnic.isNotEmpty && displayCnic != '-')
+                              ? TextDecoration.underline
+                              : TextDecoration.none,
+                          decorationStyle: TextDecorationStyle.dotted,
+                        ),
+                      ),
+                      if (displayCnic.isNotEmpty && displayCnic != '-') ...[
+                        const SizedBox(width: 3),
+                        Icon(Icons.copy, size: 10, color: _teal),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            dotItem(Text(
+              DateFormat('hh:mm a').format(timestamp),
+              style: TextStyle(fontSize: 11, color: c.textMuted),
+            )),
+            if ((e['session'] as String?)?.isNotEmpty == true)
+              dotItem(Text(
+                e['session'].toString(),
+                style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w600,
+                  color: e['session'].toString().toLowerCase().contains('morn')
+                      ? c.warning
+                      : c.info,
+                ),
+              )),
+            if (_selectedCampFilter == 'all' && _hasMultiCamps && campTag.isNotEmpty)
+              dotItem(Text(
+                campTag,
+                style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: _teal),
+              )),
+            if (hasExtraDays)
+              dotItem(Text(
+                'PKR $tokenAmount',
+                style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: c.warning),
+              )),
+          ],
+        );
+
+        final feeBadge = Container(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
+          decoration: BoxDecoration(
+            color: badgeColor.withValues(alpha: 0.12),
+            borderRadius: BorderRadius.circular(6),
+            border: Border.all(color: badgeColor.withValues(alpha: 0.3)),
+          ),
+          child: Text(
+            displayType,
+            style: TextStyle(
+              color: badgeColor,
+              fontSize: 10,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+        );
+
+        final statusChip = Container(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
+          decoration: BoxDecoration(
+            color: statusBg,
+            borderRadius: BorderRadius.circular(6),
+            border: Border.all(color: statusText.withValues(alpha: 0.3)),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(statusIcon, size: 11, color: statusText),
+              const SizedBox(width: 3),
+              Text(
+                statusLabel,
+                style: TextStyle(
+                  color: statusText,
+                  fontSize: 10,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        );
+
+        final undoBtn = canReverse
+            ? IconButton(
+                icon: Icon(Icons.undo, color: c.danger, size: 16),
+                tooltip: 'Cancel / Reverse Token',
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
+                onPressed: () => _requestTokenReverse(e),
+              )
+            : null;
+
         final row = Container(
           margin: const EdgeInsets.symmetric(vertical: 2.5),
           padding: EdgeInsets.symmetric(
-              horizontal: isMobile ? 8 : 12, vertical: 6),
+              horizontal: isMobile ? 8 : 12, vertical: 8),
           decoration: BoxDecoration(
-            color: isDispensingRow
-                ? c.brandSoft
-                : c.surface,
+            color: isDispensingRow ? c.brandSoft : c.surface,
             borderRadius: BorderRadius.circular(10),
             border: Border.all(
                 color: isDispensingRow ? c.brand : c.border,
                 width: isDispensingRow ? 1.6 : 1),
           ),
-          child: Row(
-            children: [
-              // ── Token Number Pill ──────────────────────────────
-              Container(
-                padding: const EdgeInsets.symmetric(
-                    horizontal: 10, vertical: 6),
-                decoration: BoxDecoration(
-                  color: c.brandSoft,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: c.brand.withValues(alpha: 0.35)),
-                ),
-                child: Text(
-                  '#$seqNumber',
-                  style: TextStyle(
-                    color: c.brand,
-                    fontWeight: FontWeight.w800,
-                    fontSize: 13,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-
-              // ── Patient Info ──────────────────────────────────
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              if (constraints.maxWidth >= 420) {
+                return Row(
                   children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            name,
-                            style: TextStyle(
-                              fontWeight: FontWeight.w700,
-                              fontSize: isMobile ? 13 : 14,
-                              color: c.textPrimary,
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        if (days > 1) ...[
-                          const SizedBox(width: 4),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 4, vertical: 1),
-                            decoration: BoxDecoration(
-                              color: c.danger,
-                              borderRadius:
-                                  BorderRadius.circular(6),
-                            ),
-                            child: Text(
-                              '×$days d',
-                              style: TextStyle(
-                                  color: c.onBrand,
-                                  fontSize: 9,
-                                  fontWeight: FontWeight.bold),
-                            ),
-                          ),
+                    tokenPill,
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          nameRow,
+                          const SizedBox(height: 2),
+                          metaWrap,
                         ],
-                      ],
-                    ),
-                    const SizedBox(height: 2),
-                    Wrap(
-                      spacing: 4,
-                      runSpacing: 2,
-                      crossAxisAlignment:
-                          WrapCrossAlignment.center,
-                      children: [
-                        Tooltip(
-                          message: 'Click to copy CNIC',
-                          child: InkWell(
-                            onTap: (displayCnic.isEmpty || displayCnic == '-')
-                                ? null
-                                : () {
-                                    Clipboard.setData(ClipboardData(text: displayCnic));
-                                    AppToast.clear();
-                                    AppToast.showSnackBar(context, 
-                                      SnackBar(
-                                        content: Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Icon(Icons.check_circle,
-                                                color: c.onBrand, size: 16),
-                                            const SizedBox(width: 8),
-                                            Text('Copied: $displayCnic',
-                                                style: const TextStyle(fontSize: 12)),
-                                          ],
-                                        ),
-                                        duration: const Duration(seconds: 2),
-                                        behavior: SnackBarBehavior.floating,
-                                        backgroundColor: _teal,
-                                        width: 250,
-                                      ),
-                                    );
-                                  },
-                            borderRadius: BorderRadius.circular(4),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 3, vertical: 1),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Flexible(
-                                    child: Text(
-                                      displayCnic,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w600,
-                                        color: _teal,
-                                        decoration: (displayCnic.isNotEmpty && displayCnic != '-')
-                                            ? TextDecoration.underline
-                                            : TextDecoration.none,
-                                        decorationStyle: TextDecorationStyle.dotted,
-                                      ),
-                                    ),
-                                  ),
-                                  if (displayCnic.isNotEmpty && displayCnic != '-') ...[
-                                    const SizedBox(width: 3),
-                                    Icon(
-                                      Icons.copy,
-                                      size: 10,
-                                      color: _teal,
-                                    ),
-                                  ],
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                        Text('•',
-                            style: TextStyle(
-                                fontSize: 9,
-                                color: c.borderStrong)),
-                        Text(
-                          DateFormat('hh:mm a').format(timestamp),
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: c.textMuted,
-                          ),
-                        ),
-                        if ((e['session'] as String?)?.isNotEmpty == true) ...[
-                          Text('•',
-                              style: TextStyle(
-                                  fontSize: 9,
-                                  color: c.borderStrong)),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 1),
-                            child: Text(
-                              e['session'].toString(),
-                              style: TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.w600,
-                                color: e['session'].toString().toLowerCase().contains('morn')
-                                    ? c.warning
-                                    : c.info,
-                              ),
-                            ),
-                          ),
-                        ],
-                        if (_selectedCampFilter == 'all' && _hasMultiCamps && campTag.isNotEmpty) ...[
-                          Text('•',
-                              style: TextStyle(
-                                  fontSize: 9,
-                                  color: c.borderStrong)),
-                          Text(
-                            campTag,
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w600,
-                              color: _teal,
-                            ),
-                          ),
-                        ],
-                        if (hasExtraDays) ...[
-                          Text('•',
-                              style: TextStyle(
-                                  fontSize: 9,
-                                  color: c.borderStrong)),
-                          Text(
-                            'PKR $tokenAmount',
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.bold,
-                              color: c.warning,
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 6),
-
-              // ── Fee Badge ─────────────────────────────────────
-              Container(
-                padding: const EdgeInsets.symmetric(
-                    horizontal: 6, vertical: 2.5),
-                decoration: BoxDecoration(
-                  color: badgeColor.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(
-                      color: badgeColor.withValues(alpha: 0.3)),
-                ),
-                child: Text(
-                  displayType,
-                  style: TextStyle(
-                    color: badgeColor,
-                    fontSize: 10,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 4),
-
-              // ── Status Chip ───────────────────────────────────
-              Container(
-                padding: const EdgeInsets.symmetric(
-                    horizontal: 6, vertical: 2.5),
-                decoration: BoxDecoration(
-                  color: statusBg,
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(
-                      color: statusText.withValues(alpha: 0.3)),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(statusIcon, size: 11, color: statusText),
-                    const SizedBox(width: 3),
-                    Text(
-                      statusLabel,
-                      style: TextStyle(
-                        color: statusText,
-                        fontSize: 10,
-                        fontWeight: FontWeight.w600,
                       ),
                     ),
+                    const SizedBox(width: 6),
+                    feeBadge,
+                    const SizedBox(width: 4),
+                    statusChip,
+                    if (undoBtn != null) ...[const SizedBox(width: 2), undoBtn],
                   ],
-                ),
-              ),
-
-              // ── Undo / Reversal ───────────────────────────────
-              if (canReverse) ...[
-                const SizedBox(width: 2),
-                IconButton(
-                  icon: Icon(Icons.undo,
-                      color: c.danger, size: 16),
-                  tooltip: 'Cancel / Reverse Token',
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(
-                      minWidth: 26, minHeight: 26),
-                  onPressed: () => _requestTokenReverse(e),
-                ),
-              ],
-            ],
+                );
+              }
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: tokenPill,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(child: nameRow),
+                            const SizedBox(width: 6),
+                            feeBadge,
+                            if (undoBtn != null) undoBtn,
+                          ],
+                        ),
+                        const SizedBox(height: 3),
+                        metaWrap,
+                        const SizedBox(height: 5),
+                        statusChip,
+                      ],
+                    ),
+                  ),
+                ],
+              );
+            },
           ),
         );
         final isFirstTier2 = statusTier(e) == 2 &&
@@ -2561,7 +2555,9 @@ class _ReceptionistScreenState extends State<ReceptionistScreen>
           }
 
           // Desktop view: build columns according to preferred order
-          final isLargeScreen = box.maxWidth >= 1300;
+          // Three columns from 1200 px (1280 / 1366 / 1440 / 1600 / 1920 desks).
+          // Stacking two panes in half-height halves cut Reception short.
+          final isLargeScreen = box.maxWidth >= 1200;
           Widget panes;
           if (isLargeScreen) {
             final columns = <Widget>[];
@@ -2570,7 +2566,7 @@ class _ReceptionistScreenState extends State<ReceptionistScreen>
               final id = paneOrder[i];
               if (id == 'tokens') {
                 columns.add(SizedBox(
-                  width: box.maxWidth >= 1700 ? 460 : 380,
+                  width: box.maxWidth >= 1700 ? 460 : (box.maxWidth >= 1440 ? 380 : 320),
                   child: _pharmacyTokensPane(),
                 ));
               } else if (id == 'reception') {
@@ -2584,13 +2580,15 @@ class _ReceptionistScreenState extends State<ReceptionistScreen>
               children: columns,
             );
           } else {
-            // Below 1300px: first pane on left, other two stacked on right
+            // 900–1200 px: first pane on the left at full height; the other two are
+            // stacked on the right, BOTH visible (user, 2026-12-03: token and dispense
+            // in a single view on smaller screens, no tabs). The token panel uses its
+            // compact header here, so its search field fits in its half.
             final firstId = paneOrder[0];
-            final secondId = paneOrder[1];
-            final thirdId = paneOrder[2];
+            final rightIds = paneOrder.sublist(1);
 
             Widget firstWidget = firstId == 'tokens'
-                ? SizedBox(width: 360, child: _pharmacyTokensPane())
+                ? SizedBox(width: 320, child: _pharmacyTokensPane())
                 : Expanded(flex: 5, child: buildChildPane(firstId));
 
             panes = Row(
@@ -2601,10 +2599,15 @@ class _ReceptionistScreenState extends State<ReceptionistScreen>
                 Expanded(
                   flex: firstId == 'tokens' ? 1 : 6,
                   child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Expanded(child: buildChildPane(secondId)),
-                      const SizedBox(height: gap),
-                      Expanded(child: buildChildPane(thirdId)),
+                      for (var i = 0; i < rightIds.length; i++) ...[
+                        if (i > 0) const SizedBox(height: gap),
+                        Expanded(
+                          flex: rightIds[i] == 'reception' ? 4 : 5,
+                          child: buildChildPane(rightIds[i]),
+                        ),
+                      ],
                     ],
                   ),
                 ),

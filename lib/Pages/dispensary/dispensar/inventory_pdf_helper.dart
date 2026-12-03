@@ -9,6 +9,7 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart' show BuildContext;
 import '../../../widgets/file_action_helper.dart';
+import '../../../services/pdf/gmwf_pdf_theme.dart';
 
 class InventoryPdfHelper {
   // ── Asset loader ─────────────────────────────────────────────────────────
@@ -68,7 +69,7 @@ class InventoryPdfHelper {
   // alongside decoration:, to avoid the Flutter/PDF assertion crash.
   static pw.BoxDecoration _border({PdfColor? bg}) => pw.BoxDecoration(
         color: bg,
-        border: pw.Border.all(color: PdfColors.grey400, width: 0.4),
+        border: pw.Border.all(color: GmwfPdfColors.border, width: 0.4),
       );
 
   // ══════════════════════════════════════════════════════════════════════════
@@ -79,6 +80,47 @@ class InventoryPdfHelper {
     required String branchName,
     BuildContext? context,
   }) async {
+    final pdfBytes = await buildInventoryChecklistBytes(
+        items: items, branchName: branchName);
+
+    // ── Save via file picker ──────────────────────────────────────────────
+    final safeDate   = DateFormat('yyyy-MM-dd').format(DateTime.now());
+    final safeBranch = branchName
+        .replaceAll(RegExp(r'[^\w\s\-]'), '')
+        .replaceAll(' ', '_')
+        .toLowerCase();
+    final fileName = 'inventory_checklist_${safeBranch}_$safeDate.pdf';
+
+    String? path;
+    try {
+      path = await FilePicker.platform.saveFile(
+        dialogTitle:       'Save Inventory Checklist PDF',
+        fileName:          fileName,
+        bytes:             pdfBytes,
+        type:              FileType.custom,
+        allowedExtensions: ['pdf'],
+      );
+    } catch (_) {}
+
+    final result = {'path': path, 'bytes': pdfBytes, 'name': fileName};
+    if (context != null && context.mounted) {
+      FileActionHelper.showFileOptions(
+        context,
+        filePath: path,
+        bytes: pdfBytes,
+        fileName: fileName,
+        title: 'Inventory Checklist PDF Ready',
+      );
+    }
+    return result;
+  }
+
+  /// Builds the checklist PDF (GMWF look) without saving it.
+  static Future<Uint8List> buildInventoryChecklistBytes({
+    required List<Map<String, dynamic>> items,
+    required String branchName,
+  }) async {
+    final fonts = await GmwfPdfFonts.load();
     // ── Logo ─────────────────────────────────────────────────────────────
     final logoBytes = await _loadAsset('assets/logo/gmwf-1.webp');
     final pw.MemoryImage? logo =
@@ -123,14 +165,14 @@ class InventoryPdfHelper {
         width: w,
         padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 5),
         decoration: pw.BoxDecoration(
-          color: PdfColors.grey800,
-          border: pw.Border.all(color: PdfColors.grey600, width: 0.4),
+          color: GmwfPdfColors.brand,
+          border: pw.Border.all(color: GmwfPdfColors.brandStrong, width: 0.4),
         ),
         alignment: align,
         child: pw.Text(
           text,
           style: pw.TextStyle(
-            color: PdfColors.white,
+            color: GmwfPdfColors.white,
             fontSize: 7,
             fontWeight: pw.FontWeight.bold,
           ),
@@ -154,7 +196,7 @@ class InventoryPdfHelper {
           overflow: pw.TextOverflow.clip,
           maxLines: 1,
           style: style ??
-              const pw.TextStyle(color: PdfColors.black, fontSize: 7.5),
+              const pw.TextStyle(color: GmwfPdfColors.ink, fontSize: 7.5),
         ),
       );
     }
@@ -168,7 +210,7 @@ class InventoryPdfHelper {
         padding: const pw.EdgeInsets.all(3),
         child: pw.Container(
           decoration: pw.BoxDecoration(
-            border: pw.Border.all(color: PdfColors.black, width: 0.6),
+            border: pw.Border.all(color: GmwfPdfColors.text2, width: 0.6),
           ),
         ),
       );
@@ -183,10 +225,10 @@ class InventoryPdfHelper {
         width: totalRowW,
         padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 3),
         decoration: pw.BoxDecoration(
-          color: PdfColors.grey200,
+          color: GmwfPdfColors.brandSoft,
           border: pw.Border(
-            top: const pw.BorderSide(color: PdfColors.grey600, width: 0.5),
-            bottom: const pw.BorderSide(color: PdfColors.grey600, width: 0.5),
+            top: const pw.BorderSide(color: GmwfPdfColors.brandLine, width: 0.5),
+            bottom: const pw.BorderSide(color: GmwfPdfColors.brandLine, width: 0.5),
           ),
         ),
         child: pw.Text(
@@ -194,6 +236,7 @@ class InventoryPdfHelper {
           style: pw.TextStyle(
             fontSize: 7,
             fontWeight: pw.FontWeight.bold,
+            color: GmwfPdfColors.brand,
           ),
         ),
       );
@@ -221,7 +264,7 @@ class InventoryPdfHelper {
 
         idx++;
         // Alternating row shade (very light grey for even rows, nothing for odd)
-        final rowBg = idx % 2 == 0 ? PdfColors.grey100 : null;
+        final rowBg = idx % 2 == 0 ? GmwfPdfColors.surface : null;
 
         // Name cell: medicine name only
         final nameCell = pw.Container(
@@ -235,7 +278,9 @@ class InventoryPdfHelper {
             overflow: pw.TextOverflow.clip,
             maxLines: 1,
             style: pw.TextStyle(
-                fontSize: 7.5, fontWeight: pw.FontWeight.bold),
+                fontSize: 7.5,
+                fontWeight: pw.FontWeight.bold,
+                color: GmwfPdfColors.ink),
           ),
         );
 
@@ -246,12 +291,12 @@ class InventoryPdfHelper {
               style: pw.TextStyle(
                   fontSize: 6.5,
                   fontWeight: pw.FontWeight.bold,
-                  color: PdfColors.grey700)),
+                  color: GmwfPdfColors.muted)),
           nameCell,
           dCell(barcode, colBarcode,
               align: pw.Alignment.center,
               bg: rowBg,
-              style: const pw.TextStyle(fontSize: 6.5, color: PdfColors.blue900)),
+              style: const pw.TextStyle(fontSize: 6.5, color: GmwfPdfColors.brandMid)),
           dCell(_typeAbbrev(type), colType,
               align: pw.Alignment.center, bg: rowBg),
           dCell(dose, colDose, bg: rowBg),
@@ -263,6 +308,7 @@ class InventoryPdfHelper {
             style: pw.TextStyle(
               fontSize: 7.5,
               fontWeight: low ? pw.FontWeight.bold : pw.FontWeight.normal,
+              color: low ? GmwfPdfColors.danger : GmwfPdfColors.ink,
             ),
           ),
           stockBox(colPhysical, bg: rowBg),
@@ -291,21 +337,24 @@ class InventoryPdfHelper {
             width: double.infinity,
             padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 3),
             decoration: pw.BoxDecoration(
-              color: PdfColors.grey200,
-              border: pw.Border.all(color: PdfColors.grey500, width: 0.5),
+              color: GmwfPdfColors.brandSoft,
+              border: pw.Border.all(color: GmwfPdfColors.brandLine, width: 0.5),
             ),
             child: pw.Text(
               'SUMMARY BY TYPE',
-              style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold),
+              style: pw.TextStyle(
+                  fontSize: 8,
+                  fontWeight: pw.FontWeight.bold,
+                  color: GmwfPdfColors.brand),
             ),
           ),
           pw.Container(
             padding: const pw.EdgeInsets.all(8),
             decoration: pw.BoxDecoration(
               border: pw.Border(
-                left:   const pw.BorderSide(color: PdfColors.grey400, width: 0.5),
-                right:  const pw.BorderSide(color: PdfColors.grey400, width: 0.5),
-                bottom: const pw.BorderSide(color: PdfColors.grey400, width: 0.5),
+                left:   const pw.BorderSide(color: GmwfPdfColors.border, width: 0.5),
+                right:  const pw.BorderSide(color: GmwfPdfColors.border, width: 0.5),
+                bottom: const pw.BorderSide(color: GmwfPdfColors.border, width: 0.5),
               ),
             ),
             child: pw.Wrap(
@@ -315,7 +364,7 @@ class InventoryPdfHelper {
                 return pw.Text(
                   '${_typeLabel(t)}: ${tCounts[t]} formula${(tCounts[t] ?? 0) == 1 ? '' : 's'}'
                   '  |  ${_fmtQty(tQtys[t] ?? 0)} units',
-                  style: const pw.TextStyle(fontSize: 7.5),
+                  style: const pw.TextStyle(fontSize: 7.5, color: GmwfPdfColors.text2),
                 );
               }).toList()
                 ..add(
@@ -323,7 +372,9 @@ class InventoryPdfHelper {
                     'Low stock (< 10 units): $lowCount medicine${lowCount == 1 ? '' : 's'}'
                     '     Total: $totalMed medicines  |  ${_fmtQty(totalQty)} units',
                     style: pw.TextStyle(
-                        fontSize: 7.5, fontWeight: pw.FontWeight.bold),
+                        fontSize: 7.5,
+                        fontWeight: pw.FontWeight.bold,
+                        color: GmwfPdfColors.ink),
                   ),
                 ),
             ),
@@ -344,7 +395,7 @@ class InventoryPdfHelper {
                   decoration: const pw.BoxDecoration(
                     border: pw.Border(
                       bottom: pw.BorderSide(
-                          color: PdfColors.black, width: 0.7),
+                          color: GmwfPdfColors.ink, width: 0.7),
                     ),
                   ),
                 ),
@@ -352,7 +403,7 @@ class InventoryPdfHelper {
                 pw.Text(label,
                     textAlign: pw.TextAlign.center,
                     style: const pw.TextStyle(
-                        fontSize: 6.5, color: PdfColors.grey700)),
+                        fontSize: 6.5, color: GmwfPdfColors.text2)),
               ],
             ),
           );
@@ -360,12 +411,14 @@ class InventoryPdfHelper {
       return pw.Container(
         padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 8),
         decoration: pw.BoxDecoration(
-          border: pw.Border.all(color: PdfColors.grey400, width: 0.5),
+          border: pw.Border.all(color: GmwfPdfColors.border, width: 0.5),
         ),
         child: pw.Column(children: [
           pw.Text('VERIFICATION & SIGN-OFF',
               style: pw.TextStyle(
-                  fontSize: 7, fontWeight: pw.FontWeight.bold)),
+                  fontSize: 7,
+                  fontWeight: pw.FontWeight.bold,
+                  color: GmwfPdfColors.brand)),
           pw.SizedBox(height: 8),
           pw.Row(children: [
             sigBox('Counted By'),
@@ -378,7 +431,7 @@ class InventoryPdfHelper {
     }
 
     // ── Assemble PDF ──────────────────────────────────────────────────────
-    final pdf = pw.Document();
+    final pdf = pw.Document(theme: fonts.theme);
 
     pdf.addPage(pw.MultiPage(
       pageFormat: PdfPageFormat.a4.copyWith(
@@ -407,20 +460,24 @@ class InventoryPdfHelper {
                     pw.Text(
                       'Gulzar Madina Welfare Foundation',
                       style: pw.TextStyle(
-                          fontSize: 12, fontWeight: pw.FontWeight.bold),
+                          fontSize: 12,
+                          fontWeight: pw.FontWeight.bold,
+                          color: GmwfPdfColors.brand),
                     ),
                     pw.SizedBox(height: 1),
                     pw.Text(
                       'INVENTORY STOCK CHECKLIST - $branchName',
                       style: pw.TextStyle(
-                          fontSize: 9, fontWeight: pw.FontWeight.bold),
+                          fontSize: 9,
+                          fontWeight: pw.FontWeight.bold,
+                          color: GmwfPdfColors.ink),
                     ),
                     pw.Text(
                       'Generated: $dateStr  $timeStr'
                       '     Formulas: $totalMed'
                       '     Total Units: ${_fmtQty(totalQty)}',
                       style: const pw.TextStyle(
-                          fontSize: 7, color: PdfColors.grey700),
+                          fontSize: 7, color: GmwfPdfColors.text2),
                     ),
                   ],
                 ),
@@ -430,33 +487,36 @@ class InventoryPdfHelper {
                 padding: const pw.EdgeInsets.symmetric(
                     horizontal: 8, vertical: 5),
                 decoration: pw.BoxDecoration(
+                  color: GmwfPdfColors.accentSoft,
                   border: pw.Border.all(
-                      color: PdfColors.grey600, width: 0.6),
+                      color: GmwfPdfColors.accentLine, width: 0.6),
                 ),
                 child: pw.Column(
                   crossAxisAlignment: pw.CrossAxisAlignment.start,
                   children: [
                     pw.Text('HOW TO USE',
                         style: pw.TextStyle(
-                            fontSize: 6, fontWeight: pw.FontWeight.bold)),
+                            fontSize: 6,
+                            fontWeight: pw.FontWeight.bold,
+                            color: GmwfPdfColors.accentStrong)),
                     pw.SizedBox(height: 2),
                     pw.Text('1. Count physical stock',
                         style: const pw.TextStyle(
-                            fontSize: 6, color: PdfColors.grey700)),
+                            fontSize: 6, color: GmwfPdfColors.text2)),
                     pw.Text('2. Write in last column',
                         style: const pw.TextStyle(
-                            fontSize: 6, color: PdfColors.grey700)),
+                            fontSize: 6, color: GmwfPdfColors.text2)),
                     pw.Text('3. Compare with Sys. Qty',
                         style: const pw.TextStyle(
-                            fontSize: 6, color: PdfColors.grey700)),
+                            fontSize: 6, color: GmwfPdfColors.text2)),
                   ],
                 ),
               ),
             ],
           ),
           pw.SizedBox(height: 5),
-          pw.Divider(thickness: 1),
-          pw.SizedBox(height: 3),
+          GmwfPdf.goldRule(height: 1.2),
+          pw.SizedBox(height: 4),
           // Column header row
           pw.Row(children: [
             hCell('#',               colNo,       align: pw.Alignment.center),
@@ -472,19 +532,19 @@ class InventoryPdfHelper {
 
       // ── Footer ────────────────────────────────────────────────────────
       footer: (ctx) => pw.Column(children: [
-        pw.Divider(thickness: 0.5),
+        pw.Divider(thickness: 0.5, color: GmwfPdfColors.border),
         pw.Row(
           mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
           children: [
             pw.Text(
               'GMWF Inventory Checklist - $branchName - $dateStr',
               style: const pw.TextStyle(
-                  fontSize: 6, color: PdfColors.grey600),
+                  fontSize: 6, color: GmwfPdfColors.muted),
             ),
             pw.Text(
               'Page ${ctx.pageNumber} / ${ctx.pagesCount}',
               style: const pw.TextStyle(
-                  fontSize: 6, color: PdfColors.grey600),
+                  fontSize: 6, color: GmwfPdfColors.muted),
             ),
           ],
         ),
@@ -500,36 +560,6 @@ class InventoryPdfHelper {
       ],
     ));
 
-    // ── Save via file picker ──────────────────────────────────────────────
-    final pdfBytes   = await pdf.save();
-    final safeDate   = DateFormat('yyyy-MM-dd').format(DateTime.now());
-    final safeBranch = branchName
-        .replaceAll(RegExp(r'[^\w\s\-]'), '')
-        .replaceAll(' ', '_')
-        .toLowerCase();
-    final fileName = 'inventory_checklist_${safeBranch}_$safeDate.pdf';
-
-    String? path;
-    try {
-      path = await FilePicker.platform.saveFile(
-        dialogTitle:       'Save Inventory Checklist PDF',
-        fileName:          fileName,
-        bytes:             pdfBytes,
-        type:              FileType.custom,
-        allowedExtensions: ['pdf'],
-      );
-    } catch (_) {}
-
-    final result = {'path': path, 'bytes': pdfBytes, 'name': fileName};
-    if (context != null && context.mounted) {
-      FileActionHelper.showFileOptions(
-        context,
-        filePath: path,
-        bytes: pdfBytes,
-        fileName: fileName,
-        title: 'Inventory Checklist PDF Ready',
-      );
-    }
-    return result;
+    return pdf.save();
   }
 }

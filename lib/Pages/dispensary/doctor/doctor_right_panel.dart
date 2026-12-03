@@ -28,7 +28,7 @@ import 'package:gmwf/realtime/realtime_manager.dart';
 import 'package:gmwf/realtime/realtime_events.dart';
 import 'package:gmwf/design/design_system.dart';
 import 'package:gmwf/utils/branch_labels.dart';
-import 'package:gmwf/Pages/dispensary/dispensar/patient_form_helper.dart';
+import 'package:gmwf/pages/dispensary/dispensar/patient_form_helper.dart';
 import '../widgets/medicine_icon_badge.dart';
 
 class DoctorRightPanel extends StatefulWidget {
@@ -4772,50 +4772,34 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
     showDialog(
       context: context,
       barrierDismissible: true,
-      builder: (ctx) => Dialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        backgroundColor: ctx.comfort.surface,
-        child: Container(
-          width: 480,
-          padding: const EdgeInsets.all(22),
+      builder: (ctx) => DoctorDeskDialog(
+        icon: Icons.calendar_month_rounded,
+        title: 'Days of Medicine & Token Rules',
+        headerActions: [
+          IconButton(
+            icon: const Icon(Icons.close_rounded, size: 20),
+            color: ctx.comfort.textSecondary,
+            onPressed: () => Navigator.of(ctx).pop(),
+          ),
+        ],
+        actions: [
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: ctx.comfort.brand,
+              foregroundColor: ctx.comfort.onBrand,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+            ),
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Got it', style: TextStyle(fontWeight: FontWeight.bold)),
+          ),
+        ],
+        content: SizedBox(
+          width: 436,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  Container(
-                    width: 36,
-                    height: 36,
-                    decoration: BoxDecoration(
-                      color: ctx.comfort.brandSoft,
-                      shape: BoxShape.circle,
-                    ),
-                    child: Icon(
-                      Icons.calendar_month_rounded,
-                      color: ctx.comfort.brand,
-                      size: 20,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      'Days of Medicine & Token Rules',
-                      style: TextStyle(
-                        fontSize: 16.5,
-                        fontWeight: FontWeight.w800,
-                        color: ctx.comfort.textPrimary,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.close_rounded, size: 20),
-                    color: ctx.comfort.textSecondary,
-                    onPressed: () => Navigator.of(ctx).pop(),
-                  ),
-                ],
-              ),
-              const Divider(height: 24),
               // Section 1: Pricing Breakdown
               Text(
                 '💰 Token Charges Breakdown (${BranchLabels.text(widget.queueType.toUpperCase(), widget.branchId)} Patients):',
@@ -4887,20 +4871,6 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                       ),
                     ),
                   ],
-                ),
-              ),
-              const SizedBox(height: 18),
-              Align(
-                alignment: Alignment.centerRight,
-                child: ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: ctx.comfort.brand,
-                    foregroundColor: ctx.comfort.onBrand,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-                  ),
-                  onPressed: () => Navigator.of(ctx).pop(),
-                  child: const Text('Got it', style: TextStyle(fontWeight: FontWeight.bold)),
                 ),
               ),
             ],

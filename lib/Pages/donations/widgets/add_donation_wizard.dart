@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
 import 'package:collection/collection.dart';
+import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 
 import '../../../models/donation_models.dart';
 import '../../../models/donation_box_models.dart';
@@ -1999,7 +2000,7 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
               const SizedBox(width: 8),
               Expanded(
                 child: _buildSuccessActionBtn(
-                  icon: Icons.share_rounded,
+                  icon: FontAwesomeIcons.whatsapp, // WhatsApp logo on WhatsApp buttons (user, 2026-12-03)
                   label: 'Share / WhatsApp',
                   color: c.success,
                   onTap: () => showReceiptShareSheet(context, r.toMap()),

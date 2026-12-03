@@ -2810,6 +2810,65 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
     final containerWidth = isMobile ? double.infinity : 560.0;
     final c = context.comfort;
 
+    // Hybrid desk: when the Reception pane is short, shrink (or drop) the logo
+    // so the CNIC field and patient card stay in view without scrolling.
+    return LayoutBuilder(builder: (context, paneBox) {
+    final paneHeight = paneBox.maxHeight;
+    final shortPane = widget.isCompactHybrid && paneHeight.isFinite && paneHeight < 460;
+    // Compact header (logo beside the token number, smaller search) only on smaller
+    // screens or a short panel; bigger screens keep the original centred style
+    // (user, 2026-12-03).
+    final compact = isMobile || shortPane || MediaQuery.sizeOf(context).width < 1440;
+    final logoHeight = compact
+        ? (isMobile ? 56.0 : (shortPane ? 52.0 : 72.0))
+        : (widget.isCompactHybrid ? 108.0 : 140.0);
+
+    Widget flankLine(bool toLogo) => Expanded(
+          child: Container(
+            height: 1.5,
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: toLogo
+                    ? [c.brand.withValues(alpha: 0.04), c.brand.withValues(alpha: 0.55)]
+                    : [c.brand.withValues(alpha: 0.55), c.brand.withValues(alpha: 0.04)],
+              ),
+            ),
+          ),
+        );
+    Widget diamond() => Transform.rotate(
+          angle: 0.785398,
+          child: Container(width: 5.5, height: 5.5, color: c.brand.withValues(alpha: 0.65)),
+        );
+
+    // Original big-screen header: status pill, large token number, logo between two
+    // fading lines, "Issue Token" title.
+    final bigHeader = Column(mainAxisSize: MainAxisSize.min, children: [
+      Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
+        decoration: BoxDecoration(color: c.brandSoft, borderRadius: BorderRadius.circular(20)),
+        child: Text('Next Token • Ready',
+            style: TextStyle(color: c.brand, fontWeight: FontWeight.w700, fontSize: 12.5)),
+      ),
+      const SizedBox(height: 8),
+      Text(
+        _nextSerial ?? 'Loading...',
+        textAlign: TextAlign.center,
+        style: TextStyle(fontSize: 26, fontWeight: FontWeight.w900, color: c.textPrimary, letterSpacing: 0.4),
+      ),
+      const SizedBox(height: 12),
+      Row(children: [
+        flankLine(true),
+        diamond(),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          child: Image.asset('assets/logo/gmwf-1.webp', height: logoHeight),
+        ),
+        diamond(),
+        flankLine(false),
+      ]),
+      const SizedBox(height: 8),
+      Text('Issue Token', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: c.textPrimary)),
+    ]);
     return Container(
       color: Colors.transparent,
       child: Center(
@@ -2822,98 +2881,52 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
             padding: EdgeInsets.symmetric(horizontal: isMobile ? 4 : 8, vertical: 8),
             child: Stack(children: [
               Column(mainAxisSize: MainAxisSize.min, children: [
-                // Status Pill + Hero Serial + Flanking-Line Logo Header
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
-                  decoration: BoxDecoration(
-                    color: c.brandSoft,
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Text(
-                    'Next Token • Ready',
-                    style: TextStyle(
-                      color: c.brand,
-                      fontWeight: FontWeight.w700,
-                      fontSize: 12.5,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  _nextSerial ?? 'Loading...',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: isMobile ? 22 : 26,
-                    fontWeight: FontWeight.w900,
-                    color: c.textPrimary,
-                    letterSpacing: 0.4,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Row(
+                // Compact header on smaller screens (user, 2026-12-03): GMWF logo on the
+                // start side, the status, next token number and "Issue Token" beside it.
+                if (!compact) bigHeader else Row(
                   children: [
+                    Image.asset('assets/logo/gmwf-1.webp', height: logoHeight),
+                    SizedBox(width: isMobile ? 12 : 16),
                     Expanded(
-                      child: Container(
-                        height: 1.5,
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            colors: [
-                              c.brand.withValues(alpha: 0.04),
-                              c.brand.withValues(alpha: 0.55),
-                            ],
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: c.brandSoft,
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: Text(
+                              'Next Token • Ready',
+                              style: TextStyle(color: c.brand, fontWeight: FontWeight.w700, fontSize: 11.5),
+                            ),
                           ),
-                        ),
-                      ),
-                    ),
-                    Transform.rotate(
-                      angle: 0.785398,
-                      child: Container(
-                        width: 5.5,
-                        height: 5.5,
-                        color: c.brand.withValues(alpha: 0.65),
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 14),
-                      child: Image.asset(
-                        'assets/logo/gmwf-1.webp',
-                        height: isMobile ? 76 : (widget.isCompactHybrid ? 108 : 140),
-                      ),
-                    ),
-                    Transform.rotate(
-                      angle: 0.785398,
-                      child: Container(
-                        width: 5.5,
-                        height: 5.5,
-                        color: c.brand.withValues(alpha: 0.65),
-                      ),
-                    ),
-                    Expanded(
-                      child: Container(
-                        height: 1.5,
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            colors: [
-                              c.brand.withValues(alpha: 0.55),
-                              c.brand.withValues(alpha: 0.04),
-                            ],
+                          const SizedBox(height: 4),
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: AlignmentDirectional.centerStart,
+                            child: Text(
+                              _nextSerial ?? 'Loading...',
+                              style: TextStyle(
+                                fontSize: isMobile ? 20 : 24,
+                                fontWeight: FontWeight.w900,
+                                color: c.textPrimary,
+                                letterSpacing: 0.4,
+                              ),
+                            ),
                           ),
-                        ),
+                          Text(
+                            'Issue Token',
+                            style: TextStyle(fontSize: isMobile ? 13.5 : 14.5, fontWeight: FontWeight.w700, color: c.textSecondary),
+                          ),
+                        ],
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 8),
-                Text(
-                  'Issue Token',
-                  style: TextStyle(
-                    fontSize: isMobile ? 16 : 18,
-                    fontWeight: FontWeight.w800,
-                    color: c.textPrimary,
-                  ),
-                ),
-                SizedBox(height: isMobile ? 12 : 16),
-
+                SizedBox(height: isMobile ? 12 : (shortPane ? 10 : (compact ? 14 : 16))),
                 // CNIC field
                 TextField(
                   controller:   cnicController,
@@ -2977,9 +2990,10 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
                   style: TextStyle(color: c.textPrimary),
                   decoration: InputDecoration(
                     hintText:    'Guardian CNIC or Phone',
-                    hintStyle:   TextStyle(color: c.textMuted, fontSize: 13.5),
+                    hintStyle:   TextStyle(color: c.textMuted, fontSize: compact ? 13 : 13.5),
                     counterText: '',
-                    prefixIcon:  Icon(Icons.search_rounded, color: c.textSecondary, size: 20),
+                    isDense: compact,
+                    prefixIcon:  Icon(Icons.search_rounded, color: c.textSecondary, size: compact ? 18 : 20),
                     suffixIcon:  cnicController.text.isNotEmpty
                         ? IconButton(
                             icon: Icon(Icons.arrow_forward_rounded, color: c.brand, size: 20),
@@ -2989,21 +3003,23 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
                         : null,
                     filled: true,
                     fillColor: c.surface,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+                    contentPadding: compact
+                        ? const EdgeInsets.symmetric(horizontal: 14, vertical: 11)
+                        : const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
                     enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(24),
+                        borderRadius: BorderRadius.circular(compact ? 12 : 24),
                         borderSide: BorderSide(color: c.borderStrong)),
                     focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(24),
-                        borderSide: BorderSide(color: c.brand, width: 1.8)),
+                        borderRadius: BorderRadius.circular(compact ? 12 : 24),
+                        borderSide: BorderSide(color: c.brand, width: compact ? 1.6 : 1.8)),
                   ),
                 ),
-                const SizedBox(height: 12),
+                SizedBox(height: compact ? 10 : 12),
 
                 if (_patientData == null && _patientsList.isEmpty)
                   SizedBox(
                     width: double.infinity,
-                    height: 46,
+                    height: compact ? 40 : 46,
                     child: ElevatedButton(
                       onPressed: () {
                         if (cnicController.text.trim().isNotEmpty) {
@@ -3021,14 +3037,14 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
                       child: const Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Icon(Icons.medical_services_outlined, size: 18),
+                          Icon(Icons.medical_services_outlined, size: 17),
                           SizedBox(width: 8),
                           Text(
                             'Register Patient / Issue Token',
-                            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+                            style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
                           ),
                           SizedBox(width: 8),
-                          Icon(Icons.arrow_forward_rounded, size: 17),
+                          Icon(Icons.arrow_forward_rounded, size: 16),
                         ],
                       ),
                     ),
@@ -3684,6 +3700,7 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
         ),
       ),
     );
+    });
   }
 
   Widget _infoBadge(
@@ -4079,7 +4096,8 @@ class _VitalsInputDialogState extends State<_VitalsInputDialog> {
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
       clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 428, maxHeight: 860),
+        // 560 wide so Cancel + both issue buttons fit on one line on a desk.
+        constraints: const BoxConstraints(maxWidth: 560, maxHeight: 860),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -4378,15 +4396,15 @@ class _VitalsInputDialogState extends State<_VitalsInputDialog> {
                   ),
                 ]),
               ),
-            Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: [
-              TextButton(
+            // Cancel at the start, issue buttons at the end. The buttons wrap to a
+            // second line (or stack on a narrow dialog) instead of overflowing.
+            LayoutBuilder(builder: (context, footerBox) {
+            final cancelButton = TextButton(
                 onPressed: () {
                   if (Navigator.of(context).canPop()) Navigator.of(context).pop();
                 },
                 style: TextButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(8),
                   ),
@@ -4395,47 +4413,102 @@ class _VitalsInputDialogState extends State<_VitalsInputDialog> {
                     style: TextStyle(
                         color: context.comfort.textSecondary,
                         fontWeight: FontWeight.w500)),
-              ),
-              if (widget.allowVitalsToken) ...[
-                const SizedBox(width: 12),
+              );
+            final issueButtons = <Widget>[
+              if (widget.allowVitalsToken)
                 ElevatedButton.icon(
                   onPressed: (isIssuingInDialog || widget.hasVitalsToday) ? null : () => submitToken(isVitalsOnly: true),
                   icon: Icon(widget.hasVitalsToday ? Icons.check_circle_outline : Icons.monitor_heart, size: 18),
-                  label: Text(
+                  label: FittedBox(fit: BoxFit.scaleDown, child: Text(
                     widget.hasVitalsToday ? 'Vitals Token Issued Today' : 'Issue Vitals Only Token',
+                    maxLines: 1,
                     style: const TextStyle(fontWeight: FontWeight.w600),
-                  ),
+                  )),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: widget.hasVitalsToday ? context.comfort.surfaceSunken : context.comfort.info,
                     foregroundColor: context.comfort.onBrand,
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
                     shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(8)),
                     elevation: widget.hasVitalsToday ? 0 : 2,
                   ),
                 ),
-              ],
-              const SizedBox(width: 8),
               ElevatedButton.icon(
                 onPressed: (isIssuingInDialog || widget.hasRegularToday) ? null : () => submitToken(isVitalsOnly: false),
                 icon: Icon(widget.hasRegularToday ? Icons.check_circle_outline : Icons.local_hospital, size: 18),
-                label: Text(
+                label: FittedBox(fit: BoxFit.scaleDown, child: Text(
                   widget.hasRegularToday
                       ? (widget.allowVitalsToken ? 'Regular Token Issued Today' : 'Token Issued Today')
                       : (widget.allowVitalsToken ? 'Issue Regular Token' : 'Issue Token'),
+                  maxLines: 1,
                   style: const TextStyle(fontWeight: FontWeight.w600),
-                ),
+                )),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: widget.hasRegularToday ? c.surfaceSunken : context.comfort.brand,
                   foregroundColor: widget.hasRegularToday ? c.textMuted : c.onBrand,
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
                   shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(8)),
                   elevation: 0,
                 ),
               ),
-            ],
-          ),
+            ];
+            // Both issue buttons always have exactly the same width (user, 2026-12-03):
+            // two equal halves when they fit side by side, else stacked at full width.
+            if (issueButtons.length == 2) {
+              // Side by side down to 150 px per button (user, 2026-12-03); labels shrink a little to fit.
+              const cancelW = 84.0, gap = 8.0, minButton = 150.0;
+              final sideBySide = footerBox.maxWidth - cancelW - 12 >= minButton * 2 + gap;
+              final buttons = sideBySide
+                  ? Row(children: [
+                      Expanded(child: issueButtons[0]),
+                      const SizedBox(width: gap),
+                      Expanded(child: issueButtons[1]),
+                    ])
+                  : Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [issueButtons[0], const SizedBox(height: gap), issueButtons[1]],
+                    );
+              if (footerBox.maxWidth < 440) {
+                return Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [buttons, const SizedBox(height: gap), cancelButton],
+                );
+              }
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [cancelButton, const SizedBox(width: 12), Expanded(child: buttons)],
+              );
+            }
+            if (footerBox.maxWidth < 440) {
+              // Narrow dialog: one button per line, same order (primary last).
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final b in issueButtons) ...[b, const SizedBox(height: 8)],
+                  cancelButton,
+                ],
+              );
+            }
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                cancelButton,
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Wrap(
+                    alignment: WrapAlignment.end,
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: issueButtons,
+                  ),
+                ),
+              ],
+            );
+          }),
           ],
           ),
             ),

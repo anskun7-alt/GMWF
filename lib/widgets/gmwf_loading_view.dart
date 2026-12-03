@@ -1,6 +1,5 @@
 // lib/widgets/gmwf_loading_view.dart
 import 'dart:async';
-import 'package:gmwf/design/tokens/soft_palette.dart';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' show GComfortColorsContext;
@@ -201,7 +200,7 @@ class _GmwfLoadingViewState extends State<GmwfLoadingView>
                   child: Container(
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      color: isDark ? SoftPalette.teal900 : SoftPalette.gray50,
+                      color: c.surfaceRaised,
                       border: Border.all(
                         color: glowColor.withValues(alpha: 0.35 + 0.30 * _pulseAnim.value),
                         width: 2,
@@ -359,9 +358,9 @@ class _GmwfLoadingViewState extends State<GmwfLoadingView>
               Container(
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  color: SoftPalette.amber300.withValues(alpha: isDark ? 0.10 : 0.06),
+                  color: c.warningBg,
                   borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: SoftPalette.amber300.withValues(alpha: 0.3)),
+                  border: Border.all(color: c.warning.withValues(alpha: 0.3)),
                 ),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -370,7 +369,7 @@ class _GmwfLoadingViewState extends State<GmwfLoadingView>
                       "Taking longer than expected?",
                       style: GoogleFonts.inter(
                         fontWeight: FontWeight.w700,
-                        color: SoftPalette.amber300,
+                        color: c.warning,
                         fontSize: 12,
                       ),
                     ),
@@ -395,8 +394,8 @@ class _GmwfLoadingViewState extends State<GmwfLoadingView>
                         style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w700),
                       ),
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: SoftPalette.emerald500,
-                        foregroundColor: SoftPalette.gray50,
+                        backgroundColor: c.brand,
+                        foregroundColor: c.onBrand,
                         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                       ),
@@ -522,7 +521,7 @@ class _GmwfLoadingViewState extends State<GmwfLoadingView>
                             style: GoogleFonts.inter(
                               fontSize: 20,
                               fontWeight: FontWeight.w400,
-                              color: isDark ? SoftPalette.gray50.withValues(alpha: 0.7) : SoftPalette.emerald700,
+                              color: c.textSecondary,
                             ),
                           ),
                           const SizedBox(height: 28),
@@ -575,6 +574,7 @@ class _GmwfLoadingViewState extends State<GmwfLoadingView>
   }
 
   Widget _buildMobileProgramsFooter(bool isDark, Color glowColor) {
+    final c = context.comfort;
     final items = const [
       (Icons.soup_kitchen_outlined, 'Dasterkhawaan'),
       (Icons.shopping_bag_outlined, 'Ration'),
@@ -597,9 +597,7 @@ class _GmwfLoadingViewState extends State<GmwfLoadingView>
                 margin: const EdgeInsets.symmetric(horizontal: 4),
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                 decoration: BoxDecoration(
-                  color: isDark
-                      ? SoftPalette.teal900.withValues(alpha: 0.8)
-                      : SoftPalette.gray50.withValues(alpha: 0.85),
+                  color: c.surface.withValues(alpha: 0.85),
                   borderRadius: BorderRadius.circular(20),
                   border: Border.all(
                     color: glowColor.withValues(alpha: isDark ? 0.2 : 0.15),
@@ -616,7 +614,7 @@ class _GmwfLoadingViewState extends State<GmwfLoadingView>
                       style: GoogleFonts.inter(
                         fontSize: 10,
                         fontWeight: FontWeight.w600,
-                        color: isDark ? SoftPalette.gray50A70 : SoftPalette.emerald700,
+                        color: c.textSecondary,
                       ),
                     ),
                   ],
@@ -662,7 +660,7 @@ class _DesktopProgramPill extends StatelessWidget {
           style: GoogleFonts.inter(
             fontSize: 13,
             fontWeight: FontWeight.w500,
-            color: isDark ? SoftPalette.gray50.withValues(alpha: 0.75) : SoftPalette.emerald700.withValues(alpha: 0.8),
+            color: context.comfort.textSecondary,
           ),
         ),
       ],

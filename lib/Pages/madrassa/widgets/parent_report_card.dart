@@ -5,6 +5,8 @@ import 'package:gmwf/design/tokens/soft_palette.dart';
 import 'package:gmwf/pages/home/home_module_host.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/rendering.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 import 'package:provider/provider.dart';
@@ -95,6 +97,9 @@ class _ParentReportCardState extends State<ParentReportCard> {
   late int _selectedMonth;
   late DateTime _selectedDate;
   int _selectedTab = 0;
+
+  /// Height of the scroll area (set while building; read by the desktop home layout).
+  double _viewportH = 0;
 
   String _attendanceFilter = 'all'; // 'all', 'present', 'absent', 'leave', 'ptm', 'holiday'
   String _quranProgressFilter = 'all'; // 'all', 'sabak', 'sabki', 'manzil'
@@ -258,9 +263,41 @@ class _ParentReportCardState extends State<ParentReportCard> {
     _initStreams();
   }
 
+  /// This month's daily logs, re-read only when a log of THIS month changes, and once per
+  /// burst (user, 2026-12-03: the portal froze for 1–3 s again and again). The shared
+  /// `streamLogsForMonthCached` re-reads and deep-compares the whole month on EVERY change in
+  /// the logs store (any branch, any day); opening the portal starts a month download that
+  /// writes day after day, so that ran back to back and the screen stopped responding.
+  /// Same data as before; only when it is re-read changes.
+  Stream<List<Map<String, dynamic>>> _watchMonthLogs(String branch, int year, int month) {
+    final monthTag = '__log__$year-${month.toString().padLeft(2, '0')}-';
+    StreamSubscription<BoxEvent>? sub;
+    Timer? wait;
+    late final StreamController<List<Map<String, dynamic>>> ctrl;
+    ctrl = StreamController<List<Map<String, dynamic>>>(
+      onListen: () async {
+        ctrl.add(MadrassaLocalStorage.getLogsForMonthCached(branch, year, month));
+        final box = await LocalStorageService.ensureBoxOpen(MadrassaLocalStorage.logsBox);
+        if (ctrl.isClosed) return;
+        sub = box.watch().where((e) => e.key.toString().contains(monthTag)).listen((_) {
+          wait?.cancel();
+          wait = Timer(const Duration(milliseconds: 600), () {
+            if (!ctrl.isClosed) ctrl.add(MadrassaLocalStorage.getLogsForMonthCached(branch, year, month));
+          });
+        });
+      },
+      onCancel: () async {
+        wait?.cancel();
+        await sub?.cancel();
+        await ctrl.close();
+      },
+    );
+    return ctrl.stream;
+  }
+
   void _initStreams() {
     final effBranch = _effectiveBranch;
-    _logsStream = MadrassaLocalStorage.streamLogsForMonthCached(effBranch, _selectedYear, _selectedMonth);
+    _logsStream = _watchMonthLogs(effBranch, _selectedYear, _selectedMonth);
     _configStream = MadrassaLocalStorage.streamConfigCached(effBranch);
     _holidaysStream = MadrassaLocalStorage.streamHolidaysCached(effBranch);
 
@@ -1957,7 +1994,7 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
 
   void _onMonthChanged() {
     _updateSelectedDateForNewMonth();
-    _logsStream = MadrassaLocalStorage.streamLogsForMonthCached(widget.branchId, _selectedYear, _selectedMonth);
+    _logsStream = _watchMonthLogs(widget.branchId, _selectedYear, _selectedMonth);
     final now = DateTime.now();
     final isCurrent = _selectedYear == now.year && _selectedMonth == now.month;
     final cached = MadrassaLocalStorage.getLogsForMonthCached(widget.branchId, _selectedYear, _selectedMonth);
@@ -4325,34 +4362,37 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
       // Desktop (user, 2026-12-02): columns of similar height, so no column ends early and
       // leaves a large empty area. Wide: three columns; medium: two, with the day details
       // across the bottom.
-      Widget col(List<Widget> items) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            for (var i = 0; i < items.length; i++) ...[if (i > 0) gap, items[i]],
-          ]);
+      // Cards fill the screen (user, 2026-12-03): every column ends on the same line, at least
+      // at the bottom of the window; the last card of each column grows to get there, so no
+      // empty band is left under the shorter columns.
+      final hasNews = newsWidget is! SizedBox;
+      final top = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        header,
+        nearingBanner,
+        ?congratsCard,
+      ]);
       return LayoutBuilder(builder: (context, box) {
         final three = box.maxWidth >= 1080;
         // The Quran card comes first (user, 2026-12-02): top of the first column.
-        final body = three
-            ? Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Expanded(child: col([clickableQuranCard, today])),
-                const SizedBox(width: 12),
-                Expanded(child: col([embeddedCalendarCard, newsWidget])),
-                const SizedBox(width: 12),
-                Expanded(child: col([details, ?fees])),
-              ])
+        final columns = three
+            ? [
+                [clickableQuranCard, today],
+                [if (hasNews) newsWidget, embeddedCalendarCard],
+                [details, ?fees],
+              ]
             // Two columns: the day details fill the left column under Today (user,
             // 2026-12-02: no empty space beside the fee card).
-            : Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Expanded(child: col([clickableQuranCard, today, newsWidget, details])),
-                const SizedBox(width: 12),
-                Expanded(child: col([embeddedCalendarCard, ?fees])),
-              ]);
-        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          header,
-          gap,
-          nearingBanner,
-          ?congratsCard,
-          body,
-        ]);
+            : [
+                [clickableQuranCard, today, if (hasNews) newsWidget, details],
+                [embeddedCalendarCard, ?fees],
+              ];
+        return _FillColumns(
+          top: top,
+          columns: columns,
+          gap: 12,
+          minHeight: _viewportH > 0 ? _viewportH - 40 : 0,
+          textDirection: Directionality.of(context),
+        );
       });
     }
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -6752,6 +6792,8 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
                             builder: (context, constraints) {
                               final isDesktop = constraints.maxWidth > 900;
                               final isTablet = constraints.maxWidth >= 600 && constraints.maxWidth <= 900;
+                              // Window height, so the desktop home can fill it (no empty band).
+                              _viewportH = constraints.maxHeight.isFinite ? constraints.maxHeight : 0;
 
                               final page = RefreshIndicator(
                                 onRefresh: () => _syncLatestData(context),
@@ -7243,6 +7285,145 @@ class _AttendanceCalendar extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Desktop home layout: a full-width [top] block, then [columns] of cards side by side.
+/// Every column ends on the same line — the tallest column, or the window bottom
+/// ([minHeight]) if that is lower — and the LAST card of each column grows to reach it.
+/// (A Row + IntrinsicHeight cannot do this: the calendar uses LayoutBuilder / a grid, which
+/// cannot report intrinsic sizes.) Columns follow the reading direction.
+class _FillColumns extends MultiChildRenderObjectWidget {
+  _FillColumns({
+    required Widget top,
+    required List<List<Widget>> columns,
+    required this.gap,
+    required this.minHeight,
+    required this.textDirection,
+  })  : counts = [for (final c in columns) c.length],
+        super(children: [top, for (final c in columns) ...c]);
+
+  final List<int> counts;
+  final double gap;
+  final double minHeight;
+  final TextDirection textDirection;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderFillColumns(counts, gap, minHeight, textDirection);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderFillColumns renderObject) {
+    renderObject
+      ..counts = counts
+      ..gap = gap
+      ..minHeight = minHeight
+      ..textDirection = textDirection;
+  }
+}
+
+class _FillColumnsParentData extends ContainerBoxParentData<RenderBox> {}
+
+class _RenderFillColumns extends RenderBox
+    with
+        ContainerRenderObjectMixin<RenderBox, _FillColumnsParentData>,
+        RenderBoxContainerDefaultsMixin<RenderBox, _FillColumnsParentData> {
+  _RenderFillColumns(this._counts, this._gap, this._minHeight, this._textDirection);
+
+  List<int> _counts;
+  set counts(List<int> v) {
+    if (listEquals(v, _counts)) return;
+    _counts = v;
+    markNeedsLayout();
+  }
+
+  double _gap;
+  set gap(double v) {
+    if (v == _gap) return;
+    _gap = v;
+    markNeedsLayout();
+  }
+
+  double _minHeight;
+  set minHeight(double v) {
+    if (v == _minHeight) return;
+    _minHeight = v;
+    markNeedsLayout();
+  }
+
+  TextDirection _textDirection;
+  set textDirection(TextDirection v) {
+    if (v == _textDirection) return;
+    _textDirection = v;
+    markNeedsLayout();
+  }
+
+  @override
+  void setupParentData(RenderBox child) {
+    if (child.parentData is! _FillColumnsParentData) child.parentData = _FillColumnsParentData();
+  }
+
+  @override
+  void performLayout() {
+    final w = constraints.maxWidth;
+    final kids = <RenderBox>[];
+    for (var ch = firstChild; ch != null; ch = childAfter(ch)) {
+      kids.add(ch);
+    }
+    if (kids.isEmpty) {
+      size = constraints.smallest;
+      return;
+    }
+    final top = kids.first;
+    top.layout(BoxConstraints.tightFor(width: w), parentUsesSize: true);
+    (top.parentData as _FillColumnsParentData).offset = Offset.zero;
+    final n = _counts.length;
+    final bodyTop = top.size.height + (top.size.height > 0 && n > 0 ? _gap : 0);
+    final colW = n == 0 ? w : (w - _gap * (n - 1)) / n;
+
+    // 1. Natural height of every card and column.
+    final cols = <List<RenderBox>>[];
+    final colH = <double>[];
+    var at = 1;
+    for (final count in _counts) {
+      final list = kids.sublist(at, (at + count).clamp(at, kids.length));
+      at += count;
+      var h = 0.0;
+      for (var i = 0; i < list.length; i++) {
+        list[i].layout(BoxConstraints(minWidth: colW, maxWidth: colW), parentUsesSize: true);
+        h += list[i].size.height + (i > 0 ? _gap : 0);
+      }
+      cols.add(list);
+      colH.add(h);
+    }
+
+    // 2. Common bottom line; stretch each column's last card to it.
+    var target = colH.fold<double>(0, math.max);
+    target = math.max(target, _minHeight - bodyTop);
+    for (var c = 0; c < cols.length; c++) {
+      final list = cols[c];
+      if (list.isEmpty) continue;
+      final extra = target - colH[c];
+      if (extra > 0.5) {
+        final last = list.last;
+        last.layout(BoxConstraints.tightFor(width: colW, height: last.size.height + extra), parentUsesSize: true);
+      }
+      final ltrX = c * (colW + _gap);
+      final x = _textDirection == TextDirection.rtl ? w - ltrX - colW : ltrX;
+      var y = bodyTop;
+      for (final card in list) {
+        (card.parentData as _FillColumnsParentData).offset = Offset(x, y);
+        y += card.size.height + _gap;
+      }
+    }
+    size = constraints.constrain(Size(w, bodyTop + math.max(target, 0)));
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) => defaultPaint(context, offset);
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
+      defaultHitTestChildren(result, position: position);
 }
 
 class _PulsingPtmCell extends StatefulWidget {

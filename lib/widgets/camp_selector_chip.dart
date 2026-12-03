@@ -1,7 +1,6 @@
 // lib/widgets/camp_selector_chip.dart
 
 import 'package:flutter/material.dart';
-import 'package:gmwf/design/tokens/soft_palette.dart';
 import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:hive_flutter/hive_flutter.dart';
@@ -77,9 +76,11 @@ class _CampSelectorChipState extends State<CampSelectorChip> {
       return const SizedBox.shrink();
     }
 
-    final textColor = widget.textColor ?? SoftPalette.gray50;
-    final bgColor = widget.bgColor ?? SoftPalette.gray50.withValues(alpha: 0.15);
-    final borderColor = widget.borderColor ?? SoftPalette.gray50.withValues(alpha: 0.30);
+    // Default chips sit on brand / dark bars: text in the theme's on-brand colour.
+    final c = context.comfort;
+    final textColor = widget.textColor ?? c.onBrand;
+    final bgColor = widget.bgColor ?? c.onBrand.withValues(alpha: 0.15);
+    final borderColor = widget.borderColor ?? c.onBrand.withValues(alpha: 0.30);
 
     final isBound = CampSessionService.getBoundDispensaryId() != null;
     final shiftName = switch (CampSessionService.getCurrentSession(null, effBranch, activeCampId)) {
@@ -148,8 +149,8 @@ class _CampSelectorChipState extends State<CampSelectorChip> {
               // Translucent default chips sit on dark/brand bars, so they keep the light tick.
               color: bgColor.a < 0.5 ||
                       ThemeData.estimateBrightnessForColor(bgColor) == Brightness.dark
-                  ? SoftPalette.emerald300
-                  : SoftPalette.emerald550,
+                  ? textColor
+                  : c.success,
               size: 12,
             ),
           ],

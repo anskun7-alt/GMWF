@@ -153,17 +153,12 @@ class BusyStatus {
 
   /// Called by UiStallMonitor after the UI thread was blocked for a noticeable time.
   /// Tells the user the app is responsive again so a freeze never goes unexplained.
-  static void reportRecovered(int blockedMs, String? lastStep) {
-    if (blockedMs < 1500) return;
-    final secs = (blockedMs / 1000).toStringAsFixed(blockedMs < 10000 ? 1 : 0);
-    final what = friendlyStep(lastStep);
-    final message = what == null
-        ? 'Sorry for the wait — the app was busy for $secs s. Everything is working again.'
-        : 'Sorry for the wait — $what took $secs s. Everything is working again.';
-    _noticeTimer?.cancel();
-    notice.value = BusyNotice(message);
-    _noticeTimer = Timer(const Duration(seconds: 5), () => notice.value = null);
-  }
+  ///
+  /// No longer shown on screen (user, 2026-12-03): the "Sorry for the wait" note appeared
+  /// only after the freeze was over, covered the desks' bottom buttons and gave nothing to
+  /// do. Every freeze is still written to gmwf_perf.log by UiStallMonitor, which is what is
+  /// read to fix it. The live pills for long work (sync, loading) are unchanged.
+  static void reportRecovered(int blockedMs, String? lastStep) {}
 
   static void dismissNotice() {
     _noticeTimer?.cancel();

@@ -51,8 +51,7 @@ class _NotificationScreenState extends State<NotificationScreen> {
   String _filterStatus = 'all'; // 'all' | 'unread'
   String _searchQuery = '';
 
-  /// Selected row in the feed table (
-:key notification, :id request).
+  /// Selected row in the feed table: "n:" + key for a notification, "r:" + id for a request.
   String? _selectedKey;
 
   /// Show / hide filter on the category column (remembered on this PC).

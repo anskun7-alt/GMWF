@@ -12,7 +12,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 
-import '../design/tokens/soft_palette.dart';
+import '../design/tokens/comfort_colors.dart';
 import '../services/busy_status.dart';
 
 class BusyStatusHost extends StatefulWidget {
@@ -108,7 +108,7 @@ class _BusyStatusHostState extends State<BusyStatusHost> {
                   child: LinearProgressIndicator(
                     minHeight: 2.5,
                     backgroundColor: Colors.transparent,
-                    color: task.background ? SoftPalette.vividBlue : SoftPalette.teal500,
+                    color: task.background ? context.comfort.info : context.comfort.brand,
                   ),
                 ),
               ),
@@ -180,10 +180,11 @@ class _StatusPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.comfort;
     final quiet = task.background;
-    final accent = quiet ? SoftPalette.vividBlue : SoftPalette.teal500;
-    final bg = isDark ? SoftPalette.slate800.withValues(alpha: 0.94) : Colors.white.withValues(alpha: 0.96);
-    final fg = isDark ? SoftPalette.slate100 : SoftPalette.slate800;
+    final accent = quiet ? c.info : c.brand;
+    final bg = c.surfaceRaised.withValues(alpha: 0.95);
+    final fg = c.textPrimary;
     final elapsed = _elapsedText(task);
     final seconds = DateTime.now().difference(task.startedAt).inSeconds;
 
@@ -261,7 +262,8 @@ class _BlockingCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final seconds = DateTime.now().difference(task.startedAt).inSeconds;
-    final fg = isDark ? SoftPalette.slate100 : SoftPalette.slate800;
+    final c = context.comfort;
+    final fg = c.textPrimary;
     final sub = fg.withValues(alpha: 0.65);
     final reassurance = seconds >= 20
         ? 'This is taking longer than usual, but the app is still working. Please don\'t close it.'
@@ -272,17 +274,17 @@ class _BlockingCard extends StatelessWidget {
     return Material(
       color: Colors.transparent,
       child: Container(
-        color: (isDark ? Colors.black : SoftPalette.slate900).withValues(alpha: 0.45),
+        color: Theme.of(context).colorScheme.scrim.withValues(alpha: 0.45),
         alignment: Alignment.center,
         child: Container(
             width: 360,
             padding: const EdgeInsets.fromLTRB(26, 26, 26, 22),
             decoration: BoxDecoration(
-              color: isDark ? SoftPalette.slate800 : Colors.white,
+              color: c.surface,
               borderRadius: BorderRadius.circular(20),
               boxShadow: [
                 BoxShadow(
-                  color: SoftPalette.teal500.withValues(alpha: 0.22),
+                  color: c.brand.withValues(alpha: 0.22),
                   blurRadius: 40,
                   offset: const Offset(0, 14),
                 ),
@@ -291,10 +293,10 @@ class _BlockingCard extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const SizedBox(
+                SizedBox(
                   width: 40,
                   height: 40,
-                  child: CircularProgressIndicator(strokeWidth: 3.2, color: SoftPalette.teal500),
+                  child: CircularProgressIndicator(strokeWidth: 3.2, color: c.brand),
                 ),
                 const SizedBox(height: 18),
                 Text(
@@ -316,11 +318,11 @@ class _BlockingCard extends StatelessWidget {
                   const SizedBox(height: 12),
                   Text(
                     _elapsedText(task),
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
-                      color: SoftPalette.teal500,
-                      fontFeatures: [FontFeature.tabularFigures()],
+                      color: c.brand,
+                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
                 ],
@@ -332,7 +334,7 @@ class _BlockingCard extends StatelessWidget {
                       BusyStatus.dismissAll();
                     },
                     style: TextButton.styleFrom(
-                      foregroundColor: SoftPalette.teal500,
+                      foregroundColor: c.brand,
                       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                     ),
@@ -354,7 +356,8 @@ class _RecoveredNotice extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final fg = isDark ? SoftPalette.slate100 : SoftPalette.slate800;
+    final c = context.comfort;
+    final fg = c.textPrimary;
     return Material(
       color: Colors.transparent,
       child: GestureDetector(
@@ -363,17 +366,17 @@ class _RecoveredNotice extends StatelessWidget {
           constraints: const BoxConstraints(maxWidth: 520),
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           decoration: BoxDecoration(
-            color: isDark ? SoftPalette.slate800 : Colors.white,
+            color: c.surface,
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: SoftPalette.vividGreen.withValues(alpha: 0.45)),
+            border: Border.all(color: c.success.withValues(alpha: 0.45)),
             boxShadow: [
-              BoxShadow(color: SoftPalette.vividGreen.withValues(alpha: 0.18), blurRadius: 18, offset: const Offset(0, 6)),
+              BoxShadow(color: c.success.withValues(alpha: 0.18), blurRadius: 18, offset: const Offset(0, 6)),
             ],
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.check_circle_rounded, color: SoftPalette.vividGreen, size: 18),
+              Icon(Icons.check_circle_rounded, color: c.success, size: 18),
               const SizedBox(width: 10),
               Flexible(
                 child: Text(

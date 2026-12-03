@@ -1,6 +1,5 @@
 // lib/widgets/read_only_document_tile.dart
 import 'package:flutter/material.dart';
-import 'package:gmwf/design/tokens/soft_palette.dart';
 import 'package:gmwf/design/tokens/comfort_colors.dart';
 import '../services/image_upload_service.dart';
 
@@ -33,8 +32,9 @@ class ReadOnlyDocumentTile extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+              Container(
+                padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 8, 12),
+                decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border))),
                 child: Row(
                   children: [
                     Container(
@@ -75,10 +75,13 @@ class ReadOnlyDocumentTile extends StatelessWidget {
                   ),
                 ),
               ),
-              Padding(
+              Container(
+                width: double.infinity,
                 padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(border: Border(top: BorderSide(color: c.border))),
                 child: Text(
                   'Pinch or double tap to zoom • Read Only',
+                  textAlign: TextAlign.center,
                   style: TextStyle(color: c.textMuted, fontSize: 11),
                 ),
               ),
@@ -122,11 +125,11 @@ class ReadOnlyDocumentTile extends StatelessWidget {
         width: 48,
         height: 48,
         decoration: BoxDecoration(
-          color: context.adapt(SoftPalette.gray100),
+          color: context.comfort.surfaceSunken,
           borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: context.adapt(SoftPalette.gray150)),
+          border: Border.all(color: context.comfort.border),
         ),
-        child: Icon(icon, color: context.adapt(SoftPalette.gray300), size: 24),
+        child: Icon(icon, color: context.comfort.textMuted, size: 24),
       );
     }
 
@@ -137,7 +140,7 @@ class ReadOnlyDocumentTile extends StatelessWidget {
       if (bytes != null) {
         imageWidget = Image.memory(bytes, fit: BoxFit.cover, width: 48, height: 48);
       } else {
-        imageWidget = Icon(icon, color: context.adapt(SoftPalette.gray350), size: 24);
+        imageWidget = Icon(icon, color: context.comfort.textMuted, size: 24);
       }
     } else {
       imageWidget = Image.network(
@@ -145,7 +148,7 @@ class ReadOnlyDocumentTile extends StatelessWidget {
         fit: BoxFit.cover,
         width: 48,
         height: 48,
-        errorBuilder: (_, __, ___) => Icon(icon, color: context.adapt(SoftPalette.gray350), size: 24),
+        errorBuilder: (_, __, ___) => Icon(icon, color: context.comfort.textMuted, size: 24),
       );
     }
 
@@ -155,7 +158,7 @@ class ReadOnlyDocumentTile extends StatelessWidget {
         width: 48,
         height: 48,
         decoration: BoxDecoration(
-          border: Border.all(color: context.adapt(SoftPalette.gray150)),
+          border: Border.all(color: context.comfort.border),
           borderRadius: BorderRadius.circular(10),
         ),
         child: imageWidget,
@@ -168,9 +171,9 @@ class ReadOnlyDocumentTile extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: context.adapt(SoftPalette.gray50),
+        color: context.comfort.surface,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: context.adapt(SoftPalette.slate150)),
+        border: Border.all(color: context.comfort.border),
       ),
       child: Row(
         children: [
@@ -185,7 +188,7 @@ class ReadOnlyDocumentTile extends StatelessWidget {
                   style: TextStyle(
                     fontWeight: FontWeight.bold,
                     fontSize: 13,
-                    color: context.adapt(SoftPalette.slate800),
+                    color: context.comfort.textPrimary,
                   ),
                 ),
                 const SizedBox(height: 2),
@@ -193,7 +196,7 @@ class ReadOnlyDocumentTile extends StatelessWidget {
                   _hasDoc ? 'Document available (Tap to Enlarge)' : 'No document uploaded',
                   style: TextStyle(
                     fontSize: 11,
-                    color: _hasDoc ? context.adapt(SoftPalette.emerald500) : context.adapt(SoftPalette.gray350),
+                    color: _hasDoc ? context.comfort.success : context.comfort.textMuted,
                     fontWeight: _hasDoc ? FontWeight.w600 : FontWeight.normal,
                   ),
                 ),
@@ -207,21 +210,21 @@ class ReadOnlyDocumentTile extends StatelessWidget {
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                 decoration: BoxDecoration(
-                  color: context.adapt(SoftPalette.indigo550).withValues(alpha: 0.08),
+                  color: context.comfort.brand.withValues(alpha: 0.08),
                   borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: context.adapt(SoftPalette.indigo550).withValues(alpha: 0.2)),
+                  border: Border.all(color: context.comfort.brand.withValues(alpha: 0.2)),
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.zoom_in_rounded, size: 16, color: context.adapt(SoftPalette.indigo550)),
+                    Icon(Icons.zoom_in_rounded, size: 16, color: context.comfort.brand),
                     SizedBox(width: 4),
                     Text(
                       'Enlarge',
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.bold,
-                        color: context.adapt(SoftPalette.indigo550),
+                        color: context.comfort.brand,
                       ),
                     ),
                   ],

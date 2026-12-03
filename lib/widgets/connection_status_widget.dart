@@ -2,7 +2,7 @@
 // Drop-in widget showing live LAN connection state with the modern pill aesthetic.
 
 import 'package:flutter/material.dart';
-import 'package:gmwf/design/tokens/soft_palette.dart';
+import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import '../realtime/connection_manager.dart';
 import '../realtime/realtime_manager.dart';
@@ -28,23 +28,24 @@ class ConnectionStatusBadge extends StatelessWidget {
       valueListenable:
           Hive.box('app_settings').listenable(keys: ['is_dark_mode']),
       builder: (context, box, _) {
-        final isDark = box.get('is_dark_mode', defaultValue: false) == true;
+        // Rebuilt on the dark-mode switch; colours come from the theme.
+        final c = context.comfort;
 
-        Color badgeBg = SoftPalette.emerald100;
-        Color dotColor = SoftPalette.emerald350;
+        Color badgeBg = c.successBg;
+        Color dotColor = c.success;
         String statusLabel = 'Connected';
 
         if (isConnected) {
-          badgeBg = isDark ? SoftPalette.emerald700 : SoftPalette.emerald100;
-          dotColor = SoftPalette.emerald350;
+          badgeBg = c.successBg;
+          dotColor = c.success;
           statusLabel = 'Connected';
         } else if (isSearching) {
-          badgeBg = isDark ? SoftPalette.orange700 : SoftPalette.amber100;
-          dotColor = SoftPalette.orange350;
+          badgeBg = c.warningBg;
+          dotColor = c.warning;
           statusLabel = status.isConnecting ? 'Connecting…' : 'Searching…';
         } else {
-          badgeBg = isDark ? SoftPalette.red700 : SoftPalette.red150m;
-          dotColor = SoftPalette.red400;
+          badgeBg = c.dangerBg;
+          dotColor = c.danger;
           statusLabel = 'Disconnected';
         }
 
@@ -63,17 +64,15 @@ class ConnectionStatusBadge extends StatelessWidget {
             height: 44,
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
             decoration: BoxDecoration(
-              color: isDark ? SoftPalette.slate900 : SoftPalette.gray50,
+              color: c.surface,
               borderRadius: BorderRadius.circular(16),
               border: Border.all(
-                color: isDark
-                    ? SoftPalette.slate700
-                    : SoftPalette.slate150,
+                color: c.border,
                 width: 1,
               ),
               boxShadow: [
                 BoxShadow(
-                  color: SoftPalette.gray900.withValues(alpha: isDark ? 0.2 : 0.03),
+                  color: Theme.of(context).colorScheme.shadow.withValues(alpha: Theme.of(context).brightness == Brightness.dark ? 0.2 : 0.03),
                   blurRadius: 8,
                   offset: const Offset(0, 2),
                 ),
@@ -129,18 +128,16 @@ class ConnectionStatusBadge extends StatelessWidget {
                           : 'LAN Local',
                       style: TextStyle(
                         fontSize: 10,
-                        color: isDark
-                            ? SoftPalette.slate350
-                            : SoftPalette.slate550,
+                        color: c.textSecondary,
                       ),
                     ),
                   ],
                 ),
                 const SizedBox(width: 8),
                 if (isConnected)
-                  const Icon(
+                  Icon(
                     Icons.check_circle_rounded,
-                    color: SoftPalette.emerald350,
+                    color: c.success,
                     size: 18,
                   )
                 else if (onRetry != null)

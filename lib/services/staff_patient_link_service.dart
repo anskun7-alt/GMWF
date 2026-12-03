@@ -1,7 +1,7 @@
 // lib/services/staff_patient_link_service.dart
 
 import 'package:flutter/material.dart';
-import 'package:gmwf/design/tokens/soft_palette.dart';
+import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:gmwf/services/local_storage_service.dart';
 import 'package:gmwf/pages/dispensary/doctor/patient_history.dart';
@@ -260,7 +260,12 @@ class StaffPatientLinkService {
   }
 
   /// Builds a visual Staff Badge widget for patient cards and queue items.
+  /// Colours come from the theme ([isDark] is kept for existing callers).
   static Widget buildStaffBadge(Map<String, dynamic> staffInfo, {bool isDark = false}) {
+    return Builder(builder: (context) => _staffBadge(context.comfort, staffInfo));
+  }
+
+  static Widget _staffBadge(GComfortColors c, Map<String, dynamic> staffInfo) {
     final role = staffInfo['role']?.toString() ?? 'Staff';
     final dept = staffInfo['department']?.toString() ?? '';
     final displayText = dept.isNotEmpty && dept != 'General' && dept != 'Office'
@@ -270,10 +275,10 @@ class StaffPatientLinkService {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
       decoration: BoxDecoration(
-        color: isDark ? SoftPalette.blue700.withValues(alpha: 0.5) : SoftPalette.slate100,
+        color: c.infoBg,
         borderRadius: BorderRadius.circular(6),
         border: Border.all(
-          color: isDark ? SoftPalette.blue350.withValues(alpha: 0.6) : SoftPalette.blue500,
+          color: c.info.withValues(alpha: 0.6),
           width: 0.9,
         ),
       ),
@@ -288,7 +293,7 @@ class StaffPatientLinkService {
             errorBuilder: (_, __, ___) => Icon(
               Icons.badge_rounded,
               size: 11,
-              color: isDark ? SoftPalette.blue300 : SoftPalette.blue550,
+              color: c.info,
             ),
           ),
           const SizedBox(width: 4),
@@ -297,7 +302,7 @@ class StaffPatientLinkService {
             style: TextStyle(
               fontSize: 10.5,
               fontWeight: FontWeight.w700,
-              color: isDark ? SoftPalette.blue300 : SoftPalette.blue550,
+              color: c.info,
               letterSpacing: 0.2,
             ),
           ),

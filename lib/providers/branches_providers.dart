@@ -18,6 +18,7 @@ import '../services/camp_session_service.dart';
 import '../services/quota_service.dart';
 import '../services/network_health_service.dart';
 import '../services/firestore_rest_service.dart';
+import 'branch_records_day_index.dart';
 
 import 'package:rxdart/rxdart.dart';
 import 'package:flutter/foundation.dart';
@@ -187,10 +188,15 @@ class DispensaryState {
   final bool isSyncing;
   final String? error;
 
+  /// True once this PC's own records for the range are in [records] (shown at
+  /// once; the cloud check keeps running while [isSyncing]).
+  final bool localLoaded;
+
   const DispensaryState({
     this.records = const [],
     this.isSyncing = false,
     this.error,
+    this.localLoaded = true,
   });
 
   DispensaryState copyWith({
@@ -198,11 +204,13 @@ class DispensaryState {
     bool? isSyncing,
     String? error,
     bool clearError = false,
+    bool? localLoaded,
   }) =>
       DispensaryState(
         records: records ?? this.records,
         isSyncing: isSyncing ?? this.isSyncing,
         error: clearError ? null : (error ?? this.error),
+        localLoaded: localLoaded ?? this.localLoaded,
       );
 }
 
@@ -258,14 +266,14 @@ class DispensaryNotifier
     }
 
     Future.microtask(() => load(effectiveStart, effectiveEnd));
-    return const DispensaryState(isSyncing: true);
+    return const DispensaryState(isSyncing: true, localLoaded: false);
   }
 
   // ── Public API ──────────────────────────────────────────────────────────────
 
   Future<void> load(DateTime start, DateTime end) async {
     final gen = ++_loadGen;
-    state = state.copyWith(isSyncing: true, clearError: true, records: []);
+    state = state.copyWith(isSyncing: true, clearError: true, records: [], localLoaded: false);
 
     final days = _dateStrings(start, end);
     final todayKey = DateFormat('ddMMyy').format(DateTime.now());
@@ -291,12 +299,59 @@ class DispensaryNotifier
     state = state.copyWith(records: List.from(initialList));
 
     if (missingDays.isEmpty) {
-      state = state.copyWith(isSyncing: false);
+      state = state.copyWith(isSyncing: false, localLoaded: true);
       await _computeVisitsAndEmit(initialList);
       return;
     }
 
+    // Show this PC's own records for the missing days at once (2026-12-03, user:
+    // "takes a lot of time"); the cloud pass below then replaces them with the
+    // same result as before. Nothing waits on the network for this step.
+    try {
+      await _emitLocalSnapshot(missingDays, todayKey, initialList, gen);
+    } catch (e) {
+      debugPrint('[DispensaryNotifier] local snapshot note: $e');
+    }
+    if (gen != _loadGen) return;
+    if (!state.localLoaded) state = state.copyWith(localLoaded: true);
+
     await _runBackgroundSync(missingDays, todayKey, initialList, gen);
+  }
+
+  /// Local-only rows (Hive on this PC, no cloud, no network enrichment) for the
+  /// days that are not in the day cache, merged with the cached days and shown
+  /// straight away. Interim only: the cloud pass emits the final list.
+  Future<void> _emitLocalSnapshot(
+    List<String> missingDays,
+    String todayKey,
+    List<Map<String, dynamic>> cachedList,
+    int gen,
+  ) async {
+    final displayFormat = DateFormat('dd MMM yyyy');
+    final todayDisplayStr =
+        displayFormat.format(LocalStorageService.parseDdMMyy(todayKey));
+    final localByDay = <String, List<Map<String, dynamic>>>{};
+    final local = <Map<String, dynamic>>[];
+    for (final day in missingDays) {
+      final docs = await _fetchDispensaryDocsForDay(day, localOnly: true);
+      if (gen != _loadGen) return;
+      localByDay[day] = docs;
+      final enriched = _fallbackEnrich(docs);
+      for (final d in enriched) {
+        d['dispenseDate'] = day == todayKey
+            ? todayDisplayStr
+            : displayFormat.format(_parseDispensedAt(d['dispensedAt'], day));
+        d['type'] = _resolveType(d);
+      }
+      local.addAll(enriched);
+    }
+    final list = <Map<String, dynamic>>[
+      for (final d in cachedList) Map<String, dynamic>.from(d),
+      ...local,
+    ];
+    await _computeVisits(list, localOnly: true, localByDay: localByDay);
+    if (gen != _loadGen) return;
+    state = state.copyWith(records: list, localLoaded: true);
   }
 
   // ── Internal helpers ────────────────────────────────────────────────────────
@@ -312,7 +367,11 @@ class DispensaryNotifier
       final pastMissing = missingDays.where((d) => d != todayKey).toList();
 
       if (hasToday) {
-        await _setupTodayListener(todayKey, currentList);
+        // With past days still to fetch, today's first pass does not emit on its
+        // own: that interim list (cached days + today) would drop the past days
+        // the local snapshot already shows. The emit after the past days below
+        // carries the same final list as before.
+        await _setupTodayListener(todayKey, currentList, emitFirst: pastMissing.isEmpty);
       } else {
         _todaySubscription?.cancel();
         _subscribedTodayKey = null;
@@ -375,9 +434,10 @@ class DispensaryNotifier
   }
 
   Future<void> _setupTodayListener(
-      String todayKey, List<Map<String, dynamic>> currentList) async {
+      String todayKey, List<Map<String, dynamic>> currentList,
+      {bool emitFirst = true}) async {
     // One-shot fetch first to populate immediately
-    await _fetchAndMergeToday(todayKey, currentList);
+    await _fetchAndMergeToday(todayKey, currentList, emit: emitFirst);
 
     if (_subscribedTodayKey == todayKey) return; // already subscribed
 
@@ -408,7 +468,8 @@ class DispensaryNotifier
   }
 
   Future<void> _fetchAndMergeToday(
-      String todayKey, List<Map<String, dynamic>> currentList) async {
+      String todayKey, List<Map<String, dynamic>> currentList,
+      {bool emit = true}) async {
     try {
       final rawDocs = await _fetchDispensaryDocsForDay(todayKey);
 
@@ -430,7 +491,7 @@ class DispensaryNotifier
 
       currentList.removeWhere((item) => item['dispenseDate'] == todayDisplayStr);
       currentList.addAll(enrichedToday);
-      await _computeVisitsAndEmit(currentList);
+      if (emit) await _computeVisitsAndEmit(currentList);
     } catch (e) {
       debugPrint('[DispensaryNotifier] _fetchAndMergeToday error: $e');
     }
@@ -438,6 +499,19 @@ class DispensaryNotifier
 
   Future<void> _computeVisitsAndEmit(
       List<Map<String, dynamic>> list) async {
+    await _computeVisits(list);
+    state = state.copyWith(records: List.from(list));
+  }
+
+  /// Sets `totalVisits` on every record (visits over the rolling 8-day window).
+  /// [localOnly]: days not in the day cache are read from this PC only (no
+  /// cloud, no network enrichment) — used for the instant local snapshot;
+  /// [localByDay] reuses days that snapshot already read.
+  Future<void> _computeVisits(
+    List<Map<String, dynamic>> list, {
+    bool localOnly = false,
+    Map<String, List<Map<String, dynamic>>>? localByDay,
+  }) async {
     try {
       final visitCountMap = <String, int>{};
 
@@ -452,7 +526,12 @@ class DispensaryNotifier
         try {
           final cached =
               LocalStorageService.getBranchDayCache(branchId, day, 'dispensary');
-          return cached ?? await _fetchDispensaryDocsCached(day);
+          if (cached != null) return cached;
+          if (localOnly) {
+            return localByDay?[day] ??
+                await _fetchDispensaryDocsForDay(day, localOnly: true);
+          }
+          return await _fetchDispensaryDocsCached(day);
         } catch (_) {
           return <Map<String, dynamic>>[];
         }
@@ -473,7 +552,6 @@ class DispensaryNotifier
     } catch (e) {
       debugPrint('[DispensaryNotifier] rolling visits calculation note: $e');
     }
-    state = state.copyWith(records: List.from(list));
   }
 
   Future<List<Map<String, dynamic>>> _fetchDispensaryDocsCached(
@@ -507,10 +585,37 @@ class DispensaryNotifier
     }
   }
 
+  // Branch ids seen in the dispensary box, re-read only when the box size changes
+  // (the "All branches" view read the whole box for every day it showed).
+  static Set<String>? _dispBranchIds;
+  static int _dispBranchIdsForLength = -1;
+  static Box? _dispBranchIdsBox;
+
+  static Set<String> _dispensaryBranchIds() {
+    if (!Hive.isBoxOpen(LocalStorageService.dispensaryBox)) return const {};
+    final box = Hive.box(LocalStorageService.dispensaryBox);
+    if (_dispBranchIds != null &&
+        identical(box, _dispBranchIdsBox) &&
+        _dispBranchIdsForLength == box.length) {
+      return _dispBranchIds!;
+    }
+    final ids = <String>{};
+    for (final value in box.values) {
+      if (value is Map) {
+        final id = value['branchId']?.toString().toLowerCase().trim() ?? '';
+        if (id.isNotEmpty && id != 'all' && id != 'global') ids.add(id);
+      }
+    }
+    _dispBranchIdsBox = box;
+    _dispBranchIdsForLength = box.length;
+    return _dispBranchIds = ids;
+  }
+
+  /// [localOnly]: Hive on this PC only — no Firestore, no REST (instant snapshot).
   Future<List<Map<String, dynamic>>> _fetchDispensaryDocsForDay(
-      String dayKey) async {
+      String dayKey, {bool localOnly = false}) async {
     if (branchId != 'all' && branchId != 'global') {
-      return _fetchDispensaryDocsForBranch(dayKey, branchId);
+      return _fetchDispensaryDocsForBranch(dayKey, branchId, localOnly: localOnly);
     }
 
     final branchIds = <String>{};
@@ -523,31 +628,25 @@ class DispensaryNotifier
     }
     branchIds.addAll(['karachi', 'gujrat', 'sialkot', 'rawalpindi', 'jalalpurjattan']);
 
-    try {
-      final isDesktop = !kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS);
-      final hasNet = isDesktop || !NetworkHealthService().isOffline;
-      if (hasNet) {
-        final snap = await FirebaseFirestore.instance
-            .collection('branches')
-            .get()
-            .timeout(const Duration(seconds: 4));
-        branchIds.addAll(snap.docs.map((d) => d.id.toLowerCase().trim()));
-      }
-    } catch (_) {}
-
-    if (Hive.isBoxOpen(LocalStorageService.dispensaryBox)) {
-      final box = Hive.box(LocalStorageService.dispensaryBox);
-      for (final value in box.values) {
-        if (value is Map) {
-          final id = value['branchId']?.toString().toLowerCase().trim() ?? '';
-          if (id.isNotEmpty && id != 'all' && id != 'global') branchIds.add(id);
+    if (!localOnly) {
+      try {
+        final isDesktop = !kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS);
+        final hasNet = isDesktop || !NetworkHealthService().isOffline;
+        if (hasNet) {
+          final snap = await FirebaseFirestore.instance
+              .collection('branches')
+              .get()
+              .timeout(const Duration(seconds: 4));
+          branchIds.addAll(snap.docs.map((d) => d.id.toLowerCase().trim()));
         }
-      }
+      } catch (_) {}
     }
+
+    branchIds.addAll(_dispensaryBranchIds());
 
     final results = await Future.wait(
       branchIds.where((id) => id != 'all' && id != 'global').map(
-            (id) => _fetchDispensaryDocsForBranch(dayKey, id),
+            (id) => _fetchDispensaryDocsForBranch(dayKey, id, localOnly: localOnly),
           ),
     );
     final merged = <String, Map<String, dynamic>>{};
@@ -562,7 +661,22 @@ class DispensaryNotifier
   }
 
   Future<List<Map<String, dynamic>>> _fetchDispensaryDocsForBranch(
-      String dayKey, String targetBranchId) async {
+      String dayKey, String targetBranchId, {bool localOnly = false}) async {
+    // Only the keys of this day are visited (the old loops walked every record of
+    // all three boxes, per branch, per day). Same keys, same order, same checks.
+    final entriesIdx = BranchRecordsDayIndex.of(
+        LocalStorageService.entriesBox, BranchRecordsDayField.dateKeyOnly);
+    final dispIdx = BranchRecordsDayIndex.of(
+        LocalStorageService.dispensaryBox, BranchRecordsDayField.dateKeyOrDate);
+    final presIdx = BranchRecordsDayIndex.of(
+        LocalStorageService.prescriptionsBox, BranchRecordsDayField.dateKeyOrDate);
+    // If an index cannot be made current, that box is read the old way (all keys).
+    var ready = const [false, false, false];
+    try {
+      ready = await Future.wait([entriesIdx.ensure(), dispIdx.ensure(), presIdx.ensure()]);
+    } catch (e) {
+      debugPrint('[DispensaryNotifier] day index note: $e');
+    }
     final Map<String, Map<String, dynamic>> combined = {};
     final activeStatuses = {
       'waiting',
@@ -725,7 +839,7 @@ class DispensaryNotifier
     try {
       if (Hive.isBoxOpen(LocalStorageService.entriesBox)) {
         final eBox = Hive.box(LocalStorageService.entriesBox);
-        for (final k in eBox.keys) {
+        for (final k in entriesIdx.keysForOrAll(dayKey, ready: ready[0])) {
           final val = eBox.get(k);
           if (val is Map) {
             final d = Map<String, dynamic>.from(val);
@@ -746,7 +860,7 @@ class DispensaryNotifier
     try {
       if (Hive.isBoxOpen(LocalStorageService.dispensaryBox)) {
         final dBox = Hive.box(LocalStorageService.dispensaryBox);
-        for (final k in dBox.keys) {
+        for (final k in dispIdx.keysForOrAll(dayKey, ready: ready[1], includeEmptyDay: true)) {
           final val = dBox.get(k);
           if (val is Map) {
             final d = Map<String, dynamic>.from(val);
@@ -767,7 +881,7 @@ class DispensaryNotifier
     try {
       if (Hive.isBoxOpen(LocalStorageService.prescriptionsBox)) {
         final pBox = Hive.box(LocalStorageService.prescriptionsBox);
-        for (final k in pBox.keys) {
+        for (final k in presIdx.keysForOrAll(dayKey, ready: ready[2], includeEmptyDay: true)) {
           final val = pBox.get(k);
           if (val is Map) {
             final d = Map<String, dynamic>.from(val);
@@ -824,6 +938,8 @@ class DispensaryNotifier
         }
       }
     } catch (_) {}
+
+    if (localOnly) return combined.values.toList();
 
     // 6. Network sync with Firestore to fill in any online registered tokens / remote updates
     try {

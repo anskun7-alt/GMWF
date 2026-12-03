@@ -31,7 +31,7 @@ import 'package:gmwf/realtime/realtime_events.dart';
 import 'package:gmwf/realtime/connection_manager.dart';
 import 'package:gmwf/services/staff_patient_link_service.dart';
 import 'package:gmwf/pages/dispensary/doctor/patient_info.dart';
-import 'package:gmwf/Pages/dispensary/dispensar/patient_form_helper.dart';
+import 'package:gmwf/pages/dispensary/dispensar/patient_form_helper.dart';
 import 'package:gmwf/pages/dispensary/widgets/medicine_icon_badge.dart';
 
 class PatientQueue extends StatefulWidget {

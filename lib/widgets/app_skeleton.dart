@@ -1,7 +1,6 @@
 // lib/widgets/app_skeleton.dart
 
 import 'package:flutter/material.dart';
-import 'package:gmwf/design/tokens/soft_palette.dart';
 import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:shimmer/shimmer.dart';
 import 'package:hive/hive.dart';
@@ -24,10 +23,9 @@ class AppSkeleton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final dark = isDark ?? getIsDarkMode(context);
-
-    final baseColor = dark ? SoftPalette.slate800 : SoftPalette.gray100;
-    final highlightColor = dark ? SoftPalette.slate700 : SoftPalette.gray100;
+    final c = context.comfort;
+    final baseColor = c.surfaceSunken;
+    final highlightColor = c.surface;
 
     return Shimmer.fromColors(
       baseColor: baseColor,
@@ -58,7 +56,7 @@ class AppSkeletonBox extends StatelessWidget {
       width: width,
       height: height,
       decoration: BoxDecoration(
-        color: color ?? context.adapt(SoftPalette.gray50),
+        color: color ?? context.comfort.surface,
         borderRadius: BorderRadius.circular(borderRadius),
       ),
     );
@@ -73,6 +71,7 @@ class PatientHistorySkeleton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = AppSkeleton.getIsDarkMode(context);
+    final c = context.comfort;
 
     return AppSkeleton(
       isDark: isDark,
@@ -84,10 +83,10 @@ class PatientHistorySkeleton extends StatelessWidget {
         itemBuilder: (context, index) => Container(
           margin: const EdgeInsets.only(bottom: 10),
           decoration: BoxDecoration(
-            color: isDark ? SoftPalette.slate900 : SoftPalette.gray50,
+            color: c.surface,
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
-              color: isDark ? SoftPalette.slate700 : SoftPalette.gray150,
+              color: c.border,
             ),
           ),
           child: Column(
@@ -97,7 +96,7 @@ class PatientHistorySkeleton extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                 decoration: BoxDecoration(
-                  color: isDark ? SoftPalette.slate800 : SoftPalette.gray150,
+                  color: c.surfaceSunken,
                   borderRadius: const BorderRadius.vertical(top: Radius.circular(11)),
                 ),
                 child: const Row(
@@ -157,9 +156,10 @@ class PatientDetailSkeleton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = AppSkeleton.getIsDarkMode(context);
+    final c = context.comfort;
 
     return Scaffold(
-      backgroundColor: isDark ? SoftPalette.slate900 : SoftPalette.gray50,
+      backgroundColor: c.background,
       body: AppSkeleton(
         isDark: isDark,
         child: SingleChildScrollView(
@@ -194,7 +194,7 @@ class PatientDetailSkeleton extends StatelessWidget {
                         // Left Info Card Skeleton
                         SizedBox(
                           width: 340,
-                          child: _buildInfoCardSkeleton(isDark),
+                          child: _buildInfoCardSkeleton(c),
                         ),
                         const SizedBox(width: 16),
                         // Right History Skeleton
@@ -213,7 +213,7 @@ class PatientDetailSkeleton extends StatelessWidget {
                   }
                   return Column(
                     children: [
-                      _buildInfoCardSkeleton(isDark),
+                      _buildInfoCardSkeleton(c),
                       const SizedBox(height: 16),
                       const PatientHistorySkeleton(count: 2),
                     ],
@@ -227,13 +227,13 @@ class PatientDetailSkeleton extends StatelessWidget {
     );
   }
 
-  static Widget _buildInfoCardSkeleton(bool isDark) {
+  static Widget _buildInfoCardSkeleton(GComfortColors c) {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: isDark ? SoftPalette.slate900 : SoftPalette.gray50,
+        color: c.surface,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: isDark ? SoftPalette.slate700 : SoftPalette.gray100),
+        border: Border.all(color: c.border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -296,7 +296,7 @@ class _AppLogoLoadingIndicatorState extends State<AppLogoLoadingIndicator>
 
   @override
   Widget build(BuildContext context) {
-    final dark = widget.isDark ?? AppSkeleton.getIsDarkMode(context);
+    final c = context.comfort;
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -307,10 +307,10 @@ class _AppLogoLoadingIndicatorState extends State<AppLogoLoadingIndicator>
             height: widget.size + 16,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              color: dark ? SoftPalette.slate900 : SoftPalette.gray50,
+              color: c.surface,
               boxShadow: [
                 BoxShadow(
-                  color: SoftPalette.teal500.withValues(alpha: 0.25),
+                  color: c.brand.withValues(alpha: 0.25),
                   blurRadius: 20,
                   spreadRadius: 2,
                 ),
@@ -320,7 +320,7 @@ class _AppLogoLoadingIndicatorState extends State<AppLogoLoadingIndicator>
             child: Image.asset(
               'assets/logo/gmwf-1.webp',
               fit: BoxFit.contain,
-              errorBuilder: (_, __, ___) => Icon(Icons.local_pharmacy, color: context.adapt(SoftPalette.teal500)),
+              errorBuilder: (_, __, ___) => Icon(Icons.local_pharmacy, color: c.brand),
             ),
           ),
         ),
@@ -331,7 +331,7 @@ class _AppLogoLoadingIndicatorState extends State<AppLogoLoadingIndicator>
             style: TextStyle(
               fontSize: 12.5,
               fontWeight: FontWeight.w600,
-              color: dark ? SoftPalette.slate350 : SoftPalette.slate550,
+              color: c.textSecondary,
             ),
           ),
         ],

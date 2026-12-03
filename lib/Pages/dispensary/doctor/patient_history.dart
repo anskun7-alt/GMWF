@@ -2,7 +2,6 @@
 
 import 'dart:async';
 import 'dart:convert';
-import 'package:gmwf/design/tokens/soft_palette.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' show GEmptyIllustration, GEmptyIllustrationKind;
 import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -297,16 +296,6 @@ class _PatientHistoryPanelState extends State<PatientHistoryPanel> {
   // The identity of the patient whose data is currently displayed (or loading).
   _PatientIdentity _currentIdentity = const _PatientIdentity(
       patientId: '', cnic: '', guardianCnic: '', name: '', isAdult: true);
-
-  bool _getIsDark(BuildContext context) {
-    try {
-      if (Hive.isBoxOpen('app_settings')) {
-        final dark = Hive.box('app_settings').get('is_dark_mode');
-        if (dark != null) return dark == true;
-      }
-    } catch (_) {}
-    return Theme.of(context).brightness == Brightness.dark;
-  }
 
   @override
   void initState() {
@@ -645,7 +634,7 @@ class _PatientHistoryPanelState extends State<PatientHistoryPanel> {
     if (_currentIdentity.isEmpty) {
       return Center(
         child: Text('Select a patient to view history',
-            style: TextStyle(color: context.adapt(SoftPalette.gray350), fontSize: 16)),
+            style: TextStyle(color: context.comfort.textMuted, fontSize: 16)),
       );
     }
 
@@ -656,7 +645,6 @@ class _PatientHistoryPanelState extends State<PatientHistoryPanel> {
       return _buildCompactLatestVisit(patientName);
     }
 
-    final isDark = _getIsDark(context);
     final tealColor = context.comfort.brand;
 
     return Column(
@@ -675,7 +663,7 @@ class _PatientHistoryPanelState extends State<PatientHistoryPanel> {
                       style: TextStyle(
                           fontSize: 16, fontWeight: FontWeight.bold, color: tealColor)),
                   Text(_currentIdentity.key,
-                      style: TextStyle(fontSize: 11, color: isDark ? SoftPalette.slate350 : SoftPalette.gray500)),
+                      style: TextStyle(fontSize: 11, color: context.comfort.textMuted)),
                 ],
               ),
             ),
@@ -688,7 +676,7 @@ class _PatientHistoryPanelState extends State<PatientHistoryPanel> {
             ),
           ]),
         ),
-        Divider(height: 1, color: isDark ? SoftPalette.slate700 : SoftPalette.gray100),
+        Divider(height: 1, color: context.comfort.border),
         Expanded(
           child: _isLoading
               ? const PatientHistorySkeleton(count: 3)
@@ -698,13 +686,13 @@ class _PatientHistoryPanelState extends State<PatientHistoryPanel> {
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           Icon(Icons.assignment_outlined,
-                              size: 56, color: isDark ? SoftPalette.slate600 : SoftPalette.gray150),
+                              size: 56, color: context.comfort.borderStrong),
                           const SizedBox(height: 12),
                           Text(
                             'No prescription history found\nfor $patientName',
                             textAlign: TextAlign.center,
                             style: TextStyle(
-                                color: isDark ? SoftPalette.slate350 : SoftPalette.gray350, fontSize: 14),
+                                color: context.comfort.textMuted, fontSize: 14),
                           ),
                         ],
                       ),
@@ -724,7 +712,6 @@ class _PatientHistoryPanelState extends State<PatientHistoryPanel> {
   }
 
   Widget _buildCompactLatestVisit(String patientName) {
-    final isDark = _getIsDark(context);
     if (_isLoading) {
       return Center(
         child: Padding(
@@ -753,7 +740,7 @@ class _PatientHistoryPanelState extends State<PatientHistoryPanel> {
                 style: TextStyle(
                   fontSize: 12.5,
                   fontWeight: FontWeight.w600,
-                  color: isDark ? SoftPalette.slate350 : SoftPalette.slate600,
+                  color: context.comfort.textSecondary,
                 )),
           ],
         ),
@@ -770,8 +757,8 @@ class _PatientHistoryPanelState extends State<PatientHistoryPanel> {
     );
 
     final brand = Theme.of(context).colorScheme.primary;
-    final muted = isDark ? SoftPalette.slate400 : SoftPalette.slate550;
-    final borderColor = isDark ? SoftPalette.slate700 : SoftPalette.slate200;
+    final muted = context.comfort.textSecondary;
+    final borderColor = context.comfort.border;
 
     // Compute quick summary stats + family link count for the footer card
     final totalVisits = _entries.length;
@@ -835,16 +822,14 @@ class _PatientHistoryPanelState extends State<PatientHistoryPanel> {
                                 shape: BoxShape.circle,
                                 color: isFirst
                                     ? brand
-                                    : (isDark ? SoftPalette.slate600 : SoftPalette.slate300),
+                                    : (context.comfort.borderStrong),
                               ),
                             ),
                             if (!isLast)
                               Expanded(
                                 child: Container(
                                   width: 1.5,
-                                  color: isDark
-                                      ? SoftPalette.slate700
-                                      : SoftPalette.slate200,
+                                  color: context.comfort.border,
                                 ),
                               ),
                           ],
@@ -861,7 +846,7 @@ class _PatientHistoryPanelState extends State<PatientHistoryPanel> {
                                 dateStr,
                                 style: TextStyle(
                                   fontSize: 11,
-                                  color: isDark ? SoftPalette.slate400 : SoftPalette.slate550,
+                                  color: context.comfort.textSecondary,
                                 ),
                               ),
                               const SizedBox(height: 2),
@@ -870,7 +855,7 @@ class _PatientHistoryPanelState extends State<PatientHistoryPanel> {
                                 style: TextStyle(
                                   fontSize: 12.5,
                                   fontWeight: FontWeight.w700,
-                                  color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
+                                  color: context.comfort.textPrimary,
                                 ),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
@@ -880,7 +865,7 @@ class _PatientHistoryPanelState extends State<PatientHistoryPanel> {
                                 '$medCount medicine${medCount == 1 ? '' : 's'}',
                                 style: TextStyle(
                                   fontSize: 11,
-                                  color: isDark ? SoftPalette.slate400 : SoftPalette.slate550,
+                                  color: context.comfort.textSecondary,
                                 ),
                               ),
                             ],
@@ -903,7 +888,7 @@ class _PatientHistoryPanelState extends State<PatientHistoryPanel> {
                           fontSize: 10.5,
                           fontWeight: FontWeight.w700,
                           letterSpacing: 0.7,
-                          color: isDark ? SoftPalette.slate400 : SoftPalette.slate550,
+                          color: context.comfort.textSecondary,
                         ),
                       ),
                       const Spacer(),
@@ -945,7 +930,7 @@ class _PatientHistoryPanelState extends State<PatientHistoryPanel> {
                             child: Center(
                               child: Container(
                                 width: 1.5,
-                                color: isDark ? SoftPalette.slate700 : SoftPalette.slate200,
+                                color: context.comfort.border,
                               ),
                             ),
                           ),
@@ -959,7 +944,7 @@ class _PatientHistoryPanelState extends State<PatientHistoryPanel> {
                                 child: Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                                   decoration: BoxDecoration(
-                                    color: brand.withValues(alpha: isDark ? 0.16 : 0.07),
+                                    color: brand.withValues(alpha: 0.12),
                                     borderRadius: BorderRadius.circular(7),
                                     border: Border.all(color: brand.withValues(alpha: 0.3)),
                                   ),
@@ -973,7 +958,7 @@ class _PatientHistoryPanelState extends State<PatientHistoryPanel> {
                                         style: TextStyle(
                                           fontSize: 11,
                                           fontWeight: FontWeight.w600,
-                                          color: isDark ? SoftPalette.gray50 : brand,
+                                          color: brand,
                                         ),
                                       ),
                                     ],
@@ -996,7 +981,7 @@ class _PatientHistoryPanelState extends State<PatientHistoryPanel> {
           Container(
             padding: const EdgeInsets.all(11),
             decoration: BoxDecoration(
-              color: brand.withValues(alpha: isDark ? 0.12 : 0.05),
+              color: brand.withValues(alpha: 0.08),
               borderRadius: BorderRadius.circular(10),
               border: Border.all(color: borderColor),
             ),
@@ -1036,7 +1021,7 @@ class _PatientHistoryPanelState extends State<PatientHistoryPanel> {
                               style: TextStyle(
                                 fontSize: 14,
                                 fontWeight: FontWeight.w800,
-                                color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
+                                color: context.comfort.textPrimary,
                               )),
                         ],
                       ),
@@ -1051,7 +1036,7 @@ class _PatientHistoryPanelState extends State<PatientHistoryPanel> {
                               style: TextStyle(
                                 fontSize: 14,
                                 fontWeight: FontWeight.w800,
-                                color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
+                                color: context.comfort.textPrimary,
                               )),
                         ],
                       ),
@@ -1067,7 +1052,7 @@ class _PatientHistoryPanelState extends State<PatientHistoryPanel> {
                               style: TextStyle(
                                 fontSize: 14,
                                 fontWeight: FontWeight.w800,
-                                color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
+                                color: context.comfort.textPrimary,
                               )),
                         ],
                       ),
@@ -1519,7 +1504,7 @@ class _PatientHistoryPageState extends State<PatientHistoryPage> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(14, 12, 12, 10),
+            padding: const EdgeInsetsDirectional.fromSTEB(14, 12, 12, 10),
             child: Row(
               children: [
                 Container(
@@ -1527,7 +1512,7 @@ class _PatientHistoryPageState extends State<PatientHistoryPage> {
                   height: 26,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
-                    color: brand.withValues(alpha: isDark ? 0.22 : 0.1),
+                    color: brand.withValues(alpha: 0.16),
                     borderRadius: BorderRadius.circular(7),
                   ),
                   child: Icon(icon, size: 15, color: brand),
@@ -1539,7 +1524,7 @@ class _PatientHistoryPageState extends State<PatientHistoryPage> {
                     style: TextStyle(
                       fontSize: 13.5,
                       fontWeight: FontWeight.w800,
-                      color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
+                      color: context.comfort.textPrimary,
                     ),
                   ),
                 ),
@@ -1593,7 +1578,7 @@ class _PatientHistoryPageState extends State<PatientHistoryPage> {
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
-                  color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
+                  color: context.comfort.textPrimary,
                 ),
               ),
             ),
@@ -1622,7 +1607,7 @@ class _PatientHistoryPageState extends State<PatientHistoryPage> {
                     Container(
                       width: 1.5,
                       height: 14,
-                      color: isDark ? SoftPalette.slate600 : SoftPalette.slate300,
+                      color: context.comfort.borderStrong,
                     ),
                     Row(
                       children: [
@@ -1630,7 +1615,7 @@ class _PatientHistoryPageState extends State<PatientHistoryPage> {
                         Container(
                           width: 11,
                           height: 1.5,
-                          color: isDark ? SoftPalette.slate600 : SoftPalette.slate300,
+                          color: context.comfort.borderStrong,
                         ),
                       ],
                     ),
@@ -1638,7 +1623,7 @@ class _PatientHistoryPageState extends State<PatientHistoryPage> {
                       Expanded(
                         child: Container(
                           width: 1.5,
-                          color: isDark ? SoftPalette.slate600 : SoftPalette.slate300,
+                          color: context.comfort.borderStrong,
                         ),
                       ),
                   ],
@@ -1650,8 +1635,8 @@ class _PatientHistoryPageState extends State<PatientHistoryPage> {
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                 decoration: BoxDecoration(
                   color: isCurrent
-                      ? brand.withValues(alpha: isDark ? 0.18 : 0.08)
-                      : (isDark ? SoftPalette.slate900.withValues(alpha: 0.6) : SoftPalette.slate50),
+                      ? brand.withValues(alpha: 0.13)
+                      : (context.comfort.surfaceSunken),
                   borderRadius: BorderRadius.circular(9),
                   border: Border.all(
                     color: isCurrent ? brand.withValues(alpha: 0.55) : borderColor,
@@ -1670,7 +1655,7 @@ class _PatientHistoryPageState extends State<PatientHistoryPage> {
                             style: TextStyle(
                               fontSize: 12.5,
                               fontWeight: isCurrent ? FontWeight.w700 : FontWeight.w600,
-                              color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
+                              color: context.comfort.textPrimary,
                             ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
@@ -1692,9 +1677,9 @@ class _PatientHistoryPageState extends State<PatientHistoryPage> {
                           color: brand,
                           borderRadius: BorderRadius.circular(4),
                         ),
-                        child: const Text(
+                        child: Text(
                           'CURRENT',
-                          style: TextStyle(fontSize: 8.5, fontWeight: FontWeight.w800, color: SoftPalette.gray50),
+                          style: TextStyle(fontSize: 8.5, fontWeight: FontWeight.w800, color: context.comfort.onBrand),
                         ),
                       ),
                   ],
@@ -1723,12 +1708,12 @@ class _PatientHistoryPageState extends State<PatientHistoryPage> {
           trailing: Container(
             padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
             decoration: BoxDecoration(
-              color: brand.withValues(alpha: isDark ? 0.25 : 0.12),
+              color: brand.withValues(alpha: 0.18),
               borderRadius: BorderRadius.circular(5),
             ),
             child: Text(
               qtLabel,
-              style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: isDark ? SoftPalette.gray50 : brand),
+              style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: brand),
             ),
           ),
           children: [
@@ -1736,10 +1721,10 @@ class _PatientHistoryPageState extends State<PatientHistoryPage> {
               children: [
                 CircleAvatar(
                   radius: 20,
-                  backgroundColor: brand.withValues(alpha: isDark ? 0.25 : 0.12),
+                  backgroundColor: brand.withValues(alpha: 0.18),
                   child: Text(
                     pName.isNotEmpty ? pName[0].toUpperCase() : 'P',
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: isDark ? SoftPalette.gray50 : brand),
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: brand),
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -1752,7 +1737,7 @@ class _PatientHistoryPageState extends State<PatientHistoryPage> {
                         style: TextStyle(
                           fontSize: 14.5,
                           fontWeight: FontWeight.w800,
-                          color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
+                          color: context.comfort.textPrimary,
                         ),
                       ),
                       const SizedBox(height: 2),
@@ -1809,7 +1794,7 @@ class _PatientHistoryPageState extends State<PatientHistoryPage> {
                         style: TextStyle(
                           fontSize: 12.5,
                           fontWeight: isCurrent ? FontWeight.w700 : FontWeight.w500,
-                          color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
+                          color: context.comfort.textPrimary,
                         ),
                       ),
                     ),
@@ -1943,7 +1928,7 @@ class _PatientHistoryPageState extends State<PatientHistoryPage> {
                               style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w600,
-                                color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
+                                color: context.comfort.textPrimary,
                               ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
@@ -1975,7 +1960,7 @@ class _PatientHistoryPageState extends State<PatientHistoryPage> {
                                 style: TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w600,
-                                  color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
+                                  color: context.comfort.textPrimary,
                                 ),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
@@ -2004,14 +1989,14 @@ class _PatientHistoryPageState extends State<PatientHistoryPage> {
     final isDark = Theme.of(context).brightness == Brightness.dark ||
         (Hive.isBoxOpen('app_settings') && Hive.box('app_settings').get('is_dark_mode', defaultValue: false) == true);
     final brand = Theme.of(context).colorScheme.primary;
-    final muted = isDark ? SoftPalette.slate400 : SoftPalette.slate550;
-    final borderColor = isDark ? SoftPalette.slate700 : SoftPalette.slate200;
+    final muted = context.comfort.textSecondary;
+    final borderColor = context.comfort.border;
 
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: AppBar(
         backgroundColor: Theme.of(context).cardColor,
-        foregroundColor: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
+        foregroundColor: context.comfort.textPrimary,
         elevation: 0,
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(1),
@@ -2027,7 +2012,7 @@ class _PatientHistoryPageState extends State<PatientHistoryPage> {
                   final staffInfo = StaffPatientLinkService.getStaffInfoFromPatientMap(widget.patientData);
                   if (staffInfo != null) {
                     return Padding(
-                      padding: const EdgeInsets.only(left: 8),
+                      padding: const EdgeInsetsDirectional.only(start: 8),
                       child: StaffPatientLinkService.buildStaffBadge(staffInfo, isDark: isDark),
                     );
                   }
@@ -2042,10 +2027,10 @@ class _PatientHistoryPageState extends State<PatientHistoryPage> {
           if (!_isLoading && _entries.isNotEmpty)
             Center(
               child: Container(
-                margin: const EdgeInsets.only(right: 6),
+                margin: const EdgeInsetsDirectional.only(end: 6),
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 decoration: BoxDecoration(
-                  color: brand.withValues(alpha: isDark ? 0.22 : 0.1),
+                  color: brand.withValues(alpha: 0.16),
                   borderRadius: BorderRadius.circular(8),
                   border: Border.all(color: brand.withValues(alpha: 0.35)),
                 ),
@@ -2054,7 +2039,7 @@ class _PatientHistoryPageState extends State<PatientHistoryPage> {
                   style: TextStyle(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w700,
-                    color: isDark ? SoftPalette.gray50 : brand,
+                    color: brand,
                   ),
                 ),
               ),
@@ -2116,7 +2101,7 @@ class _PatientHistoryPageState extends State<PatientHistoryPage> {
                             child: Container(
                               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
                               decoration: BoxDecoration(
-                                color: brand.withValues(alpha: isDark ? 0.16 : 0.07),
+                                color: brand.withValues(alpha: 0.12),
                                 borderRadius: BorderRadius.circular(10),
                                 border: Border.all(color: brand.withValues(alpha: 0.3)),
                               ),
@@ -2130,7 +2115,7 @@ class _PatientHistoryPageState extends State<PatientHistoryPage> {
                                     style: TextStyle(
                                       fontSize: 12,
                                       fontWeight: FontWeight.w600,
-                                      color: isDark ? SoftPalette.gray50 : brand,
+                                      color: brand,
                                     ),
                                   ),
                                 ],
@@ -2156,7 +2141,7 @@ class _PatientHistoryPageState extends State<PatientHistoryPage> {
                           child: Container(
                             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                             decoration: BoxDecoration(
-                              color: brand.withValues(alpha: isDark ? 0.16 : 0.07),
+                              color: brand.withValues(alpha: 0.12),
                               borderRadius: BorderRadius.circular(10),
                               border: Border.all(color: brand.withValues(alpha: 0.3)),
                             ),
@@ -2170,7 +2155,7 @@ class _PatientHistoryPageState extends State<PatientHistoryPage> {
                                   style: TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w700,
-                                    color: isDark ? SoftPalette.gray50 : brand,
+                                    color: brand,
                                   ),
                                 ),
                               ],
@@ -2239,19 +2224,8 @@ class _CompactLatestCard extends StatelessWidget {
     this.onRepeat,
   });
 
-  bool _getIsDark(BuildContext context) {
-    try {
-      if (Hive.isBoxOpen('app_settings')) {
-        final dark = Hive.box('app_settings').get('is_dark_mode');
-        if (dark != null) return dark == true;
-      }
-    } catch (_) {}
-    return Theme.of(context).brightness == Brightness.dark;
-  }
-
   @override
   Widget build(BuildContext context) {
-    final isDark = _getIsDark(context);
     final e = entry;
     final dateStr = DateFormat('d MMM yyyy').format(e.date);
     final docStr = e.doctorName.isNotEmpty
@@ -2272,7 +2246,7 @@ class _CompactLatestCard extends StatelessWidget {
                 label,
                 style: TextStyle(
                   fontSize: 11.5,
-                  color: isDark ? SoftPalette.slate400 : SoftPalette.slate550,
+                  color: context.comfort.textSecondary,
                 ),
               ),
             ),
@@ -2282,7 +2256,7 @@ class _CompactLatestCard extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: boldValue ? FontWeight.w700 : FontWeight.w500,
-                  color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
+                  color: context.comfort.textPrimary,
                 ),
               ),
             ),
@@ -2303,7 +2277,7 @@ class _CompactLatestCard extends StatelessWidget {
                 fontSize: 10.5,
                 fontWeight: FontWeight.w700,
                 letterSpacing: 0.7,
-                color: isDark ? SoftPalette.slate400 : SoftPalette.slate550,
+                color: context.comfort.textSecondary,
               ),
             ),
             const Spacer(),
@@ -2311,7 +2285,7 @@ class _CompactLatestCard extends StatelessWidget {
               docStr.isNotEmpty ? '$dateStr · $docStr' : dateStr,
               style: TextStyle(
                 fontSize: 11,
-                color: isDark ? SoftPalette.slate350 : SoftPalette.slate550,
+                color: context.comfort.textSecondary,
               ),
             ),
           ],
@@ -2335,13 +2309,13 @@ class _CompactLatestCard extends StatelessWidget {
                       'Vitals',
                       style: TextStyle(
                         fontSize: 11.5,
-                        color: isDark ? SoftPalette.slate400 : SoftPalette.slate550,
+                        color: context.comfort.textSecondary,
                       ),
                     ),
                   ),
                 ),
                 Expanded(
-                  child: _buildCompactVitalsDisplay(vitalsMap, isDark),
+                  child: _buildCompactVitalsDisplay(vitalsMap, context.comfort),
                 ),
               ],
             ),
@@ -2351,19 +2325,19 @@ class _CompactLatestCard extends StatelessWidget {
         // ── Medicines List ──
         if (allMeds.isNotEmpty) ...[
           const SizedBox(height: 2),
-          ...allMeds.map((m) => _medTile(m, isInj: m.isInjectable, isDark: isDark)),
+          ...allMeds.map((m) => _medTile(m, isInj: m.isInjectable, c: context.comfort)),
         ] else ...[
           Container(
             width: double.infinity,
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
             decoration: BoxDecoration(
-              color: isDark ? SoftPalette.slate900 : SoftPalette.slate100,
+              color: context.comfort.surfaceSunken,
               borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: isDark ? SoftPalette.slate700 : SoftPalette.slate200),
+              border: Border.all(color: context.comfort.border),
             ),
             child: Text(
               'No medicines prescribed in this visit',
-              style: TextStyle(fontSize: 11.5, color: isDark ? SoftPalette.slate400 : SoftPalette.gray500),
+              style: TextStyle(fontSize: 11.5, color: context.comfort.textMuted),
             ),
           ),
         ],
@@ -2373,7 +2347,7 @@ class _CompactLatestCard extends StatelessWidget {
           Wrap(
             spacing: 5,
             runSpacing: 5,
-            children: e.labTests.map((t) => _labChip(t, isDark)).toList(),
+            children: e.labTests.map((t) => _labChip(t, context.comfort)).toList(),
           ),
         ],
 
@@ -2394,9 +2368,9 @@ class _CompactLatestCard extends StatelessWidget {
                 ),
               ),
               style: OutlinedButton.styleFrom(
-                backgroundColor: isDark ? SoftPalette.slate900.withValues(alpha: 0.65) : SoftPalette.gray50,
+                backgroundColor: context.comfort.surfaceSunken,
                 side: BorderSide(
-                  color: context.comfort.brand.withValues(alpha: isDark ? 0.55 : 0.45),
+                  color: context.comfort.brand.withValues(alpha: 0.5),
                 ),
                 padding: const EdgeInsets.symmetric(vertical: 11),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
@@ -2408,7 +2382,7 @@ class _CompactLatestCard extends StatelessWidget {
     );
   }
 
-  Widget _buildCompactVitalsDisplay(Map<String, dynamic> vitals, bool isDark) {
+  Widget _buildCompactVitalsDisplay(Map<String, dynamic> vitals, GComfortColors c) {
     final recVitals = (vitals['receptionistVitals'] is Map)
         ? Map<String, dynamic>.from(vitals['receptionistVitals'])
         : <String, dynamic>{};
@@ -2425,29 +2399,29 @@ class _CompactLatestCard extends StatelessWidget {
           Row(
             children: [
               Text('REC VITALS (${recVitals['addedBy'] ?? 'Receptionist'}):',
-                  style: TextStyle(fontSize: 8.5, fontWeight: FontWeight.w800, color: isDark ? SoftPalette.sky350 : SoftPalette.blue550, letterSpacing: 0.5)),
+                  style: TextStyle(fontSize: 8.5, fontWeight: FontWeight.w800, color: c.info, letterSpacing: 0.5)),
             ],
           ),
           const SizedBox(height: 3),
           Wrap(spacing: 5, runSpacing: 4, children: [
-            if (recVitals['bp'] != null && recVitals['bp'] != 'N/A') _vitalChip('BP', recVitals['bp'].toString(), SoftPalette.adaptive(SoftPalette.blue500, isDark)),
-            if (recVitals['temp'] != null && recVitals['temp'] != 'N/A') _vitalChip('Temp', '${recVitals['temp']}°C', SoftPalette.adaptive(SoftPalette.orange350, isDark)),
-            if (recVitals['sugar'] != null && recVitals['sugar'].toString().isNotEmpty) _vitalChip('Sugar', recVitals['sugar'].toString(), SoftPalette.adaptive(SoftPalette.purple550, isDark)),
-            if (recVitals['weight'] != null && recVitals['weight'] != 'N/A') _vitalChip('Wt', '${recVitals['weight']} kg', SoftPalette.adaptive(SoftPalette.teal500, isDark)),
+            if (recVitals['bp'] != null && recVitals['bp'] != 'N/A') _vitalChip('BP', recVitals['bp'].toString(), c.danger),
+            if (recVitals['temp'] != null && recVitals['temp'] != 'N/A') _vitalChip('Temp', '${recVitals['temp']}°C', c.warning),
+            if (recVitals['sugar'] != null && recVitals['sugar'].toString().isNotEmpty) _vitalChip('Sugar', recVitals['sugar'].toString(), c.info),
+            if (recVitals['weight'] != null && recVitals['weight'] != 'N/A') _vitalChip('Wt', '${recVitals['weight']} kg', c.success),
           ]),
           const SizedBox(height: 6),
           Row(
             children: [
               Text('DOC VITALS EDITED (${docVitals['updatedBy'] ?? 'Doctor'}):',
-                  style: TextStyle(fontSize: 8.5, fontWeight: FontWeight.w800, color: isDark ? SoftPalette.yellow200 : SoftPalette.orange350, letterSpacing: 0.5)),
+                  style: TextStyle(fontSize: 8.5, fontWeight: FontWeight.w800, color: c.warning, letterSpacing: 0.5)),
             ],
           ),
           const SizedBox(height: 3),
           Wrap(spacing: 5, runSpacing: 4, children: [
-            if (docVitals['bp'] != null && docVitals['bp'] != 'N/A') _vitalChip('BP', docVitals['bp'].toString(), SoftPalette.adaptive(SoftPalette.red500, isDark)),
-            if (docVitals['temp'] != null && docVitals['temp'] != 'N/A') _vitalChip('Temp', '${docVitals['temp']}°C', SoftPalette.adaptive(SoftPalette.orange350, isDark)),
-            if (docVitals['sugar'] != null && docVitals['sugar'].toString().isNotEmpty) _vitalChip('Sugar', docVitals['sugar'].toString(), SoftPalette.adaptive(SoftPalette.purple550, isDark)),
-            if (docVitals['weight'] != null && docVitals['weight'] != 'N/A') _vitalChip('Wt', '${docVitals['weight']} kg', SoftPalette.adaptive(SoftPalette.teal500, isDark)),
+            if (docVitals['bp'] != null && docVitals['bp'] != 'N/A') _vitalChip('BP', docVitals['bp'].toString(), c.danger),
+            if (docVitals['temp'] != null && docVitals['temp'] != 'N/A') _vitalChip('Temp', '${docVitals['temp']}°C', c.warning),
+            if (docVitals['sugar'] != null && docVitals['sugar'].toString().isNotEmpty) _vitalChip('Sugar', docVitals['sugar'].toString(), c.info),
+            if (docVitals['weight'] != null && docVitals['weight'] != 'N/A') _vitalChip('Wt', '${docVitals['weight']} kg', c.success),
           ]),
         ],
       );
@@ -2455,13 +2429,13 @@ class _CompactLatestCard extends StatelessWidget {
 
     return Wrap(spacing: 5, runSpacing: 5, children: [
       if (vitals['bp'] != null && vitals['bp'] != 'N/A' && vitals['bp'].toString().trim().isNotEmpty)
-        _vitalChip('BP', vitals['bp'].toString(), SoftPalette.adaptive(SoftPalette.red500, isDark)),
+        _vitalChip('BP', vitals['bp'].toString(), c.danger),
       if (vitals['temp'] != null && vitals['temp'] != 'N/A' && vitals['temp'].toString().trim().isNotEmpty)
-        _vitalChip('Temp', '${vitals['temp']}${vitals['tempUnit'] ?? ''}', SoftPalette.adaptive(SoftPalette.orange350, isDark)),
+        _vitalChip('Temp', '${vitals['temp']}${vitals['tempUnit'] ?? ''}', c.warning),
       if (vitals['sugar'] != null && vitals['sugar'] != 'N/A' && vitals['sugar'].toString().trim().isNotEmpty)
-        _vitalChip('Sugar', vitals['sugar'].toString(), SoftPalette.adaptive(SoftPalette.sky500, isDark)),
+        _vitalChip('Sugar', vitals['sugar'].toString(), c.info),
       if (vitals['weight'] != null && vitals['weight'] != 'N/A' && vitals['weight'].toString().trim().isNotEmpty)
-        _vitalChip('Wt', '${vitals['weight']} kg', SoftPalette.adaptive(SoftPalette.emerald500, isDark)),
+        _vitalChip('Wt', '${vitals['weight']} kg', c.success),
     ]);
   }
 
@@ -2484,15 +2458,15 @@ class _CompactLatestCard extends StatelessWidget {
         ),
       ));
 
-  Widget _labChip(String text, bool isDark) => Container(
+  Widget _labChip(String text, GComfortColors c) => Container(
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
       decoration: BoxDecoration(
-        color: isDark ? SoftPalette.orange800 : SoftPalette.amber100m, borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: isDark ? SoftPalette.red600 : SoftPalette.amber300),
+        color: c.warningBg, borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: c.warning.withValues(alpha: 0.5)),
       ),
-      child: Text(text, style: TextStyle(fontSize: 11, color: isDark ? SoftPalette.amber200 : SoftPalette.orange400, fontWeight: FontWeight.w600)));
+      child: Text(text, style: TextStyle(fontSize: 11, color: c.warning, fontWeight: FontWeight.w600)));
 
-  Widget _medTile(_MedEntry med, {required bool isInj, required bool isDark}) {
+  Widget _medTile(_MedEntry med, {required bool isInj, required GComfortColors c}) {
     final nameWithDose = [
       med.name,
       if (med.dosage.isNotEmpty) med.dosage,
@@ -2505,10 +2479,10 @@ class _CompactLatestCard extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 5),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
-        color: isDark ? SoftPalette.slate900.withValues(alpha: 0.65) : SoftPalette.slate50,
+        color: c.surfaceSunken,
         borderRadius: BorderRadius.circular(8),
         border: Border.all(
-          color: isDark ? SoftPalette.slate700.withValues(alpha: 0.8) : SoftPalette.slate200,
+          color: c.border,
         ),
       ),
       child: Row(children: [
@@ -2532,7 +2506,7 @@ class _CompactLatestCard extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
-                    color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
+                    color: c.textPrimary,
                   ),
                 ),
                 if (timingStr.isNotEmpty)
@@ -2541,7 +2515,7 @@ class _CompactLatestCard extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 11.5,
                       fontWeight: FontWeight.w500,
-                      color: isDark ? SoftPalette.slate400 : SoftPalette.slate550,
+                      color: c.textSecondary,
                     ),
                   ),
               ],
@@ -2554,7 +2528,7 @@ class _CompactLatestCard extends StatelessWidget {
           style: TextStyle(
             fontSize: 12,
             fontWeight: FontWeight.w700,
-            color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
+            color: c.textPrimary,
           ),
         ),
       ]),
@@ -2609,7 +2583,7 @@ class _HistoryCardState extends State<_HistoryCard> {
   Widget build(BuildContext context) {
     final isDark = _getIsDark(context);
     final brand = Theme.of(context).colorScheme.primary;
-    final muted = isDark ? SoftPalette.slate400 : SoftPalette.slate550;
+    final muted = context.comfort.textSecondary;
     final e = widget.entry;
     final dateStr = DateFormat('d MMM yyyy · hh:mm a').format(e.date);
     final oralMeds = e.medicines.where((m) => !m.isInjectable).toList();
@@ -2618,8 +2592,8 @@ class _HistoryCardState extends State<_HistoryCard> {
     final cardBg = Theme.of(context).cardColor;
     final cardBorder = widget.isLatest
         ? brand.withValues(alpha: 0.45)
-        : (isDark ? SoftPalette.slate700 : SoftPalette.slate200);
-    final textPrimary = isDark ? SoftPalette.gray50 : SoftPalette.slate900;
+        : (context.comfort.border);
+    final textPrimary = context.comfort.textPrimary;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
@@ -2641,8 +2615,8 @@ class _HistoryCardState extends State<_HistoryCard> {
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
               decoration: BoxDecoration(
                 color: widget.isLatest
-                    ? brand.withValues(alpha: isDark ? 0.16 : 0.08)
-                    : (isDark ? SoftPalette.slate900.withValues(alpha: 0.55) : SoftPalette.slate50),
+                    ? brand.withValues(alpha: 0.12)
+                    : (context.comfort.surfaceSunken),
                 borderRadius: _expanded
                     ? const BorderRadius.vertical(top: Radius.circular(11))
                     : BorderRadius.circular(11),
@@ -2659,12 +2633,12 @@ class _HistoryCardState extends State<_HistoryCard> {
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
                     decoration: BoxDecoration(
-                      color: brand.withValues(alpha: isDark ? 0.25 : 0.12),
+                      color: brand.withValues(alpha: 0.18),
                       borderRadius: BorderRadius.circular(5),
                     ),
                     child: Text(
                       '${e.days}d',
-                      style: TextStyle(color: isDark ? SoftPalette.gray50 : brand, fontSize: 10, fontWeight: FontWeight.w700),
+                      style: TextStyle(color: brand, fontSize: 10, fontWeight: FontWeight.w700),
                     ),
                   ),
                   if (e.doctorName.isNotEmpty) ...[
@@ -2672,13 +2646,13 @@ class _HistoryCardState extends State<_HistoryCard> {
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1.5),
                       decoration: BoxDecoration(
-                        color: isDark ? SoftPalette.slate800 : Colors.white,
+                        color: context.comfort.surface,
                         borderRadius: BorderRadius.circular(5),
-                        border: Border.all(color: isDark ? SoftPalette.slate700 : SoftPalette.slate200),
+                        border: Border.all(color: context.comfort.border),
                       ),
                       child: Text(
                         e.doctorName.toLowerCase().startsWith('dr') ? e.doctorName : 'Dr. ${e.doctorName}',
-                        style: TextStyle(color: isDark ? SoftPalette.slate200 : SoftPalette.slate700, fontSize: 10.5, fontWeight: FontWeight.w600),
+                        style: TextStyle(color: context.comfort.textSecondary, fontSize: 10.5, fontWeight: FontWeight.w600),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -2711,9 +2685,9 @@ class _HistoryCardState extends State<_HistoryCard> {
                         color: brand,
                         borderRadius: BorderRadius.circular(5),
                       ),
-                      child: const Text(
+                      child: Text(
                         'LATEST',
-                        style: TextStyle(color: SoftPalette.gray50, fontSize: 9, fontWeight: FontWeight.w800, letterSpacing: 0.4),
+                        style: TextStyle(color: context.comfort.onBrand, fontSize: 9, fontWeight: FontWeight.w800, letterSpacing: 0.4),
                       ),
                     ),
                   ] else if (widget.isOldest) ...[
@@ -2721,12 +2695,12 @@ class _HistoryCardState extends State<_HistoryCard> {
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                       decoration: BoxDecoration(
-                        color: isDark ? SoftPalette.slate700 : SoftPalette.slate200,
+                        color: context.comfort.border,
                         borderRadius: BorderRadius.circular(5),
                       ),
                       child: Text(
                         'OLDEST',
-                        style: TextStyle(color: isDark ? SoftPalette.slate200 : SoftPalette.slate700, fontSize: 9, fontWeight: FontWeight.w800, letterSpacing: 0.4),
+                        style: TextStyle(color: context.comfort.textSecondary, fontSize: 9, fontWeight: FontWeight.w800, letterSpacing: 0.4),
                       ),
                     ),
                   ],
@@ -2743,7 +2717,7 @@ class _HistoryCardState extends State<_HistoryCard> {
 
           // ── Body (when expanded) ──
           if (_expanded) ...[
-            Divider(height: 1, color: isDark ? SoftPalette.slate700.withValues(alpha: 0.7) : SoftPalette.slate200),
+            Divider(height: 1, color: context.comfort.border),
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
               child: Column(
@@ -2763,7 +2737,7 @@ class _HistoryCardState extends State<_HistoryCard> {
                       return Container(
                         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                         decoration: BoxDecoration(
-                          color: color.withValues(alpha: isDark ? 0.16 : 0.08),
+                          color: color.withValues(alpha: 0.12),
                           borderRadius: BorderRadius.circular(6),
                           border: Border.all(color: color.withValues(alpha: 0.3)),
                         ),
@@ -2772,7 +2746,7 @@ class _HistoryCardState extends State<_HistoryCard> {
                           children: [
                             Icon(icon, size: 11, color: color),
                             const SizedBox(width: 4),
-                            Text(text, style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: isDark ? SoftPalette.gray50 : color)),
+                            Text(text, style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: color)),
                           ],
                         ),
                       );
@@ -2780,7 +2754,7 @@ class _HistoryCardState extends State<_HistoryCard> {
 
                     final chips = <Widget>[
                       if (bLabel.isNotEmpty) metaChip(Icons.local_hospital_outlined, bLabel, brand),
-                      if (campLabel.isNotEmpty) metaChip(Icons.location_on_outlined, campLabel, SoftPalette.sky500),
+                      if (campLabel.isNotEmpty) metaChip(Icons.location_on_outlined, campLabel, context.comfort.info),
                       if (e.doctorName.isNotEmpty)
                         metaChip(
                           Icons.medical_services_outlined,
@@ -2793,7 +2767,7 @@ class _HistoryCardState extends State<_HistoryCard> {
                         metaChip(
                           Icons.check_circle_outline_rounded,
                           dispensedBy.isNotEmpty ? 'Dispensed by $dispensedBy' : 'Dispensed',
-                          SoftPalette.emerald500,
+                          context.comfort.success,
                         ),
                     ];
                     if (chips.isEmpty) return const SizedBox.shrink();
@@ -2815,9 +2789,9 @@ class _HistoryCardState extends State<_HistoryCard> {
                                 label: 'Condition',
                                 value: e.complaint,
                                 icon: Icons.medical_services_outlined,
-                                accentColor: isDark ? SoftPalette.sky350 : SoftPalette.sky500,
-                                bgColor: SoftPalette.sky500.withValues(alpha: isDark ? 0.14 : 0.06),
-                                borderColor: SoftPalette.sky500.withValues(alpha: isDark ? 0.35 : 0.25),
+                                accentColor: context.comfort.info,
+                                bgColor: context.comfort.info.withValues(alpha: 0.1),
+                                borderColor: context.comfort.info.withValues(alpha: 0.3),
                                 textPrimary: textPrimary,
                               ),
                             ),
@@ -2830,8 +2804,8 @@ class _HistoryCardState extends State<_HistoryCard> {
                                 value: e.diagnosis,
                                 icon: Icons.assignment_outlined,
                                 accentColor: brand,
-                                bgColor: brand.withValues(alpha: isDark ? 0.14 : 0.06),
-                                borderColor: brand.withValues(alpha: isDark ? 0.35 : 0.25),
+                                bgColor: brand.withValues(alpha: 0.1),
+                                borderColor: brand.withValues(alpha: 0.3),
                                 textPrimary: textPrimary,
                               ),
                             ),
@@ -2857,7 +2831,7 @@ class _HistoryCardState extends State<_HistoryCard> {
                     ),
                     ...[...oralMeds, ...injectables].map((m) {
                       final isInj = m.isInjectable;
-                      final accent = isInj ? SoftPalette.amber500 : brand;
+                      final accent = isInj ? context.comfort.warning : brand;
                       final nameStr = [m.name, if (m.dosage.isNotEmpty) m.dosage].join(' ');
                       final metaParts = <String>[
                         if (m.type.isNotEmpty) m.type,
@@ -2869,9 +2843,9 @@ class _HistoryCardState extends State<_HistoryCard> {
                         margin: const EdgeInsets.only(bottom: 5),
                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
                         decoration: BoxDecoration(
-                          color: isDark ? SoftPalette.slate900.withValues(alpha: 0.6) : SoftPalette.slate50,
+                          color: context.comfort.surfaceSunken,
                           borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: isDark ? SoftPalette.slate700 : SoftPalette.slate200),
+                          border: Border.all(color: context.comfort.border),
                         ),
                         child: Row(
                           children: [
@@ -2903,7 +2877,7 @@ class _HistoryCardState extends State<_HistoryCard> {
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                               decoration: BoxDecoration(
-                                color: accent.withValues(alpha: isDark ? 0.2 : 0.1),
+                                color: accent.withValues(alpha: 0.15),
                                 borderRadius: BorderRadius.circular(5),
                               ),
                               child: Text(
@@ -2911,7 +2885,7 @@ class _HistoryCardState extends State<_HistoryCard> {
                                 style: TextStyle(
                                   fontSize: 11.5,
                                   fontWeight: FontWeight.w800,
-                                  color: isDark ? SoftPalette.gray50 : accent,
+                                  color: accent,
                                 ),
                               ),
                             ),
@@ -2931,9 +2905,9 @@ class _HistoryCardState extends State<_HistoryCard> {
                         children: [
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-                            margin: const EdgeInsets.only(right: 6, top: 1),
+                            margin: const EdgeInsetsDirectional.only(end: 6, top: 1),
                             decoration: BoxDecoration(
-                              color: SoftPalette.amber500.withValues(alpha: isDark ? 0.2 : 0.1),
+                              color: context.comfort.warning.withValues(alpha: 0.15),
                               borderRadius: BorderRadius.circular(5),
                             ),
                             child: Row(
@@ -2942,12 +2916,12 @@ class _HistoryCardState extends State<_HistoryCard> {
                                 Icon(
                                   e.raw['isPhysiotherapist'] == true ? Icons.accessibility_rounded : Icons.science_rounded,
                                   size: 11,
-                                  color: SoftPalette.amber400,
+                                  color: context.comfort.warning,
                                 ),
                                 const SizedBox(width: 3),
                                 Text(
                                   e.raw['isPhysiotherapist'] == true ? 'Physiotherapy' : 'Lab Tests',
-                                  style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: isDark ? SoftPalette.amber300 : SoftPalette.amber500),
+                                  style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: context.comfort.warning),
                                 ),
                               ],
                             ),
@@ -2959,16 +2933,16 @@ class _HistoryCardState extends State<_HistoryCard> {
                               children: e.labTests.map((t) => Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                                 decoration: BoxDecoration(
-                                  color: SoftPalette.amber500.withValues(alpha: isDark ? 0.18 : 0.08),
+                                  color: context.comfort.warning.withValues(alpha: 0.13),
                                   borderRadius: BorderRadius.circular(6),
-                                  border: Border.all(color: SoftPalette.amber500.withValues(alpha: 0.35)),
+                                  border: Border.all(color: context.comfort.warning.withValues(alpha: 0.35)),
                                 ),
                                 child: Text(
                                   t,
                                   style: TextStyle(
                                     fontSize: 11,
                                     fontWeight: FontWeight.w600,
-                                    color: isDark ? SoftPalette.amber200 : SoftPalette.amber500,
+                                    color: context.comfort.warning,
                                   ),
                                 ),
                               )).toList(),
@@ -2985,17 +2959,17 @@ class _HistoryCardState extends State<_HistoryCard> {
                         width: double.infinity,
                         child: OutlinedButton.icon(
                           onPressed: () => widget.onRepeatLast!(e.raw),
-                          icon: Icon(Icons.replay_rounded, size: 14, color: isDark ? SoftPalette.gray50 : brand),
+                          icon: Icon(Icons.replay_rounded, size: 14, color: brand),
                           label: Text(
                             'Repeat this prescription',
                             style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w600,
-                              color: isDark ? SoftPalette.gray50 : brand,
+                              color: brand,
                             ),
                           ),
                           style: OutlinedButton.styleFrom(
-                            backgroundColor: brand.withValues(alpha: isDark ? 0.16 : 0.07),
+                            backgroundColor: brand.withValues(alpha: 0.12),
                             side: BorderSide(color: brand.withValues(alpha: 0.45)),
                             padding: const EdgeInsets.symmetric(vertical: 10),
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
@@ -3082,27 +3056,27 @@ class _HistoryCardState extends State<_HistoryCard> {
 
     final bp = merged['bp'] ?? merged['bloodPressure'] ?? merged['BP'];
     if (bp != null && bp.toString().trim().isNotEmpty && bp != 'N/A') {
-      chips.add(_microVitalChip('BP', bp.toString(), SoftPalette.red400, isDark));
+      chips.add(_microVitalChip('BP', bp.toString(), context.comfort.danger, isDark));
     }
 
     final temp = merged['temp'] ?? merged['temperature'] ?? merged['Temp'];
     if (temp != null && temp.toString().trim().isNotEmpty && temp != 'N/A') {
-      chips.add(_microVitalChip('Temp', '${temp.toString().replaceAll('°C', '')}°C', SoftPalette.orange350, isDark));
+      chips.add(_microVitalChip('Temp', '${temp.toString().replaceAll('°C', '')}°C', context.comfort.warning, isDark));
     }
 
     final sugar = merged['sugar'] ?? merged['bloodSugar'] ?? merged['Sugar'] ?? merged['glucose'] ?? merged['rbs'];
     if (sugar != null && sugar.toString().trim().isNotEmpty && sugar != 'N/A') {
-      chips.add(_microVitalChip('Sugar', sugar.toString(), SoftPalette.purple350, isDark));
+      chips.add(_microVitalChip('Sugar', sugar.toString(), context.comfort.info, isDark));
     }
 
     final weight = merged['weight'] ?? merged['wt'] ?? merged['Weight'];
     if (weight != null && weight.toString().trim().isNotEmpty && weight != 'N/A') {
-      chips.add(_microVitalChip('Weight', '${weight.toString().replaceAll('kg', '')}kg', SoftPalette.teal300, isDark));
+      chips.add(_microVitalChip('Weight', '${weight.toString().replaceAll('kg', '')}kg', context.comfort.success, isDark));
     }
 
     final pulse = merged['pulse'] ?? merged['heartRate'] ?? merged['spo2'] ?? merged['hr'];
     if (pulse != null && pulse.toString().trim().isNotEmpty && pulse != 'N/A') {
-      chips.add(_microVitalChip('Pulse', pulse.toString(), SoftPalette.sky350, isDark));
+      chips.add(_microVitalChip('Pulse', pulse.toString(), context.comfort.info, isDark));
     }
 
     if (chips.isEmpty) return const SizedBox();
@@ -3114,9 +3088,9 @@ class _HistoryCardState extends State<_HistoryCard> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: isDark ? 0.16 : 0.08),
+        color: color.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: color.withValues(alpha: isDark ? 0.4 : 0.25)),
+        border: Border.all(color: color.withValues(alpha: 0.32)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -3140,10 +3114,10 @@ class _HistoryCardState extends State<_HistoryCard> {
     if (med.frequency.isNotEmpty) parts.add(med.frequency);
     if (med.meal.isNotEmpty) parts.add(med.meal);
 
-    final bg = isDark ? SoftPalette.slate800 : SoftPalette.slate100;
-    final border = isDark ? SoftPalette.slate700 : SoftPalette.gray150;
-    final textNameColor = isDark ? SoftPalette.gray50 : SoftPalette.slate900;
-    final textPartsColor = isDark ? SoftPalette.slate350 : SoftPalette.gray550;
+    final bg = context.comfort.surfaceSunken;
+    final border = context.comfort.border;
+    final textNameColor = context.comfort.textPrimary;
+    final textPartsColor = context.comfort.textSecondary;
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
@@ -3163,7 +3137,7 @@ class _HistoryCardState extends State<_HistoryCard> {
             ),
             child: Text(
               med.abbrev.isNotEmpty ? med.abbrev : 'Med',
-              style: const TextStyle(color: SoftPalette.gray50, fontSize: 9, fontWeight: FontWeight.bold),
+              style: TextStyle(color: context.comfort.onBrand, fontSize: 9, fontWeight: FontWeight.bold),
             ),
           ),
           const SizedBox(width: 6),
@@ -3184,9 +3158,9 @@ class _HistoryCardState extends State<_HistoryCard> {
   }
 
   Widget _compactInjChip(_MedEntry med, bool isDark) {
-    final bg = isDark ? SoftPalette.blue700.withValues(alpha: 0.3) : SoftPalette.slate100;
-    final border = isDark ? SoftPalette.blue500.withValues(alpha: 0.35) : SoftPalette.sky300;
-    final textNameColor = isDark ? SoftPalette.gray50 : SoftPalette.blue600;
+    final bg = context.comfort.infoBg;
+    final border = context.comfort.info.withValues(alpha: 0.4);
+    final textNameColor = context.comfort.textPrimary;
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
@@ -3198,7 +3172,7 @@ class _HistoryCardState extends State<_HistoryCard> {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.vaccines, size: 12, color: SoftPalette.adaptive(SoftPalette.blue550, isDark)),
+          Icon(Icons.vaccines, size: 12, color: context.comfort.info),
           const SizedBox(width: 5),
           Text(
             med.name,
@@ -3207,7 +3181,7 @@ class _HistoryCardState extends State<_HistoryCard> {
           const SizedBox(width: 4),
           Text(
             'Qty: ${med.quantity}',
-            style: TextStyle(fontSize: 10.5, color: isDark ? SoftPalette.blue300 : SoftPalette.blue500, fontWeight: FontWeight.w600),
+            style: TextStyle(fontSize: 10.5, color: context.comfort.info, fontWeight: FontWeight.w600),
           ),
         ],
       ),
@@ -3671,11 +3645,11 @@ class _HistoryEntry {
     );
   }
 
-  Color get sourceColor {
-    if (source.contains('Hive'))         return SoftPalette.blue400;
-    if (source.contains('Dispensary'))   return SoftPalette.teal500;
-    if (source.contains('Prescriptions')) return SoftPalette.green400;
-    return SoftPalette.gray350;
+  Color sourceColor(GComfortColors c) {
+    if (source.contains('Hive'))         return c.info;
+    if (source.contains('Dispensary'))   return c.brand;
+    if (source.contains('Prescriptions')) return c.success;
+    return c.textMuted;
   }
 
   IconData get sourceIcon {

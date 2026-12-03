@@ -2,9 +2,8 @@ import 'dart:io' show Platform, exit;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart' show SystemNavigator;
 import 'package:bitsdojo_window/bitsdojo_window.dart';
-import 'package:gmwf/design/tokens/soft_palette.dart';
+import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:flutter/material.dart';
-import '../constants/colors.dart';
 import '../constants/navigator_key.dart';
 import '../main.dart';
 import '../pages/login_page.dart';
@@ -102,6 +101,7 @@ class _SelfHealingErrorViewState extends State<SelfHealingErrorView> {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
+        final c = context.comfort;
         // Compact fallback for tiny widget exceptions (e.g. list tile or small card)
         if (constraints.maxHeight < 160 || constraints.maxWidth < 280) {
           return Directionality(
@@ -109,19 +109,19 @@ class _SelfHealingErrorViewState extends State<SelfHealingErrorView> {
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               decoration: BoxDecoration(
-                color: SoftPalette.red400.withValues(alpha: 0.08),
+                color: c.danger.withValues(alpha: 0.08),
                 borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: SoftPalette.red400.withValues(alpha: 0.2)),
+                border: Border.all(color: c.danger.withValues(alpha: 0.2)),
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(Icons.refresh_rounded, size: 16, color: SoftPalette.red400),
+                  Icon(Icons.refresh_rounded, size: 16, color: c.danger),
                   const SizedBox(width: 6),
-                  const Expanded(
+                  Expanded(
                     child: Text(
                       'Render notice — recovering...',
-                      style: TextStyle(fontSize: 11, color: SoftPalette.red400),
+                      style: TextStyle(fontSize: 11, color: c.danger),
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
@@ -146,7 +146,7 @@ class _SelfHealingErrorViewState extends State<SelfHealingErrorView> {
         return Directionality(
           textDirection: TextDirection.ltr,
           child: Material(
-            color: isDark ? SoftPalette.slate900 : SoftPalette.slate100,
+            color: c.background,
             child: Center(
               child: SingleChildScrollView(
                 padding: const EdgeInsets.all(24),
@@ -155,17 +155,17 @@ class _SelfHealingErrorViewState extends State<SelfHealingErrorView> {
                   child: Container(
                     padding: const EdgeInsets.all(32),
                     decoration: BoxDecoration(
-                      color: isDark ? SoftPalette.slate800 : SoftPalette.gray50,
+                      color: c.surface,
                       borderRadius: BorderRadius.circular(20),
                       boxShadow: [
                         BoxShadow(
-                          color: SoftPalette.gray900.withValues(alpha: isDark ? 0.35 : 0.08),
+                          color: Theme.of(context).colorScheme.shadow.withValues(alpha: isDark ? 0.35 : 0.08),
                           blurRadius: 24,
                           offset: const Offset(0, 10),
                         ),
                       ],
                       border: Border.all(
-                        color: isDark ? SoftPalette.slate700 : SoftPalette.slate150,
+                        color: c.border,
                       ),
                     ),
                     child: Column(
@@ -176,13 +176,13 @@ class _SelfHealingErrorViewState extends State<SelfHealingErrorView> {
                           width: 68,
                           height: 68,
                           decoration: BoxDecoration(
-                            color: SoftPalette.amber200.withValues(alpha: 0.15),
+                            color: c.warningBg,
                             shape: BoxShape.circle,
                           ),
-                          child: const Icon(
+                          child: Icon(
                             Icons.shield_rounded,
                             size: 36,
-                            color: SoftPalette.amber300,
+                            color: c.warning,
                           ),
                         ),
                         const SizedBox(height: 20),
@@ -193,7 +193,7 @@ class _SelfHealingErrorViewState extends State<SelfHealingErrorView> {
                           style: TextStyle(
                             fontSize: 20,
                             fontWeight: FontWeight.bold,
-                            color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
+                            color: c.textPrimary,
                           ),
                           textAlign: TextAlign.center,
                         ),
@@ -205,7 +205,7 @@ class _SelfHealingErrorViewState extends State<SelfHealingErrorView> {
                           style: TextStyle(
                             fontSize: 13,
                             height: 1.5,
-                            color: isDark ? SoftPalette.gray50A70 : SoftPalette.slate600,
+                            color: c.textSecondary,
                           ),
                           textAlign: TextAlign.center,
                         ),
@@ -220,8 +220,8 @@ class _SelfHealingErrorViewState extends State<SelfHealingErrorView> {
                                 icon: const Icon(Icons.login_rounded, size: 18),
                                 label: const Text('Return to Login Screen'),
                                 style: ElevatedButton.styleFrom(
-                                  backgroundColor: AppColors.primary,
-                                  foregroundColor: SoftPalette.gray50,
+                                  backgroundColor: c.brand,
+                                  foregroundColor: c.onBrand,
                                   padding: const EdgeInsets.symmetric(vertical: 13),
                                   shape: RoundedRectangleBorder(
                                     borderRadius: BorderRadius.circular(10),
@@ -237,11 +237,9 @@ class _SelfHealingErrorViewState extends State<SelfHealingErrorView> {
                                 label: const Text('Close App'),
                                 style: OutlinedButton.styleFrom(
                                   padding: const EdgeInsets.symmetric(vertical: 13),
-                                  foregroundColor: isDark ? SoftPalette.red350 : SoftPalette.red500,
+                                  foregroundColor: c.danger,
                                   side: BorderSide(
-                                    color: isDark
-                                        ? SoftPalette.red400.withValues(alpha: 0.4)
-                                        : SoftPalette.red400.withValues(alpha: 0.5),
+                                    color: c.danger.withValues(alpha: 0.45),
                                   ),
                                   shape: RoundedRectangleBorder(
                                     borderRadius: BorderRadius.circular(10),

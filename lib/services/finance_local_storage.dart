@@ -17,7 +17,7 @@ import 'camp_session_service.dart';
 import 'package:gmwf/realtime/realtime_manager.dart';
 import 'package:gmwf/realtime/realtime_events.dart';
 import 'package:gmwf/services/sync_service.dart';
-import '../Pages/office/duty/duty_rules.dart';
+import '../pages/office/duty/duty_rules.dart';
 
 
 class FinanceLocalStorage {

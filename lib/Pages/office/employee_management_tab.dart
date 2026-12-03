@@ -870,22 +870,26 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
       filters: filters,
     );
 
-    final actions = <Widget>[
-      OutlinedButton.icon(
-        onPressed: _isSyncing ? null : () => _syncPunches(widget.date, true),
-        icon: _isSyncing
-            ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
-            : const Icon(GIcons.sync, size: 16),
-        label: Text(_isSyncing ? 'Syncing...' : 'Sync & Refresh'),
+    // Header (user, 2026-12-03): the tabs keep their full width, the four
+    // secondary actions are an icon group (⋮ menu when the row is narrow) and
+    // Register Employee is the one full button. Same actions as before.
+    final menuActions = <OfficeErpAction>[
+      OfficeErpAction(
+        label: _isSyncing ? 'Syncing...' : 'Sync & Refresh',
+        icon: GIcons.sync,
+        busy: _isSyncing,
+        onPressed: () => _syncPunches(widget.date, true),
       ),
       if (!_isViewingOffboarded)
-        OutlinedButton.icon(
+        OfficeErpAction(
+          label: _isCalendarExpanded ? 'Hide Calendar' : 'Calendar Filter',
+          icon: GIcons.calendar,
+          selected: _isCalendarExpanded,
           onPressed: () => setState(() => _isCalendarExpanded = !_isCalendarExpanded),
-          style: _isCalendarExpanded ? OutlinedButton.styleFrom(foregroundColor: c.brand, side: BorderSide(color: c.brand)) : null,
-          icon: const Icon(GIcons.calendar, size: 16),
-          label: Text(_isCalendarExpanded ? 'Hide Calendar' : 'Calendar Filter'),
         ),
-      OutlinedButton.icon(
+      OfficeErpAction(
+        label: 'Monthly Grid',
+        icon: GIcons.gridView,
         onPressed: () {
           final t = RoleThemeScope.dataOf(context);
           BulkAttendanceDialog.open(
@@ -895,14 +899,15 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
             onSaved: () => setState(() {}),
           );
         },
-        icon: const Icon(GIcons.gridView, size: 16),
-        label: const Text('Monthly Grid'),
       ),
-      OutlinedButton.icon(
+      OfficeErpAction(
+        label: 'Holidays & Off Days',
+        icon: GIcons.event,
         onPressed: _openHolidayManager,
-        icon: const Icon(GIcons.event, size: 16),
-        label: const Text('Holidays & Off Days'),
       ),
+    ];
+
+    final actions = <Widget>[
       FilledButton.icon(
         onPressed: widget.onAddEmployee,
         icon: const Icon(GIcons.memberAdd, size: 16),
@@ -930,6 +935,7 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
         icon: GIcons.employee,
         breadcrumbs: const ['Finance'],
         actions: actions,
+        menuActions: menuActions,
         tabs: tabs,
         banner: _notice(
           icon: Icons.archive_rounded,
@@ -959,6 +965,7 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
       icon: GIcons.employee,
       breadcrumbs: const ['Finance'],
       actions: actions,
+      menuActions: menuActions,
       tabs: tabs,
       banner: Column(
         mainAxisSize: MainAxisSize.min,

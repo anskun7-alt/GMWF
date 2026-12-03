@@ -19,6 +19,8 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import '../../services/local_storage_service.dart';
+import '../../widgets/whatsapp_send_confirm.dart';
+import '../../services/pdf/gmwf_pdf_theme.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // USER ROLE
@@ -433,21 +435,21 @@ extension DonationCategoryX on DonationCategory {
     switch (this) {
       case DonationCategory.all:   return const PdfColor(0.043, 0.078, 0.149);
       case DonationCategory.jamia: return const PdfColor(0.118, 0.227, 0.541);
-      case DonationCategory.gmwf:  return const PdfColor(0.016, 0.471, 0.341);
+      case DonationCategory.gmwf:  return const PdfColor.fromInt(0xFF14724B); // emerald.600 (GMWF theme)
     }
   }
   PdfColor get pdfDark {
     switch (this) {
       case DonationCategory.all:   return const PdfColor(0.043, 0.078, 0.149);
       case DonationCategory.jamia: return const PdfColor(0.043, 0.122, 0.361);
-      case DonationCategory.gmwf:  return const PdfColor(0.024, 0.373, 0.275);
+      case DonationCategory.gmwf:  return const PdfColor.fromInt(0xFF13523A); // emerald.800
     }
   }
   PdfColor get pdfLight {
     switch (this) {
       case DonationCategory.all:   return const PdfColor(0.910, 0.933, 0.969);
       case DonationCategory.jamia: return const PdfColor(0.859, 0.918, 0.996);
-      case DonationCategory.gmwf:  return const PdfColor(0.820, 0.980, 0.898);
+      case DonationCategory.gmwf:  return const PdfColor.fromInt(0xFFEAF4EE); // emerald.50
     }
   }
   String get pdfCategoryFullLabel {
@@ -592,7 +594,7 @@ extension GmwfSubCategoryX on GmwfSubCategory {
       case GmwfSubCategory.school:       return const PdfColor.fromInt(0xFF1E3A8A);
       case GmwfSubCategory.libaas:       return const PdfColor.fromInt(0xFF155E75);
       case GmwfSubCategory.rashan:       return const PdfColor.fromInt(0xFF3F6212);
-      case GmwfSubCategory.general:      return const PdfColor.fromInt(0xFF065F46);
+      case GmwfSubCategory.general:      return const PdfColor.fromInt(0xFF14724B);
     }
   }
 
@@ -604,7 +606,7 @@ extension GmwfSubCategoryX on GmwfSubCategory {
       case GmwfSubCategory.school:       return const PdfColor.fromInt(0xFF0F172A);
       case GmwfSubCategory.libaas:       return const PdfColor.fromInt(0xFF164E63);
       case GmwfSubCategory.rashan:       return const PdfColor.fromInt(0xFF1A2E05);
-      case GmwfSubCategory.general:      return const PdfColor.fromInt(0xFF064E3B);
+      case GmwfSubCategory.general:      return const PdfColor.fromInt(0xFF13523A);
     }
   }
 
@@ -616,7 +618,7 @@ extension GmwfSubCategoryX on GmwfSubCategory {
       case GmwfSubCategory.school:       return const PdfColor.fromInt(0xFFDBEAFE);
       case GmwfSubCategory.libaas:       return const PdfColor.fromInt(0xFFCFFAFE);
       case GmwfSubCategory.rashan:       return const PdfColor.fromInt(0xFFECFCCB);
-      case GmwfSubCategory.general:      return const PdfColor.fromInt(0xFFD1FAE5);
+      case GmwfSubCategory.general:      return const PdfColor.fromInt(0xFFEAF4EE);
     }
   }
 }
@@ -1194,6 +1196,7 @@ Future<void> downloadDonorWeeklyReport(DonorRecord donor, List<Map<String, dynam
       'donations': donations,
       'title': title,
       '_logoBytes': logoBytes,
+      '_fonts': await GmwfPdfFonts.loadBytes(),
     };
 
     final bytes = await compute(_buildDonorReportPdfIsolate, enriched);
@@ -1218,9 +1221,10 @@ Future<Uint8List> _buildDonorReportPdfIsolate(Map<String, dynamic> data) async {
   final title = data['title'] as String;
   final logoBytes = data['_logoBytes'] as Uint8List?;
 
-  final pdf = pw.Document();
-  final fontB = pw.Font.helveticaBold();
-  final fontR = pw.Font.helvetica();
+  final gf = GmwfPdfFonts.fromBytes(data['_fonts'] as Map?);
+  final pdf = pw.Document(theme: gf.theme);
+  final fontB = gf.bold;
+  final fontR = gf.regular;
 
   pw.MemoryImage? logo;
   if (logoBytes != null) logo = pw.MemoryImage(logoBytes);
@@ -1379,6 +1383,7 @@ Future<void> downloadTransactionsLedgerPdf(List<DonationRecord> donations, Strin
       'donations': donations.map((d) => d.toMap()).toList(),
       'branchName': branchName,
       '_logoBytes': logoBytes,
+      '_fonts': await GmwfPdfFonts.loadBytes(),
     };
 
     final bytes = await compute(_buildTransactionsLedgerPdfIsolate, enriched);
@@ -1415,9 +1420,10 @@ Future<Uint8List> _buildTransactionsLedgerPdfIsolate(Map<String, dynamic> data) 
   final branchName = data['branchName'] as String;
   final logoBytes = data['_logoBytes'] as Uint8List?;
 
-  final pdf = pw.Document();
-  final fontB = pw.Font.helveticaBold();
-  final fontR = pw.Font.helvetica();
+  final gf = GmwfPdfFonts.fromBytes(data['_fonts'] as Map?);
+  final pdf = pw.Document(theme: gf.theme);
+  final fontB = gf.bold;
+  final fontR = gf.regular;
 
   pw.MemoryImage? logo;
   if (logoBytes != null) logo = pw.MemoryImage(logoBytes);
@@ -1549,23 +1555,7 @@ Future<void> downloadReceiptPdf(DonationRecord r, BuildContext context) async {
 
 // ── Print to printer (non-blocking layout callback) ──────────────────────────
 Future<void> printReceiptPdf(DonationRecord r, BuildContext context) async {
-  try {
-    _showPdfLoadingDialog(context, 'Preparing for Print...');
-    final enriched = await injectPdfAssets(r.toMap());
-    
-    if (context.mounted) Navigator.pop(context); // Close loading
-
-    await Printing.layoutPdf(
-      name: 'Receipt-${cleanReceiptNumber(r.receiptNo)}',
-      format: kReceiptFormat,
-      onLayout: (_) async => compute(_buildReceiptPdfIsolate, enriched),
-    );
-  } catch (e) {
-    if (context.mounted) {
-      if (Navigator.canPop(context)) Navigator.pop(context);
-      _showPdfErrorSnackBar(context, 'Printing failed: $e');
-    }
-  }
+  await printDonationReceipt(context, r.toMap(), name: 'Receipt-${cleanReceiptNumber(r.receiptNo)}');
 }
 
 void _showPdfLoadingDialog(BuildContext context, String message) {
@@ -1679,6 +1669,7 @@ Future<Map<String, dynamic>> injectPdfAssets(Map<String, dynamic> d) async {
   if (PdfAssetCache.logoJpg != null) out['_logoJpgBytes'] = PdfAssetCache.logoJpg;
   if (PdfAssetCache.qrAnjuman != null) out['_qrAnjumanBytes'] = PdfAssetCache.qrAnjuman;
   if (PdfAssetCache.qrGm != null) out['_qrGmBytes'] = PdfAssetCache.qrGm;
+  out['_fonts'] = await GmwfPdfFonts.loadBytes(); // Inter + Amiri (GMWF PDF theme)
 
   // Inject Donor YTD Total
   try {
@@ -1786,14 +1777,15 @@ Future<Uint8List> buildReceiptPdfSync(Map<String, dynamic> d) async {
   }
 
   final PdfColor cWhite   = PdfColors.white;
-  final PdfColor cInkDark = PdfColor.fromInt(0xFF0F172A);
-  final PdfColor cInkGrey = PdfColor.fromInt(0xFF94A3B8);
+  final PdfColor cInkDark = PdfColor.fromInt(0xFF121E18);
+  final PdfColor cInkGrey = PdfColor.fromInt(0xFF66756E);
 
   final websiteUrl = cat.websiteUrl;
   final branchPhones = branchPhonesFor(branchId.isNotEmpty ? branchId : branchName.toLowerCase());
-  final pdf = pw.Document();
+  final gf = GmwfPdfFonts.fromBytes(d['_fonts'] as Map?);
+  final pdf = pw.Document(theme: gf.theme);
 
-  final fontBold = pw.Font.helveticaBold();
+  final fontBold = gf.bold;
 
   // 4in x 5.7in receipt — single-column "ticket" layout
   final pageFormat = PdfPageFormat(4 * PdfPageFormat.inch, 5.7 * PdfPageFormat.inch);
@@ -1819,7 +1811,7 @@ Future<Uint8List> buildReceiptPdfSync(Map<String, dynamic> d) async {
               children: [
                 if (logoJpg != null)
                   pw.Container(
-                    width: 34, height: 34,
+                    width: 30, height: 30,
                     margin: const pw.EdgeInsets.only(right: 8),
                     child: pw.Image(logoJpg),
                   ),
@@ -1846,9 +1838,9 @@ Future<Uint8List> buildReceiptPdfSync(Map<String, dynamic> d) async {
               ],
             ),
 
-            pw.SizedBox(height: 6),
+            pw.SizedBox(height: 3),
             pw.Divider(color: accentLt, thickness: 1),
-            pw.SizedBox(height: 6),
+            pw.SizedBox(height: 3),
 
             // Receipt # + Date
             pw.Row(
@@ -1857,27 +1849,27 @@ Future<Uint8List> buildReceiptPdfSync(Map<String, dynamic> d) async {
                 pw.Container(
                   padding: const pw.EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                   decoration: pw.BoxDecoration(
-                    color: PdfColor.fromInt(0xFF1E293B),
+                    color: PdfColor.fromInt(0xFF121E18),
                     borderRadius: pw.BorderRadius.circular(3),
                   ),
                   child: pw.Text(receiptNo,
                       style: pw.TextStyle(font: fontBold, fontSize: 10, color: cWhite)),
                 ),
                 pw.Text(dateDisplay,
-                    style: pw.TextStyle(font: fontBold, fontSize: 9.5, color: PdfColor.fromInt(0xFF475569))),
+                    style: pw.TextStyle(font: fontBold, fontSize: 9.5, color: PdfColor.fromInt(0xFF4A5952))),
               ],
             ),
 
-            pw.SizedBox(height: 10),
+            pw.SizedBox(height: 6),
 
             // Donor
             pw.Text('DONOR',
                 style: pw.TextStyle(font: fontBold, fontSize: 7.5, color: cInkGrey, letterSpacing: 0.4)),
             pw.SizedBox(height: 2),
             pw.Text(donorName,
-                style: pw.TextStyle(font: fontBold, fontSize: 16.5, color: cInkDark)),
+                style: pw.TextStyle(font: fontBold, fontSize: 15, color: cInkDark)),
                 if (donorPhone.isNotEmpty) pw.Text('Phone: $donorPhone',
-                style: pw.TextStyle(font: fontBold, fontSize: 12, color: cInkDark)),
+                style: pw.TextStyle(font: fontBold, fontSize: 10.5, color: cInkDark)),
 
             if (ytdTotal > 0) ...[
               pw.SizedBox(height: 4),
@@ -1897,12 +1889,12 @@ Future<Uint8List> buildReceiptPdfSync(Map<String, dynamic> d) async {
             pw.Text('Thank you for your generous contribution.',
                 style: pw.TextStyle(font: fontBold, fontSize: 7.5, color: cInkGrey)),
 
-            pw.SizedBox(height: 8),
+            pw.SizedBox(height: 6),
 
             // Amount card
             pw.Container(
               width: double.infinity,
-              padding: const pw.EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              padding: const pw.EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               decoration: pw.BoxDecoration(
                 gradient: pw.LinearGradient(
                   colors: [accentDk, accent],
@@ -1932,7 +1924,7 @@ Future<Uint8List> buildReceiptPdfSync(Map<String, dynamic> d) async {
                           ],
                         ] else ...[
                           pw.Text(amountDisplay,
-                              style: pw.TextStyle(font: fontBold, fontSize: 24, color: cWhite)),
+                              style: pw.TextStyle(font: fontBold, fontSize: 22, color: cWhite)),
                         ],
                       ],
                     ),
@@ -1971,7 +1963,7 @@ Future<Uint8List> buildReceiptPdfSync(Map<String, dynamic> d) async {
               ),
             ),
 
-            pw.SizedBox(height: 10),
+            pw.SizedBox(height: 6),
 
             // Branch / Payment row
             pw.Row(
@@ -1999,14 +1991,14 @@ Future<Uint8List> buildReceiptPdfSync(Map<String, dynamic> d) async {
             ),
 
             if (notes.isNotEmpty) ...[
-              pw.SizedBox(height: 8),
+              pw.SizedBox(height: 5),
               pw.Container(
                 width: double.infinity,
-                padding: const pw.EdgeInsets.all(6),
+                padding: const pw.EdgeInsets.all(5),
                 decoration: pw.BoxDecoration(
-                  color: PdfColor.fromInt(0xFFF8FAFC),
+                  color: PdfColor.fromInt(0xFFFBF8F1),
                   borderRadius: pw.BorderRadius.circular(6),
-                  border: pw.Border.all(color: PdfColor.fromInt(0xFFE2E8F0), width: 0.5),
+                  border: pw.Border.all(color: PdfColor.fromInt(0xFFDED6C5), width: 0.5),
                 ),
                 child: pw.Column(
                   crossAxisAlignment: pw.CrossAxisAlignment.start,
@@ -2040,10 +2032,10 @@ Future<Uint8List> buildReceiptPdfSync(Map<String, dynamic> d) async {
                       children: [
                         pw.Container(
                           width: 3.5, height: 3.5,
-                          decoration: const pw.BoxDecoration(color: PdfColors.green, shape: pw.BoxShape.circle),
+                          decoration: pw.BoxDecoration(color: accent, shape: pw.BoxShape.circle),
                         ),
                         pw.SizedBox(width: 3),
-                        pw.Text('Verified Transaction', style: pw.TextStyle(fontSize: 7, color: PdfColors.green, font: fontBold)),
+                        pw.Text('Verified Transaction', style: pw.TextStyle(fontSize: 7, color: accentDk, font: fontBold)),
                       ],
                     ),
                     pw.SizedBox(height: 3),
@@ -2064,8 +2056,8 @@ Future<Uint8List> buildReceiptPdfSync(Map<String, dynamic> d) async {
                       child: pw.BarcodeWidget(
                         barcode: pw.Barcode.qrCode(),
                         data: 'https://$websiteUrl/verify?id=${Uri.encodeComponent(cleanReceiptNumber(receiptNo))}',
-                        width: 50,
-                        height: 50,
+                        width: 38,
+                        height: 38,
                       ),
                     ),
                     pw.SizedBox(height: 3),
@@ -2076,9 +2068,9 @@ Future<Uint8List> buildReceiptPdfSync(Map<String, dynamic> d) async {
               ],
             ),
 
-            pw.SizedBox(height: 8),
-            pw.Divider(color: PdfColors.grey200, thickness: 0.5),
             pw.SizedBox(height: 4),
+            pw.Divider(color: PdfColor.fromInt(0xFFDED6C5), thickness: 0.5),
+            pw.SizedBox(height: 2),
 
             // Footer
             pw.Center(
@@ -2094,7 +2086,7 @@ Future<Uint8List> buildReceiptPdfSync(Map<String, dynamic> d) async {
                   pw.Text('gulzarmadina.com', style: pw.TextStyle(font: fontBold, fontSize: 7.5, color: accentDk)),
                   pw.Padding(
                     padding: const pw.EdgeInsets.symmetric(horizontal: 5),
-                    child: pw.Text('|', style: pw.TextStyle(fontSize: 7.5, color: PdfColors.grey300)),
+                    child: pw.Text('|', style: pw.TextStyle(fontSize: 7.5, color: PdfColor.fromInt(0xFFCCC2AE))),
                   ),
                   pw.Text('gmwf.pk', style: pw.TextStyle(font: fontBold, fontSize: 7.5, color: accentDk)),
                 ],
@@ -2107,6 +2099,240 @@ Future<Uint8List> buildReceiptPdfSync(Map<String, dynamic> d) async {
   ));
 
   return pdf.save();
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// RECEIPT-ROLL (THERMAL) VERSION — shop / restaurant receipt printers (2026-12-03)
+// Pure black on white (thermal heads print no colour or grey: fills come out as
+// dithered blocks), no watermark, page as long as the content. Same facts as the
+// 4 × 5.7 in receipt. [widthMm] is the paper width: 80 or 58.
+// ─────────────────────────────────────────────────────────────────────────────
+
+PdfPageFormat thermalReceiptFormat(double widthMm) =>
+    PdfPageFormat(widthMm * PdfPageFormat.mm, double.infinity, marginAll: 3 * PdfPageFormat.mm);
+
+Future<Uint8List> buildThermalReceiptPdfSync(Map<String, dynamic> d) async {
+  final widthMm = (d['_rollWidthMm'] as num?)?.toDouble() ?? 80;
+  final narrow = widthMm < 70; // 58 mm paper
+  final categoryId = (d['categoryId'] as String? ?? '').trim();
+  final cat = DonationCategory.values.firstWhere((c) => c.name == categoryId, orElse: () => DonationCategory.gmwf);
+  final donorName = (d['donorName'] as String? ?? 'Walk-in Donor').trim();
+  final donorPhone = (d['phone'] as String? ?? '').trim();
+  final rawBranchName = (d['branchName'] as String? ?? '').trim();
+  final branchId = (d['branchId'] as String? ?? '').trim();
+  final branchName = rawBranchName.isNotEmpty ? _titlize(rawBranchName) : resolveBranchName(branchId);
+  final recordedBy = ((d['recordedBy'] as String?)?.trim().isNotEmpty == true ? d['recordedBy'] as String : 'Authorized Staff');
+  final paymentMethod = (d['paymentMethod'] as String? ?? 'Cash').trim();
+  final notes = (d['notes'] as String? ?? '').trim();
+  final subtypeId = (d['subtypeId'] as String? ?? '').trim();
+  final isGoods = (d['entryType'] as String? ?? '') == 'goods';
+  final goodsItem = (d['goodsItem'] as String? ?? '').trim();
+  double amount = 0.0;
+  final rawAmt = d['amount'];
+  if (rawAmt is num) amount = rawAmt.toDouble();
+  if (rawAmt is String) amount = double.tryParse(rawAmt) ?? 0.0;
+  final probableAmount = (d['probableAmount'] as num?)?.toDouble() ?? 0.0;
+  final amt = amount > 0 ? amount : probableAmount;
+  final ytdTotal = (d['_ytdTotal'] as num?)?.toDouble() ?? 0.0;
+  String subtypeLabel = '';
+  if (subtypeId.isNotEmpty) {
+    subtypeLabel = DonationSubtype.values.firstWhereOrNull((s) => s.name == subtypeId)?.label ?? subtypeId;
+  }
+  final rawReceiptNo = (d['receiptNo'] as String? ?? '').trim();
+  final localIdFallback = (d['localId'] as String? ?? '').trim();
+  final receiptNo = rawReceiptNo.isNotEmpty
+      ? cleanReceiptNumber(rawReceiptNo)
+      : (localIdFallback.isNotEmpty ? localIdFallback : 'DRAFT');
+  pw.MemoryImage? logo;
+  final logoBytes = d['_logoJpgBytes'] ?? d['_logoBytes'];
+  if (logoBytes is Uint8List) logo = pw.MemoryImage(logoBytes);
+
+  final gf = GmwfPdfFonts.fromBytes(d['_fonts'] as Map?);
+  final bold = gf.bold;
+  final reg = gf.regular;
+  final k = narrow ? 0.85 : 1.0; // text scale for 58 mm paper
+  pw.TextStyle st(double size, {bool b = false}) =>
+      pw.TextStyle(font: b ? bold : reg, fontSize: size * k, color: PdfColors.black);
+  pw.Widget rule({bool dashed = true}) => pw.Padding(
+        padding: const pw.EdgeInsets.symmetric(vertical: 4),
+        child: pw.Divider(
+          height: 1,
+          thickness: dashed ? 0.6 : 1.2,
+          color: PdfColors.black,
+          borderStyle: dashed ? pw.BorderStyle.dashed : pw.BorderStyle.solid,
+        ),
+      );
+  pw.Widget line(String label, String value) => pw.Padding(
+        padding: const pw.EdgeInsets.symmetric(vertical: 1.2),
+        child: pw.Row(
+          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          children: [
+            pw.SizedBox(width: (narrow ? 46 : 58) * k, child: pw.Text(label, style: st(8))),
+            pw.Expanded(child: pw.Text(value, textAlign: pw.TextAlign.right, style: st(8.5, b: true))),
+          ],
+        ),
+      );
+
+  final pdf = pw.Document(theme: gf.theme);
+  pdf.addPage(pw.Page(
+    pageFormat: thermalReceiptFormat(widthMm),
+    build: (ctx) => pw.Column(
+      crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+      children: [
+        if (logo != null) pw.Center(child: pw.Image(logo, width: (narrow ? 30 : 38) * k)),
+        pw.SizedBox(height: 3),
+        pw.Text('GULZAR MADINA WELFARE', textAlign: pw.TextAlign.center, style: st(11, b: true)),
+        pw.Text('FOUNDATION', textAlign: pw.TextAlign.center, style: st(7.5, b: true)),
+        pw.Text('DONATION RECEIPT', textAlign: pw.TextAlign.center, style: st(9, b: true)),
+        rule(dashed: false),
+        line('Receipt #', receiptNo),
+        line('Date', _fmtDate(d['date'] as String?)),
+        line('Branch', branchName),
+        rule(),
+        pw.Text('DONOR', style: st(7.5)),
+        pw.Text(donorName, style: st(11, b: true)),
+        if (donorPhone.isNotEmpty) pw.Text(donorPhone, style: st(9)),
+        rule(),
+        line('Fund', cat.label),
+        if (subtypeLabel.isNotEmpty) line('Type', subtypeLabel),
+        line(isGoods ? 'Entry' : 'Payment', isGoods ? 'Goods / Ajnas' : paymentMethod),
+        if (isGoods && goodsItem.isNotEmpty) line('Item', goodsItem),
+        rule(dashed: false),
+        pw.Text(isGoods ? 'ESTIMATED VALUE' : 'TOTAL', textAlign: pw.TextAlign.center, style: st(8, b: true)),
+        pw.Text(
+          isGoods && amt <= 0 ? 'Goods received' : 'PKR ${_fmtNum(amt)}',
+          textAlign: pw.TextAlign.center,
+          style: st(narrow ? 16 : 18, b: true),
+        ),
+        rule(dashed: false),
+        if (ytdTotal > 0) line('This year (total)', 'PKR ${_fmtNum(ytdTotal)}'),
+        if (notes.isNotEmpty) ...[
+          pw.SizedBox(height: 2),
+          pw.Text('Remarks', style: st(7.5)),
+          pw.Text(notes, style: st(8.5)),
+        ],
+        line('Received by', recordedBy),
+        pw.SizedBox(height: 6),
+        pw.Text('Thank you for your generous contribution.', textAlign: pw.TextAlign.center, style: st(8.5, b: true)),
+        pw.Text('JazakAllah Khair', textAlign: pw.TextAlign.center, style: st(8.5)),
+        pw.SizedBox(height: 6),
+        pw.Center(
+          child: pw.BarcodeWidget(
+            barcode: pw.Barcode.qrCode(),
+            data: 'https://${cat.websiteUrl}/verify?id=${Uri.encodeComponent(cleanReceiptNumber(receiptNo))}',
+            width: (narrow ? 70 : 84) * k,
+            height: (narrow ? 70 : 84) * k,
+            color: PdfColors.black,
+          ),
+        ),
+        pw.SizedBox(height: 2),
+        pw.Text('Scan to verify this receipt', textAlign: pw.TextAlign.center, style: st(7)),
+        rule(),
+        for (final p in branchPhonesFor(branchId.isNotEmpty ? branchId : branchName.toLowerCase()))
+          pw.Text(p, textAlign: pw.TextAlign.center, style: st(7.5)),
+        pw.Text('gulzarmadina.com  |  gmwf.pk', textAlign: pw.TextAlign.center, style: st(7.5, b: true)),
+        pw.SizedBox(height: 10), // room for the cutter
+      ],
+    ),
+  ));
+  return pdf.save();
+}
+
+Future<Uint8List> _buildThermalReceiptIsolate(Map<String, dynamic> d) => buildThermalReceiptPdfSync(d);
+
+/// Which printer the receipt goes to on THIS PC: 'normal' (4 × 5.7 in, colour),
+/// 'roll80' or 'roll58' (shop receipt printer). Remembered per PC.
+const String kReceiptPrinterKey = 'donation_receipt_printer';
+
+String _savedReceiptPrinter() {
+  try {
+    if (Hive.isBoxOpen('app_settings')) {
+      return Hive.box('app_settings').get(kReceiptPrinterKey, defaultValue: 'normal')?.toString() ?? 'normal';
+    }
+  } catch (_) {}
+  return 'normal';
+}
+
+/// Asks which printer to use (last choice pre-selected), remembers it, then prints.
+Future<void> printDonationReceipt(BuildContext context, Map<String, dynamic> donationData, {String? name}) async {
+  final choice = await showDialog<String>(
+    context: context,
+    builder: (ctx) {
+      final c = ctx.comfort;
+      final saved = _savedReceiptPrinter();
+      Widget opt(String id, IconData icon, String title, String sub) {
+        final sel = id == saved;
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(10),
+            onTap: () => Navigator.pop(ctx, id),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              decoration: BoxDecoration(
+                color: sel ? c.brand.withValues(alpha: 0.08) : c.surface,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: sel ? c.brand : c.border, width: sel ? 1.5 : 1),
+              ),
+              child: Row(children: [
+                Icon(icon, size: 22, color: sel ? c.brand : c.textSecondary),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(title, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: c.textPrimary)),
+                    const SizedBox(height: 2),
+                    Text(sub, style: TextStyle(fontSize: 12, color: c.textSecondary)),
+                  ]),
+                ),
+                if (sel) Icon(Icons.check_circle_rounded, size: 18, color: c.brand),
+              ]),
+            ),
+          ),
+        );
+      }
+
+      return Dialog(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Text('Print receipt on', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: c.textPrimary)),
+              const SizedBox(height: 4),
+              Text('This PC remembers your choice.', style: TextStyle(fontSize: 12, color: c.textMuted)),
+              const SizedBox(height: 14),
+              opt('normal', Icons.print_rounded, 'Normal printer', 'Colour receipt, 4 × 5.7 inch page'),
+              opt('roll80', Icons.receipt_long_rounded, 'Receipt printer — 80 mm', 'Black and white roll (shop / restaurant printer)'),
+              opt('roll58', Icons.receipt_rounded, 'Receipt printer — 58 mm', 'Small black and white roll'),
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+              ),
+            ]),
+          ),
+        ),
+      );
+    },
+  );
+  if (choice == null || !context.mounted) return;
+  try {
+    if (Hive.isBoxOpen('app_settings')) Hive.box('app_settings').put(kReceiptPrinterKey, choice);
+  } catch (_) {}
+
+  final enriched = await injectPdfAssets(donationData);
+  final roll = choice != 'normal';
+  if (roll) enriched['_rollWidthMm'] = choice == 'roll58' ? 58.0 : 80.0;
+  final format = roll ? thermalReceiptFormat(choice == 'roll58' ? 58 : 80) : kReceiptFormat;
+  Future<Uint8List> build() async {
+    if (kIsWeb) return roll ? buildThermalReceiptPdfSync(enriched) : buildReceiptPdfSync(enriched);
+    return compute(roll ? _buildThermalReceiptIsolate : _buildReceiptPdfIsolate, enriched);
+  }
+
+  try {
+    await Printing.layoutPdf(name: name ?? 'Donation receipt', format: format, onLayout: (_) => build());
+  } catch (e) {
+    if (context.mounted) _showPdfErrorSnackBar(context, 'Printing failed: $e');
+  }
 }
 
 pw.Widget _pdfDetailRowSmall(String label, String value, pw.Font font, PdfColor color) {
@@ -2165,9 +2391,10 @@ class _BankSlipPdfParamsRaw {
   final Uint8List? logoBytes;
   final Uint8List? qrGmBytes;
   final Uint8List? qrAnjumanBytes;
+  final Map<String, Uint8List>? fontBytes; // GMWF PDF theme fonts (Inter + Amiri)
   const _BankSlipPdfParamsRaw({
     required this.slipMap, required this.itemMaps,
-    this.logoBytes, this.qrGmBytes, this.qrAnjumanBytes,
+    this.logoBytes, this.qrGmBytes, this.qrAnjumanBytes, this.fontBytes,
   });
 }
 
@@ -2197,6 +2424,7 @@ Future<Uint8List> buildBankSlipPdf({
     logoBytes:      logoBytes,
     qrGmBytes:      qrGmBytes,
     qrAnjumanBytes: qrAnjumanBytes,
+    fontBytes:      await GmwfPdfFonts.loadBytes(),
   ));
 }
 
@@ -2207,9 +2435,10 @@ Future<Uint8List> _buildBankSlipIsolate(_BankSlipPdfParamsRaw p) async {
 Future<Uint8List> _buildBankSlipSync(_BankSlipPdfParamsRaw p) async {
   final slip = BankSlip.fromMap(p.slipMap);
 
-  final pdf  = pw.Document();
-  final fontB = pw.Font.helveticaBold();
-  final fontR = pw.Font.helvetica();
+  final gf = GmwfPdfFonts.fromBytes(p.fontBytes);
+  final pdf  = pw.Document(theme: gf.theme);
+  final fontB = gf.bold;
+  final fontR = gf.regular;
 
   final accent   = PdfColor.fromHex('#92400E');
   final accentLt = PdfColor.fromHex('#FEF3C7');
@@ -2688,14 +2917,7 @@ void showReceiptShareSheet(
         Future<void> printPdf() async {
           setModalState(() => generating = true);
           try {
-            final enriched = await injectPdfAssets(donationData);
-            final bytes = kIsWeb 
-                ? await _buildReceiptPdfIsolate(enriched)
-                : await compute(_buildReceiptPdfIsolate, enriched);
-            await Printing.layoutPdf(
-              format: kReceiptFormat,
-              onLayout: (_) async => bytes,
-            );
+            await printDonationReceipt(context, donationData, name: 'Receipt-$receiptNo');
           } finally {
             setModalState(() => generating = false);
           }
@@ -2771,7 +2993,9 @@ void showReceiptShareSheet(
                       label: 'WhatsApp',
                       color: c.success,
                       asset: 'assets/icons/WA.webp',
-                      onTap: () async {
+                      onTap: !WhatsAppSendConfirm.hasPhone(phone)
+                          ? null // no donor phone on record: WhatsApp disabled (user, 2026-12-03)
+                          : () async {
                         final msg = buildThankYouMessage(
                           donorName:     donorName,
                           receiptNo:     receiptNo,
@@ -2784,10 +3008,24 @@ void showReceiptShareSheet(
                           date:          date,
                           goodsItem:     goodsItem,
                         );
-                        String cleanPhone = phone;
-                        if (cleanPhone.startsWith('0')) cleanPhone = '92${cleanPhone.substring(1)}';
-                        final waUri = Uri.parse('https://wa.me/$cleanPhone?text=${Uri.encodeComponent(msg)}');
-                        if (await canLaunchUrl(waUri)) await launchUrl(waUri, mode: LaunchMode.externalApplication);
+                        // Send the receipt PDF to the DONOR (user, 2026-12-03): confirm donor +
+                        // number, then the app opens the chat, attaches the PDF and presses Send.
+                        // Phones / web: the earlier text link.
+                        await WhatsAppSendConfirm.confirmAndSend(
+                          context,
+                          recipientName: donorName,
+                          phone: phone,
+                          document: 'Donation receipt $receiptNo',
+                          fileName: 'Receipt-$receiptNo.pdf',
+                          text: msg,
+                          buildPdf: () async => compute(_buildReceiptPdfIsolate, await injectPdfAssets(donationData)),
+                          fallback: (_) async {
+                            String cleanPhone = phone;
+                            if (cleanPhone.startsWith('0')) cleanPhone = '92${cleanPhone.substring(1)}';
+                            final waUri = Uri.parse('https://wa.me/$cleanPhone?text=${Uri.encodeComponent(msg)}');
+                            if (await canLaunchUrl(waUri)) await launchUrl(waUri, mode: LaunchMode.externalApplication);
+                          },
+                        );
                       },
                     ),
                     _premiumShareBtn(
@@ -2879,25 +3117,7 @@ Future<void> _handlePdfShare(BuildContext context, Map<String, dynamic> donation
 }
 
 Future<void> _handlePrint(BuildContext context, Map<String, dynamic> donationData) async {
-  _showLoading(context, 'Preparing for Print...');
-  try {
-    final enriched = await injectPdfAssets(donationData);
-    final bytes = kIsWeb 
-        ? await _buildReceiptPdfIsolate(enriched)
-        : await compute(_buildReceiptPdfIsolate, enriched);
-    if (context.mounted) {
-      Navigator.pop(context);
-      await Printing.layoutPdf(
-        format: kReceiptFormat,
-        onLayout: (_) async => bytes,
-      );
-    }
-  } catch (e) {
-    if (context.mounted) {
-      Navigator.pop(context);
-      AppToast.showSnackBar(context, SnackBar(content: Text('Print Error: $e'), backgroundColor: context.comfort.danger));
-    }
-  }
+  await printDonationReceipt(context, donationData);
 }
 
 void _showLoading(BuildContext context, String title) {

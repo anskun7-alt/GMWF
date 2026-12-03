@@ -24,6 +24,7 @@
 
 import 'package:gmwf/design/components/app_toast.dart' as toast; // the app's notifications
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:gmwf_ui/gmwf_ui.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 
@@ -137,6 +138,25 @@ class OfficeErpOuterHeader extends InheritedWidget {
   bool updateShouldNotify(OfficeErpOuterHeader oldWidget) => false;
 }
 
+/// A secondary header action (refresh, export, a view toggle …). [OfficeErpPage]
+/// shows these as a compact icon-button group (label as tooltip) and folds them
+/// into one "More" (⋮) menu when the header row is too narrow, so tabs and the
+/// one primary button keep their room (user, 2026-12-03).
+class OfficeErpAction {
+  const OfficeErpAction({required this.label, required this.icon, this.onPressed, this.selected = false, this.busy = false});
+  final String label;
+  final IconData icon;
+
+  /// Null = disabled.
+  final VoidCallback? onPressed;
+
+  /// Drawn as "on" (a toggle such as a shown calendar).
+  final bool selected;
+
+  /// Shows a small spinner and is disabled while true.
+  final bool busy;
+}
+
 class OfficeErpPage extends StatelessWidget {
   const OfficeErpPage({
     super.key,
@@ -146,6 +166,8 @@ class OfficeErpPage extends StatelessWidget {
     this.subtitle,
     this.icon,
     this.actions = const [],
+    this.menuActions = const [],
+    this.filters = const [],
     this.tabs,
     this.stats,
     this.banner,
@@ -159,7 +181,17 @@ class OfficeErpPage extends StatelessWidget {
 
   /// e.g. ['School', 'Academics'] → "School › Academics › <title>".
   final List<String> breadcrumbs;
+
+  /// Shown as given at the end of the header row (keep it to one primary button
+  /// plus small status widgets).
   final List<Widget> actions;
+
+  /// Secondary actions: an icon group, or a ⋮ menu when the row is too narrow.
+  final List<OfficeErpAction> menuActions;
+
+  /// Page-wide filters (branch, department …) shown in the header row, before
+  /// the actions, instead of on a row of their own.
+  final List<Widget> filters;
   final Widget? tabs;
   final Widget? stats;
   final Widget? banner;
@@ -181,8 +213,7 @@ class OfficeErpPage extends StatelessWidget {
     // Compact desktop header: one line of title (breadcrumb + subtitle in
     // small type beside it) and small action buttons, then tabs.
     final theme = Theme.of(context);
-    final compactActions = Theme(
-      data: theme.copyWith(
+    final compactTheme = theme.copyWith(
         visualDensity: VisualDensity.compact,
         filledButtonTheme: FilledButtonThemeData(
           style: (theme.filledButtonTheme.style ?? const ButtonStyle()).merge(FilledButton.styleFrom(
@@ -199,27 +230,59 @@ class OfficeErpPage extends StatelessWidget {
           )),
         ),
         iconButtonTheme: IconButtonThemeData(style: IconButton.styleFrom(iconSize: 20, minimumSize: const Size(34, 34))),
+    );
+    final hasTrailing = actions.isNotEmpty || filters.isNotEmpty || menuActions.isNotEmpty;
+    // Standalone title row: filters · icon group (⋮ on narrow screens) · actions.
+    final compactActions = Theme(
+      data: compactTheme,
+      child: Builder(
+        builder: (context) => Wrap(spacing: Gsp.sp2, runSpacing: Gsp.sp2, crossAxisAlignment: WrapCrossAlignment.center, children: [
+          ...filters,
+          if (menuActions.isNotEmpty) narrow ? _menuMoreButton(context) : _menuIconGroup(context),
+          ...actions,
+        ]),
       ),
-      child: Wrap(spacing: Gsp.sp2, runSpacing: Gsp.sp2, crossAxisAlignment: WrapCrossAlignment.center, children: actions),
     );
 
     // One header (user rule 2026-11-17): inside the executive shell the shell
-    // already shows the title, so only actions and tabs stay, in a slim row.
+    // already shows the title, so only tabs, filters and actions stay, in a
+    // slim row. Tabs always keep their full width (user, 2026-12-03: a tab
+    // read "Offboa…"): when the row is too narrow the secondary actions fold
+    // into ⋮, and only if that is still too wide the controls move onto a
+    // line above the tabs.
     final hosted = HomeModuleHost.isModuleRoot(context) || OfficeErpOuterHeader.present(context);
     final Widget? header;
     if (hosted) {
-      header = (actions.isEmpty && tabs == null)
+      header = (!hasTrailing && tabs == null)
           ? null
           : Container(
               decoration: BoxDecoration(color: c.surface, border: Border(bottom: BorderSide(color: c.border))),
               padding: EdgeInsets.fromLTRB(pad, tabs == null ? Gsp.sp2 : Gsp.sp1, pad, tabs == null ? Gsp.sp2 : 0),
-              child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                Expanded(child: tabs ?? (subtitle == null ? const SizedBox.shrink() : Text(subtitle!, maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.caption(c.textMuted)))),
-                if (actions.isNotEmpty) ...[
-                  const SizedBox(width: Gsp.sp3),
-                  Padding(padding: EdgeInsets.only(bottom: tabs == null ? 0 : Gsp.sp1), child: compactActions),
-                ],
-              ]),
+              child: Theme(
+                data: compactTheme,
+                child: Builder(
+                  builder: (context) => _OfficeErpHeaderBar(
+                    lead: tabs,
+                    note: subtitle == null
+                        ? null
+                        : Tooltip(
+                            message: subtitle!,
+                            waitDuration: const Duration(milliseconds: 500),
+                            child: Text(subtitle!, maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.caption(c.textMuted)),
+                          ),
+                    filters: filters.isEmpty
+                        ? null
+                        : Wrap(spacing: Gsp.sp2, runSpacing: Gsp.sp2, crossAxisAlignment: WrapCrossAlignment.center, children: filters),
+                    menuIcons: menuActions.isEmpty ? null : _menuIconGroup(context),
+                    menuMore: menuActions.isEmpty ? null : _menuMoreButton(context),
+                    actions: actions.isEmpty
+                        ? null
+                        : Row(mainAxisSize: MainAxisSize.min, children: [
+                            for (final (i, a) in actions.indexed) ...[if (i > 0) const SizedBox(width: Gsp.sp2), a],
+                          ]),
+                  ),
+                ),
+              ),
             );
     } else {
       header = Container(
@@ -248,7 +311,7 @@ class OfficeErpPage extends StatelessWidget {
                 ]),
               ),
             ]),
-            if (actions.isNotEmpty) compactActions,
+            if (hasTrailing) compactActions,
           ],
         ),
         if (tabs != null) ...[const SizedBox(height: Gsp.sp1), tabs!],
@@ -281,6 +344,258 @@ class OfficeErpPage extends StatelessWidget {
       ]),
     );
   }
+
+  /// Secondary actions as small icon buttons (the label is the tooltip).
+  Widget _menuIconGroup(BuildContext context) {
+    final c = context.comfort;
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      for (final a in menuActions)
+        IconButton(
+          tooltip: a.label,
+          isSelected: a.selected,
+          style: a.selected ? IconButton.styleFrom(foregroundColor: c.brand, backgroundColor: c.brandSoft) : null,
+          onPressed: a.busy ? null : a.onPressed,
+          icon: a.busy
+              ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+              : Icon(a.icon, size: 18),
+        ),
+    ]);
+  }
+
+  /// The same secondary actions folded into one ⋮ menu.
+  Widget _menuMoreButton(BuildContext context) {
+    final c = context.comfort;
+    return PopupMenuButton<int>(
+      tooltip: 'More actions',
+      icon: const Icon(GIcons.more, size: 20),
+      onSelected: (i) {
+        final a = menuActions[i];
+        if (!a.busy) a.onPressed?.call();
+      },
+      itemBuilder: (_) => [
+        for (final (i, a) in menuActions.indexed)
+          PopupMenuItem<int>(
+            value: i,
+            enabled: !a.busy && a.onPressed != null,
+            height: 40,
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              a.busy
+                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                  : Icon(a.icon, size: 18, color: a.selected ? c.brand : c.textSecondary),
+              const SizedBox(width: Gsp.sp3),
+              Text(a.label, style: GText.body2(a.selected ? c.brand : c.textPrimary)),
+            ]),
+          ),
+      ],
+    );
+  }
+}
+
+// ── Header row layout ───────────────────────────────────────────────────────
+
+enum _HeaderSlot { lead, note, filters, menuIcons, menuMore, actions }
+
+/// The hosted header row: [lead] (tabs) at the start at its full width, then
+/// [note] (subtitle, only when at least 120 px are left), and at the end
+/// [filters] · menu · [actions]. The menu is [menuIcons] when everything fits
+/// on one line, else [menuMore] (⋮). If even that does not fit, the controls go
+/// on a first line and the tabs on a second one (tabs stay at the bottom edge).
+/// Start / end follow the text direction, so the row mirrors in Urdu.
+class _OfficeErpHeaderBar extends SlottedMultiChildRenderObjectWidget<_HeaderSlot, RenderBox> {
+  const _OfficeErpHeaderBar({this.lead, this.note, this.filters, this.menuIcons, this.menuMore, this.actions});
+  final Widget? lead;
+  final Widget? note;
+  final Widget? filters;
+  final Widget? menuIcons;
+  final Widget? menuMore;
+  final Widget? actions;
+
+  @override
+  Iterable<_HeaderSlot> get slots => _HeaderSlot.values;
+
+  @override
+  Widget? childForSlot(_HeaderSlot slot) => switch (slot) {
+        _HeaderSlot.lead => lead,
+        _HeaderSlot.note => note,
+        _HeaderSlot.filters => filters,
+        _HeaderSlot.menuIcons => menuIcons,
+        _HeaderSlot.menuMore => menuMore,
+        _HeaderSlot.actions => actions,
+      };
+
+  @override
+  _RenderOfficeErpHeaderBar createRenderObject(BuildContext context) => _RenderOfficeErpHeaderBar(Directionality.of(context));
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderOfficeErpHeaderBar renderObject) {
+    renderObject.textDirection = Directionality.of(context);
+  }
+}
+
+class _RenderOfficeErpHeaderBar extends RenderBox with SlottedContainerRenderObjectMixin<_HeaderSlot, RenderBox> {
+  _RenderOfficeErpHeaderBar(this._textDirection);
+
+  static const double _gap = Gsp.sp2;
+  static const double _bigGap = Gsp.sp3;
+  static const double _minNote = 120;
+
+  TextDirection _textDirection;
+  set textDirection(TextDirection value) {
+    if (value == _textDirection) return;
+    _textDirection = value;
+    markNeedsLayout();
+  }
+
+  /// Children painted / hit-tested after the last layout.
+  final List<RenderBox> _shown = <RenderBox>[];
+
+  RenderBox? _slot(_HeaderSlot s) => childForSlot(s);
+
+  double _trailWidth(List<RenderBox> items) =>
+      items.isEmpty ? 0 : items.fold<double>(0, (a, b) => a + b.size.width) + _gap * (items.length - 1);
+
+  @override
+  void performLayout() {
+    final lead = _slot(_HeaderSlot.lead);
+    final note = _slot(_HeaderSlot.note);
+    final filters = _slot(_HeaderSlot.filters);
+    final icons = _slot(_HeaderSlot.menuIcons);
+    final more = _slot(_HeaderSlot.menuMore);
+    final actions = _slot(_HeaderSlot.actions);
+
+    final maxH = constraints.maxHeight;
+    final unbounded = BoxConstraints(maxHeight: maxH);
+    // Natural width of the controls, so the tabs are never squeezed.
+    for (final b in [filters, icons, more, actions]) {
+      b?.layout(unbounded, parentUsesSize: true);
+    }
+    final w = constraints.maxWidth.isFinite ? constraints.maxWidth : 1600.0;
+
+    double lw = 0, lh = 0;
+    if (lead != null) {
+      lead.layout(BoxConstraints(maxWidth: w, maxHeight: maxH), parentUsesSize: true);
+      lw = lead.size.width;
+      lh = lead.size.height;
+    }
+
+    List<RenderBox> trailWith(RenderBox? menu) => [?filters, ?menu, ?actions];
+    final avail = lead == null ? w : w - lw - _bigGap;
+    var trail = trailWith(icons ?? more);
+    var oneLine = _trailWidth(trail) <= avail;
+    if (!oneLine && more != null && _trailWidth(trailWith(more)) <= avail) {
+      trail = trailWith(more);
+      oneLine = true;
+    } else if (!oneLine && more != null) {
+      trail = trailWith(more);
+    }
+    if (_trailWidth(trail) > w && filters != null) {
+      // Still too wide for a whole line: let the filters wrap.
+      final others = _trailWidth(trail.where((b) => b != filters).toList()) + (trail.length > 1 ? _gap : 0);
+      filters.layout(BoxConstraints(maxWidth: (w - others).clamp(0.0, w), maxHeight: maxH), parentUsesSize: true);
+    }
+    final twoLines = !oneLine && lead != null;
+    final tw = _trailWidth(trail);
+    final th = trail.fold<double>(0, (a, b) => b.size.height > a ? b.size.height : a);
+
+    // Subtitle in what is left of the controls' line.
+    var showNote = false;
+    if (note != null) {
+      final room = (twoLines || lead == null ? w : avail) - tw - (tw > 0 ? _bigGap : 0);
+      if (room >= _minNote) {
+        note.layout(BoxConstraints(maxWidth: room, maxHeight: maxH), parentUsesSize: true);
+        showNote = true;
+      } else {
+        note.layout(BoxConstraints.tight(Size.zero));
+      }
+    }
+    final nh = showNote ? note!.size.height : 0.0;
+
+    double physX(double logicalX, double childW) => _textDirection == TextDirection.rtl ? w - logicalX - childW : logicalX;
+    void place(RenderBox b, double x, double y) => (b.parentData! as BoxParentData).offset = Offset(physX(x, b.size.width), y);
+
+    _shown.clear();
+    double height;
+    if (twoLines) {
+      final h1 = th > nh ? th : nh;
+      final y2 = h1 + Gsp.sp1;
+      height = y2 + lh;
+      place(lead, 0, y2);
+      _shown.add(lead);
+      if (showNote) {
+        place(note!, 0, (h1 - nh) / 2);
+        _shown.add(note);
+      }
+      var x = w - tw;
+      for (final b in trail) {
+        place(b, x, (h1 - b.size.height) / 2);
+        _shown.add(b);
+        x += b.size.width + _gap;
+      }
+    } else {
+      height = [lh, th, nh].fold<double>(0, (a, b) => b > a ? b : a);
+      if (lead != null) {
+        // Tabs sit on the bottom edge (their underline meets the border).
+        place(lead, 0, height - lh);
+        _shown.add(lead);
+      }
+      if (showNote) {
+        place(note!, lead == null ? 0 : lw + _bigGap, (height - nh) / 2);
+        _shown.add(note);
+      }
+      var x = w - tw;
+      for (final b in trail) {
+        place(b, x, (height - b.size.height) / 2);
+        _shown.add(b);
+        x += b.size.width + _gap;
+      }
+    }
+    size = constraints.constrain(Size(w, height));
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    for (final b in _shown) {
+      context.paintChild(b, offset + (b.parentData! as BoxParentData).offset);
+    }
+  }
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) {
+    for (final b in _shown.reversed) {
+      final hit = result.addWithPaintOffset(
+        offset: (b.parentData! as BoxParentData).offset,
+        position: position,
+        hitTest: (result, transformed) => b.hitTest(result, position: transformed),
+      );
+      if (hit) return true;
+    }
+    return false;
+  }
+
+  @override
+  void visitChildrenForSemantics(RenderObjectVisitor visitor) => _shown.forEach(visitor);
+
+  @override
+  double computeMinIntrinsicWidth(double height) => 0;
+
+  @override
+  double computeMaxIntrinsicWidth(double height) =>
+      children.fold<double>(0, (a, b) => a + b.getMaxIntrinsicWidth(height)) + _bigGap;
+
+  @override
+  double computeMinIntrinsicHeight(double width) => computeMaxIntrinsicHeight(width);
+
+  @override
+  double computeMaxIntrinsicHeight(double width) =>
+      children.fold<double>(0, (a, b) {
+        final h = b.getMaxIntrinsicHeight(double.infinity);
+        return h > a ? h : a;
+      });
+
+  @override
+  Size computeDryLayout(covariant BoxConstraints constraints) =>
+      constraints.constrain(Size(constraints.maxWidth.isFinite ? constraints.maxWidth : computeMaxIntrinsicWidth(double.infinity),
+          computeMaxIntrinsicHeight(constraints.maxWidth)));
 }
 
 /// Underlined page tabs (sit at the bottom of the page header).
@@ -343,23 +658,35 @@ class OfficeErpStat {
 }
 
 /// Compact figures in one bordered strip, split by hairlines.
+///
+/// Layout (user, 2026-12-03: "Holiday" alone on a second row):
+/// * one row whenever the screen is a desktop (≥ 1100 px) or every tile gets at
+///   least 150 px; below 210 px a tile goes dense (smaller icon and padding);
+/// * on narrow screens a grid only when the tiles fill every row exactly (no
+///   orphan tile), otherwise one row that scrolls sideways.
+/// A caption that does not fit is cut, and the full text is in the tooltip.
 class OfficeErpStatStrip extends StatelessWidget {
   const OfficeErpStatStrip(this.stats, {super.key});
   final List<OfficeErpStat> stats;
+
+  static const double _roomyTile = 210;
+  static const double _minTile = 150;
+  static const double _scrollTile = 170;
 
   @override
   Widget build(BuildContext context) {
     final c = context.comfort;
     if (stats.isEmpty) return const SizedBox.shrink();
+    final desktop = MediaQuery.sizeOf(context).width >= 1100;
     // One slim bordered bar (about 56 px high), not a row of big cards, so
     // the table below keeps most of the screen.
     return LayoutBuilder(builder: (context, box) {
-      final oneRow = box.maxWidth >= 210.0 * stats.length;
-      final cols = oneRow ? stats.length : (box.maxWidth / 210).floor().clamp(1, stats.length);
-      // Floor so rounding never pushes the last cell onto a new line.
-      final w = ((box.maxWidth - 2) / cols).floorToDouble();
+      final n = stats.length;
+      final perTile = (box.maxWidth - (n - 1)) / n;
+      final oneRow = desktop || perTile >= _minTile;
       final decoration = BoxDecoration(color: c.surface, borderRadius: OfficeErp.radius, border: Border.all(color: c.border));
       if (oneRow) {
+        final dense = perTile < _roomyTile;
         return Container(
           decoration: decoration,
           clipBehavior: Clip.antiAlias,
@@ -367,12 +694,39 @@ class OfficeErpStatStrip extends StatelessWidget {
             child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               for (final (i, s) in stats.indexed) ...[
                 if (i > 0) VerticalDivider(width: 1, thickness: 1, color: c.border),
-                Expanded(child: _StatCell(stat: s)),
+                Expanded(child: _StatCell(stat: s, dense: dense)),
               ],
             ]),
           ),
         );
       }
+      // Narrow: a grid only if the columns divide the tiles evenly.
+      var cols = 0;
+      for (var k = (box.maxWidth / _minTile).floor().clamp(1, n); k >= 2; k--) {
+        if (n % k == 0) {
+          cols = k;
+          break;
+        }
+      }
+      if (cols == 0) {
+        return Container(
+          decoration: decoration,
+          clipBehavior: Clip.antiAlias,
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: IntrinsicHeight(
+              child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                for (final (i, s) in stats.indexed) ...[
+                  if (i > 0) VerticalDivider(width: 1, thickness: 1, color: c.border),
+                  SizedBox(width: _scrollTile, child: _StatCell(stat: s, dense: true)),
+                ],
+              ]),
+            ),
+          ),
+        );
+      }
+      // Floor so rounding never pushes the last cell onto a new line.
+      final w = ((box.maxWidth - 2) / cols).floorToDouble();
       return Container(
         decoration: decoration,
         clipBehavior: Clip.antiAlias,
@@ -386,7 +740,7 @@ class OfficeErpStatStrip extends StatelessWidget {
                   top: i < cols ? BorderSide.none : BorderSide(color: c.border),
                 ),
               ),
-              child: _StatCell(stat: s),
+              child: _StatCell(stat: s, dense: w < _roomyTile),
             ),
         ]),
       );
@@ -395,45 +749,59 @@ class OfficeErpStatStrip extends StatelessWidget {
 }
 
 class _StatCell extends StatelessWidget {
-  const _StatCell({required this.stat});
+  const _StatCell({required this.stat, this.dense = false});
   final OfficeErpStat stat;
+
+  /// Narrow tile: smaller icon and padding, so a row of six still fits.
+  final bool dense;
 
   @override
   Widget build(BuildContext context) {
     final c = context.comfort;
     final color = stat.color ?? c.brand;
-    return InkWell(
+    final box = dense ? 24.0 : 30.0;
+    // Value and caption share one line; the value keeps priority and only the
+    // caption's end is cut (the full text is in the tooltip).
+    final valueLine = Text.rich(
+      TextSpan(children: [
+        TextSpan(
+          text: stat.value,
+          style: GText.body1Bold(c.textPrimary).copyWith(fontSize: dense ? 15 : 17, fontFeatures: const [FontFeature.tabularFigures()]),
+        ),
+        if (stat.caption != null) TextSpan(text: '  ${stat.caption!}', style: GText.caption(c.textMuted)),
+      ]),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    );
+    final cell = InkWell(
       onTap: stat.onTap,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: Gsp.sp2),
+        padding: EdgeInsets.symmetric(horizontal: dense ? Gsp.sp2 : Gsp.sp3, vertical: Gsp.sp2),
         child: Row(children: [
           Container(
-            width: 30,
-            height: 30,
+            width: box,
+            height: box,
             decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(6)),
-            child: Icon(stat.icon ?? GIcons.chart, size: 16, color: color),
+            child: Icon(stat.icon ?? GIcons.chart, size: dense ? 14 : 16, color: color),
           ),
-          const SizedBox(width: Gsp.sp3),
+          SizedBox(width: dense ? Gsp.sp2 : Gsp.sp3),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
               Text(stat.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.caption(c.textMuted)),
-              Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
-                Flexible(
-                  flex: 3,
-                  child: Text(stat.value,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: GText.body1Bold(c.textPrimary).copyWith(fontSize: 17, fontFeatures: const [FontFeature.tabularFigures()])),
-                ),
-                if (stat.caption != null) ...[
-                  const SizedBox(width: Gsp.sp2),
-                  Flexible(flex: 2, child: Text(stat.caption!, maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.caption(c.textMuted))),
-                ],
-              ]),
+              valueLine,
             ]),
           ),
         ]),
       ),
+    );
+    if (stat.caption == null && !dense) return cell;
+    return Tooltip(
+      message: [
+        '${stat.label}: ${stat.value}',
+        if (stat.caption != null) stat.caption!,
+      ].join('\n'),
+      waitDuration: const Duration(milliseconds: 500),
+      child: cell,
     );
   }
 }
@@ -660,6 +1028,9 @@ class OfficeErpPickFilter extends StatelessWidget {
       builder: (ctx) => StatefulBuilder(builder: (ctx, setLocal) {
         final c = ctx.comfort;
         void change(Set<String> next) {
+          // At least one value always stays shown (user, 2026-12-03: "Hide all" left the
+          // Users screen at "0 of 17" with an empty list that looked broken).
+          if (options.isNotEmpty && options.keys.every(next.contains)) return;
           setLocal(() => working = next);
           _apply({...next});
         }
@@ -709,10 +1080,6 @@ class OfficeErpPickFilter extends StatelessWidget {
                 padding: const EdgeInsets.fromLTRB(8, 4, 8, 0),
                 child: Row(children: [
                   TextButton(onPressed: working.isEmpty ? null : () => change({}), child: const Text('Show all')),
-                  TextButton(
-                    onPressed: working.length == options.length ? null : () => change(options.keys.toSet()),
-                    child: const Text('Hide all'),
-                  ),
                   const Spacer(),
                   Padding(
                     padding: const EdgeInsets.only(right: 8),
@@ -785,6 +1152,11 @@ class OfficeErpPickFilter extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.comfort;
+    // A choice saved earlier that hides EVERY value (old "Hide all") is reset to "show all"
+    // once, so a screen never stays empty because of it.
+    if (options.isNotEmpty && options.keys.every(hidden.contains)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _apply({...hidden}..removeAll(options.keys)));
+    }
     final hiddenHere = hidden.where(options.containsKey).length;
     final active = hiddenHere > 0;
     final shownCount = options.length - hiddenHere;

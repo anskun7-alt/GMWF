@@ -4,6 +4,8 @@ import 'package:gmwf/utils/debounced_box_listenable.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf/design/components/app_toast.dart';
 import 'package:gmwf/widgets/erp/office_erp.dart';
+import 'package:gmwf/services/whatsapp_desktop_sender.dart';
+import 'package:gmwf/widgets/whatsapp_send_confirm.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -1095,6 +1097,10 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
     final verifCtrl = TextEditingController(text: currentVerif?.isNotEmpty == true ? currentVerif : defaultVerif);
     final phoneCtrl = TextEditingController(text: currentPhone);
     final otherCtrl = TextEditingController(text: currentOther);
+    // Fallback WhatsApp chat for prescriptions / receipts that carry no number (user,
+    // 2026-12-03). Read by WhatsAppDesktopSender.branchReportPhone.
+    final waCtrl = TextEditingController(
+        text: branch[WhatsAppDesktopSender.branchFieldKey]?.toString().trim() ?? '');
 
     final saved = await showDialog<bool>(
       context: context,
@@ -1190,6 +1196,27 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
                       prefixIcon: Icon(Icons.numbers_rounded, size: 18, color: c.textMuted),
                     ),
                   ),
+                  const SizedBox(height: 14),
+
+                  Text('WhatsApp Number for Reports (Optional)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: c.textPrimary)),
+                  const SizedBox(height: 2),
+                  Text(
+                    'Branch WhatsApp chat for reports that have no person\'s number. Prescriptions and donation receipts always go to the patient / donor and need their number.',
+                    style: TextStyle(fontSize: 11.5, color: c.textSecondary),
+                  ),
+                  const SizedBox(height: 6),
+                  TextField(
+                    controller: waCtrl,
+                    keyboardType: TextInputType.phone,
+                    style: TextStyle(color: c.textPrimary, fontSize: 14),
+                    decoration: InputDecoration(
+                      hintText: 'e.g. 03001234567',
+                      prefixIcon: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: WhatsAppSendConfirm.icon(ctx, size: 18),
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -1223,6 +1250,7 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
         'complaintPhone': vNum,
         'phone': pNum,
         'contactNumbers': oList,
+        WhatsAppDesktopSender.branchFieldKey: waCtrl.text.trim(),
       };
 
       try {

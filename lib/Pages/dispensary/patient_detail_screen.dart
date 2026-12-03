@@ -72,17 +72,18 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
   late AnimationController _animController;
   late Animation<double> _fadeAnim;
 
-  /// Status colour from the theme: Zakat = info, Non-Zakat = accent,
-  /// GMWF = success; null for any other status.
+  /// Status colour from the theme, the same as the dispense form's queue
+  /// badge: Zakat = success, Non-Zakat = info, GMWF = warning; null for any
+  /// other status.
   static Color? _statusColor(BuildContext context, String status) {
     final c = context.comfort;
     switch (status) {
       case 'Zakat':
-        return c.info;
-      case 'Non-Zakat':
-        return c.accent;
-      case 'GMWF':
         return c.success;
+      case 'Non-Zakat':
+        return c.info;
+      case 'GMWF':
+        return c.warning;
     }
     return null;
   }
@@ -1135,7 +1136,7 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
       final guardianCnic = data['guardianCnic']?.toString();
       final localGuardian = _getLocalGuardian(guardianCnic);
       if (localGuardian != null) {
-        return _card(t, 'Guardian Details', Icons.shield_outlined, context.comfort.accent, [
+        return _card(t, 'Guardian Details', Icons.shield_outlined, context.comfort.brand, [
           _infoRow(t, 'Guardian Name', localGuardian['name'] ?? 'N/A', Icons.person_outline_rounded),
           _infoRow(t, 'Age', '${localGuardian['age'] ?? '?'} yrs', Icons.calendar_today_outlined),
           _infoRow(t, 'Gender', localGuardian['gender'] ?? 'N/A', Icons.wc_rounded),
@@ -1147,12 +1148,12 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
         future: _getGuardian(guardianCnic),
         builder: (ctx, snap) {
           if (!snap.hasData || snap.data == null) {
-            return _card(t, 'Guardian Details', Icons.shield_outlined, context.comfort.accent, [
+            return _card(t, 'Guardian Details', Icons.shield_outlined, context.comfort.brand, [
               _infoRow(t, 'Status', 'Ungrouped Child', Icons.info_outline_rounded),
             ]);
           }
           final gd = snap.data!.data() as Map<String, dynamic>;
-          return _card(t, 'Guardian Details', Icons.shield_outlined, context.comfort.accent, [
+          return _card(t, 'Guardian Details', Icons.shield_outlined, context.comfort.brand, [
             _infoRow(t, 'Guardian Name', gd['name'] ?? 'N/A', Icons.person_outline_rounded),
             _infoRow(t, 'Age', '${gd['age'] ?? '?'} yrs', Icons.calendar_today_outlined),
             _infoRow(t, 'Gender', gd['gender'] ?? 'N/A', Icons.wc_rounded),

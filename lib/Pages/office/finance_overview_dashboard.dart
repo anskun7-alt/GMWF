@@ -177,18 +177,23 @@ class _FinanceOverviewDashboardState extends State<FinanceOverviewDashboard> {
       ),
     ]);
 
+    // Inside the Finance page its header already carries this description and
+    // the "Manage Org Accounts" button (user, 2026-12-03: no extra row above
+    // the figures); on its own the page keeps both.
+    final inFinanceShell = OfficeErpOuterHeader.present(context);
     return Scaffold(
       backgroundColor: c.background,
       body: OfficeErpPage(
         title: 'Treasury & Financial Overview',
-        subtitle: 'Live double-entry general ledger summary & org bank accounts balance',
+        subtitle: inFinanceShell ? null : 'Live double-entry general ledger summary & org bank accounts balance',
         scroll: true,
         actions: [
-          OutlinedButton.icon(
-            onPressed: widget.onOpenBankAccounts,
-            icon: const Icon(GIcons.bank, size: 16),
-            label: const Text('Manage Org Accounts'),
-          ),
+          if (!inFinanceShell)
+            OutlinedButton.icon(
+              onPressed: widget.onOpenBankAccounts,
+              icon: const Icon(GIcons.bank, size: 16),
+              label: const Text('Manage Org Accounts'),
+            ),
         ],
         stats: stats,
         child: Column(

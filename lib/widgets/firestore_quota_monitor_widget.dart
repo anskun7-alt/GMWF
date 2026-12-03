@@ -2,7 +2,6 @@
 
 import 'package:flutter/material.dart';
 import 'package:gmwf/utils/debounced_box_listenable.dart';
-import 'package:gmwf/design/tokens/soft_palette.dart';
 import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:intl/intl.dart';
@@ -18,6 +17,7 @@ class FirestoreQuotaMonitorWidget extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final c = context.comfort;
 
     if (!Hive.isBoxOpen(LocalStorageService.entriesBox)) {
       return const SizedBox.shrink();
@@ -59,22 +59,23 @@ class FirestoreQuotaMonitorWidget extends StatelessWidget {
             final readPercent = isQuotaExhausted ? 1.0 : (estimatedReads / maxFreeReads).clamp(0.0, 1.0);
             final writePercent = (estimatedWrites / maxFreeWrites).clamp(0.0, 1.0);
             final storagePercent = (estimatedStorageMb / maxFreeStorageMb).clamp(0.0, 1.0);
+            final modeTone = isQuotaExhausted ? c.danger : (onLan ? c.success : c.warning);
 
             return Container(
               margin: const EdgeInsets.symmetric(vertical: 8),
               padding: const EdgeInsets.all(20),
               decoration: BoxDecoration(
-                color: isDark ? SoftPalette.slate900 : SoftPalette.gray50,
+                color: c.surface,
                 borderRadius: BorderRadius.circular(16),
                 border: Border.all(
                   color: isQuotaExhausted
-                      ? SoftPalette.red400.withValues(alpha: 0.6)
-                      : (isDark ? SoftPalette.slate750 : SoftPalette.slate150),
+                      ? c.danger.withValues(alpha: 0.6)
+                      : c.border,
                   width: isQuotaExhausted ? 1.5 : 1.0,
                 ),
                 boxShadow: [
                   BoxShadow(
-                    color: (isQuotaExhausted ? SoftPalette.red400 : SoftPalette.gray900).withValues(alpha: isDark ? 0.2 : 0.04),
+                    color: (isQuotaExhausted ? c.danger : Theme.of(context).colorScheme.shadow).withValues(alpha: isDark ? 0.2 : 0.04),
                     blurRadius: 12,
                     offset: const Offset(0, 4),
                   ),
@@ -89,13 +90,13 @@ class FirestoreQuotaMonitorWidget extends StatelessWidget {
                       margin: const EdgeInsets.only(bottom: 16),
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
-                        color: context.adapt(SoftPalette.red100t),
+                        color: c.dangerBg,
                         borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: context.adapt(SoftPalette.red200)),
+                        border: Border.all(color: c.danger.withValues(alpha: 0.35)),
                       ),
                       child: Row(
                         children: [
-                          const Icon(Icons.warning_amber_rounded, color: SoftPalette.red500, size: 22),
+                          Icon(Icons.warning_amber_rounded, color: c.danger, size: 22),
                           const SizedBox(width: 10),
                           Expanded(
                             child: Column(
@@ -106,13 +107,13 @@ class FirestoreQuotaMonitorWidget extends StatelessWidget {
                                   style: TextStyle(
                                     fontSize: 13,
                                     fontWeight: FontWeight.bold,
-                                    color: context.adapt(SoftPalette.red600),
+                                    color: c.danger,
                                   ),
                                 ),
                                 const SizedBox(height: 2),
                                 Text(
                                   "Daily free quota was consumed by global queries/devices. App is operating in 100% Offline Local Hive & LAN Zero-Quota Mode until midnight UTC reset.",
-                                  style: TextStyle(fontSize: 11.5, color: context.adapt(SoftPalette.red550)),
+                                  style: TextStyle(fontSize: 11.5, color: c.textSecondary),
                                 ),
                               ],
                             ),
@@ -131,12 +132,12 @@ class FirestoreQuotaMonitorWidget extends StatelessWidget {
                           Container(
                             padding: const EdgeInsets.all(8),
                             decoration: BoxDecoration(
-                              color: (isQuotaExhausted ? SoftPalette.red400 : SoftPalette.teal600).withValues(alpha: 0.12),
+                              color: (isQuotaExhausted ? c.danger : c.brand).withValues(alpha: 0.12),
                               borderRadius: BorderRadius.circular(10),
                             ),
                             child: Icon(
                               isQuotaExhausted ? Icons.cloud_off_rounded : Icons.speed_rounded,
-                              color: isQuotaExhausted ? SoftPalette.red500 : SoftPalette.teal500,
+                              color: isQuotaExhausted ? c.danger : c.brand,
                               size: 22,
                             ),
                           ),
@@ -149,14 +150,14 @@ class FirestoreQuotaMonitorWidget extends StatelessWidget {
                                 style: TextStyle(
                                   fontSize: 16,
                                   fontWeight: FontWeight.w800,
-                                  color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
+                                  color: c.textPrimary,
                                 ),
                               ),
                               Text(
                                 'Firebase Free Tier Limits (50k Reads • 20k Writes • 1 GB Storage)',
                                 style: TextStyle(
                                   fontSize: 12,
-                                  color: isDark ? SoftPalette.slate400 : SoftPalette.slate550,
+                                  color: c.textSecondary,
                                 ),
                               ),
                             ],
@@ -166,16 +167,10 @@ class FirestoreQuotaMonitorWidget extends StatelessWidget {
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                         decoration: BoxDecoration(
-                          color: isQuotaExhausted
-                              ? SoftPalette.red400.withValues(alpha: 0.15)
-                              : (onLan
-                                  ? SoftPalette.emerald350.withValues(alpha: 0.15)
-                                  : SoftPalette.amber300.withValues(alpha: 0.15)),
+                          color: modeTone.withValues(alpha: 0.15),
                           borderRadius: BorderRadius.circular(8),
                           border: Border.all(
-                            color: isQuotaExhausted
-                                ? SoftPalette.red400
-                                : (onLan ? SoftPalette.emerald350 : SoftPalette.amber300),
+                            color: modeTone,
                             width: 1,
                           ),
                         ),
@@ -187,9 +182,7 @@ class FirestoreQuotaMonitorWidget extends StatelessWidget {
                                   ? Icons.error_outline_rounded
                                   : (onLan ? Icons.wifi_tethering_rounded : Icons.cloud_queue_rounded),
                               size: 14,
-                              color: isQuotaExhausted
-                                  ? SoftPalette.red400
-                                  : (onLan ? SoftPalette.emerald350 : SoftPalette.amber300),
+                              color: modeTone,
                             ),
                             const SizedBox(width: 6),
                             Text(
@@ -199,9 +192,7 @@ class FirestoreQuotaMonitorWidget extends StatelessWidget {
                               style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w700,
-                                color: isQuotaExhausted
-                                    ? SoftPalette.red400
-                                    : (onLan ? SoftPalette.emerald350 : SoftPalette.amber300),
+                                color: modeTone,
                               ),
                             ),
                           ],
@@ -221,9 +212,9 @@ class FirestoreQuotaMonitorWidget extends StatelessWidget {
                     countStr: NumberFormat('#,###').format(estimatedReads),
                     maxStr: '/ 50,000',
                     percent: readPercent,
-                    color: SoftPalette.blue500,
+                    color: c.info,
                     icon: Icons.download_rounded,
-                    isDark: isDark,
+                    c: c,
                   );
 
                   final cardWrites = _buildQuotaCard(
@@ -231,9 +222,9 @@ class FirestoreQuotaMonitorWidget extends StatelessWidget {
                     countStr: NumberFormat('#,###').format(estimatedWrites),
                     maxStr: '/ 20,000',
                     percent: writePercent,
-                    color: SoftPalette.violet500,
+                    color: c.brand,
                     icon: Icons.upload_rounded,
-                    isDark: isDark,
+                    c: c,
                   );
 
                   final cardStorage = _buildQuotaCard(
@@ -241,34 +232,34 @@ class FirestoreQuotaMonitorWidget extends StatelessWidget {
                     countStr: '${estimatedStorageMb.toStringAsFixed(1)} MB',
                     maxStr: '/ 1,024 MB (1 GB)',
                     percent: storagePercent,
-                    color: SoftPalette.sky500,
+                    color: c.info,
                     icon: Icons.cloud_done_rounded,
-                    isDark: isDark,
+                    c: c,
                     subtitle: '${NumberFormat('#,###').format(totalDocs)} total cloud documents',
                   );
 
                   final cardLan = Container(
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
-                      color: isDark ? SoftPalette.slate900 : SoftPalette.gray50,
+                      color: c.surfaceSunken,
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(
-                        color: SoftPalette.emerald350.withValues(alpha: 0.3),
+                        color: c.success.withValues(alpha: 0.3),
                       ),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Row(
-                          children: const [
-                            Icon(Icons.shield_outlined, color: SoftPalette.emerald350, size: 16),
-                            SizedBox(width: 6),
+                          children: [
+                            Icon(Icons.shield_outlined, color: c.success, size: 16),
+                            const SizedBox(width: 6),
                             Text(
                               'LAN Ops Saved',
                               style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.bold,
-                                color: SoftPalette.emerald350,
+                                color: c.success,
                               ),
                             ),
                           ],
@@ -279,13 +270,13 @@ class FirestoreQuotaMonitorWidget extends StatelessWidget {
                           style: TextStyle(
                             fontSize: 22,
                             fontWeight: FontWeight.w900,
-                            color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
+                            color: c.textPrimary,
                           ),
                         ),
                         const SizedBox(height: 4),
                         Text(
                           'Served via WebSocket',
-                          style: TextStyle(fontSize: 11, color: context.adapt(SoftPalette.slate550)),
+                          style: TextStyle(fontSize: 11, color: c.textSecondary),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -340,17 +331,17 @@ class FirestoreQuotaMonitorWidget extends StatelessWidget {
     required double percent,
     required Color color,
     required IconData icon,
-    required bool isDark,
+    required GComfortColors c,
     String? subtitle,
   }) {
     final pctLabel = (percent * 100).toStringAsFixed(1);
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: isDark ? SoftPalette.slate900 : SoftPalette.gray50,
+        color: c.surfaceSunken,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color: isDark ? SoftPalette.slate800 : SoftPalette.slate150,
+          color: c.border,
         ),
       ),
       child: Column(
@@ -368,7 +359,7 @@ class FirestoreQuotaMonitorWidget extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
-                      color: isDark ? SoftPalette.slate400 : SoftPalette.slate550,
+                      color: c.textSecondary,
                     ),
                   ),
                 ],
@@ -393,14 +384,14 @@ class FirestoreQuotaMonitorWidget extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 20,
                   fontWeight: FontWeight.w900,
-                  color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
+                  color: c.textPrimary,
                 ),
               ),
               const SizedBox(width: 4),
               Flexible(
                 child: Text(
                   maxStr,
-                  style: TextStyle(fontSize: 11, color: SoftPalette.adaptive(SoftPalette.slate350, isDark)),
+                  style: TextStyle(fontSize: 11, color: c.textMuted),
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
@@ -411,7 +402,7 @@ class FirestoreQuotaMonitorWidget extends StatelessWidget {
             borderRadius: BorderRadius.circular(4),
             child: LinearProgressIndicator(
               value: percent,
-              backgroundColor: isDark ? SoftPalette.slate800 : SoftPalette.slate150,
+              backgroundColor: c.border,
               valueColor: AlwaysStoppedAnimation<Color>(color),
               minHeight: 6,
             ),
@@ -420,7 +411,7 @@ class FirestoreQuotaMonitorWidget extends StatelessWidget {
             const SizedBox(height: 4),
             Text(
               subtitle,
-              style: TextStyle(fontSize: 10, color: SoftPalette.adaptive(SoftPalette.slate550, isDark)),
+              style: TextStyle(fontSize: 10, color: c.textSecondary),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),

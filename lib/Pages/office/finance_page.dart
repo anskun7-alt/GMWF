@@ -294,9 +294,12 @@ class _FinancePageState extends State<FinancePage> {
     );
   }
 
-  // ── Shell: ERP header (title + actions + tabs) · filter toolbar · tab body ──
+  // ── Shell: ERP header (tabs · branch/department filters · actions) · tab body ──
   // Inside the executive shell OfficeErpPage drops its title row (one header
-  // rule); only the actions and the tabs stay, in a slim row.
+  // rule). The branch / department filters sit in that same header row
+  // (user, 2026-12-03: no separate filter row); the treasury description and
+  // "Manage Org Accounts" are this header's subtitle and action, so the
+  // overview starts straight with its figures.
   Widget _buildShell(BuildContext ctx, String userRole, Widget content) {
     final c = ctx.comfort;
     final showCashTabs = _selectedIndex == 0 || _selectedIndex == 6;
@@ -304,27 +307,37 @@ class _FinancePageState extends State<FinancePage> {
       backgroundColor: c.background,
       body: OfficeErpPage(
         title: _sectionTitles[_selectedIndex],
-        subtitle: 'Manage and track employees across all branches and departments.',
+        subtitle: _sectionSubtitle(_selectedIndex),
         icon: _sectionIcons[_selectedIndex],
         breadcrumbs: const ['Finance'],
         flush: true,
-        actions: [
-          _buildSyncChip(ctx),
-          IconButton(
-            tooltip: 'Force Refresh Data',
-            icon: Icon(_isDownloadingData ? GIcons.sync : GIcons.refresh, size: 18),
+        filters: _buildFilters(ctx, userRole),
+        menuActions: [
+          OfficeErpAction(
+            label: 'Force Refresh Data',
+            icon: _isDownloadingData ? GIcons.sync : GIcons.refresh,
             onPressed: () => _triggerDownloadForActiveBranch(force: true),
           ),
-          IconButton(
-            tooltip: 'Export Reports',
-            icon: const Icon(GIcons.download, size: 18),
+          OfficeErpAction(
+            label: 'Export Reports',
+            icon: GIcons.download,
             onPressed: () => _openExportDialog(ctx),
           ),
-          IconButton(
-            tooltip: 'Manage Holidays',
-            icon: const Icon(GIcons.calendar, size: 18),
+          OfficeErpAction(
+            label: 'Manage Holidays',
+            icon: GIcons.calendar,
             onPressed: () => _openHolidaysManager(ctx),
           ),
+        ],
+        actions: [
+          _buildSyncChip(ctx),
+          if (_selectedIndex == 0)
+            OutlinedButton.icon(
+              // Same call the overview's own button made.
+              onPressed: () => BankAccountsSheet.show(context, onSaved: () => setState(() {})),
+              icon: const Icon(GIcons.bank, size: 16),
+              label: const Text('Manage Org Accounts'),
+            ),
         ],
         tabs: showCashTabs
             ? OfficeErpTabs(
@@ -334,18 +347,20 @@ class _FinancePageState extends State<FinancePage> {
                 onChanged: (i) => setState(() => _selectedIndex = i == 1 ? 6 : 0),
               )
             : null,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _buildFilterBar(ctx, userRole),
-            // This page already shows the title, so ERP pages hosted below
-            // drop their own title row.
-            Expanded(child: OfficeErpOuterHeader(child: content)),
-          ],
-        ),
+        // This page already shows the title, so ERP pages hosted below
+        // drop their own title row.
+        child: OfficeErpOuterHeader(child: content),
       ),
     );
   }
+
+  /// Header subtitle per section. Employees has its own subtitle beside its
+  /// tabs, and the audit trail needs none.
+  static String? _sectionSubtitle(int index) => switch (index) {
+        0 => 'Live double-entry general ledger summary & org bank accounts balance',
+        1 || 2 || 6 => null,
+        _ => 'Manage and track employees across all branches and departments.',
+      };
 
   static const _sectionTitles = [
     'Treasury & Accounts', 'Employee Management', 'Employee Management', 'Payroll',
@@ -357,14 +372,15 @@ class _FinancePageState extends State<FinancePage> {
   ];
 
   // Branch / department filters for every hosted tab (same values and rules
-  // as before; only the look changed to the ERP toolbar).
-  Widget _buildFilterBar(BuildContext ctx, String userRole) {
+  // as before); shown in the page header row.
+  static const double _filterWidth = 180;
+
+  List<Widget> _buildFilters(BuildContext ctx, String userRole) {
     final c = ctx.comfort;
     final cleanRole = userRole.toLowerCase().trim();
     final bool isBranchScoped = cleanRole == 'branch manager' || cleanRole == 'supervisor';
     final effectiveUserBranch = _getEffectiveUserBranch();
     final branchName = FinanceLocalStorage.getBranchName(effectiveUserBranch);
-    final pad = MediaQuery.sizeOf(ctx).width < 700 ? Gsp.sp4 : OfficeErp.pagePad;
 
     final deptOptions = _getUniqueDepartmentOptions();
     final safeDeptValue = deptOptions.containsKey(_selectedDeptFilter.toLowerCase())
@@ -374,7 +390,7 @@ class _FinancePageState extends State<FinancePage> {
     final filters = <Widget>[];
     if (isBranchScoped) {
       filters.add(SizedBox(
-        width: 200,
+        width: _filterWidth,
         height: 38,
         child: InputDecorator(
           decoration: InputDecoration(
@@ -403,7 +419,7 @@ class _FinancePageState extends State<FinancePage> {
       filters.add(OfficeErpFilter<String>(
         label: 'Branch',
         value: safeBranchValue,
-        width: 200,
+        width: _filterWidth,
         options: branchOptions,
         onChanged: (val) {
           setState(() {
@@ -416,7 +432,7 @@ class _FinancePageState extends State<FinancePage> {
     filters.add(OfficeErpFilter<String>(
       label: 'Department',
       value: safeDeptValue,
-      width: 200,
+      width: _filterWidth,
       options: deptOptions,
       onChanged: (val) {
         setState(() {
@@ -424,29 +440,21 @@ class _FinancePageState extends State<FinancePage> {
         });
       },
     ));
-
-    return Container(
-      decoration: BoxDecoration(color: c.surface, border: Border(bottom: BorderSide(color: c.border))),
-      padding: EdgeInsetsDirectional.fromSTEB(pad, Gsp.sp2, pad, Gsp.sp2),
-      child: OfficeErpToolbar(
-        filters: filters,
-        trailing: [
-          if ((!isBranchScoped && _activeBranchId != 'all') || _selectedDeptFilter != 'all')
-            TextButton.icon(
-              style: TextButton.styleFrom(foregroundColor: c.textSecondary, minimumSize: const Size(0, 38)),
-              icon: const Icon(GIcons.close, size: 14),
-              label: const Text('Reset'),
-              onPressed: () {
-                setState(() {
-                  _activeBranchId = isBranchScoped ? effectiveUserBranch : 'all';
-                  _selectedDeptFilter = 'all';
-                });
-                _triggerDownloadForActiveBranch();
-              },
-            ),
-        ],
-      ),
-    );
+    if ((!isBranchScoped && _activeBranchId != 'all') || _selectedDeptFilter != 'all') {
+      filters.add(TextButton.icon(
+        style: TextButton.styleFrom(foregroundColor: c.textSecondary, minimumSize: const Size(0, 34)),
+        icon: const Icon(GIcons.close, size: 14),
+        label: const Text('Reset'),
+        onPressed: () {
+          setState(() {
+            _activeBranchId = isBranchScoped ? effectiveUserBranch : 'all';
+            _selectedDeptFilter = 'all';
+          });
+          _triggerDownloadForActiveBranch();
+        },
+      ));
+    }
+    return filters;
   }
 
   /// value → label; same de-dup rules as the old dropdown items.

@@ -137,7 +137,7 @@ class GmwfAppBar extends StatelessWidget implements PreferredSizeWidget {
                   ),
             boxShadow: [
               BoxShadow(
-                color: c.textPrimary.withValues(alpha: isDark ? 0.25 : 0.04),
+                color: Theme.of(context).colorScheme.shadow.withValues(alpha: isDark ? 0.25 : 0.04),
                 blurRadius: isFloating ? 12 : 4,
                 offset: Offset(0, isFloating ? 3 : 2),
               ),

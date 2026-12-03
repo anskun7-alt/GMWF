@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'package:gmwf/design/tokens/soft_palette.dart';
 import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf/design/components/app_toast.dart';
@@ -62,7 +61,7 @@ class _LanServerConfigDialogState extends State<LanServerConfigDialog> {
       AppToast.showSnackBar(context, 
         SnackBar(
           content: Text('🟢 Connected to server at $ip'),
-          backgroundColor: SoftPalette.emerald350,
+          backgroundColor: context.comfort.success,
           duration: const Duration(seconds: 3),
         ),
       );
@@ -103,20 +102,20 @@ class _LanServerConfigDialogState extends State<LanServerConfigDialog> {
         }
         if (mounted) {
           AppToast.showSnackBar(context, 
-            const SnackBar(
-              content: Text('📋 Diagnostic log copied to clipboard & opened in Notepad!'),
-              backgroundColor: SoftPalette.emerald600,
-              duration: Duration(seconds: 3),
+            SnackBar(
+              content: const Text('📋 Diagnostic log copied to clipboard & opened in Notepad!'),
+              backgroundColor: context.comfort.success,
+              duration: const Duration(seconds: 3),
             ),
           );
         }
       } else {
         if (mounted) {
           AppToast.showSnackBar(context, 
-            const SnackBar(
-              content: Text('✅ No crash or error log found on this device.'),
-              backgroundColor: SoftPalette.slate500,
-              duration: Duration(seconds: 2),
+            SnackBar(
+              content: const Text('✅ No crash or error log found on this device.'),
+              backgroundColor: context.comfort.info,
+              duration: const Duration(seconds: 2),
             ),
           );
         }
@@ -124,7 +123,7 @@ class _LanServerConfigDialogState extends State<LanServerConfigDialog> {
     } catch (e) {
       if (mounted) {
         AppToast.showSnackBar(context, 
-          SnackBar(content: Text('Error accessing log: $e'), backgroundColor: SoftPalette.red400),
+          SnackBar(content: Text('Error accessing log: $e'), backgroundColor: context.comfort.danger),
         );
       }
     }
@@ -169,20 +168,20 @@ class _LanServerConfigDialogState extends State<LanServerConfigDialog> {
         ]);
         if (mounted) {
           AppToast.showSnackBar(context, 
-            const SnackBar(
-              content: Text('🚀 Network Pressure Test launched! Report will be saved to Desktop & opened in Notepad.'),
-              backgroundColor: SoftPalette.emerald600,
-              duration: Duration(seconds: 4),
+            SnackBar(
+              content: const Text('🚀 Network Pressure Test launched! Report will be saved to Desktop & opened in Notepad.'),
+              backgroundColor: context.comfort.success,
+              duration: const Duration(seconds: 4),
             ),
           );
         }
       } else {
         if (mounted) {
           AppToast.showSnackBar(context, 
-            const SnackBar(
-              content: Text('⚠️ gmwf_pressure_test.exe not found. Run Pressure_Test_Network.bat or compile it.'),
-              backgroundColor: SoftPalette.amber300,
-              duration: Duration(seconds: 4),
+            SnackBar(
+              content: const Text('⚠️ gmwf_pressure_test.exe not found. Run Pressure_Test_Network.bat or compile it.'),
+              backgroundColor: context.comfort.warning,
+              duration: const Duration(seconds: 4),
             ),
           );
         }
@@ -190,7 +189,7 @@ class _LanServerConfigDialogState extends State<LanServerConfigDialog> {
     } catch (e) {
       if (mounted) {
         AppToast.showSnackBar(context, 
-          SnackBar(content: Text('Error launching pressure test: $e'), backgroundColor: SoftPalette.red400),
+          SnackBar(content: Text('Error launching pressure test: $e'), backgroundColor: context.comfort.danger),
         );
       }
     }

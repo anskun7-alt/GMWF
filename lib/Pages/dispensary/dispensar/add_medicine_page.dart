@@ -38,6 +38,7 @@ import 'package:gmwf/services/master_proforma_service.dart';
 import 'package:gmwf/services/stock/proforma_branch_access.dart';
 import 'package:gmwf/pages/dispensary/proforma_access/proforma_add_medicine_wizard.dart';
 import 'package:gmwf/pages/dispensary/proforma_access/proforma_hidden_matches.dart';
+import 'package:gmwf/pages/dispensary/widgets/medicine_icon_badge.dart';
 import 'package:gmwf/services/stock/stock_actions.dart';
 import 'package:gmwf/services/stock/stock_pool.dart';
 import 'package:gmwf/services/stock/stock_reader.dart';
@@ -242,13 +243,8 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
     return InventoryPage.canRegisterMedicineFromRole(uData);
   }
 
+  /// Follows the theme actually shown, so per-form colours pick their dark set.
   bool get _isDark {
-    try {
-      if (Hive.isBoxOpen('app_settings')) {
-        final dark = Hive.box('app_settings').get('is_dark_mode');
-        if (dark != null) return dark == true;
-      }
-    } catch (_) {}
     if (!mounted) return false;
     return Theme.of(context).brightness == Brightness.dark;
   }
@@ -1305,20 +1301,12 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
     showDialog(
       context: context,
       builder: (dialogCtx) => StatefulBuilder(
-        builder: (ctx, setDialogState) { final c = ctx.comfort; return AlertDialog(
-          title: Row(
-            children: [
-              Icon(Icons.edit_note_rounded, color: c.brand, size: 24),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  'Edit Catalog Medicine',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: c.textPrimary),
-                ),
-              ),
-            ],
-          ),
-          content: SizedBox(
+        builder: (ctx, setDialogState) { final c = ctx.comfort; return _AddMedDialogShell(
+          icon: Icons.edit_note_rounded,
+          tone: c.brand,
+          title: 'Edit Catalog Medicine',
+          maxWidth: 540,
+          body: SizedBox(
             width: 480,
             child: SingleChildScrollView(
               child: Column(
@@ -1446,20 +1434,12 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
 
     showDialog(
       context: context,
-      builder: (dialogCtx) { final c = dialogCtx.comfort; return AlertDialog(
-        title: Row(
-          children: [
-            Icon(Icons.delete_forever_rounded, color: c.danger, size: 24),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                'Delete from Medicine Catalog',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: c.textPrimary),
-              ),
-            ),
-          ],
-        ),
-        content: SizedBox(
+      builder: (dialogCtx) { final c = dialogCtx.comfort; return _AddMedDialogShell(
+        icon: Icons.delete_forever_rounded,
+        tone: c.danger,
+        title: 'Delete from Medicine Catalog',
+        maxWidth: 500,
+        body: SizedBox(
           width: 440,
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -1542,23 +1522,13 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
 
     showDialog(
       context: context,
-      builder: (dialogCtx) { final c = dialogCtx.comfort; return AlertDialog(
-        title: Row(
-          children: [
-            Icon(Icons.history_rounded, color: c.brand, size: 24),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Catalog Audit Trail', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: c.textPrimary)),
-                  Text('$name • Barcode $barcode', style: TextStyle(fontSize: 12, color: c.textSecondary)),
-                ],
-              ),
-            ),
-          ],
-        ),
-        content: SizedBox(
+      builder: (dialogCtx) { final c = dialogCtx.comfort; return _AddMedDialogShell(
+        icon: Icons.history_rounded,
+        tone: c.brand,
+        title: 'Catalog Audit Trail',
+        subtitle: '$name • Barcode $barcode',
+        maxWidth: 540,
+        body: SizedBox(
           width: 480,
           child: audits.isEmpty
               ? Padding(
@@ -1572,6 +1542,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
                 )
               : ListView.separated(
                   shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
                   itemCount: audits.length,
                   separatorBuilder: (_, _) => Divider(height: 16, color: c.border),
                   itemBuilder: (_, idx) {
@@ -2260,7 +2231,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Align(
-            alignment: Alignment.centerLeft,
+            alignment: AlignmentDirectional.centerStart,
             child: TextButton.icon(
               style: TextButton.styleFrom(
                 foregroundColor: c.brandStrong,
@@ -4060,12 +4031,11 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
   }
 
   Widget _typeBadge(String type) {
-    final raw = _getTypeBadgeColor(type);
-    final color = _isDark ? Color.lerp(raw, SoftPalette.gray50, 0.3)! : raw;
+    final color = _getTypeBadgeColor(type);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: _isDark ? 0.2 : 0.12),
+        color: color.withValues(alpha: 0.14),
         borderRadius: BorderRadius.circular(8),
         border: Border.all(color: color.withValues(alpha: 0.35)),
       ),
@@ -4199,70 +4169,9 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
     );
   }
 
-  Color _getTypeBadgeColor(String type) {
-    if (_isDark) {
-      switch (type.trim().toLowerCase()) {
-        case 'tablet':
-          return SoftPalette.blue550;
-        case 'capsule':
-          return SoftPalette.violet550;
-        case 'syrup':
-          return SoftPalette.orange550;
-        case 'injection':
-          return SoftPalette.red550;
-        case 'drip':
-        case 'infusion':
-          return SoftPalette.teal550;
-        case 'drip set':
-          return SoftPalette.sky550;
-        case 'syringe':
-          return SoftPalette.pink550;
-        case 'cannula':
-        case 'needle':
-        case 'cannula & needle':
-        case 'cannula / needle':
-          return SoftPalette.pink600;
-        case 'nebulization':
-          return SoftPalette.indigo600;
-        case 'dressing item':
-          return SoftPalette.slate700;
-        case 'consumables':
-          return SoftPalette.teal550;
-        default:
-          return SoftPalette.slate700;
-      }
-    }
-    switch (type.trim().toLowerCase()) {
-      case 'tablet':
-        return SoftPalette.blue550;
-      case 'capsule':
-        return SoftPalette.purple600;
-      case 'syrup':
-        return SoftPalette.orange400;
-      case 'injection':
-        return SoftPalette.red550;
-      case 'drip':
-      case 'infusion':
-        return SoftPalette.teal600;
-      case 'drip set':
-        return SoftPalette.cyan500;
-      case 'syringe':
-        return SoftPalette.pink550;
-      case 'cannula':
-      case 'needle':
-      case 'cannula & needle':
-      case 'cannula / needle':
-        return SoftPalette.purple600;
-      case 'nebulization':
-        return SoftPalette.indigo700;
-      case 'dressing item':
-        return SoftPalette.slate600;
-      case 'consumables':
-        return SoftPalette.teal550;
-      default:
-        return SoftPalette.slate600;
-    }
-  }
+  /// One shared per-form colour table (MedicineIconBadge), already split light / dark.
+  Color _getTypeBadgeColor(String type) =>
+      MedicineIconBadge.typeColor(type.trim(), dark: _isDark);
 }
 
 
@@ -4277,7 +4186,6 @@ class _AddMedDialogShell extends StatelessWidget {
   final Widget body;
   final List<Widget> actions;
   final double maxWidth;
-  final bool showClose;
 
   const _AddMedDialogShell({
     required this.icon,
@@ -4287,7 +4195,6 @@ class _AddMedDialogShell extends StatelessWidget {
     this.tone,
     this.subtitle,
     this.maxWidth = 520,
-    this.showClose = true,
   });
 
   @override
@@ -4336,11 +4243,10 @@ class _AddMedDialogShell extends StatelessWidget {
                       ],
                     ),
                   ),
-                  if (showClose)
-                    IconButton(
-                      onPressed: () => Navigator.pop(context),
-                      icon: Icon(GIcons.close, color: c.textSecondary),
-                    ),
+                  IconButton(
+                    onPressed: () => Navigator.pop(context),
+                    icon: Icon(GIcons.close, color: c.textSecondary),
+                  ),
                 ],
               ),
             ),

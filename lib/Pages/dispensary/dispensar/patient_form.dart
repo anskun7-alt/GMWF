@@ -34,6 +34,7 @@ import 'package:gmwf/widgets/file_action_helper.dart';
 import 'package:gmwf/design/design_system.dart';
 import 'package:gmwf/utils/branch_labels.dart';
 import '../widgets/medicine_icon_badge.dart';
+import '../../../widgets/whatsapp_send_confirm.dart';
 import '../widgets/desk_theme.dart';
 import '../doctor/patient_info.dart';
 
@@ -197,6 +198,32 @@ class _PatientFormState extends State<PatientForm> {
       if (d.isNotEmpty) return d;
     }
     return '';
+  }
+
+  /// The record handed to the prescription PDF: the raw record plus everything this
+  /// screen has already worked out (name, diagnosis, tests, medicines, age, gender).
+  /// The raw record alone printed "Patient Name: Patient" and no diagnosis (2026-12-03).
+  Map<String, dynamic> _pdfData() {
+    final out = Map<String, dynamic>.from(_data);
+    void put(String key, dynamic v) {
+      if (v == null) return;
+      if (v is String && (v.trim().isEmpty || v == 'N/A')) return;
+      if (v is List && v.isEmpty) return;
+      out[key] = v;
+    }
+
+    put('patientName', _getResolvedPatientName());
+    put('diagnosis', _getDiagnosisText());
+    put('labResults', _getLabResultsList());
+    put('prescriptions', _getPrescriptionsList());
+    put('patientGender', _resolveGender());
+    final age = _resolveAge();
+    if (age != 'N/A') put('patientAge', '$age Years');
+    put('serial', _resolvedSerial);
+    put('branchId', widget.branchId);
+    final phone = _getPatientPhone();
+    if (phone != null && (out['phone'] ?? '').toString().trim().isEmpty) put('phone', phone);
+    return out;
   }
 
   List<dynamic> _getLabResultsList() {
@@ -831,7 +858,7 @@ class _PatientFormState extends State<PatientForm> {
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (_) => _PatientPrintOptionsSheet(
-        data: _data,
+        data: _pdfData(),
         branchName: _branchName ?? 'Free Dispensary',
         serial: _resolvedSerial,
         queueType: _resolvedQueueType,
@@ -1301,9 +1328,11 @@ class _PatientFormState extends State<PatientForm> {
 
     final confirm = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Confirm Dispense'),
-        content: Text([
+      builder: (ctx) => _DeskConfirmDialog(
+        icon: Icons.medication_outlined,
+        tone: ctx.comfort.brand,
+        title: 'Confirm Dispense',
+        message: [
           if (autoText.isNotEmpty) 'For the infusion: $autoText will also be taken from stock.\n',
           if (days > 1)
             'Give $days days\' supply of each oral medicine (tablets/capsules ×$days, syrups 1 bottle a day). '
@@ -1314,41 +1343,23 @@ class _PatientFormState extends State<PatientForm> {
             '\nNot enough on the shelf (only what is there will be taken):\n'
                 '${insufficientMeds.map((m) => '• $m').join('\n')}',
           '\nThis cannot be undone.',
-        ].join('\n')),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Dispense'),
-          ),
-        ],
+        ].join('\n'),
+        cancelLabel: 'Cancel',
+        confirmLabel: 'Dispense',
       ),
     );
     if (confirm != true || !mounted) return;
     if (_doctorUpdatedLive) {
       final reviewed = await showDialog<bool>(
         context: context,
-        builder: (ctx) => AlertDialog(
-          title: Row(
-            children: [
-              Icon(Icons.warning_amber_rounded, color: ctx.comfort.warning, size: 24),
-              const SizedBox(width: 10),
-              const Expanded(child: Text('Prescription Was Modified')),
-            ],
-          ),
-          content: const Text(
-            'The doctor updated this prescription while this form was open.\n\nHave you verified that the physical medicines packed match the doctor\'s latest changes?',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Review Prescription First'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Yes, Dispense Updated'),
-            ),
-          ],
+        builder: (ctx) => _DeskConfirmDialog(
+          icon: Icons.warning_amber_rounded,
+          tone: ctx.comfort.warning,
+          title: 'Prescription Was Modified',
+          message:
+              'The doctor updated this prescription while this form was open.\n\nHave you verified that the physical medicines packed match the doctor\'s latest changes?',
+          cancelLabel: 'Review Prescription First',
+          confirmLabel: 'Yes, Dispense Updated',
         ),
       );
       if (reviewed != true || !mounted) return;
@@ -1376,17 +1387,14 @@ class _PatientFormState extends State<PatientForm> {
         final otherDesk = DispenseQueue.claimingDeskName(claimedKey) ?? 'Another Counter';
         final proceed = await showDialog<bool>(
           context: context,
-          builder: (ctx) => AlertDialog(
-            title: const Text('Parallel Counter Warning'),
-            content: Text('Patient #$normSerial is currently open on $otherDesk.\n\nDo you want to take over and complete this dispense?'),
-            actions: [
-              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-              FilledButton(
-                style: FilledButton.styleFrom(backgroundColor: ctx.comfort.warning, foregroundColor: ctx.comfort.onBrand),
-                onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('Take Over & Dispense'),
-              ),
-            ],
+          builder: (ctx) => _DeskConfirmDialog(
+            icon: Icons.groups_rounded,
+            tone: ctx.comfort.warning,
+            title: 'Parallel Counter Warning',
+            message: 'Patient #$normSerial is currently open on $otherDesk.\n\nDo you want to take over and complete this dispense?',
+            cancelLabel: 'Cancel',
+            confirmLabel: 'Take Over & Dispense',
+            confirmColor: ctx.comfort.warning,
           ),
         );
         if (proceed != true || !mounted) {
@@ -1753,23 +1761,22 @@ class _PatientFormState extends State<PatientForm> {
   // ─── UI builders ──────────────────────────────────────────────────────────
 
   Widget _sectionTitle(String title, IconData icon, RoleThemeData t, {bool isMobile = false}) {
-    final isDark = _isDark;
     return Padding(
       padding: EdgeInsets.symmetric(vertical: isMobile ? 8 : 12),
       child: Row(children: [
         Container(
           padding: const EdgeInsets.all(6),
           decoration: BoxDecoration(
-            color: isDark ? SoftPalette.teal700 : t.accent.withValues(alpha: 0.1),
+            color: t.accent.withValues(alpha: 0.1),
             borderRadius: BorderRadius.circular(8),
           ),
-          child: Icon(icon, color: isDark ? SoftPalette.teal300 : t.accent, size: isMobile ? 15 : 18),
+          child: Icon(icon, color: t.accent, size: isMobile ? 15 : 18),
         ),
         const SizedBox(width: 10),
         Text(
           title, 
           style: TextStyle(
-            color: isDark ? SoftPalette.slate100 : t.textPrimary,
+            color: t.textPrimary,
             fontWeight: FontWeight.w800,
             fontSize: isMobile ? 15 : 17,
             letterSpacing: 0.2,
@@ -1986,7 +1993,7 @@ class _PatientFormState extends State<PatientForm> {
                               RichText(
                                 text: TextSpan(
                                   style: TextStyle(
-                                    color: isDark ? SoftPalette.gray50 : t.textPrimary,
+                                    color: t.textPrimary,
                                   ),
                                   children: [
                                     TextSpan(
@@ -2012,7 +2019,7 @@ class _PatientFormState extends State<PatientForm> {
                     style: TextStyle(
                       fontSize: isMobile ? 12 : 13.5,
                       fontWeight: FontWeight.w600,
-                      color: isDark ? SoftPalette.slate350 : SoftPalette.slate550,
+                      color: context.comfort.textSecondary,
                     ),
                   ),
                 ],
@@ -2023,9 +2030,9 @@ class _PatientFormState extends State<PatientForm> {
                   width: double.infinity,
                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
                   decoration: BoxDecoration(
-                    color: isDark ? SoftPalette.green700.withValues(alpha: 0.35) : SoftPalette.emerald100,
+                    color: context.comfort.successBg,
                     borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: isDark ? SoftPalette.green600 : SoftPalette.emerald150),
+                    border: Border.all(color: context.comfort.success.withValues(alpha: 0.35)),
                   ),
                   child: Text(
                     fullUrdu,
@@ -2035,7 +2042,7 @@ class _PatientFormState extends State<PatientForm> {
                       fontFamily: 'Jameel Noori Nastaleeq',
                       fontSize: isMobile ? 15 : 17,
                       fontWeight: FontWeight.w700,
-                      color: isDark ? SoftPalette.emerald200 : SoftPalette.green600,
+                      color: context.comfort.success,
                     ),
                   ),
                 ),
@@ -2045,9 +2052,9 @@ class _PatientFormState extends State<PatientForm> {
                   width: double.infinity,
                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
                   decoration: BoxDecoration(
-                    color: isDark ? SoftPalette.sky700.withValues(alpha: 0.25) : SoftPalette.blue500A10,
+                    color: context.comfort.infoBg,
                     borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: isDark ? SoftPalette.sky600.withValues(alpha: 0.35) : SoftPalette.blue200),
+                    border: Border.all(color: context.comfort.info.withValues(alpha: 0.35)),
                   ),
                   child: Text(
                     englishInstructions,
@@ -2056,7 +2063,7 @@ class _PatientFormState extends State<PatientForm> {
                       fontSize: isMobile ? 13.5 : 15,
                       fontWeight: FontWeight.w800,
                       letterSpacing: 0.4,
-                      color: isDark ? SoftPalette.sky200 : SoftPalette.blue550,
+                      color: context.comfort.info,
                     ),
                   ),
                 ),
@@ -2075,7 +2082,6 @@ class _PatientFormState extends State<PatientForm> {
     RoleThemeData t, {
     required bool isMobile,
   }) {
-    final isDark = _isDark;
     final prescribed = _daysOfMedicine;
     final suggested = _suggestedDays;
     final queueType = _resolvedQueueType;
@@ -2154,13 +2160,13 @@ class _PatientFormState extends State<PatientForm> {
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: isDark ? SoftPalette.orange800 : SoftPalette.amber100m,
+              color: context.comfort.warningBg,
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: isDark ? SoftPalette.orange400 : SoftPalette.amber300, width: 1.5),
+              border: Border.all(color: context.comfort.warning.withValues(alpha: 0.55), width: 1.5),
             ),
             child: Row(
               children: [
-                Icon(Icons.payments_rounded, color: isDark ? SoftPalette.amber200 : SoftPalette.orange400, size: 24),
+                Icon(Icons.payments_rounded, color: context.comfort.warning, size: 24),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Column(
@@ -2169,14 +2175,14 @@ class _PatientFormState extends State<PatientForm> {
                       Text(
                         'REFUND REQUIRED: Rs. $refundAmt',
                         style: TextStyle(
-                          color: isDark ? SoftPalette.amber200 : SoftPalette.orange400,
+                          color: context.comfort.warning,
                           fontWeight: FontWeight.bold,
                           fontSize: isMobile ? 12 : 14,
                         ),
                       ),
                       Text(
                         'Patient paid for $suggested days but got $prescribed days.',
-                        style: TextStyle(color: isDark ? SoftPalette.yellow150 : SoftPalette.orange400, fontSize: 11),
+                        style: TextStyle(color: context.comfort.textSecondary, fontSize: 11),
                       ),
                     ],
                   ),
@@ -2190,13 +2196,13 @@ class _PatientFormState extends State<PatientForm> {
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: isDark ? SoftPalette.red800 : SoftPalette.pink100m,
+              color: context.comfort.dangerBg,
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: isDark ? SoftPalette.red400 : SoftPalette.red400, width: 1.5),
+              border: Border.all(color: context.comfort.danger.withValues(alpha: 0.55), width: 1.5),
             ),
             child: Row(
               children: [
-                Icon(Icons.warning_amber_rounded, color: isDark ? SoftPalette.red350 : SoftPalette.red550, size: 24),
+                Icon(Icons.warning_amber_rounded, color: context.comfort.danger, size: 24),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Column(
@@ -2205,14 +2211,14 @@ class _PatientFormState extends State<PatientForm> {
                       Text(
                         'EXTRA PAYMENT NEEDED: Rs. $extraAmt',
                         style: TextStyle(
-                          color: isDark ? SoftPalette.red350 : SoftPalette.red550,
+                          color: context.comfort.danger,
                           fontWeight: FontWeight.bold,
                           fontSize: isMobile ? 12 : 14,
                         ),
                       ),
                       Text(
                         'Patient paid for $suggested days but got $prescribed days.',
-                        style: TextStyle(color: isDark ? SoftPalette.red200 : SoftPalette.red550, fontSize: 11),
+                        style: TextStyle(color: context.comfort.textSecondary, fontSize: 11),
                       ),
                     ],
                   ),
@@ -2306,7 +2312,8 @@ class _PatientFormState extends State<PatientForm> {
   }
 
   Widget _buildSyringeSelectionCard(List<dynamic> allPrescriptions, RoleThemeData t, {required bool isMobile}) {
-    final isDark = _isDark;
+    // Smaller on small screens (phones and screens under 1440 px; user 2026-12-03).
+    final small = isMobile || MediaQuery.sizeOf(context).width < 1440;
     final autoCount = _getAutoSyringeCount(allPrescriptions).clamp(0, 3);
     if (autoCount == 0) return const SizedBox.shrink();
     final effectiveCount = (_selectedSyringeCount ?? autoCount).clamp(0, 3);
@@ -2316,12 +2323,12 @@ class _PatientFormState extends State<PatientForm> {
     }
 
     return Container(
-      margin: EdgeInsets.only(top: isMobile ? 12 : 16),
-      padding: EdgeInsets.all(isMobile ? 12 : 16),
+      margin: EdgeInsets.only(top: small ? 12 : 16),
+      padding: EdgeInsets.all(small ? 12 : 16),
       decoration: BoxDecoration(
-        color: isDark ? SoftPalette.teal700.withValues(alpha: 0.3) : t.accent.withValues(alpha: 0.08),
+        color: t.accent.withValues(alpha: 0.08),
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: isDark ? SoftPalette.teal300.withValues(alpha: 0.4) : t.accent.withValues(alpha: 0.2)),
+        border: Border.all(color: t.accent.withValues(alpha: 0.25)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -2329,14 +2336,14 @@ class _PatientFormState extends State<PatientForm> {
           Row(
             children: [
               Container(
-                padding: const EdgeInsets.all(8),
+                padding: EdgeInsets.all(small ? 6 : 8),
                 decoration: BoxDecoration(
-                  color: isDark ? SoftPalette.teal700 : t.accent.withValues(alpha: 0.15),
+                  color: t.accent.withValues(alpha: 0.15),
                   borderRadius: BorderRadius.circular(10),
                 ),
-                child: Icon(Icons.vaccines_rounded, color: isDark ? SoftPalette.teal300 : t.accent, size: isMobile ? 22 : 26),
+                child: Icon(Icons.vaccines_rounded, color: t.accent, size: small ? 22 : 26),
               ),
-              const SizedBox(width: 14),
+              SizedBox(width: small ? 10 : 14),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -2346,14 +2353,14 @@ class _PatientFormState extends State<PatientForm> {
                       style: TextStyle(
                         color: t.textPrimary,
                         fontWeight: FontWeight.bold,
-                        fontSize: isMobile ? 14 : 16,
+                        fontSize: small ? 14 : 16,
                       ),
                     ),
                     Text(
                       'Auto-calculated: $autoCount syringe${autoCount > 1 ? 's' : ''} (Max 3)',
                       style: TextStyle(
                         color: t.textSecondary,
-                        fontSize: isMobile ? 11 : 12,
+                        fontSize: small ? 11 : 12,
                       ),
                     ),
                   ],
@@ -2366,21 +2373,22 @@ class _PatientFormState extends State<PatientForm> {
                         ? () => setState(() => _selectedSyringeCount = (effectiveCount - 1).clamp(0, 3))
                         : null,
                     icon: const Icon(Icons.remove_circle_outline),
-                    color: isDark ? SoftPalette.teal300 : t.accent,
-                    iconSize: isMobile ? 24 : 28,
+                    color: t.accent,
+                    iconSize: small ? 20 : 28,
+                    visualDensity: small ? VisualDensity.compact : null,
                   ),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                    padding: EdgeInsets.symmetric(horizontal: small ? 10 : 14, vertical: small ? 3 : 6),
                     decoration: BoxDecoration(
-                      color: isDark ? SoftPalette.slate900 : SoftPalette.gray50,
+                      color: context.comfort.surface,
                       borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: isDark ? SoftPalette.teal300 : t.accent.withValues(alpha: 0.4)),
+                      border: Border.all(color: t.accent.withValues(alpha: 0.4)),
                     ),
                     child: Text(
                       '$effectiveCount',
                       style: TextStyle(
                         fontWeight: FontWeight.w900,
-                        fontSize: isMobile ? 15 : 18,
+                        fontSize: small ? 15 : 18,
                         color: t.textPrimary,
                       ),
                     ),
@@ -2390,8 +2398,9 @@ class _PatientFormState extends State<PatientForm> {
                         ? () => setState(() => _selectedSyringeCount = (effectiveCount + 1).clamp(0, 3))
                         : null,
                     icon: const Icon(Icons.add_circle_outline),
-                    color: isDark ? SoftPalette.teal300 : t.accent,
-                    iconSize: isMobile ? 24 : 28,
+                    color: t.accent,
+                    iconSize: small ? 20 : 28,
+                    visualDensity: small ? VisualDensity.compact : null,
                   ),
                 ],
               ),
@@ -2404,17 +2413,17 @@ class _PatientFormState extends State<PatientForm> {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               decoration: BoxDecoration(
-                color: isDark ? SoftPalette.red800 : SoftPalette.pink100m,
+                color: context.comfort.dangerBg,
                 borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: isDark ? SoftPalette.red550 : SoftPalette.red300),
+                border: Border.all(color: context.comfort.danger.withValues(alpha: 0.45)),
               ),
               child: Row(
                 children: [
-                  Icon(Icons.warning_amber_rounded, size: 16, color: SoftPalette.red500),
+                  Icon(Icons.warning_amber_rounded, size: 16, color: context.comfort.danger),
                   const SizedBox(width: 6),
                   Text(
                     'No Syringes in Stock in local inventory',
-                    style: TextStyle(fontSize: 11.5, color: isDark ? SoftPalette.red300 : SoftPalette.red550, fontWeight: FontWeight.w600),
+                    style: TextStyle(fontSize: 11.5, color: context.comfort.danger, fontWeight: FontWeight.w600),
                   ),
                 ],
               ),
@@ -2428,7 +2437,7 @@ class _PatientFormState extends State<PatientForm> {
                   style: TextStyle(
                     color: t.textPrimary,
                     fontWeight: FontWeight.bold,
-                    fontSize: isMobile ? 12 : 13,
+                    fontSize: small ? 12 : 13,
                   ),
                 ),
                 const SizedBox(width: 6),
@@ -2436,7 +2445,7 @@ class _PatientFormState extends State<PatientForm> {
                   '(In-stock options)',
                   style: TextStyle(
                     color: t.textTertiary,
-                    fontSize: isMobile ? 10 : 11,
+                    fontSize: small ? 10 : 11,
                   ),
                 ),
               ],
@@ -2457,13 +2466,13 @@ class _PatientFormState extends State<PatientForm> {
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                     decoration: BoxDecoration(
                       color: isSelected
-                          ? (isDark ? SoftPalette.teal500 : t.accent)
-                          : (isDark ? SoftPalette.slate900 : SoftPalette.gray50),
+                          ? t.accent
+                          : context.comfort.surface,
                       borderRadius: BorderRadius.circular(10),
                       border: Border.all(
                         color: isSelected
-                            ? (isDark ? SoftPalette.teal300 : t.accent)
-                            : (isDark ? SoftPalette.slate700 : SoftPalette.gray150),
+                            ? t.accent
+                            : context.comfort.border,
                         width: isSelected ? 1.6 : 1.0,
                       ),
                       boxShadow: isSelected
@@ -2482,15 +2491,15 @@ class _PatientFormState extends State<PatientForm> {
                         Icon(
                           Icons.colorize_rounded,
                           size: 14,
-                          color: isSelected ? SoftPalette.gray50 : (isDark ? SoftPalette.teal300 : t.accent),
+                          color: isSelected ? context.comfort.onBrand : t.accent,
                         ),
                         const SizedBox(width: 6),
                         Text(
                           label,
                           style: TextStyle(
                             fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
-                            fontSize: isMobile ? 12 : 13,
-                            color: isSelected ? SoftPalette.gray50 : t.textPrimary,
+                            fontSize: small ? 12 : 13,
+                            color: isSelected ? context.comfort.onBrand : t.textPrimary,
                           ),
                         ),
                         const SizedBox(width: 6),
@@ -2498,8 +2507,8 @@ class _PatientFormState extends State<PatientForm> {
                           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
                           decoration: BoxDecoration(
                             color: isSelected
-                                ? SoftPalette.gray50.withValues(alpha: 0.25)
-                                : (isDark ? SoftPalette.slate700 : SoftPalette.gray100),
+                                ? context.comfort.onBrand.withValues(alpha: 0.25)
+                                : context.comfort.surfaceSunken,
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Text(
@@ -2507,7 +2516,7 @@ class _PatientFormState extends State<PatientForm> {
                             style: TextStyle(
                               fontSize: 10,
                               fontWeight: FontWeight.bold,
-                              color: isSelected ? SoftPalette.gray50 : (isDark ? SoftPalette.gray50A70 : SoftPalette.gray550),
+                              color: isSelected ? context.comfort.onBrand : context.comfort.textSecondary,
                             ),
                           ),
                         ),
@@ -2524,30 +2533,31 @@ class _PatientFormState extends State<PatientForm> {
   }
 
   Widget _buildNeedleSelectionCard(List<dynamic> allPrescriptions, RoleThemeData t, {required bool isMobile}) {
-    final isDark = _isDark;
+    // Smaller on small screens (phones and screens under 1440 px; user 2026-12-03).
+    final small = isMobile || MediaQuery.sizeOf(context).width < 1440;
     final autoCount = _getAutoNeedleCount(allPrescriptions).clamp(0, 3);
     if (autoCount == 0) return const SizedBox.shrink();
     final effectiveCount = (_selectedNeedleCount ?? autoCount).clamp(0, 3);
 
     return Container(
-      margin: EdgeInsets.only(top: isMobile ? 8 : 12),
-      padding: EdgeInsets.all(isMobile ? 12 : 16),
+      margin: EdgeInsets.only(top: small ? 8 : 12),
+      padding: EdgeInsets.all(small ? 12 : 16),
       decoration: BoxDecoration(
-        color: isDark ? SoftPalette.green700.withValues(alpha: 0.3) : SoftPalette.green100m,
+        color: context.comfort.successBg,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: isDark ? SoftPalette.green300.withValues(alpha: 0.4) : SoftPalette.green300),
+        border: Border.all(color: context.comfort.success.withValues(alpha: 0.4)),
       ),
       child: Row(
         children: [
           Container(
-            padding: const EdgeInsets.all(8),
+            padding: EdgeInsets.all(small ? 6 : 8),
             decoration: BoxDecoration(
-              color: isDark ? SoftPalette.green700 : SoftPalette.green200,
+              color: context.comfort.success.withValues(alpha: 0.15),
               borderRadius: BorderRadius.circular(10),
             ),
-            child: Icon(Icons.pin_outlined, color: isDark ? SoftPalette.green300 : SoftPalette.green550, size: isMobile ? 22 : 26),
+            child: Icon(Icons.pin_outlined, color: context.comfort.success, size: small ? 22 : 26),
           ),
-          const SizedBox(width: 14),
+          SizedBox(width: small ? 10 : 14),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -2557,14 +2567,14 @@ class _PatientFormState extends State<PatientForm> {
                   style: TextStyle(
                     color: t.textPrimary,
                     fontWeight: FontWeight.bold,
-                    fontSize: isMobile ? 14 : 16,
+                    fontSize: small ? 14 : 16,
                   ),
                 ),
                 Text(
                   'Auto-calculated: $autoCount needle${autoCount > 1 ? 's' : ''} (Max 3)',
                   style: TextStyle(
                     color: t.textSecondary,
-                    fontSize: isMobile ? 11 : 12,
+                    fontSize: small ? 11 : 12,
                   ),
                 ),
               ],
@@ -2577,21 +2587,22 @@ class _PatientFormState extends State<PatientForm> {
                     ? () => setState(() => _selectedNeedleCount = (effectiveCount - 1).clamp(0, 3))
                     : null,
                 icon: const Icon(Icons.remove_circle_outline),
-                color: isDark ? SoftPalette.green300 : SoftPalette.green550,
-                iconSize: isMobile ? 24 : 28,
+                color: context.comfort.success,
+                iconSize: small ? 20 : 28,
+                visualDensity: small ? VisualDensity.compact : null,
               ),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                padding: EdgeInsets.symmetric(horizontal: small ? 10 : 14, vertical: small ? 3 : 6),
                 decoration: BoxDecoration(
-                  color: isDark ? SoftPalette.slate900 : SoftPalette.gray50,
+                  color: context.comfort.surface,
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: isDark ? SoftPalette.green300 : SoftPalette.green300),
+                  border: Border.all(color: context.comfort.success.withValues(alpha: 0.4)),
                 ),
                 child: Text(
                   '$effectiveCount',
                   style: TextStyle(
                     fontWeight: FontWeight.w900,
-                    fontSize: isMobile ? 15 : 18,
+                    fontSize: small ? 15 : 18,
                     color: t.textPrimary,
                   ),
                 ),
@@ -2601,8 +2612,9 @@ class _PatientFormState extends State<PatientForm> {
                     ? () => setState(() => _selectedNeedleCount = (effectiveCount + 1).clamp(0, 3))
                     : null,
                 icon: const Icon(Icons.add_circle_outline),
-                color: isDark ? SoftPalette.green300 : SoftPalette.green550,
-                iconSize: isMobile ? 24 : 28,
+                color: context.comfort.success,
+                iconSize: small ? 20 : 28,
+                visualDensity: small ? VisualDensity.compact : null,
               ),
             ],
           ),
@@ -2618,26 +2630,26 @@ class _PatientFormState extends State<PatientForm> {
       margin: EdgeInsets.all(isMobile ? 8 : 12),
       padding: EdgeInsets.symmetric(horizontal: isMobile ? 12 : 16, vertical: 10),
       decoration: BoxDecoration(
-        color: SoftPalette.orange400.withValues(alpha: 0.12),
+        color: context.comfort.warning.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: SoftPalette.orange400, width: 1.5),
+        border: Border.all(color: context.comfort.warning, width: 1.5),
       ),
       child: Row(
         children: [
-          const Icon(Icons.notification_important_rounded, color: SoftPalette.orange400, size: 26),
+          Icon(Icons.notification_important_rounded, color: context.comfort.warning, size: 26),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Text(
+                Text(
                   'Prescription Modified by Doctor',
-                  style: TextStyle(fontWeight: FontWeight.bold, color: SoftPalette.orange400, fontSize: 13),
+                  style: TextStyle(fontWeight: FontWeight.bold, color: context.comfort.warning, fontSize: 13),
                 ),
                 Text(
                   _doctorLiveUpdateSummary ?? 'Doctor updated medicines while this desk was viewing. Please review before dispensing.',
-                  style: TextStyle(color: _isDark ? SoftPalette.slate200 : SoftPalette.gray700, fontSize: 11),
+                  style: TextStyle(color: context.comfort.textSecondary, fontSize: 11),
                 ),
               ],
             ),
@@ -2646,8 +2658,8 @@ class _PatientFormState extends State<PatientForm> {
           ElevatedButton(
             onPressed: () => setState(() => _doctorUpdatedLive = false),
             style: ElevatedButton.styleFrom(
-              backgroundColor: SoftPalette.orange400,
-              foregroundColor: SoftPalette.gray50,
+              backgroundColor: context.comfort.warning,
+              foregroundColor: context.comfort.onBrand,
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               visualDensity: VisualDensity.compact,
               elevation: 0,
@@ -2769,7 +2781,7 @@ class _PatientFormState extends State<PatientForm> {
       }
 
       final pdfBytes = await PatientFormHelper.generateWhatsAppPdf(
-        _data,
+        _pdfData(),
         _branchName ?? 'Free Dispensary',
         gender,
         age,
@@ -2782,18 +2794,9 @@ class _PatientFormState extends State<PatientForm> {
         bytes: pdfBytes,
         fileName: 'Prescription_${patientName.replaceAll(RegExp(r'\s+'), '_')}_$pid.pdf',
         phoneNumber: phone,
+        branchId: widget.branchId,
         text: 'Assalam-o-Alaikum $patientName,\n\nThank you for your visit (Serial #$pid). Here is your PDF receipt from Gulzar Madina Free Dispensary:\n\nاَللّٰهُمَّ يَا شَافِيَ الْأَمْرَاضِ',
       );
-
-      if (mounted) {
-        AppToast.showSnackBar(context, 
-          SnackBar(
-            content: const Text('📋 WhatsApp opened & PDF copied to clipboard! Press Ctrl+V in WhatsApp to attach.'),
-            backgroundColor: context.comfort.brand,
-            duration: const Duration(seconds: 4),
-          ),
-        );
-      }
     } catch (e) {
       if (mounted) {
         AppToast.showSnackBar(context, 
@@ -2933,7 +2936,7 @@ class _PatientFormState extends State<PatientForm> {
       }
 
       final pdfBytes = await PatientFormHelper.generateWhatsAppPdf(
-        _data,
+        _pdfData(),
         _branchName ?? 'Free Dispensary',
         gender,
         age,
@@ -3388,11 +3391,11 @@ class _PatientFormState extends State<PatientForm> {
     final Color qBg;
     final String qLabel;
     if (queueType == 'gmwf') {
-      qColor = SoftPalette.orange400;
+      qColor = c.warning;
       qBg = c.warningBg;
       qLabel = 'GMWF';
     } else if (queueType == 'non-zakat') {
-      qColor = SoftPalette.blue550;
+      qColor = c.info;
       qBg = c.infoBg;
       qLabel = BranchLabels.nonZakat(widget.branchId).toUpperCase();
     } else {
@@ -3482,15 +3485,15 @@ class _PatientFormState extends State<PatientForm> {
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                         decoration: BoxDecoration(
-                          color: SoftPalette.purple600,
+                          color: c.info,
                           borderRadius: BorderRadius.circular(6),
                         ),
-                        child: const Text(
+                        child: Text(
                           'VITALS ONLY',
                           style: TextStyle(
                             fontSize: 9.5,
                             fontWeight: FontWeight.w800,
-                            color: SoftPalette.gray50,
+                            color: c.onBrand,
                             letterSpacing: 0.3,
                           ),
                         ),
@@ -3550,13 +3553,13 @@ class _PatientFormState extends State<PatientForm> {
             margin: const EdgeInsets.only(top: 10),
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: context.adapt(SoftPalette.violet100m),
+              color: context.comfort.infoBg,
               borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: context.adapt(SoftPalette.violet200)),
+              border: Border.all(color: context.comfort.info.withValues(alpha: 0.35)),
             ),
             child: Row(
               children: [
-                Icon(Icons.health_and_safety_rounded, color: context.adapt(SoftPalette.violet550), size: 22),
+                Icon(Icons.health_and_safety_rounded, color: context.comfort.info, size: 22),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Column(
@@ -3567,7 +3570,7 @@ class _PatientFormState extends State<PatientForm> {
                         style: TextStyle(
                           fontSize: 13.5,
                           fontWeight: FontWeight.w700,
-                          color: context.adapt(SoftPalette.violet600),
+                          color: context.comfort.info,
                         ),
                       ),
                       const SizedBox(height: 2),
@@ -3575,7 +3578,7 @@ class _PatientFormState extends State<PatientForm> {
                         'This patient arrived for vitals inspection only. No medicines are prescribed.',
                         style: TextStyle(
                           fontSize: 11.5,
-                          color: context.adapt(SoftPalette.violet550),
+                          color: context.comfort.info,
                         ),
                       ),
                     ],
@@ -3649,15 +3652,15 @@ class _PatientFormState extends State<PatientForm> {
       textSecondary:         c.textSecondary,
       textTertiary:          c.textMuted,
       danger:                c.danger,
-      zakat:                 isDark ? SoftPalette.green350 : SoftPalette.green550,
-      nonZakat:              isDark ? SoftPalette.blue500 : SoftPalette.blue550,
-      gmwf:                  isDark ? SoftPalette.orange350 : SoftPalette.orange400,
+      zakat:                 c.success,
+      nonZakat:              c.info,
+      gmwf:                  c.warning,
       cardFillTokens:        c.brand,
       cardFillPrescriptions: c.brandStrong,
       cardFillDispensary:    c.brandStrong,
       chartBar1:             c.brand,
-      chartBar2:             isDark ? SoftPalette.green350 : SoftPalette.green550,
-      chartBar3:             isDark ? SoftPalette.blue500 : SoftPalette.blue550,
+      chartBar2:             c.success,
+      chartBar3:             c.info,
       chartGrid:             c.border,
     );
 
@@ -3679,17 +3682,17 @@ class _PatientFormState extends State<PatientForm> {
     }
     if (_data.isEmpty) {
       return Center(child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-        Icon(Icons.hourglass_empty, size: widget.isCompactPreview ? 44 : 80, color: isDark ? SoftPalette.slate350 : SoftPalette.gray350),
+        Icon(Icons.hourglass_empty, size: widget.isCompactPreview ? 44 : 80, color: context.comfort.textMuted),
         const SizedBox(height: 12),
         Text('No prescription found yet',
-            style: TextStyle(color: isDark ? SoftPalette.slate200 : SoftPalette.gray350, fontSize: widget.isCompactPreview ? 13 : 18)),
+            style: TextStyle(color: context.comfort.textSecondary, fontSize: widget.isCompactPreview ? 13 : 18)),
         const SizedBox(height: 12),
         ElevatedButton.icon(
           onPressed: _loadPrescription, icon: const Icon(Icons.refresh, size: 16),
           label: const Text('Retry'),
           style: ElevatedButton.styleFrom(
             backgroundColor: t.accent,
-            foregroundColor: SoftPalette.gray50,
+            foregroundColor: context.comfort.onBrand,
             visualDensity: widget.isCompactPreview ? VisualDensity.compact : VisualDensity.standard,
           )),
       ]));
@@ -3783,13 +3786,13 @@ class _PatientFormState extends State<PatientForm> {
                     margin: const EdgeInsets.only(top: 8),
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                     decoration: BoxDecoration(
-                      color: isDark ? SoftPalette.slate800 : SoftPalette.gray50,
+                      color: context.comfort.surfaceSunken,
                       borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: isDark ? SoftPalette.slate700 : SoftPalette.slate150),
+                      border: Border.all(color: context.comfort.border),
                     ),
                     child: Row(
                       children: [
-                        Icon(Icons.info_outline_rounded, size: 17, color: isDark ? SoftPalette.slate350 : SoftPalette.slate550),
+                        Icon(Icons.info_outline_rounded, size: 17, color: context.comfort.textSecondary),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
@@ -3797,7 +3800,7 @@ class _PatientFormState extends State<PatientForm> {
                             style: TextStyle(
                               fontSize: 12.5,
                               fontWeight: FontWeight.w600,
-                              color: isDark ? SoftPalette.slate350 : SoftPalette.slate550,
+                              color: context.comfort.textSecondary,
                             ),
                           ),
                         ),
@@ -4077,13 +4080,13 @@ class _PatientFormState extends State<PatientForm> {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4.5),
               decoration: BoxDecoration(
-                color: context.adapt(SoftPalette.violet100m),
+                color: context.comfort.infoBg,
                 borderRadius: BorderRadius.circular(6),
-                border: Border.all(color: context.adapt(SoftPalette.violet200)),
+                border: Border.all(color: context.comfort.info.withValues(alpha: 0.35)),
               ),
               child: Row(
                 children: [
-                  Icon(Icons.health_and_safety_rounded, color: context.adapt(SoftPalette.violet550), size: 14),
+                  Icon(Icons.health_and_safety_rounded, color: context.comfort.info, size: 14),
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
@@ -4091,7 +4094,7 @@ class _PatientFormState extends State<PatientForm> {
                       style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w700,
-                        color: context.adapt(SoftPalette.violet600),
+                        color: context.comfort.info,
                       ),
                     ),
                   ),
@@ -4496,7 +4499,7 @@ class _PatientFormState extends State<PatientForm> {
                       child: Text(
                         displayLabel,
                         style: TextStyle(
-                          color: isDark ? SoftPalette.gray50 : t.textPrimary,
+                          color: t.textPrimary,
                           fontSize: widget.isCompactPreview ? 12.5 : 13.5,
                           fontWeight: FontWeight.w800,
                           fontStyle: (isCustomMed && hasNoBarcode) ? FontStyle.italic : FontStyle.normal,
@@ -4517,13 +4520,13 @@ class _PatientFormState extends State<PatientForm> {
                         ),
                         decoration: BoxDecoration(
                           color: showUrduTiming
-                              ? (isDark ? SoftPalette.green700.withValues(alpha: 0.22) : SoftPalette.emerald100)
-                              : (isDark ? SoftPalette.sky700.withValues(alpha: 0.25) : SoftPalette.blue500A10),
+                              ? context.comfort.successBg
+                              : context.comfort.infoBg,
                           borderRadius: BorderRadius.circular(4),
                           border: Border.all(
                             color: showUrduTiming
-                                ? (isDark ? SoftPalette.green600.withValues(alpha: 0.3) : SoftPalette.emerald200)
-                                : (isDark ? SoftPalette.sky600.withValues(alpha: 0.35) : SoftPalette.blue200),
+                                ? context.comfort.success.withValues(alpha: 0.35)
+                                : context.comfort.info.withValues(alpha: 0.35),
                             width: 0.8,
                           ),
                         ),
@@ -4538,7 +4541,7 @@ class _PatientFormState extends State<PatientForm> {
                                   fontFamily: 'Jameel Noori Nastaleeq',
                                   fontSize: widget.isCompactPreview ? 12.5 : 14,
                                   fontWeight: FontWeight.w700,
-                                  color: isDark ? SoftPalette.emerald200 : SoftPalette.green600,
+                                  color: context.comfort.success,
                                 ),
                               )
                             : Text(
@@ -4550,7 +4553,7 @@ class _PatientFormState extends State<PatientForm> {
                                   fontSize: widget.isCompactPreview ? 11.5 : 12,
                                   fontWeight: FontWeight.w800,
                                   letterSpacing: 0.3,
-                                  color: isDark ? SoftPalette.sky200 : SoftPalette.blue550,
+                                  color: context.comfort.info,
                                 ),
                               ),
                       ),
@@ -4812,57 +4815,54 @@ class _PatientPrintOptionsSheetState extends State<_PatientPrintOptionsSheet> {
         fileName: fileName,
         title: 'Prescription Slip Ready',
         phoneNumber: phone,
+        recipientName: _getResolvedPatientName(),
+        personalDocument: true,
       );
     }
   }
 
+  /// Send the prescription PDF to the PATIENT's phone (user, 2026-12-03): confirm the
+  /// patient + number, then the app opens the chat, attaches the PDF and presses Send.
+  /// The button is disabled when the patient has no phone number.
   Future<void> _handleWhatsAppShare() async {
     final patientName = _getResolvedPatientName();
     final phone = _getPatientPhone();
-
-    _showLoading('Generating & attaching WhatsApp PDF...');
-    Uint8List? pdfBytes;
+    if (!WhatsAppSendConfirm.hasPhone(phone)) return;
+    final pid = widget.serial.isNotEmpty ? widget.serial : 'N/A';
     try {
-      final gender = widget.data['patientGender'] ?? widget.data['gender'] ?? 'N/A';
-      final age = (widget.data['patientAge'] ?? widget.data['age'] ?? 'N/A').toString();
-
-      pdfBytes = await PatientFormHelper.generateWhatsAppPdf(
-        widget.data,
-        widget.branchName,
-        gender,
-        age,
+      await WhatsAppSendConfirm.confirmAndSend(
+        context,
+        recipientName: patientName,
+        phone: phone!,
+        document: 'Prescription · Serial #$pid',
+        fileName: 'Prescription_${widget.serial.isNotEmpty ? widget.serial : 'unknown'}.pdf',
+        text: 'Assalam-o-Alaikum $patientName,\n\nThank you for your visit (Serial #$pid). Here is your PDF receipt from Gulzar Madina Free Dispensary:\n\nاَللّٰهُمَّ يَا شَافِيَ الْأَمْرَاضِ',
+        buildPdf: () async {
+          _showLoading('Preparing the prescription PDF...');
+          try {
+            final gender = widget.data['patientGender'] ?? widget.data['gender'] ?? 'N/A';
+            final age = (widget.data['patientAge'] ?? widget.data['age'] ?? 'N/A').toString();
+            return await PatientFormHelper.generateWhatsAppPdf(widget.data, widget.branchName, gender, age);
+          } finally {
+            if (mounted) _hideLoading();
+          }
+        },
+        // Phones / other platforms: the previous share flow.
+        fallback: (bytes) => FileActionHelper.sharePdfToWhatsApp(
+          bytes: bytes,
+          fileName: 'Prescription_$pid.pdf',
+          phoneNumber: phone,
+          text: 'Assalam-o-Alaikum $patientName,\n\nThank you for your visit (Serial #$pid).',
+        ),
       );
     } catch (e) {
       if (mounted) {
-        AppToast.showSnackBar(context, 
+        AppToast.showSnackBar(context,
           SnackBar(content: Text('WhatsApp share failed: $e'), backgroundColor: context.comfort.danger),
-        );
-      }
-    } finally {
-      if (mounted) _hideLoading();
-    }
-
-    if (pdfBytes != null) {
-      final pid = widget.serial.isNotEmpty ? widget.serial : 'N/A';
-      await FileActionHelper.sharePdfToWhatsApp(
-        bytes: pdfBytes,
-        fileName: 'Prescription_${widget.serial.isNotEmpty ? widget.serial : 'unknown'}.pdf',
-        phoneNumber: phone,
-        text: 'Assalam-o-Alaikum $patientName,\n\nThank you for your visit (Serial #$pid). Here is your PDF receipt from Gulzar Madina Free Dispensary:\n\nاَللّٰهُمَّ يَا شَافِيَ الْأَمْرَاضِ',
-      );
-
-      if (mounted) {
-        AppToast.showSnackBar(context, 
-          SnackBar(
-            content: const Text('📋 WhatsApp opened & PDF copied to clipboard! Press Ctrl+V in WhatsApp to attach.'),
-            backgroundColor: context.comfort.brand,
-            duration: const Duration(seconds: 4),
-          ),
         );
       }
     }
   }
-
   Widget _infoSummary(String label, String value) {
     final c = context.comfort;
     return Column(
@@ -4891,10 +4891,14 @@ class _PatientPrintOptionsSheetState extends State<_PatientPrintOptionsSheet> {
   Widget _premiumPrintBtn({
     required String label,
     required Color color,
-    required IconData icon,
-    required VoidCallback onTap,
+    IconData? icon,
+    Widget? iconWidget,
+    VoidCallback? onTap,
+    String? tooltip,
   }) {
-    return InkWell(
+    // Disabled (onTap null): muted, e.g. WhatsApp without a phone number.
+    if (onTap == null) color = context.comfort.textMuted;
+    final btn = InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(10),
       child: Container(
@@ -4908,7 +4912,7 @@ class _PatientPrintOptionsSheetState extends State<_PatientPrintOptionsSheet> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, color: color, size: 24),
+            iconWidget ?? Icon(icon, color: color, size: 24),
             const SizedBox(height: 6),
             Text(
               label,
@@ -4922,6 +4926,7 @@ class _PatientPrintOptionsSheetState extends State<_PatientPrintOptionsSheet> {
         ),
       ),
     );
+    return tooltip == null ? btn : Tooltip(message: tooltip, child: btn);
   }
 
   @override
@@ -5026,11 +5031,14 @@ class _PatientPrintOptionsSheetState extends State<_PatientPrintOptionsSheet> {
                           icon: Icons.picture_as_pdf_rounded,
                           onTap: _handleSavePdf,
                         ),
+                        // WhatsApp logo; disabled when the patient has no phone number (user, 2026-12-03).
                         _premiumPrintBtn(
                           label: 'WhatsApp',
                           color: c.success,
-                          icon: Icons.share_rounded,
-                          onTap: _handleWhatsAppShare,
+                          iconWidget: WhatsAppSendConfirm.icon(context,
+                              size: 22, color: WhatsAppSendConfirm.hasPhone(_getPatientPhone()) ? c.success : c.textMuted),
+                          onTap: WhatsAppSendConfirm.hasPhone(_getPatientPhone()) ? _handleWhatsAppShare : null,
+                          tooltip: WhatsAppSendConfirm.hasPhone(_getPatientPhone()) ? null : 'No phone number for this patient',
                         ),
                       ],
                     ),
@@ -5063,6 +5071,119 @@ class _PatientPrintOptionsSheetState extends State<_PatientPrintOptionsSheet> {
               ),
             ),
         ],
+      ),
+    );
+  }
+}
+
+/// Yes / no dialog for the dispense flow on the shared dialog shell
+/// (office/offboard_dialog.dart): header with a tinted icon and a bottom
+/// rule, the message, and a footer with a top rule. Returns true on confirm,
+/// false on cancel and null when dismissed, like the AlertDialogs it replaced.
+class _DeskConfirmDialog extends StatelessWidget {
+  final IconData icon;
+  final Color tone;
+  final String title;
+  final String message;
+  final String cancelLabel;
+  final String confirmLabel;
+  final Color? confirmColor;
+
+  const _DeskConfirmDialog({
+    required this.icon,
+    required this.tone,
+    required this.title,
+    required this.message,
+    required this.cancelLabel,
+    required this.confirmLabel,
+    this.confirmColor,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.comfort;
+    return Dialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      clipBehavior: Clip.antiAlias,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 520),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(
+              padding: const EdgeInsetsDirectional.fromSTEB(20, 16, 12, 14),
+              decoration: BoxDecoration(
+                border: Border(bottom: BorderSide(color: c.border)),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 32,
+                    height: 32,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: tone.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Icon(icon, color: tone, size: 18),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      title,
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                            color: c.textPrimary,
+                          ),
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () => Navigator.pop(context),
+                    icon: Icon(Icons.close_rounded, color: c.textSecondary),
+                  ),
+                ],
+              ),
+            ),
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(20),
+                child: Text(
+                  message,
+                  style: TextStyle(fontSize: 14, height: 1.4, color: c.textPrimary),
+                ),
+              ),
+            ),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+              decoration: BoxDecoration(
+                border: Border(top: BorderSide(color: c.border)),
+              ),
+              child: Wrap(
+                alignment: WrapAlignment.end,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 12,
+                runSpacing: 8,
+                children: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(context, false),
+                    child: Text(cancelLabel),
+                  ),
+                  FilledButton(
+                    style: confirmColor == null
+                        ? null
+                        : FilledButton.styleFrom(
+                            backgroundColor: confirmColor,
+                            foregroundColor: c.onBrand,
+                          ),
+                    onPressed: () => Navigator.pop(context, true),
+                    child: Text(confirmLabel),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

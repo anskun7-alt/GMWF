@@ -8,10 +8,10 @@
 // (Principal, School Admin, Teacher, Librarian, School Accountant).
 
 import 'package:flutter/material.dart';
-import 'package:gmwf_ui/gmwf_ui.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 
 import '../../../services/user_theme_service.dart';
+import '../../../theme/theme_cache.dart';
 
 class SchoolThemeScope extends StatelessWidget {
   const SchoolThemeScope({super.key, this.role, required this.child});
@@ -22,10 +22,10 @@ class SchoolThemeScope extends StatelessWidget {
   final Widget child;
 
   Widget _themed() {
-    final choice = UserThemeService.getThemeChoice(null, role);
-    final theme = GTheme.forChoice(
-      choice,
-      darkModeOn: UserThemeService.isDarkMode(),
+    // Cached per (theme, dark mode): a new ThemeData per rebuild rebuilt every School widget.
+    final theme = ThemeCache.forChoice(
+      UserThemeService.getThemeChoice(null, role),
+      dark: UserThemeService.isDarkMode(),
     );
     return Theme(data: theme, child: child);
   }

@@ -41,6 +41,7 @@ import 'realtime/realtime_router.dart';
 import 'services/cloud_messaging_service.dart';
 import 'services/user_theme_service.dart';
 import 'theme/app_visual_theme.dart';
+import 'theme/theme_cache.dart';
 import 'services/auth_service.dart';
 import 'widgets/gmwf_loading_view.dart';
 import 'widgets/custom_title_bar.dart';
@@ -566,7 +567,11 @@ class _MyAppState extends State<MyApp> {
     Color? customAccent,
     GThemeChoice? choice,
   }) {
-    return GTheme.build(
+    // Same inputs → the same ThemeData object (user 2026-12-03: app slow; a new theme on
+    // every rebuild made Flutter re-theme the whole app).
+    final key = '${seedColor.toARGB32()}|$cardRadius|$brightness|${visualTheme?.hashCode}|'
+        '${customAccent?.toARGB32()}|${choice?.name}';
+    return ThemeCache.memo(key, () => GTheme.build(
       seedColor: seedColor,
       cardRadius: cardRadius,
       brightness: brightness,
@@ -582,7 +587,7 @@ class _MyAppState extends State<MyApp> {
           TargetPlatform.macOS: BlurOnDialogPageTransitionsBuilder(FadeUpwardsPageTransitionsBuilder()),
         },
       ),
-    );
+    ));
   }
 
   @override

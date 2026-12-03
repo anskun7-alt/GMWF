@@ -245,18 +245,26 @@ class _HybridAllInOneScreenState extends State<HybridAllInOneScreen> {
           ),
       ],
       child: entry == null
-          ? Center(
+          // Scrolls and shrinks the picture when the pane is short (a 1280x720
+          // desk stacks this pane under Reception), so it never overflows.
+          ? LayoutBuilder(
+              builder: (context, box) {
+                final short = box.maxHeight.isFinite && box.maxHeight < 300;
+                return SingleChildScrollView(
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(minHeight: box.maxHeight.isFinite ? box.maxHeight : 0),
+                    child: Center(
               child: Padding(
-                padding: const EdgeInsets.all(24),
+                padding: EdgeInsets.all(short ? 12 : 24),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const GEmptyIllustration(
+                    GEmptyIllustration(
                       GEmptyIllustrationKind.inventory,
-                      size: 136,
+                      size: short ? 72 : 136,
                       fallbackIcon: Icons.medication_outlined,
                     ),
-                    const SizedBox(height: 14),
+                    SizedBox(height: short ? 8 : 14),
                     Text(
                       'No patients waiting to dispense',
                       textAlign: TextAlign.center,
@@ -271,6 +279,10 @@ class _HybridAllInOneScreenState extends State<HybridAllInOneScreen> {
                   ],
                 ),
               ),
+                    ),
+                  ),
+                );
+              },
             )
           : PatientForm(
               key: ValueKey(serial),

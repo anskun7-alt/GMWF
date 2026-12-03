@@ -14,6 +14,7 @@ import 'package:flutter/material.dart';
 import '../../widgets/file_action_helper.dart';
 import '../../services/finance_local_storage.dart';
 import '../../services/finance_expenses_storage.dart';
+import '../../services/pdf/gmwf_pdf_theme.dart';
 
 class FinanceReportHelper {
   // Helper to format currency
@@ -100,15 +101,15 @@ class FinanceReportHelper {
       padding: isHighlight ? const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 4) : pw.EdgeInsets.zero,
       decoration: isHighlight
           ? pw.BoxDecoration(
-              color: const PdfColor.fromInt(0xFFE0F2F1),
+              color: GmwfPdfColors.brandSoft,
               borderRadius: pw.BorderRadius.circular(4),
-              border: pw.Border.all(color: const PdfColor.fromInt(0xFF00695C), width: 0.8),
+              border: pw.Border.all(color: GmwfPdfColors.brand, width: 0.8),
             )
           : null,
       child: pw.Column(
         crossAxisAlignment: pw.CrossAxisAlignment.center,
         children: [
-          pw.Text(title, style: const pw.TextStyle(fontSize: 7.5, color: PdfColors.grey700)),
+          pw.Text(title, style: const pw.TextStyle(fontSize: 7.5, color: GmwfPdfColors.text2)),
           pw.SizedBox(height: 2),
           pw.Text(value, style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: valueColor)),
         ],
@@ -124,12 +125,12 @@ class FinanceReportHelper {
         pw.Container(
           width: 140,
           decoration: const pw.BoxDecoration(
-            border: pw.Border(top: pw.BorderSide(color: PdfColors.grey600, width: 0.8)),
+            border: pw.Border(top: pw.BorderSide(color: GmwfPdfColors.muted, width: 0.8)),
           ),
         ),
         pw.SizedBox(height: 3),
-        pw.Text(label, style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold, color: PdfColors.grey800)),
-        pw.Text(designation, style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey600)),
+        pw.Text(label, style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold, color: GmwfPdfColors.ink)),
+        pw.Text(designation, style: const pw.TextStyle(fontSize: 7, color: GmwfPdfColors.muted)),
       ],
     );
   }
@@ -203,7 +204,7 @@ class FinanceReportHelper {
       final logoImage = await _loadGmwfLogo();
 
       // Create PDF Document
-      final pdf = pw.Document();
+      final pdf = pw.Document(theme: (await GmwfPdfFonts.load()).theme);
 
       pdf.addPage(
         pw.MultiPage(
@@ -224,7 +225,7 @@ class FinanceReportHelper {
                         height: 44,
                         decoration: pw.BoxDecoration(
                           shape: pw.BoxShape.circle,
-                          border: pw.Border.all(color: const PdfColor.fromInt(0xFF00695C), width: 1.2),
+                          border: pw.Border.all(color: GmwfPdfColors.brand, width: 1.2),
                         ),
                         padding: const pw.EdgeInsets.all(2),
                         child: pw.ClipOval(
@@ -238,12 +239,12 @@ class FinanceReportHelper {
                       children: [
                         pw.Text('GULZAR MADINA WELFARE FOUNDATION',
                             style: pw.TextStyle(
-                                fontSize: 11, fontWeight: pw.FontWeight.bold, color: const PdfColor.fromInt(0xFF004D40))),
+                                fontSize: 11, fontWeight: pw.FontWeight.bold, color: GmwfPdfColors.brand)),
                         pw.Text('EMPLOYEE DOSSIER & RECORD SHEET',
                             style: pw.TextStyle(
                                 fontSize: 15,
                                 fontWeight: pw.FontWeight.bold,
-                                color: const PdfColor.fromInt(0xFF00796B))),
+                                color: GmwfPdfColors.brandMid)),
                       ],
                     ),
                   ],
@@ -252,26 +253,26 @@ class FinanceReportHelper {
                   crossAxisAlignment: pw.CrossAxisAlignment.end,
                   children: [
                     pw.Text('Generated: ${DateFormat('yyyy-MM-dd').format(DateTime.now())}',
-                        style: const pw.TextStyle(fontSize: 8.5, color: PdfColors.grey700)),
+                        style: const pw.TextStyle(fontSize: 8.5, color: GmwfPdfColors.text2)),
                     pw.Text('Status: ${emp['status']?.toString().toUpperCase() ?? 'ACTIVE'}',
                         style: pw.TextStyle(
                             fontSize: 9,
                             fontWeight: pw.FontWeight.bold,
-                            color: emp['isActive'] == true ? PdfColors.green700 : PdfColors.red700)),
+                            color: emp['isActive'] == true ? GmwfPdfColors.success : GmwfPdfColors.danger)),
                   ],
                 ),
               ],
             ),
             pw.SizedBox(height: 10),
-            pw.Divider(thickness: 1, color: const PdfColor.fromInt(0xFF00695C)),
+            pw.Padding(padding: const pw.EdgeInsets.symmetric(vertical: 7), child: GmwfPdf.goldRule(height: 1.5)),
             pw.SizedBox(height: 14),
 
             // Profile Summary Grid
             pw.Text('PERSONAL & ACCOUNT PROFILE',
-                style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold, color: PdfColors.teal700)),
+                style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold, color: GmwfPdfColors.brand)),
             pw.SizedBox(height: 6),
             pw.Table(
-              border: pw.TableBorder.all(color: PdfColors.grey300, width: 0.5),
+              border: pw.TableBorder.all(color: GmwfPdfColors.border, width: 0.5),
               children: [
                 _buildPdfRow('Full Name', name, 'CNIC Number', cnic),
                 _buildPdfRow('Phone Number', phone, 'Alternative Phone', emp['alternatePhone']?.toString() ?? 'N/A'),
@@ -284,10 +285,10 @@ class FinanceReportHelper {
 
             // Job & Financial
             pw.Text('JOB & FINANCIAL DETAILS',
-                style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold, color: PdfColors.teal700)),
+                style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold, color: GmwfPdfColors.brand)),
             pw.SizedBox(height: 6),
             pw.Table(
-              border: pw.TableBorder.all(color: PdfColors.grey300, width: 0.5),
+              border: pw.TableBorder.all(color: GmwfPdfColors.border, width: 0.5),
               children: [
                 _buildPdfRow('Job Role', role, 'Department', dept),
                 _buildPdfRow('Current Branch', branchId.toUpperCase(), 'Joining Date', emp['joiningDate'] ?? 'N/A'),
@@ -299,16 +300,16 @@ class FinanceReportHelper {
 
             // Salary Adjustments Log
             pw.Text('SALARY ADJUSTMENTS HISTORY',
-                style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold, color: PdfColors.teal700)),
+                style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold, color: GmwfPdfColors.brand)),
             pw.SizedBox(height: 6),
             if (history.isEmpty)
-              pw.Text('No salary adjustments recorded.', style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey))
+              pw.Text('No salary adjustments recorded.', style: const pw.TextStyle(fontSize: 9, color: GmwfPdfColors.muted))
             else
               pw.TableHelper.fromTextArray(
-                border: pw.TableBorder.all(color: PdfColors.grey300, width: 0.5),
-                headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 9),
-                cellStyle: const pw.TextStyle(fontSize: 9),
-                headerDecoration: const pw.BoxDecoration(color: PdfColors.grey100),
+                border: pw.TableBorder.all(color: GmwfPdfColors.border, width: 0.5),
+                headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 9, color: GmwfPdfColors.brand),
+                cellStyle: const pw.TextStyle(fontSize: 9, color: GmwfPdfColors.ink),
+                headerDecoration: const pw.BoxDecoration(color: GmwfPdfColors.brandSoft),
                 headers: ['Effective Date', 'Adjustment Amount', 'Reason', 'Retroactive', 'Approved By'],
                 data: history.map((h) => [
                   h['effectiveDate'] != null ? DateFormat('yyyy-MM-dd').format(DateTime.parse(h['effectiveDate'])) : 'N/A',
@@ -322,16 +323,16 @@ class FinanceReportHelper {
 
             // Branch Transfers
             pw.Text('BRANCH TRANSFERS LOG',
-                style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold, color: PdfColors.teal700)),
+                style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold, color: GmwfPdfColors.brand)),
             pw.SizedBox(height: 6),
             if (transfers.isEmpty)
-              pw.Text('No branch transfer logs recorded.', style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey))
+              pw.Text('No branch transfer logs recorded.', style: const pw.TextStyle(fontSize: 9, color: GmwfPdfColors.muted))
             else
               pw.TableHelper.fromTextArray(
-                border: pw.TableBorder.all(color: PdfColors.grey300, width: 0.5),
-                headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 9),
-                cellStyle: const pw.TextStyle(fontSize: 9),
-                headerDecoration: const pw.BoxDecoration(color: PdfColors.grey100),
+                border: pw.TableBorder.all(color: GmwfPdfColors.border, width: 0.5),
+                headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 9, color: GmwfPdfColors.brand),
+                cellStyle: const pw.TextStyle(fontSize: 9, color: GmwfPdfColors.ink),
+                headerDecoration: const pw.BoxDecoration(color: GmwfPdfColors.brandSoft),
                 headers: ['Transfer Date', 'From Branch', 'To Branch', 'Transfer Reason', 'Approved By'],
                 data: transfers.map((tr) => [
                   tr['effectiveDate'] != null ? DateFormat('yyyy-MM-dd').format(DateTime.parse(tr['effectiveDate'])) : 'N/A',
@@ -439,7 +440,7 @@ class FinanceReportHelper {
       final logoImage = await _loadGmwfLogo();
 
       // Compile PDF
-      final pdf = pw.Document();
+      final pdf = pw.Document(theme: (await GmwfPdfFonts.load()).theme);
 
       pdf.addPage(
         pw.MultiPage(
@@ -460,7 +461,7 @@ class FinanceReportHelper {
                         height: 44,
                         decoration: pw.BoxDecoration(
                           shape: pw.BoxShape.circle,
-                          border: pw.Border.all(color: const PdfColor.fromInt(0xFF00695C), width: 1.2),
+                          border: pw.Border.all(color: GmwfPdfColors.brand, width: 1.2),
                         ),
                         padding: const pw.EdgeInsets.all(2),
                         child: pw.ClipOval(
@@ -474,12 +475,12 @@ class FinanceReportHelper {
                       children: [
                         pw.Text('GULZAR MADINA WELFARE FOUNDATION',
                             style: pw.TextStyle(
-                                fontSize: 11, fontWeight: pw.FontWeight.bold, color: const PdfColor.fromInt(0xFF004D40))),
+                                fontSize: 11, fontWeight: pw.FontWeight.bold, color: GmwfPdfColors.brand)),
                         pw.Text('EMPLOYEE PAYMENT HISTORY REPORT',
                             style: pw.TextStyle(
                                 fontSize: 15,
                                 fontWeight: pw.FontWeight.bold,
-                                color: const PdfColor.fromInt(0xFF00796B))),
+                                color: GmwfPdfColors.brandMid)),
                       ],
                     ),
                   ],
@@ -488,23 +489,23 @@ class FinanceReportHelper {
                   crossAxisAlignment: pw.CrossAxisAlignment.end,
                   children: [
                     pw.Text('Generated: ${DateFormat('yyyy-MM-dd').format(DateTime.now())}',
-                        style: const pw.TextStyle(fontSize: 8.5, color: PdfColors.grey700)),
+                        style: const pw.TextStyle(fontSize: 8.5, color: GmwfPdfColors.text2)),
                     pw.Text('Branch: ${branchId.toUpperCase()}',
-                        style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold, color: const PdfColor.fromInt(0xFF004D40))),
+                        style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold, color: GmwfPdfColors.brand)),
                   ],
                 ),
               ],
             ),
             pw.SizedBox(height: 10),
-            pw.Divider(thickness: 1, color: const PdfColor.fromInt(0xFF00695C)),
+            pw.Padding(padding: const pw.EdgeInsets.symmetric(vertical: 7), child: GmwfPdf.goldRule(height: 1.5)),
             pw.SizedBox(height: 14),
 
             // Profile Summary Grid
             pw.Text('EMPLOYEE PROFILE INFORMATION',
-                style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: PdfColors.teal900)),
+                style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: GmwfPdfColors.brand)),
             pw.SizedBox(height: 6),
             pw.Table(
-              border: pw.TableBorder.all(color: PdfColors.grey300, width: 0.5),
+              border: pw.TableBorder.all(color: GmwfPdfColors.border, width: 0.5),
               children: [
                 _buildPdfRow('Full Name', name, 'Job Role / Dept', '$role • $dept'),
                 _buildPdfRow('Base Salary Rate', 'PKR ${_fmtCurrency(salary)}', 'Outstanding Loan', 'PKR ${_fmtCurrency(outstandingBalance)}'),
@@ -514,16 +515,16 @@ class FinanceReportHelper {
 
             // Monthly Payroll Ledger Section
             pw.Text('MONTHLY PAYROLL LEDGER HISTORY',
-                style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: PdfColors.teal900)),
+                style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: GmwfPdfColors.brand)),
             pw.SizedBox(height: 6),
             if (payouts.isEmpty)
-              pw.Text('No payment records found in the ledger.', style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey))
+              pw.Text('No payment records found in the ledger.', style: const pw.TextStyle(fontSize: 9, color: GmwfPdfColors.muted))
             else
               pw.TableHelper.fromTextArray(
-                border: pw.TableBorder.all(color: PdfColors.grey300, width: 0.5),
-                headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 8),
-                cellStyle: const pw.TextStyle(fontSize: 8),
-                headerDecoration: const pw.BoxDecoration(color: PdfColors.grey100),
+                border: pw.TableBorder.all(color: GmwfPdfColors.border, width: 0.5),
+                headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 8, color: GmwfPdfColors.brand),
+                cellStyle: const pw.TextStyle(fontSize: 8, color: GmwfPdfColors.ink),
+                headerDecoration: const pw.BoxDecoration(color: GmwfPdfColors.brandSoft),
                 headers: ['Month', 'Date Paid', 'Base Earned', 'Deductions', 'OT/Bonus', 'Net Paid', 'Method', 'Remarks'],
                 data: payouts.map((p) {
                   final mParsed = DateFormat('yyyy-MM').parse(p['monthKey'] ?? '');
@@ -558,16 +559,16 @@ class FinanceReportHelper {
 
             // Yearly Summary Section
             pw.Text('YEARLY FINANCIAL SUMMARY',
-                style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: PdfColors.teal900)),
+                style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: GmwfPdfColors.brand)),
             pw.SizedBox(height: 6),
             if (yearlySummary.isEmpty)
-              pw.Text('No yearly aggregated stats available.', style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey))
+              pw.Text('No yearly aggregated stats available.', style: const pw.TextStyle(fontSize: 9, color: GmwfPdfColors.muted))
             else
               pw.TableHelper.fromTextArray(
-                border: pw.TableBorder.all(color: PdfColors.grey300, width: 0.5),
-                headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 8),
-                cellStyle: const pw.TextStyle(fontSize: 8),
-                headerDecoration: const pw.BoxDecoration(color: PdfColors.grey100),
+                border: pw.TableBorder.all(color: GmwfPdfColors.border, width: 0.5),
+                headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 8, color: GmwfPdfColors.brand),
+                cellStyle: const pw.TextStyle(fontSize: 8, color: GmwfPdfColors.ink),
+                headerDecoration: const pw.BoxDecoration(color: GmwfPdfColors.brandSoft),
                 headers: ['Year', 'Total Base Earned', 'Total Deductions', 'Total Bonuses', 'Net Paid Out'],
                 data: yearlySummary.entries.map((e) {
                   return [
@@ -583,16 +584,16 @@ class FinanceReportHelper {
 
             // Loans Section
             pw.Text('LOANS & ADVANCES RECORD',
-                style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: PdfColors.teal900)),
+                style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: GmwfPdfColors.brand)),
             pw.SizedBox(height: 6),
             if (loans.isEmpty)
-              pw.Text('No loans or salary advances recorded.', style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey))
+              pw.Text('No loans or salary advances recorded.', style: const pw.TextStyle(fontSize: 9, color: GmwfPdfColors.muted))
             else
               pw.TableHelper.fromTextArray(
-                border: pw.TableBorder.all(color: PdfColors.grey300, width: 0.5),
-                headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 8),
-                cellStyle: const pw.TextStyle(fontSize: 8),
-                headerDecoration: const pw.BoxDecoration(color: PdfColors.grey100),
+                border: pw.TableBorder.all(color: GmwfPdfColors.border, width: 0.5),
+                headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 8, color: GmwfPdfColors.brand),
+                cellStyle: const pw.TextStyle(fontSize: 8, color: GmwfPdfColors.ink),
+                headerDecoration: const pw.BoxDecoration(color: GmwfPdfColors.brandSoft),
                 headers: ['Date Issued', 'Principal', 'Repay Method', 'Status', 'Payments Received', 'Remaining Balance'],
                 data: loans.map((loan) {
                   final dIssued = loan['date'] != null ? DateFormat('yyyy-MM-dd').format(DateTime.parse(loan['date'])) : 'N/A';
@@ -662,7 +663,7 @@ class FinanceReportHelper {
       // Load official GMWF Logo
       final logoImage = await _loadGmwfLogo();
 
-      final pdf = pw.Document();
+      final pdf = pw.Document(theme: (await GmwfPdfFonts.load()).theme);
 
       pdf.addPage(
         pw.MultiPage(
@@ -683,7 +684,7 @@ class FinanceReportHelper {
                         height: 44,
                         decoration: pw.BoxDecoration(
                           shape: pw.BoxShape.circle,
-                          border: pw.Border.all(color: const PdfColor.fromInt(0xFF00695C), width: 1.2),
+                          border: pw.Border.all(color: GmwfPdfColors.brand, width: 1.2),
                         ),
                         padding: const pw.EdgeInsets.all(2),
                         child: pw.ClipOval(
@@ -697,12 +698,12 @@ class FinanceReportHelper {
                       children: [
                         pw.Text('GULZAR MADINA WELFARE FOUNDATION',
                             style: pw.TextStyle(
-                                fontSize: 11, fontWeight: pw.FontWeight.bold, color: const PdfColor.fromInt(0xFF004D40))),
+                                fontSize: 11, fontWeight: pw.FontWeight.bold, color: GmwfPdfColors.brand)),
                         pw.Text('LOAN & REPAYMENT STATEMENT',
                             style: pw.TextStyle(
                                 fontSize: 15,
                                 fontWeight: pw.FontWeight.bold,
-                                color: const PdfColor.fromInt(0xFF00796B))),
+                                color: GmwfPdfColors.brandMid)),
                       ],
                     ),
                   ],
@@ -711,27 +712,27 @@ class FinanceReportHelper {
                   crossAxisAlignment: pw.CrossAxisAlignment.end,
                   children: [
                     pw.Text('Generated: ${DateFormat('yyyy-MM-dd').format(DateTime.now())}',
-                        style: const pw.TextStyle(fontSize: 8.5, color: PdfColors.grey700)),
+                        style: const pw.TextStyle(fontSize: 8.5, color: GmwfPdfColors.text2)),
                     pw.Text('Status: ${isClosed ? "PAID OFF / CLOSED" : "ACTIVE LOAN"}',
                         style: pw.TextStyle(
                           fontSize: 9,
                           fontWeight: pw.FontWeight.bold,
-                          color: isClosed ? PdfColors.green700 : PdfColors.orange800,
+                          color: isClosed ? GmwfPdfColors.success : GmwfPdfColors.warning,
                         )),
                   ],
                 ),
               ],
             ),
             pw.SizedBox(height: 10),
-            pw.Divider(thickness: 1, color: const PdfColor.fromInt(0xFF00695C)),
+            pw.Padding(padding: const pw.EdgeInsets.symmetric(vertical: 7), child: GmwfPdf.goldRule(height: 1.5)),
             pw.SizedBox(height: 14),
 
             // Profile Summary Grid
             pw.Text('BORROWER PROFILE & LOAN DETAILS',
-                style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: PdfColors.teal900)),
+                style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: GmwfPdfColors.brand)),
             pw.SizedBox(height: 6),
             pw.Table(
-              border: pw.TableBorder.all(color: PdfColors.grey300, width: 0.5),
+              border: pw.TableBorder.all(color: GmwfPdfColors.border, width: 0.5),
               children: [
                 _buildPdfRow('Employee Name', empName, 'Branch / Dept', '${branchId.toUpperCase()} • $dept'),
                 _buildPdfRow('Job Role', role, 'Repayment Structure', loan['repaymentType'] == 'fixed' ? 'Fixed Monthly Installments' : 'Flexible Repayments'),
@@ -742,18 +743,18 @@ class FinanceReportHelper {
 
             // Metrics Grid
             pw.Table(
-              border: pw.TableBorder.all(color: PdfColors.teal700, width: 1),
+              border: pw.TableBorder.all(color: GmwfPdfColors.brand, width: 1),
               children: [
                 pw.TableRow(
-                  decoration: const pw.BoxDecoration(color: PdfColors.teal50),
+                  decoration: const pw.BoxDecoration(color: GmwfPdfColors.brandSoft),
                   children: [
                     pw.Padding(
                       padding: const pw.EdgeInsets.all(8),
                       child: pw.Column(
                         children: [
-                          pw.Text('TOTAL PRINCIPAL', style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold, color: PdfColors.teal900)),
+                          pw.Text('TOTAL PRINCIPAL', style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold, color: GmwfPdfColors.brand)),
                           pw.SizedBox(height: 4),
-                          pw.Text('PKR ${_fmtCurrency(principalMinor / 100)}', style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold, color: PdfColors.teal900)),
+                          pw.Text('PKR ${_fmtCurrency(principalMinor / 100)}', style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold, color: GmwfPdfColors.brand)),
                         ],
                       ),
                     ),
@@ -761,9 +762,9 @@ class FinanceReportHelper {
                       padding: const pw.EdgeInsets.all(8),
                       child: pw.Column(
                         children: [
-                          pw.Text('TOTAL REPAID', style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold, color: PdfColors.green900)),
+                          pw.Text('TOTAL REPAID', style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold, color: GmwfPdfColors.success)),
                           pw.SizedBox(height: 4),
-                          pw.Text('PKR ${_fmtCurrency(paidMinor / 100)}', style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold, color: PdfColors.green900)),
+                          pw.Text('PKR ${_fmtCurrency(paidMinor / 100)}', style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold, color: GmwfPdfColors.success)),
                         ],
                       ),
                     ),
@@ -771,9 +772,9 @@ class FinanceReportHelper {
                       padding: const pw.EdgeInsets.all(8),
                       child: pw.Column(
                         children: [
-                          pw.Text('OUTSTANDING BALANCE', style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold, color: outstandingMinor > 0 ? PdfColors.orange900 : PdfColors.grey700)),
+                          pw.Text('OUTSTANDING BALANCE', style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold, color: outstandingMinor > 0 ? GmwfPdfColors.warning : GmwfPdfColors.text2)),
                           pw.SizedBox(height: 4),
-                          pw.Text('PKR ${_fmtCurrency(outstandingMinor / 100)}', style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold, color: outstandingMinor > 0 ? PdfColors.orange900 : PdfColors.grey700)),
+                          pw.Text('PKR ${_fmtCurrency(outstandingMinor / 100)}', style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold, color: outstandingMinor > 0 ? GmwfPdfColors.warning : GmwfPdfColors.text2)),
                         ],
                       ),
                     ),
@@ -785,16 +786,16 @@ class FinanceReportHelper {
 
             // Ledger Transactions History Table
             pw.Text('COMPLETE PAYMENT & REPAYMENT HISTORY LOG',
-                style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: PdfColors.teal900)),
+                style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: GmwfPdfColors.brand)),
             pw.SizedBox(height: 6),
             if (activePayments.isEmpty)
-              pw.Text('No payment transactions logged.', style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey))
+              pw.Text('No payment transactions logged.', style: const pw.TextStyle(fontSize: 9, color: GmwfPdfColors.muted))
             else
               pw.TableHelper.fromTextArray(
-                border: pw.TableBorder.all(color: PdfColors.grey300, width: 0.5),
-                headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 8),
-                cellStyle: const pw.TextStyle(fontSize: 8),
-                headerDecoration: const pw.BoxDecoration(color: PdfColors.grey100),
+                border: pw.TableBorder.all(color: GmwfPdfColors.border, width: 0.5),
+                headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 8, color: GmwfPdfColors.brand),
+                cellStyle: const pw.TextStyle(fontSize: 8, color: GmwfPdfColors.ink),
+                headerDecoration: const pw.BoxDecoration(color: GmwfPdfColors.brandSoft),
                 headers: ['Transaction Date', 'Type', 'Amount (PKR)', 'Reference / Note', 'Recorded By'],
                 data: activePayments.map((p) {
                   final pDate = p['date'] != null ? DateFormat('yyyy-MM-dd HH:mm').format(DateTime.parse(p['date'])) : 'N/A';
@@ -889,7 +890,7 @@ class FinanceReportHelper {
       final mo = int.parse(parts[1]);
       final daysInMonth = FinanceLocalStorage.getDaysInMonth(monthKey);
 
-      final pdf = pw.Document();
+      final pdf = pw.Document(theme: (await GmwfPdfFonts.load()).theme);
 
       final List<List<String>> ledgerRows = [];
 
@@ -960,7 +961,7 @@ class FinanceReportHelper {
                     height: 52,
                     decoration: pw.BoxDecoration(
                       shape: pw.BoxShape.circle,
-                      border: pw.Border.all(color: const PdfColor.fromInt(0xFF00695C), width: 1.5),
+                      border: pw.Border.all(color: GmwfPdfColors.brand, width: 1.5),
                     ),
                     padding: const pw.EdgeInsets.all(3),
                     child: pw.ClipOval(
@@ -978,7 +979,7 @@ class FinanceReportHelper {
                         style: pw.TextStyle(
                           fontSize: 13,
                           fontWeight: pw.FontWeight.bold,
-                          color: const PdfColor.fromInt(0xFF004D40),
+                          color: GmwfPdfColors.brand,
                         ),
                       ),
                       pw.SizedBox(height: 2),
@@ -987,13 +988,13 @@ class FinanceReportHelper {
                         style: pw.TextStyle(
                           fontSize: 10,
                           fontWeight: pw.FontWeight.bold,
-                          color: const PdfColor.fromInt(0xFF00796B),
+                          color: GmwfPdfColors.brandMid,
                         ),
                       ),
                       pw.SizedBox(height: 3),
                       pw.Text(
                         'Employee: $name ${pin.isNotEmpty ? '(PIN: $pin)' : ''} • Role: $role • Dept: $dept${camp.isNotEmpty ? ' • [$camp]' : ''}',
-                        style: const pw.TextStyle(fontSize: 8.5, color: PdfColors.grey700),
+                        style: const pw.TextStyle(fontSize: 8.5, color: GmwfPdfColors.text2),
                       ),
                     ],
                   ),
@@ -1001,21 +1002,21 @@ class FinanceReportHelper {
                 pw.Container(
                   padding: const pw.EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                   decoration: pw.BoxDecoration(
-                    color: const PdfColor.fromInt(0xFFE0F2F1),
+                    color: GmwfPdfColors.brandSoft,
                     borderRadius: pw.BorderRadius.circular(6),
-                    border: pw.Border.all(color: const PdfColor.fromInt(0xFF80CBC4), width: 1),
+                    border: pw.Border.all(color: GmwfPdfColors.brandLine, width: 1),
                   ),
                   child: pw.Column(
                     crossAxisAlignment: pw.CrossAxisAlignment.end,
                     children: [
                       pw.Text(
                         _formatMonthKeyFull(monthKey).toUpperCase(),
-                        style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold, color: const PdfColor.fromInt(0xFF004D40)),
+                        style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold, color: GmwfPdfColors.brand),
                       ),
                       pw.SizedBox(height: 2),
                       pw.Text(
                         'Branch: ${branchId.toUpperCase()}',
-                        style: const pw.TextStyle(fontSize: 7.5, color: PdfColors.grey700),
+                        style: const pw.TextStyle(fontSize: 7.5, color: GmwfPdfColors.text2),
                       ),
                     ],
                   ),
@@ -1023,26 +1024,26 @@ class FinanceReportHelper {
               ],
             ),
             pw.SizedBox(height: 8),
-            pw.Divider(thickness: 1, color: const PdfColor.fromInt(0xFF00695C)),
+            pw.Padding(padding: const pw.EdgeInsets.symmetric(vertical: 7), child: GmwfPdf.goldRule(height: 1.5)),
             pw.SizedBox(height: 8),
 
             // KPI Badges Summary
             pw.Container(
               padding: const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 8),
               decoration: pw.BoxDecoration(
-                color: const PdfColor.fromInt(0xFFF4FBF9),
+                color: GmwfPdfColors.surface,
                 borderRadius: pw.BorderRadius.circular(6),
-                border: pw.Border.all(color: const PdfColor.fromInt(0xFFB2DFDB), width: 0.8),
+                border: pw.Border.all(color: GmwfPdfColors.brandLine, width: 0.8),
               ),
               child: pw.Row(
                 mainAxisAlignment: pw.MainAxisAlignment.spaceAround,
                 children: [
-                  _buildKpiCard('Present Days', '${presentDays.toInt()} Days', PdfColors.green800),
-                  _buildKpiCard('Late Days', '${lateDays.toInt()} Days', lateDays > 0 ? PdfColors.orange800 : PdfColors.grey700),
-                  _buildKpiCard('Paid / Leaves', '${totalLeaves.toInt()} Days', totalLeaves > 0 ? PdfColors.blue800 : PdfColors.grey700),
-                  _buildKpiCard('Public Holidays', '$holidayCount Days', PdfColors.purple800),
-                  _buildKpiCard('Absent Days', '${absentDays.toInt()} Days', absentDays > 0 ? PdfColors.red800 : PdfColors.grey700),
-                  _buildKpiCard('Duty Fulfillment', '${pct.toStringAsFixed(0)}% (${presentDays.toInt()}/$totalEmployed)', const PdfColor.fromInt(0xFF00695C), isHighlight: true),
+                  _buildKpiCard('Present Days', '${presentDays.toInt()} Days', GmwfPdfColors.success),
+                  _buildKpiCard('Late Days', '${lateDays.toInt()} Days', lateDays > 0 ? GmwfPdfColors.warning : GmwfPdfColors.text2),
+                  _buildKpiCard('Paid / Leaves', '${totalLeaves.toInt()} Days', totalLeaves > 0 ? GmwfPdfColors.info : GmwfPdfColors.text2),
+                  _buildKpiCard('Public Holidays', '$holidayCount Days', GmwfPdfColors.accentStrong),
+                  _buildKpiCard('Absent Days', '${absentDays.toInt()} Days', absentDays > 0 ? GmwfPdfColors.danger : GmwfPdfColors.text2),
+                  _buildKpiCard('Duty Fulfillment', '${pct.toStringAsFixed(0)}% (${presentDays.toInt()}/$totalEmployed)', GmwfPdfColors.brand, isHighlight: true),
                 ],
               ),
             ),
@@ -1051,20 +1052,20 @@ class FinanceReportHelper {
             // Daily Punch Table
             pw.TableHelper.fromTextArray(
               border: pw.TableBorder(
-                horizontalInside: const pw.BorderSide(color: PdfColor.fromInt(0xFFCFD8DC), width: 0.5),
-                verticalInside: const pw.BorderSide(color: PdfColor.fromInt(0xFFCFD8DC), width: 0.5),
-                top: const pw.BorderSide(color: PdfColor.fromInt(0xFF004D40), width: 1.2),
-                bottom: const pw.BorderSide(color: PdfColor.fromInt(0xFF004D40), width: 1.2),
-                left: const pw.BorderSide(color: PdfColor.fromInt(0xFF004D40), width: 1.2),
-                right: const pw.BorderSide(color: PdfColor.fromInt(0xFF004D40), width: 1.2),
+                horizontalInside: const pw.BorderSide(color: GmwfPdfColors.border, width: 0.5),
+                verticalInside: const pw.BorderSide(color: GmwfPdfColors.border, width: 0.5),
+                top: const pw.BorderSide(color: GmwfPdfColors.brand, width: 1.2),
+                bottom: const pw.BorderSide(color: GmwfPdfColors.brand, width: 1.2),
+                left: const pw.BorderSide(color: GmwfPdfColors.brand, width: 1.2),
+                right: const pw.BorderSide(color: GmwfPdfColors.brand, width: 1.2),
               ),
-              headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 8, color: PdfColors.white),
-              headerDecoration: const pw.BoxDecoration(color: PdfColor.fromInt(0xFF004D40)),
+              headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 8, color: GmwfPdfColors.white),
+              headerDecoration: const pw.BoxDecoration(color: GmwfPdfColors.brand),
               headerPadding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 5),
-              cellStyle: const pw.TextStyle(fontSize: 7.5),
+              cellStyle: const pw.TextStyle(fontSize: 7.5, color: GmwfPdfColors.ink),
               cellPadding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 4.5),
-              rowDecoration: const pw.BoxDecoration(color: PdfColors.white),
-              oddRowDecoration: const pw.BoxDecoration(color: PdfColor.fromInt(0xFFF7FAFA)),
+              rowDecoration: const pw.BoxDecoration(color: GmwfPdfColors.white),
+              oddRowDecoration: const pw.BoxDecoration(color: GmwfPdfColors.surface),
               headers: ['Day', 'Date', 'Status', 'Check-In / Out Times', 'Duty Duration', 'Notes / Remarks'],
               data: ledgerRows,
               cellAlignments: {
@@ -1098,7 +1099,7 @@ class FinanceReportHelper {
             pw.Container(
               padding: const pw.EdgeInsets.symmetric(vertical: 8, horizontal: 12),
               decoration: pw.BoxDecoration(
-                border: pw.Border.all(color: const PdfColor.fromInt(0xFFCFD8DC), width: 0.5),
+                border: pw.Border.all(color: GmwfPdfColors.border, width: 0.5),
                 borderRadius: pw.BorderRadius.circular(4),
               ),
               child: pw.Row(
@@ -1116,11 +1117,11 @@ class FinanceReportHelper {
             children: [
               pw.Text(
                 'Gulzar Madina Welfare Foundation • Official Attendance & Biometric Duty Record',
-                style: const pw.TextStyle(fontSize: 7.5, color: PdfColors.grey600),
+                style: const pw.TextStyle(fontSize: 7.5, color: GmwfPdfColors.muted),
               ),
               pw.Text(
                 'Page ${context.pageNumber} of ${context.pagesCount}',
-                style: pw.TextStyle(fontSize: 7.5, color: PdfColors.grey700, fontWeight: pw.FontWeight.bold),
+                style: pw.TextStyle(fontSize: 7.5, color: GmwfPdfColors.text2, fontWeight: pw.FontWeight.bold),
               ),
             ],
           ),
@@ -1583,7 +1584,7 @@ class FinanceReportHelper {
       // 1. Load official GMWF Logo
       final logoImage = await _loadGmwfLogo();
 
-      final pdf = pw.Document();
+      final pdf = pw.Document(theme: (await GmwfPdfFonts.load()).theme);
 
       final List<List<String>> tableData = [];
       double totalBase = 0.0;
@@ -1696,7 +1697,7 @@ class FinanceReportHelper {
                     height: 52,
                     decoration: pw.BoxDecoration(
                       shape: pw.BoxShape.circle,
-                      border: pw.Border.all(color: const PdfColor.fromInt(0xFF00695C), width: 1.5),
+                      border: pw.Border.all(color: GmwfPdfColors.brand, width: 1.5),
                     ),
                     padding: const pw.EdgeInsets.all(3),
                     child: pw.ClipOval(
@@ -1714,7 +1715,7 @@ class FinanceReportHelper {
                         style: pw.TextStyle(
                           fontSize: 13,
                           fontWeight: pw.FontWeight.bold,
-                          color: const PdfColor.fromInt(0xFF004D40),
+                          color: GmwfPdfColors.brand,
                           letterSpacing: 0.5,
                         ),
                       ),
@@ -1724,13 +1725,13 @@ class FinanceReportHelper {
                         style: pw.TextStyle(
                           fontSize: 10,
                           fontWeight: pw.FontWeight.bold,
-                          color: const PdfColor.fromInt(0xFF00796B),
+                          color: GmwfPdfColors.brandMid,
                         ),
                       ),
                       pw.SizedBox(height: 3),
                       pw.Text(
                         'Branch: ${branchId.toUpperCase()}${camp != null && camp.isNotEmpty && camp != 'All' && camp != 'All Camps' ? ' • Camp: $camp' : ''}${department != null && department.isNotEmpty && department != 'All' && department != 'All Departments' ? ' • Dept: $department' : ''}',
-                        style: const pw.TextStyle(fontSize: 8.5, color: PdfColors.grey700),
+                        style: const pw.TextStyle(fontSize: 8.5, color: GmwfPdfColors.text2),
                       ),
                     ],
                   ),
@@ -1738,9 +1739,9 @@ class FinanceReportHelper {
                 pw.Container(
                   padding: const pw.EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                   decoration: pw.BoxDecoration(
-                    color: const PdfColor.fromInt(0xFFE0F2F1),
+                    color: GmwfPdfColors.brandSoft,
                     borderRadius: pw.BorderRadius.circular(6),
-                    border: pw.Border.all(color: const PdfColor.fromInt(0xFF80CBC4), width: 1),
+                    border: pw.Border.all(color: GmwfPdfColors.brandLine, width: 1),
                   ),
                   child: pw.Column(
                     crossAxisAlignment: pw.CrossAxisAlignment.end,
@@ -1750,17 +1751,17 @@ class FinanceReportHelper {
                         style: pw.TextStyle(
                           fontSize: 11,
                           fontWeight: pw.FontWeight.bold,
-                          color: const PdfColor.fromInt(0xFF004D40),
+                          color: GmwfPdfColors.brand,
                         ),
                       ),
                       pw.SizedBox(height: 2),
                       pw.Text(
                         'Generated: ${DateFormat('dd MMM yyyy, hh:mm a').format(DateTime.now())}',
-                        style: const pw.TextStyle(fontSize: 7.5, color: PdfColors.grey700),
+                        style: const pw.TextStyle(fontSize: 7.5, color: GmwfPdfColors.text2),
                       ),
                       pw.Text(
                         'Total Staff: ${employees.length} Members',
-                        style: pw.TextStyle(fontSize: 7.5, fontWeight: pw.FontWeight.bold, color: PdfColors.grey800),
+                        style: pw.TextStyle(fontSize: 7.5, fontWeight: pw.FontWeight.bold, color: GmwfPdfColors.ink),
                       ),
                     ],
                   ),
@@ -1768,25 +1769,25 @@ class FinanceReportHelper {
               ],
             ),
             pw.SizedBox(height: 10),
-            pw.Divider(thickness: 1, color: const PdfColor.fromInt(0xFF00695C)),
+            pw.Padding(padding: const pw.EdgeInsets.symmetric(vertical: 7), child: GmwfPdf.goldRule(height: 1.5)),
             pw.SizedBox(height: 8),
 
             // 2. Executive Financial KPI Summary Cards
             pw.Container(
               padding: const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 8),
               decoration: pw.BoxDecoration(
-                color: const PdfColor.fromInt(0xFFF4FBF9),
+                color: GmwfPdfColors.surface,
                 borderRadius: pw.BorderRadius.circular(6),
-                border: pw.Border.all(color: const PdfColor.fromInt(0xFFB2DFDB), width: 0.8),
+                border: pw.Border.all(color: GmwfPdfColors.brandLine, width: 0.8),
               ),
               child: pw.Row(
                 mainAxisAlignment: pw.MainAxisAlignment.spaceAround,
                 children: [
-                  _buildKpiCard('Total Employees', '${employees.length} Staff', const PdfColor.fromInt(0xFF004D40)),
-                  _buildKpiCard('Gross Base Salary', 'PKR ${_fmtCurrency(totalBase)}', const PdfColor.fromInt(0xFF004D40)),
-                  _buildKpiCard('Total Deductions', 'PKR ${_fmtCurrency(totalDeductions)}', totalDeductions > 0 ? PdfColors.red800 : PdfColors.grey700),
-                  _buildKpiCard('Total Bonuses / OT', 'PKR ${_fmtCurrency(totalBonuses)}', totalBonuses > 0 ? PdfColors.green800 : PdfColors.grey700),
-                  _buildKpiCard('Net Disbursement Payable', 'PKR ${_fmtCurrency(totalNet)}', const PdfColor.fromInt(0xFF00695C), isHighlight: true),
+                  _buildKpiCard('Total Employees', '${employees.length} Staff', GmwfPdfColors.brand),
+                  _buildKpiCard('Gross Base Salary', 'PKR ${_fmtCurrency(totalBase)}', GmwfPdfColors.brand),
+                  _buildKpiCard('Total Deductions', 'PKR ${_fmtCurrency(totalDeductions)}', totalDeductions > 0 ? GmwfPdfColors.danger : GmwfPdfColors.text2),
+                  _buildKpiCard('Total Bonuses / OT', 'PKR ${_fmtCurrency(totalBonuses)}', totalBonuses > 0 ? GmwfPdfColors.success : GmwfPdfColors.text2),
+                  _buildKpiCard('Net Disbursement Payable', 'PKR ${_fmtCurrency(totalNet)}', GmwfPdfColors.brand, isHighlight: true),
                 ],
               ),
             ),
@@ -1795,23 +1796,23 @@ class FinanceReportHelper {
             // 3. Clear, Institutional Payroll Table
             pw.TableHelper.fromTextArray(
               border: pw.TableBorder(
-                horizontalInside: const pw.BorderSide(color: PdfColor.fromInt(0xFFCFD8DC), width: 0.5),
-                verticalInside: const pw.BorderSide(color: PdfColor.fromInt(0xFFCFD8DC), width: 0.5),
-                top: const pw.BorderSide(color: PdfColor.fromInt(0xFF004D40), width: 1.2),
-                bottom: const pw.BorderSide(color: PdfColor.fromInt(0xFF004D40), width: 1.2),
-                left: const pw.BorderSide(color: PdfColor.fromInt(0xFF004D40), width: 1.2),
-                right: const pw.BorderSide(color: PdfColor.fromInt(0xFF004D40), width: 1.2),
+                horizontalInside: const pw.BorderSide(color: GmwfPdfColors.border, width: 0.5),
+                verticalInside: const pw.BorderSide(color: GmwfPdfColors.border, width: 0.5),
+                top: const pw.BorderSide(color: GmwfPdfColors.brand, width: 1.2),
+                bottom: const pw.BorderSide(color: GmwfPdfColors.brand, width: 1.2),
+                left: const pw.BorderSide(color: GmwfPdfColors.brand, width: 1.2),
+                right: const pw.BorderSide(color: GmwfPdfColors.brand, width: 1.2),
               ),
-              headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 8, color: PdfColors.white),
-              headerDecoration: const pw.BoxDecoration(color: PdfColor.fromInt(0xFF004D40)),
+              headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 8, color: GmwfPdfColors.white),
+              headerDecoration: const pw.BoxDecoration(color: GmwfPdfColors.brand),
               headerPadding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-              cellStyle: const pw.TextStyle(fontSize: 7.5),
+              cellStyle: const pw.TextStyle(fontSize: 7.5, color: GmwfPdfColors.ink),
               cellPadding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 5),
-              rowDecoration: const pw.BoxDecoration(color: PdfColors.white),
-              oddRowDecoration: const pw.BoxDecoration(color: PdfColor.fromInt(0xFFF7FAFA)),
+              rowDecoration: const pw.BoxDecoration(color: GmwfPdfColors.white),
+              oddRowDecoration: const pw.BoxDecoration(color: GmwfPdfColors.surface),
               cellDecoration: (int colIndex, dynamic cellData, int rowIndex) {
                 if (rowIndex == tableData.length - 1) {
-                  return const pw.BoxDecoration(color: PdfColor.fromInt(0xFFE0F2F1));
+                  return const pw.BoxDecoration(color: GmwfPdfColors.brandSoft);
                 }
                 return const pw.BoxDecoration();
               },
@@ -1863,7 +1864,7 @@ class FinanceReportHelper {
             pw.Container(
               padding: const pw.EdgeInsets.symmetric(vertical: 8, horizontal: 12),
               decoration: pw.BoxDecoration(
-                border: pw.Border.all(color: const PdfColor.fromInt(0xFFCFD8DC), width: 0.5),
+                border: pw.Border.all(color: GmwfPdfColors.border, width: 0.5),
                 borderRadius: pw.BorderRadius.circular(4),
               ),
               child: pw.Row(
@@ -1881,11 +1882,11 @@ class FinanceReportHelper {
             children: [
               pw.Text(
                 'Gulzar Madina Welfare Foundation • Confidential Official Payroll Record',
-                style: const pw.TextStyle(fontSize: 7.5, color: PdfColors.grey600),
+                style: const pw.TextStyle(fontSize: 7.5, color: GmwfPdfColors.muted),
               ),
               pw.Text(
                 'Page ${context.pageNumber} of ${context.pagesCount}',
-                style: pw.TextStyle(fontSize: 7.5, color: PdfColors.grey700, fontWeight: pw.FontWeight.bold),
+                style: pw.TextStyle(fontSize: 7.5, color: GmwfPdfColors.text2, fontWeight: pw.FontWeight.bold),
               ),
             ],
           ),
@@ -2157,7 +2158,7 @@ class FinanceReportHelper {
       // Load official GMWF Logo
       final logoImage = await _loadGmwfLogo();
 
-      final pdf = pw.Document();
+      final pdf = pw.Document(theme: (await GmwfPdfFonts.load()).theme);
 
       final reconciledCount = items.where((i) => i['isReconciled'] == true).length;
       final totalCount = items.length;
@@ -2193,7 +2194,7 @@ class FinanceReportHelper {
                         height: 44,
                         decoration: pw.BoxDecoration(
                           shape: pw.BoxShape.circle,
-                          border: pw.Border.all(color: const PdfColor.fromInt(0xFF00695C), width: 1.2),
+                          border: pw.Border.all(color: GmwfPdfColors.brand, width: 1.2),
                         ),
                         padding: const pw.EdgeInsets.all(2),
                         child: pw.ClipOval(
@@ -2207,12 +2208,12 @@ class FinanceReportHelper {
                       children: [
                         pw.Text('GULZAR MADINA WELFARE FOUNDATION',
                             style: pw.TextStyle(
-                                fontSize: 11, fontWeight: pw.FontWeight.bold, color: const PdfColor.fromInt(0xFF004D40))),
+                                fontSize: 11, fontWeight: pw.FontWeight.bold, color: GmwfPdfColors.brand)),
                         pw.Text('BANK & CASH RECONCILIATION AUDIT REPORT',
                             style: pw.TextStyle(
                                 fontSize: 14,
                                 fontWeight: pw.FontWeight.bold,
-                                color: const PdfColor.fromInt(0xFF00796B))),
+                                color: GmwfPdfColors.brandMid)),
                       ],
                     ),
                   ],
@@ -2220,40 +2221,40 @@ class FinanceReportHelper {
                 pw.Column(
                   crossAxisAlignment: pw.CrossAxisAlignment.end,
                   children: [
-                    pw.Text('Branch: ${branchId.toUpperCase()}', style: pw.TextStyle(fontSize: 9.5, fontWeight: pw.FontWeight.bold, color: const PdfColor.fromInt(0xFF004D40))),
-                    pw.Text('Period: $monthKey', style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey800)),
+                    pw.Text('Branch: ${branchId.toUpperCase()}', style: pw.TextStyle(fontSize: 9.5, fontWeight: pw.FontWeight.bold, color: GmwfPdfColors.brand)),
+                    pw.Text('Period: $monthKey', style: const pw.TextStyle(fontSize: 9, color: GmwfPdfColors.ink)),
                     pw.Text('Generated: ${DateFormat('yyyy-MM-dd HH:mm').format(DateTime.now())}',
-                        style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700)),
+                        style: const pw.TextStyle(fontSize: 8, color: GmwfPdfColors.text2)),
                   ],
                 ),
               ],
             ),
             pw.SizedBox(height: 10),
-            pw.Divider(thickness: 1, color: const PdfColor.fromInt(0xFF00695C)),
+            pw.Padding(padding: const pw.EdgeInsets.symmetric(vertical: 7), child: GmwfPdf.goldRule(height: 1.5)),
             pw.SizedBox(height: 10),
 
             // Summary Grid
             pw.Table(
-              border: pw.TableBorder.all(color: PdfColors.grey300, width: 0.5),
+              border: pw.TableBorder.all(color: GmwfPdfColors.border, width: 0.5),
               children: [
                 pw.TableRow(children: [
                   pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text('Total Transactions: $totalCount', style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 9))),
-                  pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text('Reconciled: $reconciledCount (PKR ${NumberFormat('#,###').format(totalReconciledPaisa / 100)})', style: pw.TextStyle(fontWeight: pw.FontWeight.bold, color: PdfColors.green700, fontSize: 9))),
-                  pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text('Pending: $pendingCount (PKR ${NumberFormat('#,###').format(totalPendingPaisa / 100)})', style: pw.TextStyle(fontWeight: pw.FontWeight.bold, color: PdfColors.red700, fontSize: 9))),
+                  pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text('Reconciled: $reconciledCount (PKR ${NumberFormat('#,###').format(totalReconciledPaisa / 100)})', style: pw.TextStyle(fontWeight: pw.FontWeight.bold, color: GmwfPdfColors.success, fontSize: 9))),
+                  pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text('Pending: $pendingCount (PKR ${NumberFormat('#,###').format(totalPendingPaisa / 100)})', style: pw.TextStyle(fontWeight: pw.FontWeight.bold, color: GmwfPdfColors.danger, fontSize: 9))),
                 ]),
               ],
             ),
             pw.SizedBox(height: 14),
 
             pw.Text('LEDGER TRANSACTIONS AUDIT TRAIL',
-                style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: PdfColors.teal900)),
+                style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: GmwfPdfColors.brand)),
             pw.SizedBox(height: 6),
 
             pw.TableHelper.fromTextArray(
-              border: pw.TableBorder.all(color: PdfColors.grey300, width: 0.5),
-              headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 8),
-              cellStyle: const pw.TextStyle(fontSize: 8),
-              headerDecoration: const pw.BoxDecoration(color: PdfColors.grey100),
+              border: pw.TableBorder.all(color: GmwfPdfColors.border, width: 0.5),
+              headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 8, color: GmwfPdfColors.brand),
+              cellStyle: const pw.TextStyle(fontSize: 8, color: GmwfPdfColors.ink),
+              headerDecoration: const pw.BoxDecoration(color: GmwfPdfColors.brandSoft),
               headers: ['Type / Source', 'Date', 'Description', 'Amount (PKR)', 'Reconciliation Status'],
               data: items.map((i) {
                 final isRec = i['isReconciled'] == true;
@@ -2263,7 +2264,7 @@ class FinanceReportHelper {
                   i['date']?.toString() ?? 'N/A',
                   i['description']?.toString() ?? 'N/A',
                   'PKR ${NumberFormat('#,###').format(amt / 100)}',
-                  isRec ? 'RECONCILED ✓' : 'PENDING ❌',
+                  isRec ? 'RECONCILED ✓' : 'PENDING ✗',
                 ];
               }).toList(),
             ),

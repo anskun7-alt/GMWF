@@ -1,8 +1,9 @@
 // lib/pages/branches.dart
 
+import 'dart:async';
 import 'dart:ui' as ui;
-import 'package:gmwf/design/tokens/colors.dart';
-import 'package:gmwf_ui/gmwf_ui.dart' show GComfortColors, GComfortColorsContext, GEmptyIllustration, GEmptyIllustrationKind;
+import 'package:gmwf_ui/gmwf_ui.dart'
+    show GComfortColors, GComfortColorsContext, GEmptyIllustration, GEmptyIllustrationKind, GIcons, GText, Gsp;
 import 'package:flutter/material.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:gmwf/design/components/app_toast.dart';
@@ -23,6 +24,7 @@ import 'dispensary/patient_detail_screen.dart';
 import '../services/local_storage_service.dart';
 import '../services/branch_record_service.dart';
 import '../utils/branch_labels.dart';
+import '../widgets/erp/office_erp.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Helpers
@@ -151,7 +153,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
   @override
   bool get wantKeepAlive => true;
 
-  String _recordStage(Map<String, dynamic> record) {
+  static String _recordStage(Map<String, dynamic> record) {
     final status = (record['status'] ?? '').toString().toLowerCase().trim();
     final dispenseStatus = (record['dispenseStatus'] ?? '').toString().toLowerCase().trim();
 
@@ -170,25 +172,21 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
     return 'waiting_doctor';
   }
 
-  int _compareRecords(Map<String, dynamic> left, Map<String, dynamic> right) {
-    String valueOf(Map<String, dynamic> record) {
-      switch (_sortField) {
-        case 'name':
-          return (record['name'] ?? record['patientName'] ?? '').toString().toLowerCase();
-        case 'status':
-          return _recordStage(record);
-        case 'type':
-          return (record['type'] ?? record['queueType'] ?? '').toString().toLowerCase();
-        case 'facility':
-          return (record['campId'] ?? record['dispensaryId'] ?? record['dispensaryTag'] ?? '').toString().toLowerCase();
-        case 'token':
-        default:
-          return (record['serial'] ?? record['id'] ?? '').toString().toLowerCase();
-      }
+  /// The value the "Sort Records" choice (Filters) sorts by.
+  static String _recordSortValue(Map<String, dynamic> record, String field) {
+    switch (field) {
+      case 'name':
+        return (record['name'] ?? record['patientName'] ?? '').toString().toLowerCase();
+      case 'status':
+        return _recordStage(record);
+      case 'type':
+        return (record['type'] ?? record['queueType'] ?? '').toString().toLowerCase();
+      case 'facility':
+        return (record['campId'] ?? record['dispensaryId'] ?? record['dispensaryTag'] ?? '').toString().toLowerCase();
+      case 'token':
+      default:
+        return (record['serial'] ?? record['id'] ?? '').toString().toLowerCase();
     }
-
-    final result = valueOf(left).compareTo(valueOf(right));
-    return _sortAscending ? result : -result;
   }
 
   String? _selectedBranchId;
@@ -196,8 +194,6 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
   String _searchQuery = '';
   String _sortField = 'token';
   bool _sortAscending = true;
-  int _currentPage = 1;
-  int _rowsPerPage = 10;
   String _chartRange = '7d'; // '7d', '14d', '30d', 'month'
   bool _showBarChart = false;
   String _selectedCampFilter = 'all'; // 'all', 'haji', 'saddar'
@@ -205,6 +201,23 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
   // (patient search scan, peak record lookup) on every mouse move.
   final ValueNotifier<int?> _hoveredChartIndex = ValueNotifier<int?>(null);
   final TextEditingController _searchController = TextEditingController();
+
+  // ── Patient records section (Office ERP kit, 2026-12-03) ──
+  /// Queue types left out by the "Type" show/hide filter (zakat, non-zakat, gmwf, other).
+  Set<String> _hiddenTypes = <String>{};
+  String? _selectedRecordKey;
+  Timer? _searchDebounce;
+  // Whole-history search (name / token / CNIC / phone): runs once per query in
+  // slices, not inside build on every rebuild and keystroke.
+  int _deepSearchGen = 0;
+  String _deepSearchFor = '';
+  String? _deepSearchPending;
+  bool _deepSearching = false;
+  List<(String, Map<String, dynamic>)> _deepSearchHits = const [];
+  // Rows, filters and counts are worked out once per change of records or
+  // filters, not on every rebuild.
+  _RecordsView? _recordsView;
+  Object? _recordsViewKey;
 
   @override
   void initState() {
@@ -223,7 +236,6 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
       if (newId != null && newId.isNotEmpty && newId != 'all') {
         setState(() {
           _selectedBranchId = newId;
-          _currentPage = 1;
         });
       }
     }
@@ -232,17 +244,67 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
   Map<String, dynamic>? _cachedPerfData;
   String? _cachedPerfKey;
   DateTime? _lastPerfComputeTime;
+  String? _perfComputingKey;
+  int _perfGen = 0;
 
+  /// Chart figures for the performance card. The count walks the whole token
+  /// history, so it no longer runs inside build (it froze the page on every
+  /// records update): build gets the last figures of the same branch / range /
+  /// camp at once, and a sliced recount runs in the background (same rules,
+  /// same 15 s freshness as before).
   Map<String, dynamic> _computeRealPerformanceData(String branchId, String range, {List<Map<String, dynamic>>? extraRecords}) {
-    final curKey = '$branchId|$range|$_selectedCampFilter|${extraRecords?.length ?? 0}';
+    final camp = _selectedCampFilter;
+    final curKey = '$branchId|$range|$camp|${extraRecords?.length ?? 0}';
     final now = DateTime.now();
-    if (_cachedPerfKey == curKey &&
+    final fresh = _cachedPerfKey == curKey &&
         _cachedPerfData != null &&
         _lastPerfComputeTime != null &&
-        now.difference(_lastPerfComputeTime!).inSeconds < 15) {
-      return _cachedPerfData!;
+        now.difference(_lastPerfComputeTime!).inSeconds < 15;
+    if (!fresh && _perfComputingKey != curKey) {
+      _perfComputingKey = curKey;
+      final gen = ++_perfGen;
+      final extra = extraRecords == null ? null : List<Map<String, dynamic>>.from(extraRecords);
+      Future<void>(() async {
+        final result = await _countPerformanceData(branchId, range, camp, extra);
+        if (!mounted || gen != _perfGen) return;
+        setState(() {
+          _cachedPerfData = result;
+          _cachedPerfKey = curKey;
+          _lastPerfComputeTime = DateTime.now();
+          _perfComputingKey = null;
+        });
+      });
     }
+    final prefix = '$branchId|$range|$camp|';
+    if (_cachedPerfData != null && (_cachedPerfKey ?? '').startsWith(prefix)) return _cachedPerfData!;
+    // Nothing counted yet for this choice: empty days (labels only) until the count lands.
+    final days = _perfDays(range, now);
+    final dfLabel = DateFormat('d MMM');
+    return {
+      'tokens': List<double>.filled(days.length, 0.0),
+      'prescriptions': List<double>.filled(days.length, 0.0),
+      'dispensary': List<double>.filled(days.length, 0.0),
+      'labels': [for (final d in days) dfLabel.format(d)],
+    };
+  }
 
+  static List<DateTime> _perfDays(String range, DateTime now) {
+    int numDays = 7;
+    if (range == '14d') numDays = 14;
+    if (range == '30d') numDays = 30;
+    if (range == 'month') numDays = now.day.clamp(1, 31);
+    return [
+      for (int i = numDays - 1; i >= 0; i--) DateTime(now.year, now.month, now.day).subtract(Duration(days: i)),
+    ];
+  }
+
+  Future<Map<String, dynamic>> _countPerformanceData(
+    String branchId,
+    String range,
+    String selectedCampFilter,
+    List<Map<String, dynamic>>? extraRecords,
+  ) async {
+    final now = DateTime.now();
     int numDays = 7;
     if (range == '14d') numDays = 14;
     if (range == '30d') numDays = 30;
@@ -277,9 +339,9 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
       if (targetB != 'all' && b.isNotEmpty && !b.contains(targetB) && !targetB.contains(b)) {
         return;
       }
-      if (_selectedCampFilter != 'all') {
+      if (selectedCampFilter != 'all') {
         final matches = CampSessionService.matchesCamp(
-          selectedCamp: _selectedCampFilter,
+          selectedCamp: selectedCampFilter,
           dispensaryId: val['dispensaryId']?.toString(),
           campId: val['campId']?.toString(),
           dispensaryTag: val['dispensaryTag']?.toString(),
@@ -347,8 +409,17 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
     try {
       if (Hive.isBoxOpen(LocalStorageService.entriesBox)) {
         final box = Hive.box(LocalStorageService.entriesBox);
-        for (final val in box.values) {
+        // Same records in the same order as before; a turn for the screen every ~6 ms.
+        final values = box.values.toList(growable: false);
+        final slice = Stopwatch()..start();
+        for (var i = 0; i < values.length; i++) {
+          final val = values[i];
           if (val is Map) processRecord(val);
+          if (i % 512 == 511 && slice.elapsedMilliseconds >= 6) {
+            await Future<void>.delayed(Duration.zero);
+            if (!mounted) break;
+            slice.reset();
+          }
         }
       }
     } catch (_) {}
@@ -359,20 +430,19 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
       }
     }
 
-    final result = {
+    return {
       'tokens': tokensList,
       'prescriptions': prescList,
       'dispensary': dispList,
       'labels': labels,
     };
-    _cachedPerfData = result;
-    _cachedPerfKey = curKey;
-    _lastPerfComputeTime = now;
-    return result;
   }
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
+    _deepSearchGen++;
+    _perfGen++;
     _searchController.dispose();
     _hoveredChartIndex.dispose();
     super.dispose();
@@ -412,7 +482,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
         start: picked.start,
         end: picked.end,
       );
-      setState(() => _currentPage = 1);
+      setState(() {});
     }
   }
 
@@ -425,7 +495,6 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
           builder: (context, setModalState) {
             final c = context.comfort;
             final sectionLabel = TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c.textSecondary);
-            final typeFilter = ref.watch(branchTypeFilterProvider);
             final shiftFilter = ref.watch(branchShiftFilterProvider);
             final mDay = ref.watch(branchMultiDayFilterProvider);
             final mVisit = ref.watch(branchMultiVisitFilterProvider);
@@ -461,14 +530,13 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                       ),
                       TextButton(
                         onPressed: () {
-                          ref.read(branchTypeFilterProvider.notifier).state = null;
                           ref.read(branchShiftFilterProvider.notifier).state = null;
                           ref.read(branchMultiDayFilterProvider.notifier).state = false;
                           ref.read(branchMultiVisitFilterProvider.notifier).state = false;
                           setState(() {
+                            _hiddenTypes = <String>{};
                             _sortField = 'token';
                             _sortAscending = true;
-                            _currentPage = 1;
                           });
                           setModalState(() {});
                         },
@@ -485,34 +553,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text("Queue Type", style: sectionLabel),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    children: [
-                      _buildModalChip("All Types", typeFilter == null, () {
-                        ref.read(branchTypeFilterProvider.notifier).state = null;
-                        setModalState(() {});
-                        setState(() => _currentPage = 1);
-                      }),
-                      _buildModalChip(BranchLabels.zakat(_selectedBranchId), typeFilter == 'zakat', () {
-                        ref.read(branchTypeFilterProvider.notifier).state = 'zakat';
-                        setModalState(() {});
-                        setState(() => _currentPage = 1);
-                      }),
-                      _buildModalChip(BranchLabels.nonZakat(_selectedBranchId), typeFilter == 'non-zakat', () {
-                        ref.read(branchTypeFilterProvider.notifier).state = 'non-zakat';
-                        setModalState(() {});
-                        setState(() => _currentPage = 1);
-                      }),
-                      _buildModalChip("GMWF", typeFilter == 'gmwf', () {
-                        ref.read(branchTypeFilterProvider.notifier).state = 'gmwf';
-                        setModalState(() {});
-                        setState(() => _currentPage = 1);
-                      }),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
+                  // Queue type is the "Type" show / hide filter in the records toolbar.
                   Text("Sort Records", style: sectionLabel),
                   const SizedBox(height: 8),
                   Row(
@@ -533,7 +574,6 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                             if (value == null) return;
                             setState(() {
                               _sortField = value;
-                              _currentPage = 1;
                             });
                             setModalState(() {});
                           },
@@ -545,7 +585,6 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                         onPressed: () {
                           setState(() {
                             _sortAscending = !_sortAscending;
-                            _currentPage = 1;
                           });
                           setModalState(() {});
                         },
@@ -562,17 +601,17 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                       _buildModalChip("All Shifts", shiftFilter == null, () {
                         ref.read(branchShiftFilterProvider.notifier).state = null;
                         setModalState(() {});
-                        setState(() => _currentPage = 1);
+                        setState(() {});
                       }),
                       _buildModalChip("Morning", shiftFilter == 'morning', () {
                         ref.read(branchShiftFilterProvider.notifier).state = 'morning';
                         setModalState(() {});
-                        setState(() => _currentPage = 1);
+                        setState(() {});
                       }),
                       _buildModalChip("Evening", shiftFilter == 'evening', () {
                         ref.read(branchShiftFilterProvider.notifier).state = 'evening';
                         setModalState(() {});
-                        setState(() => _currentPage = 1);
+                        setState(() {});
                       }),
                     ],
                   ),
@@ -586,7 +625,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                           onSelected: (val) {
                             ref.read(branchMultiDayFilterProvider.notifier).state = val;
                             setModalState(() {});
-                            setState(() => _currentPage = 1);
+                            setState(() {});
                           },
                         ),
                       ),
@@ -598,7 +637,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                           onSelected: (val) {
                             ref.read(branchMultiVisitFilterProvider.notifier).state = val;
                             setModalState(() {});
-                            setState(() => _currentPage = 1);
+                            setState(() {});
                           },
                         ),
                       ),
@@ -737,7 +776,12 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                           _buildMiddleSection(context, t, branchId),
                         ],
                         const SizedBox(height: 20),
-                        _buildPatientRecordsSection(context, t, branchId),
+                        // Own Consumer: records updates (every LAN message today) rebuild
+                        // only this section, not the header, KPI cards and charts.
+                        Consumer(
+                          builder: (context, sectionRef, _) =>
+                              _buildPatientRecordsSection(context, t, branchId, sectionRef),
+                        ),
                         const SizedBox(height: 36),
                       ],
                     ),
@@ -806,7 +850,6 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                               onSelected: (bId) {
                                 setState(() {
                                   _selectedBranchId = bId;
-                                  _currentPage = 1;
                                 });
                                 ref.read(selectedBranchTabIdProvider.notifier).state = bId;
                               },
@@ -912,7 +955,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
         children: [
           _buildDatePresetChip("Today", isToday, () {
             ref.read(branchDateRangeProvider.notifier).state = const DateRange();
-            setState(() => _currentPage = 1);
+            setState(() {});
           }, t),
           const SizedBox(width: 6),
           _buildDatePresetChip("7 Days", is7Days, () {
@@ -920,7 +963,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
               start: sevenDaysAgo,
               end: todayStart,
             );
-            setState(() => _currentPage = 1);
+            setState(() {});
           }, t),
           const SizedBox(width: 6),
           _buildDatePresetChip("This Month", isThisMonth, () {
@@ -928,7 +971,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
               start: monthStart,
               end: todayStart,
             );
-            setState(() => _currentPage = 1);
+            setState(() {});
           }, t),
           const SizedBox(width: 6),
           _buildDatePresetChip("30 Days", is30Days, () {
@@ -936,7 +979,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
               start: thirtyDaysAgo,
               end: todayStart,
             );
-            setState(() => _currentPage = 1);
+            setState(() {});
           }, t),
           const SizedBox(width: 6),
           _buildDatePresetChip("All Time", isAllTime, () {
@@ -944,7 +987,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
               start: allTimeStart,
               end: todayStart,
             );
-            setState(() => _currentPage = 1);
+            setState(() {});
           }, t),
           const SizedBox(width: 8),
           // Custom Date Range Selector
@@ -1359,7 +1402,10 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
   Widget _buildMiddleSection(BuildContext context, RoleThemeData t, String branchId) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final perfCard = _buildPerformanceChartCard(context, t, branchId);
+        // Own Consumer: a records update rebuilds only this card, not the whole page.
+        final perfCard = Consumer(
+          builder: (context, cardRef, _) => _buildPerformanceChartCard(context, t, branchId, cardRef),
+        );
         final mixCard = _buildTokenMixAndPipelineCard(context, t, branchId);
         if (constraints.maxWidth >= 980) {
           return IntrinsicHeight(
@@ -1384,8 +1430,8 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
     );
   }
 
-  Widget _buildPerformanceChartCard(BuildContext context, RoleThemeData t, String branchId) {
-    final dispState = ref.watch(dispensaryProvider(branchId));
+  Widget _buildPerformanceChartCard(BuildContext context, RoleThemeData t, String branchId, WidgetRef cardRef) {
+    final dispState = cardRef.watch(dispensaryProvider(branchId));
     final perfData = _computeRealPerformanceData(branchId, _chartRange, extraRecords: dispState.records);
     final tokensData = (perfData['tokens'] as List<double>?) ?? [];
     final prescData = (perfData['prescriptions'] as List<double>?) ?? [];
@@ -1888,43 +1934,80 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
 
 
   // ───────────────────────────────────────────────────────────────────────────
-  // 4. All Branch Patient Records Section (Table, Filter Tabs, Search & Pagination)
+  // 4. All Branch Patient Records (Office ERP kit, 2026-12-03)
+  //    Status tabs with counts · toolbar (search, facility, token, type, Filters)
+  //    · dense sortable paged table · record panel on the right (bottom sheet on
+  //    narrow screens). The records provider shows this PC's records at once and
+  //    refreshes from the cloud in the background; rows, counts and filters are
+  //    worked out once per change (not in every build), and the whole-history
+  //    search runs once per query, a slice at a time.
   // ───────────────────────────────────────────────────────────────────────────
 
-  Widget _buildPatientRecordsSection(BuildContext context, RoleThemeData t, String branchId) {
-    final dispState = ref.watch(dispensaryProvider(branchId));
-    final allList = List<Map<String, dynamic>>.from(dispState.records);
+  static bool _isVitalsRecord(Map<String, dynamic> p) =>
+      p['isVitalsOnly'] == true ||
+      p['vitalsOnly'] == true ||
+      (p['visitReason']?.toString().toLowerCase().contains('vitals') ?? false);
 
-    // Deep search across local branch history when searching by name, token, CNIC, or phone
-    if (_searchQuery.isNotEmpty && Hive.isBoxOpen(LocalStorageService.entriesBox)) {
-      final eBox = Hive.box(LocalStorageService.entriesBox);
-      final q = _searchQuery.toLowerCase().trim();
-      final qClean = q.replaceAll('-', '').replaceAll(' ', '');
-      final existingSerials = allList
-          .map((e) => (e['serial'] ?? e['tokenSerial'] ?? e['id'] ?? '').toString().toUpperCase().trim())
-          .toSet();
-      final normBranch = branchId.toLowerCase().trim();
+  /// The "Type" show / hide bucket of a record (same field the old type filter read).
+  static String _typeBucket(Map<String, dynamic> p) {
+    final t = p['type']?.toString().toLowerCase();
+    return (t == 'zakat' || t == 'non-zakat' || t == 'gmwf') ? t! : 'other';
+  }
 
-      for (final k in eBox.keys) {
-        final val = eBox.get(k);
-        if (val is! Map) continue;
-        final d = Map<String, dynamic>.from(val);
-        final b = (d['branchId'] ?? '').toString().toLowerCase().trim();
+  /// Search box: the list follows 250 ms after the last key.
+  void _onRecordsSearchChanged(String raw) {
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 250), () {
+      if (!mounted) return;
+      final q = raw.trim();
+      if (q == _searchQuery) return;
+      setState(() {
+        _searchQuery = q;
+      });
+    });
+  }
+
+  /// Looks through this PC's whole token history for [query] — the same matching
+  /// the old in-build scan did — a slice at a time, once per query and branch.
+  Future<void> _runDeepSearch(String query, String branchId) async {
+    final gen = ++_deepSearchGen;
+    final forKey = '$branchId|$query';
+    if (query.isEmpty || !Hive.isBoxOpen(LocalStorageService.entriesBox)) {
+      if (!mounted) return;
+      setState(() {
+        _deepSearchHits = const [];
+        _deepSearchFor = forKey;
+        _deepSearching = false;
+      });
+      return;
+    }
+    if (mounted) setState(() => _deepSearching = true);
+    final eBox = Hive.box(LocalStorageService.entriesBox);
+    final keys = eBox.keys.toList(growable: false);
+    final values = eBox.values.toList(growable: false);
+    final q = query.toLowerCase().trim();
+    final qClean = q.replaceAll('-', '').replaceAll(' ', '');
+    final normBranch = branchId.toLowerCase().trim();
+    final hits = <(String, Map<String, dynamic>)>[];
+    final slice = Stopwatch()..start();
+    final n = keys.length < values.length ? keys.length : values.length;
+    for (var i = 0; i < n; i++) {
+      final val = values[i];
+      if (val is Map) {
+        final k = keys[i];
+        final b = (val['branchId'] ?? '').toString().toLowerCase().trim();
         final matchBranch = normBranch == 'all' || normBranch.isEmpty || b == normBranch || b.isEmpty;
-        if (!matchBranch) continue;
-
-        final name = (d['patientName'] ?? d['name'] ?? '').toString().toLowerCase();
-        final serial = (d['serial'] ?? d['tokenSerial'] ?? d['id'] ?? k).toString().toLowerCase();
-        final cnic = (d['displayCnic'] ?? d['cnic'] ?? d['patientCnic'] ?? d['guardianCnic'] ?? '')
-            .toString()
-            .replaceAll('-', '')
-            .replaceAll(' ', '');
-        final phone = (d['phone'] ?? d['patientPhone'] ?? '').toString().replaceAll('-', '').replaceAll(' ', '');
-
-        if (name.contains(q) || serial.contains(q) || (qClean.isNotEmpty && (cnic.contains(qClean) || phone.contains(qClean)))) {
-          final upperSerial = (d['serial'] ?? d['tokenSerial'] ?? d['id'] ?? k).toString().toUpperCase().trim();
-          if (!existingSerials.contains(upperSerial)) {
-            existingSerials.add(upperSerial);
+        if (matchBranch) {
+          final name = (val['patientName'] ?? val['name'] ?? '').toString().toLowerCase();
+          final serial = (val['serial'] ?? val['tokenSerial'] ?? val['id'] ?? k).toString().toLowerCase();
+          final cnic = (val['displayCnic'] ?? val['cnic'] ?? val['patientCnic'] ?? val['guardianCnic'] ?? '')
+              .toString()
+              .replaceAll('-', '')
+              .replaceAll(' ', '');
+          final phone = (val['phone'] ?? val['patientPhone'] ?? '').toString().replaceAll('-', '').replaceAll(' ', '');
+          if (name.contains(q) || serial.contains(q) || (qClean.isNotEmpty && (cnic.contains(qClean) || phone.contains(qClean)))) {
+            final d = Map<String, dynamic>.from(val);
+            final upperSerial = (d['serial'] ?? d['tokenSerial'] ?? d['id'] ?? k).toString().toUpperCase().trim();
             d['name'] = d['patientName'] ?? d['name'] ?? 'Unknown';
             final dk = d['dateKey']?.toString() ?? '';
             if (dk.length == 6) {
@@ -1937,57 +2020,98 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
               d['dispenseDate'] = d['date']?.toString() ?? dk;
             }
             d['type'] = (d['queueType'] ?? d['type'] ?? 'zakat').toString().toLowerCase();
-            allList.add(d);
+            hits.add((upperSerial, d));
           }
         }
       }
+      if (i % 512 == 511 && slice.elapsedMilliseconds >= 6) {
+        await Future<void>.delayed(Duration.zero);
+        if (!mounted || gen != _deepSearchGen) return;
+        slice.reset();
+      }
+    }
+    if (!mounted || gen != _deepSearchGen) return;
+    setState(() {
+      _deepSearchHits = hits;
+      _deepSearchFor = forKey;
+      _deepSearching = false;
+    });
+  }
+
+  /// Rows + counts for the current records and filters (same rules and order of
+  /// checks as before: camp, type, shift, multi-day, frequent, search, token
+  /// category, stage; then the "Sort Records" order).
+  _RecordsView _buildRecordsView({
+    required List<Map<String, dynamic>> records,
+    required List<(String, Map<String, dynamic>)> hits,
+    required String branchId,
+    required String? shiftFilter,
+    required bool mDay,
+    required bool mVisit,
+    required String stageFilter,
+    required String tokenCat,
+  }) {
+    // Records first, then history matches whose token is not listed yet.
+    final allList = <Map<String, dynamic>>[...records];
+    if (hits.isNotEmpty) {
+      final existing = records
+          .map((e) => (e['serial'] ?? e['tokenSerial'] ?? e['id'] ?? '').toString().toUpperCase().trim())
+          .toSet();
+      for (final (serial, d) in hits) {
+        if (existing.add(serial)) allList.add(d);
+      }
     }
 
-    final typeFilter = ref.watch(branchTypeFilterProvider);
-    final shiftFilter = ref.watch(branchShiftFilterProvider);
-    final mDay = ref.watch(branchMultiDayFilterProvider);
-    final mVisit = ref.watch(branchMultiVisitFilterProvider);
-    final stageFilter = ref.watch(branchStageFilterProvider);
+    final usedKeys = <String, int>{};
+    final allRows = <_RecordRow>[];
+    for (final p in allList) {
+      final base = '${(p['branchId'] ?? '').toString().toLowerCase()}|${(p['serial'] ?? p['id'] ?? '').toString()}';
+      final n = usedKeys.update(base, (v) => v + 1, ifAbsent: () => 0);
+      allRows.add(_RecordRow(p, n == 0 ? base : '$base#$n', branchId));
+    }
 
-    // Filter list
-    final filtered = allList.where((p) {
-      // Camp filter (dynamic matching for any branch camps)
-      if (_selectedCampFilter != 'all') {
-        final matches = CampSessionService.matchesCamp(
+    bool inCamp(Map<String, dynamic> p) =>
+        _selectedCampFilter == 'all' ||
+        CampSessionService.matchesCamp(
           selectedCamp: _selectedCampFilter,
           dispensaryId: p['dispensaryId']?.toString(),
           campId: p['campId']?.toString(),
           dispensaryTag: p['dispensaryTag']?.toString(),
           serial: (p['serial'] ?? p['id'])?.toString(),
         );
-        if (!matches) return false;
+
+    final q = _searchQuery.toLowerCase().trim();
+    final qClean = q.replaceAll('-', '').replaceAll(' ', '');
+
+    var waitingDoctor = 0, waitingDisp = 0, dispensed = 0, vitals = 0, campCount = 0;
+    final typeCounts = <String, int>{};
+    final filtered = <_RecordRow>[];
+    for (final r in allRows) {
+      final p = r.p;
+      if (!inCamp(p)) continue;
+      // Counts: camp filter only (as before).
+      campCount++;
+      switch (r.stage) {
+        case 'waiting_doctor':
+          waitingDoctor++;
+        case 'waiting_dispensary':
+          waitingDisp++;
+        case 'dispensed':
+          dispensed++;
       }
+      if (r.isVitals) vitals++;
+      final bucket = _typeBucket(p);
+      typeCounts.update(bucket, (v) => v + 1, ifAbsent: () => 1);
 
-      // Type
-      if (typeFilter != null && p['type']?.toString().toLowerCase() != typeFilter) return false;
-
-      // Shift
+      // Filters.
+      if (_hiddenTypes.contains(bucket)) continue;
       if (shiftFilter != null) {
         final sess = (p['session'] ?? p['shift'] ?? '').toString().toLowerCase().trim();
-        if (sess.isNotEmpty && sess != shiftFilter) return false;
+        if (sess.isNotEmpty && sess != shiftFilter) continue;
       }
-
-      // Multi-Day
-      if (mDay) {
-        final days = (p['daysOfMedicine'] as num?)?.toInt() ?? 1;
-        if (days <= 1) return false;
-      }
-
-      // Multi-Visit
-      if (mVisit) {
-        final visits = (p['totalVisits'] as num?)?.toInt() ?? 0;
-        if (visits <= 1) return false;
-      }
-
-      // Search Query
+      if (mDay && ((p['daysOfMedicine'] as num?)?.toInt() ?? 1) <= 1) continue;
+      if (mVisit && ((p['totalVisits'] as num?)?.toInt() ?? 0) <= 1) continue;
       if (_searchQuery.isNotEmpty) {
-        final q = _searchQuery.toLowerCase().trim();
-        final qClean = q.replaceAll('-', '').replaceAll(' ', '');
         final name = (p['name'] ?? '').toString().toLowerCase();
         final serial = (p['serial'] ?? p['id'] ?? '').toString().toLowerCase();
         final cnic = (p['displayCnic'] ?? p['cnic'] ?? p['patientCnic'] ?? p['guardianCnic'] ?? '')
@@ -1995,619 +2119,507 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
             .toLowerCase()
             .replaceAll('-', '')
             .replaceAll(' ', '');
-        final phone = (p['phone'] ?? p['patientPhone'] ?? '')
-            .toString()
-            .toLowerCase()
-            .replaceAll('-', '')
-            .replaceAll(' ', '');
-        if (!name.contains(q) && !serial.contains(q) && !cnic.contains(qClean) && !phone.contains(qClean)) {
-          return false;
-        }
+        final phone = (p['phone'] ?? p['patientPhone'] ?? '').toString().toLowerCase().replaceAll('-', '').replaceAll(' ', '');
+        if (!name.contains(q) && !serial.contains(q) && !cnic.contains(qClean) && !phone.contains(qClean)) continue;
       }
-
-      // Token Category Filter (Normal vs Vitals)
-      final tokenCat = ref.watch(branchTokenCategoryFilterProvider);
-      final isV = p['isVitalsOnly'] == true ||
-          p['vitalsOnly'] == true ||
-          (p['visitReason']?.toString().toLowerCase().contains('vitals') ?? false);
-      if (tokenCat == 'vitals' && !isV) return false;
-      if (tokenCat == 'normal' && isV) return false;
-
-      // Stage Filter
-      if (stageFilter == 'waiting_doctor') {
-        return _recordStage(p) == 'waiting_doctor';
-      } else if (stageFilter == 'waiting_dispensary') {
-        return _recordStage(p) == 'waiting_dispensary';
-      } else if (stageFilter == 'dispensed') {
-        return _recordStage(p) == 'dispensed';
+      if (tokenCat == 'vitals' && !r.isVitals) continue;
+      if (tokenCat == 'normal' && r.isVitals) continue;
+      if (stageFilter == 'waiting_doctor' || stageFilter == 'waiting_dispensary' || stageFilter == 'dispensed') {
+        if (r.stage != stageFilter) continue;
       }
+      filtered.add(r);
+    }
 
-      return true;
-    }).toList()
-      ..sort(_compareRecords);
+    final sortKeys = {for (final r in filtered) r: _recordSortValue(r.p, _sortField)};
+    filtered.sort((a, b) {
+      final res = sortKeys[a]!.compareTo(sortKeys[b]!);
+      return _sortAscending ? res : -res;
+    });
 
-    // Stage counts with camp filter applied
-    final campFilteredAllList = allList.where((p) {
-      if (_selectedCampFilter == 'all') return true;
-      return CampSessionService.matchesCamp(
-        selectedCamp: _selectedCampFilter,
-        dispensaryId: p['dispensaryId']?.toString(),
-        campId: p['campId']?.toString(),
-        dispensaryTag: p['dispensaryTag']?.toString(),
-        serial: (p['serial'] ?? p['id'])?.toString(),
+    return _RecordsView(
+      rows: filtered,
+      byKey: {for (final r in allRows) r.key: r},
+      allCount: allList.length,
+      waitingDoctor: waitingDoctor,
+      waitingDispensary: waitingDisp,
+      dispensed: dispensed,
+      vitals: vitals,
+      normal: campCount - vitals,
+      typeCounts: typeCounts,
+    );
+  }
+
+  void _copyText(BuildContext context, String text, String message) {
+    Clipboard.setData(ClipboardData(text: text));
+    AppToast.clear();
+    AppToast.showSnackBar(
+      context,
+      SnackBar(content: Text(message), duration: const Duration(seconds: 1), behavior: SnackBarBehavior.floating),
+    );
+  }
+
+  void _openPatientProfile(BuildContext context, _RecordRow r, String branchId) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => PatientDetailScreen(
+          patientId: r.pid,
+          isOnline: true,
+          localBox: Hive.box('local_patients'),
+          branchId: branchId,
+          doctorId: FirebaseAuth.instance.currentUser?.uid ?? 'unknown',
+          isAdmin: true,
+        ),
+      ),
+    );
+  }
+
+  /// Opens a record: the right-hand panel on wide screens, a bottom sheet otherwise.
+  void _openRecord(BuildContext context, _RecordRow r, String branchId) {
+    if (OfficeErp.wide(context)) {
+      setState(() => _selectedRecordKey = r.key);
+      return;
+    }
+    OfficeErp.showDetail(
+      context,
+      (sheetCtx) => _recordPanel(sheetCtx, r, branchId, onClose: () => Navigator.pop(sheetCtx)),
+    );
+  }
+
+  Widget _buildPatientRecordsSection(BuildContext context, RoleThemeData t, String branchId, WidgetRef sectionRef) {
+    final c = context.comfort;
+    final dispState = sectionRef.watch(dispensaryProvider(branchId));
+    final shiftFilter = sectionRef.watch(branchShiftFilterProvider);
+    final mDay = sectionRef.watch(branchMultiDayFilterProvider);
+    final mVisit = sectionRef.watch(branchMultiVisitFilterProvider);
+    final stageFilter = sectionRef.watch(branchStageFilterProvider);
+    final tokenCat = sectionRef.watch(branchTokenCategoryFilterProvider);
+
+    // Whole-history search for the current query (once per query and branch).
+    final searchKey = '$branchId|$_searchQuery';
+    if (_searchQuery.isNotEmpty && _deepSearchFor != searchKey && _deepSearchPending != searchKey) {
+      _deepSearchPending = searchKey;
+      final query = _searchQuery;
+      Future.microtask(() => _runDeepSearch(query, branchId));
+    }
+    final hits = (_searchQuery.isNotEmpty && _deepSearchFor == searchKey)
+        ? _deepSearchHits
+        : const <(String, Map<String, dynamic>)>[];
+
+    final viewKey = (
+      identityHashCode(dispState.records),
+      dispState.records.length,
+      identityHashCode(hits),
+      branchId,
+      _selectedCampFilter,
+      (_hiddenTypes.toList()..sort()).join(','),
+      shiftFilter,
+      mDay,
+      mVisit,
+      stageFilter,
+      tokenCat,
+      _sortField,
+      _sortAscending,
+      _searchQuery,
+    );
+    if (_recordsView == null || _recordsViewKey != viewKey) {
+      _recordsView = _buildRecordsView(
+        records: dispState.records,
+        hits: hits,
+        branchId: branchId,
+        shiftFilter: shiftFilter,
+        mDay: mDay,
+        mVisit: mVisit,
+        stageFilter: stageFilter,
+        tokenCat: tokenCat,
       );
-    }).toList();
+      _recordsViewKey = viewKey;
+    }
+    final view = _recordsView!;
+    final allowsVitals = _isVitalsAllowedForBranchOrCamp(branchId, campId: _selectedCampFilter);
+    final selected = _selectedRecordKey == null ? null : view.byKey[_selectedRecordKey];
 
-    final waitingDoctorCount = campFilteredAllList.where((p) => _recordStage(p) == 'waiting_doctor').length;
-    final waitingDispCount = campFilteredAllList.where((p) => _recordStage(p) == 'waiting_dispensary').length;
-    final dispensedCount = campFilteredAllList.where((p) => _recordStage(p) == 'dispensed').length;
-    final vitalsCount = campFilteredAllList.where((p) =>
-        p['isVitalsOnly'] == true ||
-        p['vitalsOnly'] == true ||
-        (p['visitReason']?.toString().toLowerCase().contains('vitals') ?? false)).length;
-    final normalCount = campFilteredAllList.length - vitalsCount;
+    // ── Facility (camps) ──
+    final campOptions = <String, String>{};
+    if (CampSessionService.hasCampsForBranch(branchId) ||
+        branchId.toLowerCase().contains('karachi') ||
+        branchId.toLowerCase() == 'all') {
+      final rawCamps = CampSessionService.getCampsForBranch(branchId, includeClosed: false);
+      if (rawCamps.isNotEmpty) {
+        for (final camp in rawCamps) {
+          final cId = (camp['id'] ?? '').toString().trim();
+          final cName = (camp['name'] ?? camp['id'] ?? '').toString().trim();
+          if (cId.isNotEmpty) campOptions[cId.toLowerCase()] = cName;
+        }
+      } else if (branchId.toLowerCase().contains('karachi') || branchId.toLowerCase() == 'all') {
+        campOptions['haji'] = 'Haji Camp Dispensary';
+        campOptions['saddar'] = 'Saddar Dispensary';
+      }
+    }
+    final bDisplayName = branchId == 'all' ? 'All' : _selectedBranchName;
 
-    // Pagination slice
-    final totalRecords = filtered.length;
-    final totalPages = (totalRecords / _rowsPerPage).ceil().clamp(1, 999999);
-    final safePage = _currentPage.clamp(1, totalPages);
-    final startIndex = (safePage - 1) * _rowsPerPage;
-    final endIndex = (startIndex + _rowsPerPage).clamp(0, totalRecords);
-    final paginatedList = totalRecords > 0 ? filtered.sublist(startIndex, endIndex) : <Map<String, dynamic>>[];
+    // ── Tabs ──
+    const stageKeys = ['all', 'waiting_doctor', 'waiting_dispensary', 'dispensed'];
+    final tabIndex = stageKeys.indexOf(stageFilter).clamp(0, 3);
+
+    // ── Toolbar filters ──
+    final filters = <Widget>[
+      if (campOptions.isNotEmpty)
+        OfficeErpFilter<String>(
+          label: 'Facility',
+          width: 220,
+          value: campOptions.containsKey(_selectedCampFilter) ? _selectedCampFilter : 'all',
+          options: {'all': 'All $bDisplayName (collective)', ...campOptions},
+          onChanged: (cid) {
+            setState(() {
+              _selectedCampFilter = cid;
+            });
+            ref.read(branchSubDispensaryFilterProvider.notifier).state = cid == 'all' ? null : cid;
+          },
+        ),
+      if (allowsVitals || view.vitals > 0)
+        OfficeErpPickFilter(
+          label: 'Token',
+          width: 170,
+          options: const {'normal': 'Normal', 'vitals': 'Vitals only'},
+          counts: {'normal': view.normal, 'vitals': view.vitals},
+          hidden: tokenCat == 'vitals'
+              ? const {'normal'}
+              : tokenCat == 'normal'
+                  ? const {'vitals'}
+                  : const <String>{},
+          onChanged: (hidden) {
+            final next = hidden.contains('normal') && !hidden.contains('vitals')
+                ? 'vitals'
+                : hidden.contains('vitals') && !hidden.contains('normal')
+                    ? 'normal'
+                    : 'all';
+            ref.read(branchTokenCategoryFilterProvider.notifier).state = next;
+            setState(() {});
+          },
+        ),
+      OfficeErpPickFilter(
+        label: 'Type',
+        width: 170,
+        options: {
+          'zakat': BranchLabels.zakat(_selectedBranchId),
+          'non-zakat': BranchLabels.nonZakat(_selectedBranchId),
+          'gmwf': 'GMWF',
+          if ((view.typeCounts['other'] ?? 0) > 0 || _hiddenTypes.contains('other')) 'other': 'Other',
+        },
+        counts: view.typeCounts,
+        hidden: _hiddenTypes,
+        onChanged: (hidden) => setState(() {
+          _hiddenTypes = {...hidden};
+        }),
+      ),
+    ];
+    final modalActive = (shiftFilter != null ? 1 : 0) +
+        (mDay ? 1 : 0) +
+        (mVisit ? 1 : 0) +
+        ((_sortField != 'token' || !_sortAscending) ? 1 : 0);
+
+    // ── Body ──
+    Widget body;
+    if (!dispState.localLoaded && view.allCount == 0) {
+      body = Padding(
+        padding: const EdgeInsets.symmetric(vertical: 28),
+        child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: c.brand)),
+          const SizedBox(width: 10),
+          Text('Loading branch records…', style: GText.body2(c.textSecondary)),
+        ]),
+      );
+    } else if (view.rows.isEmpty) {
+      body = _buildRecordsEmpty(context, stillChecking: dispState.isSyncing || _deepSearching);
+    } else {
+      final wide = OfficeErp.wide(context);
+      final shownRows = view.rows.length < 25 ? view.rows.length : 25;
+      var height = OfficeErp.headerHeight + 40 + OfficeErp.rowHeight * (shownRows < 3 ? 3 : shownRows) + 2;
+      if (height > 640) height = 640;
+      final panel = (wide && selected != null)
+          ? _recordPanel(context, selected, branchId, onClose: () => setState(() => _selectedRecordKey = null))
+          : null;
+      if (panel != null && height < 560) height = 560;
+      body = SizedBox(
+        height: height,
+        child: OfficeErpMasterDetail(
+          master: Container(
+            decoration: BoxDecoration(borderRadius: OfficeErp.radius, border: Border.all(color: c.border)),
+            clipBehavior: Clip.antiAlias,
+            // Keyed by the filters (not by the records): a filter change starts at
+            // page 1 as before, a records update keeps the page you are on.
+            child: KeyedSubtree(
+              key: ValueKey((viewKey.$4, viewKey.$5, viewKey.$6, viewKey.$7, viewKey.$8, viewKey.$9,
+                  viewKey.$10, viewKey.$11, viewKey.$12, viewKey.$13, viewKey.$14)),
+              child: _buildRecordsTable(context, view.rows, branchId, selectedKey: wide ? _selectedRecordKey : null),
+            ),
+          ),
+          detail: panel,
+        ),
+      );
+    }
 
     return Container(
-      padding: const EdgeInsets.all(22),
-      decoration: BoxDecoration(
-        color: c.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: c.border, width: 1),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Section Title & Configuration Badge
-          Wrap(
-            spacing: 12,
-            runSpacing: 8,
+      decoration: BoxDecoration(color: c.surface, borderRadius: OfficeErp.radius, border: Border.all(color: c.border)),
+      clipBehavior: Clip.antiAlias,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        // Title bar
+        Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(Gsp.sp4, Gsp.sp3, Gsp.sp3, Gsp.sp2),
+          child: Wrap(
+            spacing: Gsp.sp2,
+            runSpacing: Gsp.sp1,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Text(
-                "All Branch Patient Records",
-                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: c.textPrimary),
+              Text('All Branch Patient Records', style: GText.body1Bold(c.textPrimary)),
+              OfficeErpChip(
+                allowsVitals ? 'Dual Tokens: Vitals & Normal Allowed' : 'Normal Tokens Only (Vitals Tokens Disabled)',
+                color: allowsVitals ? c.success : c.info,
+                icon: allowsVitals ? GIcons.vitals : GIcons.token,
               ),
-              Builder(builder: (context) {
-                final allowsVitals = _isVitalsAllowedForBranchOrCamp(branchId, campId: _selectedCampFilter);
-                final badgeColor = allowsVitals
-                    ? c.success
-                    : c.info;
-                return Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: badgeColor.withValues(alpha: 0.13),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: badgeColor.withValues(alpha: 0.33)),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        allowsVitals ? Icons.monitor_heart_outlined : Icons.confirmation_number_outlined,
-                        size: 13,
-                        color: badgeColor,
-                      ),
-                      const SizedBox(width: 5),
-                      Text(
-                        allowsVitals
-                            ? "Dual Tokens: Vitals & Normal Allowed"
-                            : "Normal Tokens Only (Vitals Tokens Disabled)",
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: badgeColor,
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              }),
-              if (dispState.isSyncing)
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: c.brand.withValues(alpha: 0.10),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: c.brand.withValues(alpha: 0.25)),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      SizedBox(
-                        width: 11,
-                        height: 11,
-                        child: CircularProgressIndicator(strokeWidth: 1.8, color: c.brand),
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        'Syncing',
-                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: c.brand),
-                      ),
-                    ],
-                  ),
-                ),
+              if (dispState.isSyncing && dispState.localLoaded)
+                OfficeErpChip('Syncing with cloud', color: c.brand, icon: GIcons.sync)
+              else if (dispState.isSyncing)
+                OfficeErpChip('Syncing', color: c.brand, icon: GIcons.sync),
+              if (_deepSearching) OfficeErpChip('Searching all history…', color: c.info, icon: GIcons.history),
             ],
           ),
-          const SizedBox(height: 12),
-
-          // Dynamic Camp Selector for any branch configured with multiple camps
-          if (CampSessionService.hasCampsForBranch(branchId) || branchId.toLowerCase().contains('karachi') || branchId.toLowerCase() == 'all') ...[
-            Builder(
-              builder: (context) {
-                final rawCamps = CampSessionService.getCampsForBranch(branchId, includeClosed: false);
-                final List<Map<String, String>> campOptions = [];
-                if (rawCamps.isNotEmpty) {
-                  for (final c in rawCamps) {
-                    final cId = (c['id'] ?? '').toString().trim();
-                    final cName = (c['name'] ?? c['id'] ?? '').toString().trim();
-                    if (cId.isNotEmpty) {
-                      campOptions.add({'id': cId.toLowerCase(), 'name': cName});
-                    }
-                  }
-                } else if (branchId.toLowerCase().contains('karachi') || branchId.toLowerCase() == 'all') {
-                  campOptions.addAll([
-                    {'id': 'haji', 'name': 'Haji Camp Dispensary'},
-                    {'id': 'saddar', 'name': 'Saddar Dispensary'},
-                  ]);
-                }
-
-                if (campOptions.isEmpty) return const SizedBox.shrink();
-
-                final colors = [
-                  c.chart1,
-                  c.warning,
-                  c.info,
-                  c.danger,
-                  c.chart2,
-                ];
-
-                final bDisplayName = branchId == 'all' ? 'All' : _selectedBranchName;
-
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        _buildCampFilterChip('All $bDisplayName (Collective)', _selectedCampFilter == 'all', () {
-                          setState(() { _selectedCampFilter = 'all'; _currentPage = 1; });
-                          ref.read(branchSubDispensaryFilterProvider.notifier).state = null;
-                        }, c.success, t),
-                        for (int i = 0; i < campOptions.length; i++)
-                          _buildCampFilterChip(
-                            campOptions[i]['name']!,
-                            _selectedCampFilter == campOptions[i]['id']!,
-                            () {
-                              final cid = campOptions[i]['id']!;
-                              setState(() {
-                                _selectedCampFilter = cid;
-                                _currentPage = 1;
-                              });
-                              ref.read(branchSubDispensaryFilterProvider.notifier).state = cid;
-                            },
-                            colors[i % colors.length],
-                            t,
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
-                  ],
-                );
-              },
-            ),
-          ],
-
-          // Stage Pills & Search Row
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final isNarrow = constraints.maxWidth < 850;
-
-              final tokenCat = ref.watch(branchTokenCategoryFilterProvider);
-              final allowsVitals = _isVitalsAllowedForBranchOrCamp(branchId, campId: _selectedCampFilter);
-              final allRecCol = c.chart1;
-              final vitalsCol = c.chart4;
-              final normalCol = c.chart2;
-              final waitDocCol = c.warning;
-              final waitDispCol = c.info;
-              final dispensedCol = c.success;
-
-              final filterPills = isNarrow
-                  ? SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        children: [
-                          _buildStageTabPill("All Records", allList.length, stageFilter == 'all' && tokenCat == 'all', () {
-                            ref.read(branchStageFilterProvider.notifier).state = 'all';
-                            ref.read(branchTokenCategoryFilterProvider.notifier).state = 'all';
-                            setState(() => _currentPage = 1);
-                          }, allRecCol, t),
-                          if (allowsVitals || vitalsCount > 0) ...[
-                            const SizedBox(width: 8),
-                            _buildStageTabPill("🩺 Vitals ($vitalsCount)", vitalsCount, tokenCat == 'vitals', () {
-                              ref.read(branchTokenCategoryFilterProvider.notifier).state = 'vitals';
-                              setState(() => _currentPage = 1);
-                            }, vitalsCol, t),
-                          ],
-                          const SizedBox(width: 8),
-                          _buildStageTabPill("🎟️ Normal ($normalCount)", normalCount, tokenCat == 'normal', () {
-                            ref.read(branchTokenCategoryFilterProvider.notifier).state = 'normal';
-                            setState(() => _currentPage = 1);
-                          }, normalCol, t),
-                          const SizedBox(width: 8),
-                          _buildStageTabPill("Waiting for Doctor", waitingDoctorCount, stageFilter == 'waiting_doctor', () {
-                            ref.read(branchStageFilterProvider.notifier).state = 'waiting_doctor';
-                            setState(() => _currentPage = 1);
-                          }, waitDocCol, t),
-                          const SizedBox(width: 8),
-                          _buildStageTabPill("Waiting for Dispensary", waitingDispCount, stageFilter == 'waiting_dispensary', () {
-                            ref.read(branchStageFilterProvider.notifier).state = 'waiting_dispensary';
-                            setState(() => _currentPage = 1);
-                          }, waitDispCol, t),
-                          const SizedBox(width: 8),
-                          _buildStageTabPill("Dispensed", dispensedCount, stageFilter == 'dispensed', () {
-                            ref.read(branchStageFilterProvider.notifier).state = 'dispensed';
-                            setState(() => _currentPage = 1);
-                          }, dispensedCol, t),
-                        ],
-                      ),
-                    )
-                  : Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        _buildStageTabPill("All Records", allList.length, stageFilter == 'all' && tokenCat == 'all', () {
-                          ref.read(branchStageFilterProvider.notifier).state = 'all';
-                          ref.read(branchTokenCategoryFilterProvider.notifier).state = 'all';
-                          setState(() => _currentPage = 1);
-                        }, allRecCol, t),
-                        if (allowsVitals || vitalsCount > 0)
-                          _buildStageTabPill("🩺 Vitals ($vitalsCount)", vitalsCount, tokenCat == 'vitals', () {
-                            ref.read(branchTokenCategoryFilterProvider.notifier).state = 'vitals';
-                            setState(() => _currentPage = 1);
-                          }, vitalsCol, t),
-                        _buildStageTabPill("🎟️ Normal ($normalCount)", normalCount, tokenCat == 'normal', () {
-                          ref.read(branchTokenCategoryFilterProvider.notifier).state = 'normal';
-                          setState(() => _currentPage = 1);
-                        }, normalCol, t),
-                        _buildStageTabPill("Waiting for Doctor", waitingDoctorCount, stageFilter == 'waiting_doctor', () {
-                          ref.read(branchStageFilterProvider.notifier).state = 'waiting_doctor';
-                          setState(() => _currentPage = 1);
-                        }, waitDocCol, t),
-                        _buildStageTabPill("Waiting for Dispensary", waitingDispCount, stageFilter == 'waiting_dispensary', () {
-                          ref.read(branchStageFilterProvider.notifier).state = 'waiting_dispensary';
-                          setState(() => _currentPage = 1);
-                        }, waitDispCol, t),
-                        _buildStageTabPill("Dispensed", dispensedCount, stageFilter == 'dispensed', () {
-                          ref.read(branchStageFilterProvider.notifier).state = 'dispensed';
-                          setState(() => _currentPage = 1);
-                        }, dispensedCol, t),
-                      ],
-                    );
-
-              final searchBarAndFilters = Row(
-                children: [
-                  Expanded(
-                    child: Container(
-                      height: 38,
-                      decoration: BoxDecoration(
-                        color: c.surfaceSunken,
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: c.border),
-                      ),
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      child: Row(
-                        children: [
-                          Icon(Icons.search_rounded, size: 16, color: c.textMuted),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: TextField(
-                              controller: _searchController,
-                              style: TextStyle(fontSize: 12, color: c.textPrimary),
-                              decoration: InputDecoration(
-                                hintText: "Search by token, patient name, CNIC, or phone...",
-                                hintStyle: TextStyle(fontSize: 12, color: c.textMuted),
-                                border: InputBorder.none,
-                                isDense: true,
-                                contentPadding: EdgeInsets.zero,
-                              ),
-                              onChanged: (val) {
-                                setState(() {
-                                  _searchQuery = val.trim();
-                                  _currentPage = 1;
-                                });
-                              },
-                            ),
-                          ),
-                          if (_searchQuery.isNotEmpty)
-                            GestureDetector(
-                              onTap: () {
-                                _searchController.clear();
-                                setState(() {
-                                  _searchQuery = '';
-                                  _currentPage = 1;
-                                });
-                              },
-                              child: Icon(Icons.close_rounded, size: 16, color: c.textSecondary),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  OutlinedButton.icon(
-                    onPressed: () => _showFilterModal(context, t),
-                    icon: Icon(Icons.tune_rounded, size: 14, color: c.textSecondary),
-                    label: Text("Filters", style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c.textPrimary)),
-                    style: OutlinedButton.styleFrom(
-                      backgroundColor: c.surfaceSunken,
-                      side: BorderSide(color: c.border),
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                    ),
-                  ),
-                ],
-              );
-
-              if (isNarrow) {
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    filterPills,
-                    const SizedBox(height: 12),
-                    searchBarAndFilters,
-                  ],
-                );
-              }
-
-              return Row(
-                children: [
-                  Expanded(child: filterPills),
-                  const SizedBox(width: 16),
-                  SizedBox(width: 340, child: searchBarAndFilters),
-                ],
-              );
+        ),
+        // Status tabs with counts
+        Padding(
+          padding: const EdgeInsetsDirectional.only(start: Gsp.sp2),
+          child: OfficeErpTabs(
+            labels: const ['All records', 'Waiting for doctor', 'Waiting for dispensary', 'Dispensed'],
+            icons: const [GIcons.listView, GIcons.doctor, GIcons.pharmacy, GIcons.checkCircle],
+            counts: [view.allCount, view.waitingDoctor, view.waitingDispensary, view.dispensed],
+            selected: tabIndex,
+            onChanged: (i) {
+              ref.read(branchStageFilterProvider.notifier).state = stageKeys[i];
+              setState(() {});
             },
           ),
-          const SizedBox(height: 12),
-
-          // Records Table / Mobile Cards
-          if (dispState.isSyncing && allList.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 28),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: c.brand)),
-                  const SizedBox(width: 10),
-                  Text('Loading branch records…', style: TextStyle(color: c.textSecondary, fontSize: 13, fontWeight: FontWeight.w600)),
-                ],
+        ),
+        Divider(height: 1, color: c.border),
+        // Search + filters
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: Gsp.sp2),
+          child: OfficeErpToolbar(
+            search: _searchController,
+            searchHint: 'Search token, patient name, CNIC or phone',
+            onSearch: _onRecordsSearchChanged,
+            filters: filters,
+            trailing: [
+              OutlinedButton.icon(
+                onPressed: () => _showFilterModal(context, t),
+                icon: const Icon(GIcons.filter, size: 16),
+                label: Text(modalActive > 0 ? 'Filters ($modalActive)' : 'Filters'),
               ),
-            )
-          else if (filtered.isEmpty)
-            Center(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 40),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    GEmptyIllustration(
-                      _searchQuery.isNotEmpty
-                          ? GEmptyIllustrationKind.search
-                          : GEmptyIllustrationKind.people,
-                      size: 140,
-                      fallbackIcon: Icons.calendar_today_outlined,
-                    ),
-                    const SizedBox(height: 14),
-                    Text(
-                      _searchQuery.isNotEmpty
-                          ? "No matching records found for '$_searchQuery'"
-                          : "No patient records for the selected period",
-                      style: TextStyle(color: c.textPrimary, fontWeight: FontWeight.bold, fontSize: 15),
-                      textAlign: TextAlign.center,
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      _searchQuery.isNotEmpty
-                          ? "Check your spelling or reset filters to see all branch records."
-                          : "Today may have 0 tokens registered yet. Select a wider time window below to view recent clinic visits:",
-                      style: TextStyle(color: c.textSecondary, fontSize: 12.5),
-                      textAlign: TextAlign.center,
-                    ),
-                    if (_searchQuery.isEmpty) ...[
-                      const SizedBox(height: 18),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        alignment: WrapAlignment.center,
-                        children: [
-                          ElevatedButton.icon(
-                            onPressed: () {
-                              final now = DateTime.now();
-                              final todayStart = DateTime(now.year, now.month, now.day);
-                              ref.read(branchDateRangeProvider.notifier).state = DateRange(
-                                start: todayStart.subtract(const Duration(days: 7)),
-                                end: todayStart,
-                              );
-                              setState(() => _currentPage = 1);
-                            },
-                            icon: const Icon(Icons.date_range_rounded, size: 14),
-                            label: const Text("View Last 7 Days"),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: c.brand,
-                              foregroundColor: GColor.onAccent(c.brand),
-                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                            ),
-                          ),
-                          OutlinedButton.icon(
-                            onPressed: () {
-                              final now = DateTime.now();
-                              final todayStart = DateTime(now.year, now.month, now.day);
-                              ref.read(branchDateRangeProvider.notifier).state = DateRange(
-                                start: DateTime(now.year, now.month, 1),
-                                end: todayStart,
-                              );
-                              setState(() => _currentPage = 1);
-                            },
-                            icon: const Icon(Icons.calendar_month_rounded, size: 14),
-                            label: const Text("View This Month"),
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: c.textPrimary,
-                              backgroundColor: c.surfaceSunken,
-                              side: BorderSide(color: c.border),
-                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                            ),
-                          ),
-                          OutlinedButton.icon(
-                            onPressed: () {
-                              final now = DateTime.now();
-                              final todayStart = DateTime(now.year, now.month, now.day);
-                              ref.read(branchDateRangeProvider.notifier).state = DateRange(
-                                start: DateTime(2025, 1, 1),
-                                end: todayStart,
-                              );
-                              setState(() => _currentPage = 1);
-                            },
-                            icon: const Icon(Icons.history_rounded, size: 14),
-                            label: const Text("View All Time"),
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: c.textPrimary,
-                              backgroundColor: c.surfaceSunken,
-                              side: BorderSide(color: c.border),
-                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            )
-          else
-            LayoutBuilder(
-              builder: (context, tableConstraints) {
-                if (tableConstraints.maxWidth < 750) {
-                  return _buildMobilePatientRecordsList(context, t, paginatedList, branchId, startIndex: startIndex);
-                }
-                return _buildRecordsTable(context, t, paginatedList, branchId, startIndex: startIndex);
-              },
-            ),
-
-          const SizedBox(height: 16),
-
-          // Pagination Footer
-          if (filtered.isNotEmpty)
-            _buildPaginationFooter(context, t, totalRecords, safePage, totalPages, startIndex, endIndex),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildStageTabPill(String label, int count, bool isSelected, VoidCallback onTap, Color activeColor, RoleThemeData t) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(10),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        decoration: BoxDecoration(
-          color: isSelected
-              ? Color.alphaBlend(
-                  activeColor.withValues(alpha: 0.17),
-                  c.surface,
-                )
-              : c.surfaceSunken,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(
-            color: isSelected ? activeColor.withValues(alpha: 0.65) : c.border,
-            width: isSelected ? 1.5 : 1,
+            ],
           ),
         ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
-                color: isSelected ? activeColor : c.textSecondary,
-              ),
-            ),
-            const SizedBox(width: 6),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-              decoration: BoxDecoration(
-                color: isSelected
-                    ? activeColor.withValues(alpha: 0.23)
-                    : c.surface,
-                borderRadius: BorderRadius.circular(6),
-                border: isSelected ? null : Border.all(color: c.border, width: 0.8),
-              ),
-              child: Text(
-                "$count",
-                style: TextStyle(
-                  fontSize: 10,
-                  fontWeight: FontWeight.bold,
-                  color: isSelected ? activeColor : c.textSecondary,
-                ),
-              ),
-            ),
+        Divider(height: 1, color: c.border),
+        Padding(padding: const EdgeInsets.all(Gsp.sp3), child: body),
+      ]),
+    );
+  }
+
+  Widget _buildRecordsEmpty(BuildContext context, {required bool stillChecking}) {
+    final c = context.comfort;
+    void setRange(DateTime start) {
+      final now = DateTime.now();
+      ref.read(branchDateRangeProvider.notifier).state = DateRange(
+        start: start,
+        end: DateTime(now.year, now.month, now.day),
+      );
+      setState(() {});
+    }
+
+    final now = DateTime.now();
+    final todayStart = DateTime(now.year, now.month, now.day);
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          GEmptyIllustration(
+            _searchQuery.isNotEmpty ? GEmptyIllustrationKind.search : GEmptyIllustrationKind.people,
+            size: 120,
+            fallbackIcon: Icons.calendar_today_outlined,
+          ),
+          const SizedBox(height: 12),
+          Text(
+            _searchQuery.isNotEmpty
+                ? "No matching records found for '$_searchQuery'"
+                : "No patient records for the selected period",
+            style: GText.body1Bold(c.textPrimary),
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 6),
+          Text(
+            _searchQuery.isNotEmpty
+                ? "Check your spelling or reset filters to see all branch records."
+                : "Today may have 0 tokens registered yet. Select a wider time window below to view recent clinic visits:",
+            style: GText.body2(c.textSecondary),
+            textAlign: TextAlign.center,
+          ),
+          if (stillChecking) ...[
+            const SizedBox(height: 6),
+            Text('Still checking the cloud for this period…', style: GText.caption(c.textMuted), textAlign: TextAlign.center),
           ],
-        ),
+          if (_searchQuery.isEmpty) ...[
+            const SizedBox(height: 16),
+            Wrap(spacing: 8, runSpacing: 8, alignment: WrapAlignment.center, children: [
+              FilledButton.icon(
+                onPressed: () => setRange(todayStart.subtract(const Duration(days: 7))),
+                icon: const Icon(GIcons.calendar, size: 16),
+                label: const Text('View Last 7 Days'),
+              ),
+              OutlinedButton.icon(
+                onPressed: () => setRange(DateTime(now.year, now.month, 1)),
+                icon: const Icon(GIcons.calendar, size: 16),
+                label: const Text('View This Month'),
+              ),
+              OutlinedButton.icon(
+                onPressed: () => setRange(DateTime(2025, 1, 1)),
+                icon: const Icon(GIcons.history, size: 16),
+                label: const Text('View All Time'),
+              ),
+            ]),
+          ],
+        ]),
       ),
     );
   }
 
-  void _showVisitDetailsDialog(BuildContext context, Map<String, dynamic> p, RoleThemeData t, String branchId) {
-    final tokenSerial = (p['serial'] ?? p['id'] ?? 'TK-000').toString();
-    final rawName = LocalStorageService.firstRealValue([p['patientName'], p['name'], p['fullName']]);
-    final name = (rawName.isEmpty || rawName.toLowerCase() == 'unknown' || rawName.toLowerCase() == 'unknown patient')
-        ? 'Unknown Patient'
-        : rawName;
-    final age = (p['age'] ?? p['patientAge'] ?? '').toString();
-    final gender = (p['gender'] ?? p['patientGender'] ?? '').toString();
-    final rawPhone = (p['phone'] ?? p['patientPhone'] ?? p['contactPhone'] ?? '').toString().trim();
-    final hasPhone = rawPhone.isNotEmpty && rawPhone != 'N/A' && rawPhone != '-';
+  Widget _buildRecordsTable(BuildContext context, List<_RecordRow> rows, String branchId, {String? selectedKey}) {
+    final c = context.comfort;
+    return OfficeErpTable<_RecordRow>(
+      rows: rows,
+      rowKey: (r) => r.key,
+      selectedKey: selectedKey,
+      // Phones scroll the grid sideways instead of squeezing the columns.
+      minWidth: 620,
+      onRowTap: (r) => _openRecord(context, r, branchId),
+      columns: [
+        OfficeErpColumn(
+          label: 'Token',
+          width: 150,
+          sortValue: (r) => r.serial.toLowerCase(),
+          cell: (r) => OfficeErpCell.mono(context, r.serial),
+        ),
+        OfficeErpColumn(
+          label: 'Patient',
+          flex: 3,
+          sortValue: (r) => r.name.toLowerCase(),
+          cell: (r) => OfficeErpCell.primary(context, r.isFrequent ? '${r.name} 🔥' : r.name, sub: r.ageGender),
+        ),
+        OfficeErpColumn(
+          label: 'CNIC',
+          flex: 2,
+          hideBelow: 820,
+          sortValue: (r) => r.hasCnic ? r.formattedCnic : '',
+          cell: (r) => r.hasCnic
+              ? OfficeErpCell.primary(context, r.formattedCnic, sub: r.isChild ? 'Guardian' : null)
+              : OfficeErpCell.text(context, '', muted: true),
+        ),
+        OfficeErpColumn(
+          label: 'Phone',
+          flex: 2,
+          hideBelow: 1000,
+          sortValue: (r) => r.hasPhone ? r.phone : '',
+          cell: (r) => OfficeErpCell.text(context, r.hasPhone ? r.phone : ''),
+        ),
+        OfficeErpColumn(
+          label: 'Mode',
+          width: 104,
+          hideBelow: 900,
+          sortValue: (r) => r.isVitals ? 1 : 0,
+          cell: (r) => r.isVitals
+              ? OfficeErpChip('Vitals only', color: c.chart4)
+              : OfficeErpCell.text(context, 'Normal', muted: true),
+        ),
+        OfficeErpColumn(
+          label: 'Type',
+          width: 110,
+          hideBelow: 640,
+          sortValue: (r) => r.type,
+          cell: (r) => OfficeErpCell.text(context, BranchLabels.text(r.type.toUpperCase(), branchId)),
+        ),
+        OfficeErpColumn(
+          label: 'Status',
+          width: 168,
+          sortValue: (r) => r.stage,
+          cell: (r) => OfficeErpChip(r.statusLabel, color: _stageColor(c, r.stage)),
+        ),
+        OfficeErpColumn(
+          label: 'Facility & shift',
+          flex: 2,
+          hideBelow: 1180,
+          sortValue: (r) => r.campLabel,
+          cell: (r) => OfficeErpCell.text(context, r.campLabel),
+        ),
+        OfficeErpColumn(
+          label: 'Visits / course',
+          flex: 2,
+          hideBelow: 1300,
+          sortValue: (r) => r.isVitals ? -1 : r.visits,
+          cell: (r) => OfficeErpCell.text(context, r.visitsText, muted: !r.isVitals && r.visits <= 1 && r.days <= 1),
+        ),
+        OfficeErpColumn(
+          label: '',
+          width: 40,
+          cell: (r) => _recordMenu(context, r, branchId),
+        ),
+      ],
+    );
+  }
 
-    final rawCnic = LocalStorageService.firstRealValue([p['displayCnic'], p['patientCnic'], p['cnic'], p['guardianCnic']]);
-    final hasCnic = rawCnic.isNotEmpty && rawCnic != 'N/A' && rawCnic != '0000000000000' && rawCnic != '-';
-    final formattedCnic = hasCnic ? _formatCnic(rawCnic) : '—';
-    final isChild = p['isChild'] == true ||
-        ((p['guardianCnic'] ?? '').toString().isNotEmpty && (p['patientCnic'] ?? p['cnic'] ?? '').toString().isEmpty);
+  static Color _stageColor(GComfortColors c, String stage) => stage == 'dispensed'
+      ? c.success
+      : stage == 'waiting_dispensary'
+          ? c.info
+          : c.warning;
 
-    final isVitalsOnly = p['isVitalsOnly'] == true ||
-        p['vitalsOnly'] == true ||
-        (p['visitReason']?.toString().toLowerCase().contains('vitals') ?? false);
+  /// Every per-record action of the old table menu.
+  Widget _recordMenu(BuildContext context, _RecordRow r, String branchId) {
+    final c = context.comfort;
+    return PopupMenuButton<String>(
+      tooltip: 'Actions',
+      padding: EdgeInsets.zero,
+      icon: Icon(GIcons.more, size: 18, color: c.textSecondary),
+      onSelected: (val) {
+        switch (val) {
+          case 'details':
+            _openRecord(context, r, branchId);
+          case 'view':
+            _openPatientProfile(context, r, branchId);
+          case 'copy':
+            _copyText(context, r.serial, 'Copied ${r.serial}');
+          case 'copy_cnic':
+            if (r.hasCnic) _copyText(context, r.rawCnic, 'Copied CNIC: ${r.formattedCnic}');
+          case 'copy_phone':
+            if (r.hasPhone) _copyText(context, r.phone, 'Copied Phone: ${r.phone}');
+        }
+      },
+      itemBuilder: (ctx) => [
+        const PopupMenuItem(value: 'details', child: ListTile(dense: true, leading: Icon(GIcons.vitals, size: 18), title: Text('Visit & Vitals Details'))),
+        const PopupMenuItem(value: 'view', child: ListTile(dense: true, leading: Icon(GIcons.profile, size: 18), title: Text('View Profile'))),
+        const PopupMenuItem(value: 'copy', child: ListTile(dense: true, leading: Icon(GIcons.copy, size: 18), title: Text('Copy Token'))),
+        if (r.hasCnic)
+          const PopupMenuItem(value: 'copy_cnic', child: ListTile(dense: true, leading: Icon(GIcons.copy, size: 18), title: Text('Copy CNIC'))),
+        if (r.hasPhone)
+          const PopupMenuItem(value: 'copy_phone', child: ListTile(dense: true, leading: Icon(GIcons.phone, size: 18), title: Text('Copy Phone'))),
+      ],
+    );
+  }
 
-    final rawType = (p['queueType'] ?? p['type'] ?? p['category'] ?? '').toString().toLowerCase().trim();
-    final type = (rawType.isEmpty || rawType == 'unknown')
-        ? (tokenSerial.contains('-NZ-') || tokenSerial.contains('NZ') ? 'non-zakat' : (tokenSerial.contains('-G-') ? 'gmwf' : 'zakat'))
-        : rawType;
+  /// The record panel: what the old "Visit & Vitals Details" dialog showed, plus
+  /// its actions (full profile, copy token / CNIC / phone).
+  Widget _recordPanel(BuildContext ctx, _RecordRow r, String branchId, {VoidCallback? onClose}) {
+    final c = ctx.comfort;
+    final p = r.p;
+    final tone = r.isVitals ? c.info : c.brand;
 
-    final stage = _recordStage(p);
-    final statusLabel = stage == 'dispensed'
-        ? 'Dispensed'
-        : stage == 'waiting_dispensary'
-            ? 'Waiting for Dispensary'
-            : 'Waiting for Doctor';
-
-    final campLabel = _resolvePatientCampLabel(p, branchId);
-    final days = (p['daysOfMedicine'] as num?)?.toInt() ?? 1;
-
-    // Extract vitals data
     final vitalsRaw = p['vitals'];
     final vitals = (vitalsRaw is Map) ? Map<String, dynamic>.from(vitalsRaw) : <String, dynamic>{};
     final docVitals = (vitals['doctorVitals'] is Map)
@@ -2616,10 +2628,8 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
     final recVitals = (vitals['receptionistVitals'] is Map)
         ? Map<String, dynamic>.from(vitals['receptionistVitals'])
         : (p['receptionistVitals'] is Map ? Map<String, dynamic>.from(p['receptionistVitals']) : <String, dynamic>{});
-
     String? pickVital(String key, [List<String>? altKeys]) {
-      final candidates = [key, ...?altKeys];
-      for (final k in candidates) {
+      for (final k in [key, ...?altKeys]) {
         final v = docVitals[k] ?? vitals[k] ?? recVitals[k] ?? p[k];
         if (v != null && v.toString().trim().isNotEmpty && v.toString().trim() != 'N/A' && v.toString().trim() != '-') {
           return v.toString().trim();
@@ -2636,1408 +2646,126 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
     final temp = pickVital('temp', ['temperature']);
     final weight = pickVital('weight', ['wt']);
     final pulse = pickVital('pulse', ['heartRate', 'hr']);
-
-    // Clinical assessment
-    final condition = pickVital('condition', ['complaint', 'patientCondition']) ?? (isVitalsOnly ? 'Vitals Inspection Checkup' : 'N/A');
-    final diagnosis = pickVital('diagnosis') ?? (isVitalsOnly ? 'Vitals Check Completed' : 'N/A');
+    final condition = pickVital('condition', ['complaint', 'patientCondition']) ?? (r.isVitals ? 'Vitals Inspection Checkup' : 'N/A');
+    final diagnosis = pickVital('diagnosis') ?? (r.isVitals ? 'Vitals Check Completed' : 'N/A');
     final doctorName = pickVital('doctorName', ['doctor', 'drName']) ?? 'N/A';
 
-    // Medicines
     final presRaw = p['prescription'];
     final presMap = (presRaw is Map) ? Map<String, dynamic>.from(presRaw) : <String, dynamic>{};
     final medsList = (presMap['medicines'] ?? p['medicines'] ?? p['prescriptions']);
-    final List<Map<String, dynamic>> medicines = [];
-    if (medsList is List) {
-      for (final m in medsList) {
-        if (m is Map) medicines.add(Map<String, dynamic>.from(m));
-      }
-    }
+    final medicines = <Map<String, dynamic>>[
+      if (medsList is List)
+        for (final m in medsList)
+          if (m is Map) Map<String, dynamic>.from(m),
+    ];
 
-    showDialog(
-      context: context,
-      builder: (dialogCtx) {
-        final c = dialogCtx.comfort;
-        final tone = isVitalsOnly ? c.info : c.brand;
-        final statusColor = stage == 'dispensed'
-            ? c.success
-            : stage == 'waiting_dispensary'
-                ? c.info
-                : c.warning;
+    final ageGender = [
+      if (r.age.isNotEmpty && r.age != 'N/A') '${r.age} yrs',
+      if (r.gender.isNotEmpty && r.gender != 'N/A') r.gender,
+    ].join(' • ');
 
-        Widget sectionTitle(String text) => Padding(
-              padding: const EdgeInsets.only(bottom: 4),
-              child: Text(text, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: c.textSecondary)),
-            );
-        Widget infoRow(String label, String value) => Padding(
-              padding: const EdgeInsets.symmetric(vertical: 7),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(label, style: TextStyle(fontSize: 12, color: c.textSecondary)),
-                  const SizedBox(width: 16),
-                  Flexible(
-                    child: Text(
-                      value,
-                      textAlign: TextAlign.right,
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c.textPrimary),
-                    ),
-                  ),
-                ],
-              ),
-            );
-        Widget rule() => Divider(height: 1, thickness: 1, color: c.border);
-        Widget vitalPill(String label, String value, IconData icon) => Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              decoration: BoxDecoration(
-                color: c.surfaceSunken,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: c.border),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(icon, size: 14, color: c.textMuted),
-                  const SizedBox(width: 6),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(label, style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: c.textSecondary)),
-                      Text(value, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: c.textPrimary)),
-                    ],
-                  ),
-                ],
-              ),
-            );
-
-        return Dialog(
-        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-        clipBehavior: Clip.antiAlias,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 540, maxHeight: 680),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // Header
-              Container(
-                padding: const EdgeInsets.fromLTRB(20, 16, 12, 14),
-                decoration: BoxDecoration(
-                  border: Border(bottom: BorderSide(color: c.border)),
-                ),
-                child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    width: 32,
-                    height: 32,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: tone.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Icon(
-                      isVitalsOnly ? Icons.monitor_heart_rounded : Icons.medical_services_rounded,
-                      color: tone,
-                      size: 18,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Flexible(
-                              child: Text(
-                                tokenSerial,
-                                overflow: TextOverflow.ellipsis,
-                                style: Theme.of(dialogCtx).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: c.textPrimary),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            InkWell(
-                              onTap: () {
-                                Clipboard.setData(ClipboardData(text: tokenSerial));
-                                AppToast.showSnackBar(context, 
-                                  SnackBar(content: Text('Copied $tokenSerial'), duration: const Duration(seconds: 1)),
-                                );
-                              },
-                              child: Icon(Icons.copy_rounded, size: 14, color: c.textSecondary),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          campLabel.isNotEmpty ? campLabel : 'Branch Token',
-                          style: TextStyle(fontSize: 12, color: c.textSecondary),
-                        ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    onPressed: () => Navigator.pop(dialogCtx),
-                    icon: Icon(Icons.close_rounded, color: c.textSecondary),
-                  ),
-                ],
-              ),
-              ),
-
-              // Scrollable body
-              Flexible(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.all(20),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      // Token category + status
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  isVitalsOnly ? "Vitals Inspection Token" : "Regular Consultation Token ($days-Day Course)",
-                                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: c.textPrimary),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  isVitalsOnly
-                                      ? "Registered specifically for vital screening. No medicine course prescribed."
-                                      : "Standard clinical evaluation with prescribed medicine regimen.",
-                                  style: TextStyle(fontSize: 12, color: c.textSecondary),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                            decoration: BoxDecoration(
-                              color: statusColor.withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Text(
-                              statusLabel,
-                              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: statusColor),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 18),
-
-                      // Patient Demographics
-                      sectionTitle("Patient information"),
-                      infoRow("Full Name", name),
-                      rule(),
-                      infoRow("CNIC", formattedCnic + (isChild ? ' (Guardian)' : '')),
-                      rule(),
-                      infoRow(
-                        "Age & Gender",
-                        [if (age.isNotEmpty && age != 'N/A') '$age yrs', if (gender.isNotEmpty && gender != 'N/A') gender].join(' • '),
-                      ),
-                      if (hasPhone) ...[
-                        rule(),
-                        infoRow("Phone", rawPhone),
-                      ],
-                      rule(),
-                      infoRow("Queue Category", BranchLabels.text(type.toUpperCase(), branchId)),
-                      const SizedBox(height: 18),
-
-                      // Vitals Section
-                      sectionTitle("Recorded vitals"),
-                      const SizedBox(height: 4),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          vitalPill("Blood Pressure", bp != null ? "$bp mmHg" : "—", Icons.favorite_rounded),
-                          vitalPill("Blood Sugar", sugar != null ? "$sugar mg/dL" : "—", Icons.bloodtype_rounded),
-                          vitalPill("Temperature", temp != null ? "$temp °C" : "—", Icons.thermostat_rounded),
-                          vitalPill("Weight", weight != null ? "$weight kg" : "—", Icons.scale_rounded),
-                          vitalPill("Pulse", pulse != null ? "$pulse bpm" : "—", Icons.monitor_heart_rounded),
-                        ],
-                      ),
-                      const SizedBox(height: 18),
-
-                      // Clinical Consultation & Diagnosis
-                      sectionTitle("Doctor consultation"),
-                      infoRow("Condition", condition),
-                      rule(),
-                      infoRow("Diagnosis", diagnosis),
-                      if (doctorName != 'N/A') ...[
-                        rule(),
-                        infoRow("Consulting Doctor", doctorName),
-                      ],
-
-                      // Medicines Section (if regular)
-                      if (!isVitalsOnly) ...[
-                        const SizedBox(height: 18),
-                        sectionTitle("Prescribed medicines (${medicines.length})"),
-                        if (medicines.isEmpty)
-                          Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 7),
-                            child: Text("No medicines recorded in this token prescription", style: TextStyle(fontSize: 12, color: c.textMuted)),
-                          )
-                        else
-                          ...medicines.map((m) {
-                            final mName = (m['name'] ?? 'Medicine').toString();
-                            final mDose = (m['dosage'] ?? m['dose'] ?? '').toString();
-                            final mTiming = (m['timing'] ?? '').toString();
-                            final mQty = (m['quantity'] ?? '').toString();
-                            return Container(
-                              padding: const EdgeInsets.symmetric(vertical: 7),
-                              decoration: BoxDecoration(
-                                border: Border(bottom: BorderSide(color: c.border)),
-                              ),
-                              child: Row(
-                                children: [
-                                  Icon(Icons.medication_outlined, size: 14, color: c.textMuted),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      "$mName ${mDose.isNotEmpty ? "($mDose)" : ""}",
-                                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c.textPrimary),
-                                    ),
-                                  ),
-                                  if (mTiming.isNotEmpty)
-                                    Text(mTiming, style: TextStyle(fontSize: 11, color: c.textSecondary)),
-                                  if (mQty.isNotEmpty)
-                                    Padding(
-                                      padding: const EdgeInsets.only(left: 8),
-                                      child: Text("Qty: $mQty", style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: c.textPrimary)),
-                                    ),
-                                ],
-                              ),
-                            );
-                          }),
-                      ],
-                    ],
-                  ),
-                ),
-              ),
-
-              // Action buttons
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                decoration: BoxDecoration(
-                  border: Border(top: BorderSide(color: c.border)),
-                ),
-                child: Wrap(
-                alignment: WrapAlignment.end,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 12,
-                runSpacing: 8,
-                children: [
-                  OutlinedButton(
-                    onPressed: () => Navigator.pop(dialogCtx),
-                    child: const Text("Close"),
-                  ),
-                  FilledButton.icon(
-                    onPressed: () {
-                      Navigator.pop(dialogCtx);
-                      final pid = p['patientId']?.toString() ?? p['id']?.toString() ?? '';
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => PatientDetailScreen(
-                            patientId: pid,
-                            isOnline: true,
-                            localBox: Hive.box('local_patients'),
-                            branchId: branchId,
-                            doctorId: FirebaseAuth.instance.currentUser?.uid ?? 'unknown',
-                            isAdmin: true,
-                          ),
-                        ),
-                      );
-                    },
-                    icon: const Icon(Icons.person_outline, size: 16),
-                    label: const Text("Full Profile"),
-                  ),
-                ],
-              ),
-              ),
-            ],
+    return OfficeErpDetailPanel(
+      title: r.name,
+      subtitle: '${r.serial} · ${r.campLabel.isNotEmpty ? r.campLabel : 'Branch Token'}',
+      onClose: onClose,
+      leading: Container(
+        width: 36,
+        height: 36,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(color: tone.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(8)),
+        child: Icon(r.isVitals ? GIcons.vitals : GIcons.medicine, color: tone, size: 18),
+      ),
+      chips: [
+        OfficeErpChip(r.statusLabel, color: _stageColor(c, r.stage)),
+        OfficeErpChip(r.isVitals ? 'Vitals only' : 'Normal', color: r.isVitals ? c.chart4 : null),
+        OfficeErpChip(BranchLabels.text(r.type.toUpperCase(), branchId)),
+        if (r.isFrequent) OfficeErpChip('Frequent 🔥', color: c.warning),
+      ],
+      actions: [
+        FilledButton.icon(
+          onPressed: () {
+            if (onClose != null && !OfficeErp.wide(ctx)) onClose();
+            _openPatientProfile(context, r, branchId);
+          },
+          icon: const Icon(GIcons.profile, size: 16),
+          label: const Text('Full Profile'),
+        ),
+        OutlinedButton.icon(
+          onPressed: () => _copyText(ctx, r.serial, 'Copied ${r.serial}'),
+          icon: const Icon(GIcons.copy, size: 16),
+          label: const Text('Copy Token'),
+        ),
+        if (r.hasCnic)
+          OutlinedButton.icon(
+            onPressed: () => _copyText(ctx, r.rawCnic, 'Copied CNIC: ${r.formattedCnic}'),
+            icon: const Icon(GIcons.copy, size: 16),
+            label: const Text('Copy CNIC'),
+          ),
+        if (r.hasPhone)
+          OutlinedButton.icon(
+            onPressed: () => _copyText(ctx, r.phone, 'Copied Phone: ${r.phone}'),
+            icon: const Icon(GIcons.phone, size: 16),
+            label: const Text('Copy Phone'),
+          ),
+      ],
+      children: [
+        OfficeErpFacts(title: 'Visit', facts: [
+          ('Token', r.serial),
+          ('Category', r.isVitals ? 'Vitals Inspection Token' : 'Regular Consultation Token (${r.days}-Day Course)'),
+          ('Status', r.statusLabel),
+          ('Facility & shift', r.campLabel),
+          ('Date', (p['dispenseDate'] ?? '').toString()),
+          ('Visits', r.visitsText),
+        ]),
+        Padding(
+          padding: const EdgeInsets.only(top: Gsp.sp2),
+          child: Text(
+            r.isVitals
+                ? 'Registered specifically for vital screening. No medicine course prescribed.'
+                : 'Standard clinical evaluation with prescribed medicine regimen.',
+            style: GText.caption(c.textMuted),
           ),
         ),
-      );
-      },
-    );
-  }
-
-  Widget _buildRecordsTable(BuildContext context, RoleThemeData t, List<Map<String, dynamic>> records, String branchId, {int startIndex = 0}) {
-    final vitalsBadgeColor = c.chart4;
-    final normalBadgeColor = c.chart2;
-    final phoneColor = c.success;
-    final courseColor = c.danger;
-
-    Widget colHead(IconData icon, String label) => Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 13.5, color: c.textMuted),
-            const SizedBox(width: 5),
-            Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c.textSecondary)),
-          ],
-        );
-
-    return Container(
-      decoration: BoxDecoration(
-        color: c.surface,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: c.border),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: DataTable(
-          headingRowColor: WidgetStateProperty.all(Colors.transparent),
-          headingRowHeight: 42,
-          dividerThickness: 0.7,
-          dataRowMinHeight: 50,
-          dataRowMaxHeight: 56,
-          columnSpacing: 22,
-          horizontalMargin: 16,
-          columns: [
-            DataColumn(label: Text('#', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c.textMuted))),
-            DataColumn(label: colHead(Icons.confirmation_number_outlined, 'Token')),
-            DataColumn(label: colHead(Icons.layers_outlined, 'Mode')),
-            DataColumn(label: colHead(Icons.person_outline_rounded, 'Patient')),
-            DataColumn(label: colHead(Icons.badge_outlined, 'CNIC')),
-            DataColumn(label: colHead(Icons.phone_outlined, 'Phone')),
-            DataColumn(label: colHead(Icons.category_outlined, 'Type')),
-            DataColumn(label: colHead(Icons.donut_large_rounded, 'Status')),
-            DataColumn(label: colHead(Icons.local_hospital_outlined, 'Facility & Shift')),
-            DataColumn(label: colHead(Icons.medication_outlined, 'Relations / Course')),
-            DataColumn(label: colHead(Icons.more_horiz_rounded, 'Actions')),
-          ],
-          rows: records.asMap().entries.map((entry) {
-            final rowIndex = startIndex + entry.key + 1;
-            final p = entry.value;
-            final pid = p['patientId']?.toString() ?? p['id']?.toString() ?? '';
-            final tokenSerial = p['serial']?.toString() ?? p['id']?.toString() ?? 'TK-000';
-            final rawName = LocalStorageService.firstRealValue([p['patientName'], p['name'], p['fullName']]);
-            final name = (rawName.isEmpty || rawName.toLowerCase() == 'unknown' || rawName.toLowerCase() == 'unknown patient')
-                ? 'Unknown Patient'
-                : rawName;
-            final age = (p['age'] ?? p['patientAge'] ?? '').toString();
-            final gender = (p['gender'] ?? p['patientGender'] ?? '').toString();
-            final rawPhone = (p['phone'] ?? p['patientPhone'] ?? p['contactPhone'] ?? '').toString().trim();
-            final hasPhone = rawPhone.isNotEmpty && rawPhone != 'N/A' && rawPhone != '-';
-            final stage = _recordStage(p);
-            final statusColor = stage == 'dispensed'
-              ? c.success
-              : stage == 'waiting_dispensary'
-                ? c.info
-                : c.warning;
-            final statusLabel = stage == 'dispensed'
-              ? 'Dispensed'
-              : stage == 'waiting_dispensary'
-                ? 'Waiting for Dispensary'
-                : 'Waiting for Doctor';
-
-            final rawCnic = LocalStorageService.firstRealValue([p['displayCnic'], p['patientCnic'], p['cnic'], p['guardianCnic']]);
-            final hasCnic = rawCnic.isNotEmpty && rawCnic != 'N/A' && rawCnic != '0000000000000' && rawCnic != '-';
-            final formattedCnic = hasCnic ? _formatCnic(rawCnic) : '—';
-            final isChild = p['isChild'] == true ||
-                ((p['guardianCnic'] ?? '').toString().isNotEmpty && (p['patientCnic'] ?? p['cnic'] ?? '').toString().isEmpty);
-
-            final rawType = (p['queueType'] ?? p['type'] ?? p['category'] ?? '').toString().toLowerCase().trim();
-            final type = (rawType.isEmpty || rawType == 'unknown')
-                ? (tokenSerial.contains('-NZ-') || tokenSerial.contains('NZ') ? 'non-zakat' : (tokenSerial.contains('-G-') ? 'gmwf' : 'zakat'))
-                : rawType;
-
-            final isVitalsOnly = p['isVitalsOnly'] == true ||
-                p['vitalsOnly'] == true ||
-                (p['visitReason']?.toString().toLowerCase().contains('vitals') ?? false);
-
-            // colours: the state getter `c` (context.comfort)
-            Color typeColor;
-            if (type == 'zakat') {
-              typeColor = c.chart1;
-            } else if (type == 'non-zakat') {
-              typeColor = c.chart2;
-            } else if (type == 'gmwf') {
-              typeColor = c.chart3;
-            } else {
-              typeColor = c.textSecondary;
-            }
-
-            final campLabel = _resolvePatientCampLabel(p, branchId);
-            final days = (p['daysOfMedicine'] as num?)?.toInt() ?? 1;
-            final visits = (p['totalVisits'] as num?)?.toInt() ?? 1;
-            final isFrequent = p['frequentFlag'] == true;
-
-            return DataRow(
-              cells: [
-                // 1. Index #
-                DataCell(
-                  Text(
-                    '#$rowIndex',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: c.textSecondary,
-                    ),
-                  ),
-                ),
-
-                // 2. Token #
-                DataCell(
-                  InkWell(
-                    onTap: () => _showVisitDetailsDialog(context, p, t, branchId),
-                    borderRadius: BorderRadius.circular(6),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            tokenSerial,
-                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: c.textPrimary),
-                          ),
-                          const SizedBox(width: 4),
-                          Icon(Icons.info_outline_rounded, size: 12, color: c.textMuted),
-                        ],
+        OfficeErpFacts(title: 'Patient information', facts: [
+          ('Full Name', r.name),
+          ('CNIC', r.formattedCnic + (r.isChild ? ' (Guardian)' : '')),
+          ('Age & Gender', ageGender),
+          if (r.hasPhone) ('Phone', r.phone),
+          ('Queue Category', BranchLabels.text(r.type.toUpperCase(), branchId)),
+        ]),
+        OfficeErpFacts(title: 'Recorded vitals', facts: [
+          ('Blood Pressure', bp != null ? '$bp mmHg' : ''),
+          ('Blood Sugar', sugar != null ? '$sugar mg/dL' : ''),
+          ('Temperature', temp != null ? '$temp °C' : ''),
+          ('Weight', weight != null ? '$weight kg' : ''),
+          ('Pulse', pulse != null ? '$pulse bpm' : ''),
+        ]),
+        OfficeErpFacts(title: 'Doctor consultation', facts: [
+          ('Condition', condition),
+          ('Diagnosis', diagnosis),
+          if (doctorName != 'N/A') ('Consulting Doctor', doctorName),
+        ]),
+        if (!r.isVitals)
+          medicines.isEmpty
+              ? OfficeErpFacts(title: 'Prescribed medicines (0)', facts: const [('Medicines', 'No medicines recorded in this token prescription')])
+              : OfficeErpFacts(
+                  title: 'Prescribed medicines (${medicines.length})',
+                  facts: [
+                    for (final m in medicines)
+                      (
+                        () {
+                          final mName = (m['name'] ?? 'Medicine').toString();
+                          final mDose = (m['dosage'] ?? m['dose'] ?? '').toString();
+                          return mDose.isNotEmpty ? '$mName ($mDose)' : mName;
+                        }(),
+                        [
+                          if ((m['timing'] ?? '').toString().isNotEmpty) (m['timing'] ?? '').toString(),
+                          if ((m['quantity'] ?? '').toString().isNotEmpty) 'Qty: ${m['quantity']}',
+                        ].join(' · '),
                       ),
-                    ),
-                  ),
-                ),
-
-                // 3. Token Type (Vitals Only vs Normal)
-                DataCell(
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: (isVitalsOnly ? vitalsBadgeColor : normalBadgeColor).withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(
-                        color: (isVitalsOnly ? vitalsBadgeColor : normalBadgeColor).withValues(alpha: 0.35),
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          isVitalsOnly ? Icons.monitor_heart_outlined : Icons.confirmation_number_outlined,
-                          size: 11,
-                          color: isVitalsOnly ? vitalsBadgeColor : normalBadgeColor,
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          isVitalsOnly ? 'Vitals Only' : 'Normal',
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w700,
-                            color: isVitalsOnly ? vitalsBadgeColor : normalBadgeColor,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-
-                // 2. Patient Name & Age/Gender
-                DataCell(
-                  InkWell(
-                    onTap: () => _showVisitDetailsDialog(context, p, t, branchId),
-                    borderRadius: BorderRadius.circular(6),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(name, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: c.textPrimary)),
-                              if (isFrequent) const Padding(padding: EdgeInsets.only(left: 4), child: Text('🔥', style: TextStyle(fontSize: 11))),
-                            ],
-                          ),
-                          if (age.isNotEmpty && age != 'N/A' || gender.isNotEmpty && gender != 'N/A')
-                            Text(
-                              [
-                                if (age.isNotEmpty && age != 'N/A') '$age yrs',
-                                if (gender.isNotEmpty && gender != 'N/A') gender,
-                              ].join(' • '),
-                              style: TextStyle(fontSize: 10, color: c.textMuted),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-
-                // 3. CNIC
-                DataCell(
-                  hasCnic
-                      ? InkWell(
-                          onTap: () {
-                            Clipboard.setData(ClipboardData(text: rawCnic));
-                            AppToast.clear();
-                            AppToast.showSnackBar(context, 
-                              SnackBar(
-                                content: Text('Copied CNIC: $formattedCnic'),
-                                duration: const Duration(seconds: 1),
-                                behavior: SnackBarBehavior.floating,
-                              ),
-                            );
-                          },
-                          borderRadius: BorderRadius.circular(6),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(Icons.badge_outlined, size: 13, color: c.brand),
-                                const SizedBox(width: 5),
-                                Text(
-                                  formattedCnic,
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w600,
-                                    color: c.textPrimary,
-                                    letterSpacing: 0.2,
-                                  ),
-                                ),
-                                if (isChild) ...[
-                                  const SizedBox(width: 4),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                                    decoration: BoxDecoration(
-                                      color: c.brand.withValues(alpha: 0.15),
-                                      borderRadius: BorderRadius.circular(4),
-                                    ),
-                                    child: Text(
-                                      'Guardian',
-                                      style: TextStyle(fontSize: 8, fontWeight: FontWeight.w700, color: c.brand),
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                        )
-                      : Text('—', style: TextStyle(fontSize: 12, color: c.textMuted)),
-                ),
-
-                // 4. Phone Number
-                DataCell(
-                  hasPhone
-                      ? InkWell(
-                          onTap: () {
-                            Clipboard.setData(ClipboardData(text: rawPhone));
-                            AppToast.clear();
-                            AppToast.showSnackBar(context, 
-                              SnackBar(
-                                content: Text('Copied Phone: $rawPhone'),
-                                duration: const Duration(seconds: 1),
-                                behavior: SnackBarBehavior.floating,
-                              ),
-                            );
-                          },
-                          borderRadius: BorderRadius.circular(6),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(Icons.phone_rounded, size: 12, color: phoneColor),
-                                const SizedBox(width: 5),
-                                Text(
-                                  rawPhone,
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w600,
-                                    color: c.textPrimary,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        )
-                      : Text('—', style: TextStyle(fontSize: 12, color: c.textMuted)),
-                ),
-
-                // 5. Type Badge
-                DataCell(
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: typeColor.withValues(alpha: 0.13),
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(color: typeColor.withValues(alpha: 0.34)),
-                    ),
-                    child: Text(
-                      BranchLabels.text(type.toUpperCase(), branchId),
-                      style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: typeColor),
-                    ),
-                  ),
-                ),
-
-                // 6. Status
-                DataCell(
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: statusColor.withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(color: statusColor.withValues(alpha: 0.38)),
-                    ),
-                    child: Text(
-                      statusLabel,
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w800,
-                        color: statusColor,
-                        letterSpacing: 0.2,
-                      ),
-                    ),
-                  ),
-                ),
-
-                // 7. Facility & Shift
-                DataCell(
-                  Text(campLabel, style: TextStyle(fontSize: 11, color: c.textSecondary)),
-                ),
-
-                // 8. Relations / Course (with Vitals Inspection Token badge)
-                DataCell(
-                  Wrap(
-                    spacing: 6,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      if (isVitalsOnly)
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                          decoration: BoxDecoration(
-                            color: vitalsBadgeColor.withValues(alpha: 0.16),
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(color: vitalsBadgeColor.withValues(alpha: 0.41)),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(Icons.monitor_heart_outlined, size: 11, color: vitalsBadgeColor),
-                              const SizedBox(width: 4),
-                              Text('Vitals Only', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: vitalsBadgeColor)),
-                            ],
-                          ),
-                        )
-                      else ...[
-                        if (visits > 1)
-                          Text('$visits+ Visits', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: c.textPrimary))
-                        else
-                          Text('1st Visit', style: TextStyle(fontSize: 11, color: c.textMuted)),
-                        if (days > 1)
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: courseColor.withValues(alpha: 0.15),
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Text('$days d course', style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: courseColor)),
-                          ),
-                      ],
-                    ],
-                  ),
-                ),
-
-                // 9. Actions
-                DataCell(
-                  PopupMenuButton<String>(
-                    icon: Icon(Icons.more_vert_rounded, size: 18, color: context.comfort.textSecondary),
-                    onSelected: (val) {
-                      if (val == 'details') {
-                        _showVisitDetailsDialog(context, p, t, branchId);
-                      } else if (val == 'view') {
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => PatientDetailScreen(
-                              patientId: pid,
-                              isOnline: true,
-                              localBox: Hive.box('local_patients'),
-                              branchId: branchId,
-                              doctorId: FirebaseAuth.instance.currentUser?.uid ?? 'unknown',
-                              isAdmin: true,
-                            ),
-                          ),
-                        );
-                      } else if (val == 'copy') {
-                        Clipboard.setData(ClipboardData(text: tokenSerial));
-                        AppToast.clear();
-                        AppToast.showSnackBar(context, 
-                          SnackBar(
-                            content: Text('Copied $tokenSerial'),
-                            duration: const Duration(seconds: 1),
-                            behavior: SnackBarBehavior.floating,
-                          ),
-                        );
-                      } else if (val == 'copy_cnic' && hasCnic) {
-                        Clipboard.setData(ClipboardData(text: rawCnic));
-                        AppToast.clear();
-                        AppToast.showSnackBar(context, 
-                          SnackBar(
-                            content: Text('Copied CNIC: $formattedCnic'),
-                            duration: const Duration(seconds: 1),
-                            behavior: SnackBarBehavior.floating,
-                          ),
-                        );
-                      } else if (val == 'copy_phone' && hasPhone) {
-                        Clipboard.setData(ClipboardData(text: rawPhone));
-                        AppToast.clear();
-                        AppToast.showSnackBar(context, 
-                          SnackBar(
-                            content: Text('Copied Phone: $rawPhone'),
-                            duration: const Duration(seconds: 1),
-                            behavior: SnackBarBehavior.floating,
-                          ),
-                        );
-                      }
-                    },
-                    itemBuilder: (ctx) => [
-                      const PopupMenuItem(
-                        value: 'details',
-                        child: Row(
-                          children: [
-                            Icon(Icons.assignment_outlined, size: 16),
-                            SizedBox(width: 8),
-                            Text("Visit & Vitals Details"),
-                          ],
-                        ),
-                      ),
-                      const PopupMenuItem(value: 'view', child: Row(children: [Icon(Icons.person_rounded, size: 16), SizedBox(width: 8), Text("View Profile")])),
-                      const PopupMenuItem(value: 'copy', child: Row(children: [Icon(Icons.copy_rounded, size: 16), SizedBox(width: 8), Text("Copy Token")])),
-                      if (hasCnic)
-                        const PopupMenuItem(value: 'copy_cnic', child: Row(children: [Icon(Icons.badge_outlined, size: 16), SizedBox(width: 8), Text("Copy CNIC")])),
-                      if (hasPhone)
-                        const PopupMenuItem(value: 'copy_phone', child: Row(children: [Icon(Icons.phone_rounded, size: 16), SizedBox(width: 8), Text("Copy Phone")])),
-                    ],
-                  ),
-                ),
-              ],
-            );
-          }).toList(),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildMobilePatientRecordsList(BuildContext context, RoleThemeData t, List<Map<String, dynamic>> records, String branchId, {int startIndex = 0}) {
-    return ListView.separated(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      itemCount: records.length,
-      separatorBuilder: (_, _) => const SizedBox(height: 10),
-      itemBuilder: (context, index) {
-        return _buildMobilePatientCard(context, t, records[index], branchId, index: startIndex + index + 1);
-      },
-    );
-  }
-
-  Widget _buildMobilePatientCard(BuildContext context, RoleThemeData t, Map<String, dynamic> p, String branchId, {int? index}) {
-    final vitalsBadgeColor = c.chart4;
-    final normalBadgeColor = c.chart2;
-    final phoneColor = c.success;
-    final courseColor = c.danger;
-
-    final pid = p['patientId']?.toString() ?? p['id']?.toString() ?? '';
-    final tokenSerial = p['serial']?.toString() ?? p['id']?.toString() ?? 'TK-000';
-    final rawName = LocalStorageService.firstRealValue([p['patientName'], p['name'], p['fullName']]);
-    final name = (rawName.isEmpty || rawName.toLowerCase() == 'unknown' || rawName.toLowerCase() == 'unknown patient')
-        ? 'Unknown Patient'
-        : rawName;
-    final age = (p['age'] ?? p['patientAge'] ?? '').toString();
-    final gender = (p['gender'] ?? p['patientGender'] ?? '').toString();
-    final rawPhone = (p['phone'] ?? p['patientPhone'] ?? p['contactPhone'] ?? '').toString().trim();
-    final hasPhone = rawPhone.isNotEmpty && rawPhone != 'N/A' && rawPhone != '-';
-    final stage = _recordStage(p);
-    final statusColor = stage == 'dispensed'
-        ? c.success
-        : stage == 'waiting_dispensary'
-            ? c.info
-            : c.warning;
-    final statusLabel = stage == 'dispensed'
-        ? 'Dispensed'
-        : stage == 'waiting_dispensary'
-            ? 'Waiting Dispensary'
-            : 'Waiting Doctor';
-
-    final rawCnic = LocalStorageService.firstRealValue([p['displayCnic'], p['patientCnic'], p['cnic'], p['guardianCnic']]);
-    final hasCnic = rawCnic.isNotEmpty && rawCnic != 'N/A' && rawCnic != '0000000000000' && rawCnic != '-';
-    final formattedCnic = hasCnic ? _formatCnic(rawCnic) : '—';
-    final isChild = p['isChild'] == true ||
-        ((p['guardianCnic'] ?? '').toString().isNotEmpty && (p['patientCnic'] ?? p['cnic'] ?? '').toString().isEmpty);
-
-    final rawType = (p['queueType'] ?? p['type'] ?? p['category'] ?? '').toString().toLowerCase().trim();
-    final type = (rawType.isEmpty || rawType == 'unknown')
-        ? (tokenSerial.contains('-NZ-') || tokenSerial.contains('NZ') ? 'non-zakat' : (tokenSerial.contains('-G-') ? 'gmwf' : 'zakat'))
-        : rawType;
-
-    final isVitalsOnly = p['isVitalsOnly'] == true ||
-        p['vitalsOnly'] == true ||
-        (p['visitReason']?.toString().toLowerCase().contains('vitals') ?? false);
-
-    // colours: the state getter `c` (context.comfort)
-    Color typeColor;
-    if (type == 'zakat') {
-      typeColor = c.chart1;
-    } else if (type == 'non-zakat') {
-      typeColor = c.chart2;
-    } else if (type == 'gmwf') {
-      typeColor = c.chart3;
-    } else {
-      typeColor = c.textSecondary;
-    }
-
-    final campLabel = _resolvePatientCampLabel(p, branchId);
-    final days = (p['daysOfMedicine'] as num?)?.toInt() ?? 1;
-    final visits = (p['totalVisits'] as num?)?.toInt() ?? 1;
-    final isFrequent = p['frequentFlag'] == true;
-
-    return Container(
-      decoration: BoxDecoration(
-        color: c.surfaceSunken,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: c.border),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Row 1: Token # + Type Badge + Status + Details Button
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                Flexible(
-                  child: Wrap(
-                    spacing: 6,
-                    runSpacing: 4,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      if (index != null)
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3.5),
-                          decoration: BoxDecoration(
-                            color: c.surface,
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(color: c.border),
-                          ),
-                          child: Text(
-                            '#$index',
-                            style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: c.textSecondary),
-                          ),
-                        ),
-                      InkWell(
-                        onTap: () => _showVisitDetailsDialog(context, p, t, branchId),
-                        borderRadius: BorderRadius.circular(6),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: c.brand.withValues(alpha: 0.13),
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(color: c.brand.withValues(alpha: 0.34)),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                tokenSerial,
-                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: c.brand),
-                              ),
-                              const SizedBox(width: 4),
-                              Icon(Icons.info_outline_rounded, size: 12, color: c.brand),
-                            ],
-                          ),
-                        ),
-                      ),
-                      // Token Type (Vitals Only vs Normal)
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3.5),
-                        decoration: BoxDecoration(
-                          color: (isVitalsOnly ? vitalsBadgeColor : normalBadgeColor).withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(
-                            color: (isVitalsOnly ? vitalsBadgeColor : normalBadgeColor).withValues(alpha: 0.35),
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              isVitalsOnly ? Icons.monitor_heart_outlined : Icons.confirmation_number_outlined,
-                              size: 10,
-                              color: isVitalsOnly ? vitalsBadgeColor : normalBadgeColor,
-                            ),
-                            const SizedBox(width: 3),
-                            Text(
-                              isVitalsOnly ? 'Vitals Only' : 'Normal',
-                              style: TextStyle(
-                                fontSize: 9,
-                                fontWeight: FontWeight.w800,
-                                color: isVitalsOnly ? vitalsBadgeColor : normalBadgeColor,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3.5),
-                        decoration: BoxDecoration(
-                          color: typeColor.withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: typeColor.withValues(alpha: 0.33)),
-                        ),
-                        child: Text(
-                          BranchLabels.text(type.toUpperCase(), branchId),
-                          style: TextStyle(fontSize: 9, fontWeight: FontWeight.w800, color: typeColor, letterSpacing: 0.3),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Flexible(
-                  flex: 0,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: statusColor.withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(color: statusColor.withValues(alpha: 0.37)),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: 6,
-                          height: 6,
-                          decoration: BoxDecoration(color: statusColor, shape: BoxShape.circle),
-                        ),
-                        const SizedBox(width: 5),
-                        Text(
-                          statusLabel,
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w800,
-                            color: statusColor,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-
-            // Row 2: Patient Name & Age/Gender + Profile Navigation
-            Row(
-              children: [
-                Expanded(
-                  child: InkWell(
-                    onTap: () => _showVisitDetailsDialog(context, p, t, branchId),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Flexible(
-                              child: Text(
-                                name,
-                                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: c.textPrimary),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                            if (isFrequent) const Padding(padding: EdgeInsets.only(left: 4), child: Text('🔥', style: TextStyle(fontSize: 12))),
-                          ],
-                        ),
-                        if ((age.isNotEmpty && age != 'N/A') || (gender.isNotEmpty && gender != 'N/A')) ...[
-                          const SizedBox(height: 2),
-                          Text(
-                            [
-                              if (age.isNotEmpty && age != 'N/A') '$age yrs',
-                              if (gender.isNotEmpty && gender != 'N/A') gender,
-                            ].join(' • '),
-                            style: TextStyle(fontSize: 11, color: c.textSecondary),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                ),
-                InkWell(
-                  onTap: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => PatientDetailScreen(
-                        patientId: pid,
-                        isOnline: true,
-                        localBox: Hive.box('local_patients'),
-                        branchId: branchId,
-                        doctorId: FirebaseAuth.instance.currentUser?.uid ?? 'unknown',
-                        isAdmin: true,
-                      ),
-                    ),
-                  ),
-                  borderRadius: BorderRadius.circular(8),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: c.brand.withValues(alpha: 0.13),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: c.brand.withValues(alpha: 0.29)),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text("Profile", style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: c.brand)),
-                        const SizedBox(width: 4),
-                        Icon(Icons.arrow_forward_ios_rounded, size: 10, color: c.brand),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-
-            // Row 3: CNIC and Phone Badges
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                if (hasCnic)
-                  InkWell(
-                    onTap: () {
-                      Clipboard.setData(ClipboardData(text: rawCnic));
-                      AppToast.clear();
-                      AppToast.showSnackBar(context, 
-                        SnackBar(
-                          content: Text('Copied CNIC: $formattedCnic'),
-                          duration: const Duration(seconds: 1),
-                          behavior: SnackBarBehavior.floating,
-                        ),
-                      );
-                    },
-                    borderRadius: BorderRadius.circular(6),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: c.surface,
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(color: c.border),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.badge_outlined, size: 11, color: c.brand),
-                          const SizedBox(width: 4),
-                          Text(
-                            formattedCnic,
-                            style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: c.textPrimary),
-                          ),
-                          if (isChild) ...[
-                            const SizedBox(width: 4),
-                            Text('(Guardian)', style: TextStyle(fontSize: 8, color: c.brand, fontWeight: FontWeight.bold)),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ),
-                if (hasPhone)
-                  InkWell(
-                    onTap: () {
-                      Clipboard.setData(ClipboardData(text: rawPhone));
-                      AppToast.clear();
-                      AppToast.showSnackBar(context, 
-                        SnackBar(
-                          content: Text('Copied Phone: $rawPhone'),
-                          duration: const Duration(seconds: 1),
-                          behavior: SnackBarBehavior.floating,
-                        ),
-                      );
-                    },
-                    borderRadius: BorderRadius.circular(6),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: c.surface,
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(color: c.border),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.phone_rounded, size: 11, color: phoneColor),
-                          const SizedBox(width: 4),
-                          Text(
-                            rawPhone,
-                            style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: c.textPrimary),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 8),
-
-            // Row 4: Facility & Shift info + Course / Visit Tags (with Vitals Inspection Token badge)
-            if (campLabel.isNotEmpty || visits > 1 || days > 1 || isVitalsOnly) ...[
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-                decoration: BoxDecoration(
-                  color: c.surface,
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: c.border.withValues(alpha: 0.7)),
-                ),
-                child: Row(
-                  children: [
-                    if (campLabel.isNotEmpty)
-                      Expanded(
-                        child: Text(
-                          campLabel,
-                          style: TextStyle(fontSize: 10, color: c.textSecondary),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    if (isVitalsOnly)
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: vitalsBadgeColor.withValues(alpha: 0.16),
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: Text('🩺 Vitals Only', style: TextStyle(fontSize: 8.5, fontWeight: FontWeight.bold, color: vitalsBadgeColor)),
-                      )
-                    else ...[
-                      if (visits > 1) ...[
-                        if (campLabel.isNotEmpty) const SizedBox(width: 6),
-                        Text('$visits+ Visits', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: c.textPrimary)),
-                      ],
-                      if (days > 1) ...[
-                        const SizedBox(width: 6),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
-                          decoration: BoxDecoration(
-                            color: courseColor.withValues(alpha: 0.15),
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          child: Text('$days d course', style: TextStyle(fontSize: 8.5, fontWeight: FontWeight.bold, color: courseColor)),
-                        ),
-                      ],
-                    ],
                   ],
                 ),
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildPaginationFooter(BuildContext context, RoleThemeData t, int totalRecords, int currentPage, int totalPages, int startIdx, int endIdx) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final isMobile = constraints.maxWidth < 600;
-
-        if (isMobile) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    "${startIdx + 1}–$endIdx of $totalRecords records",
-                    style: TextStyle(fontSize: 11, color: c.textMuted, fontWeight: FontWeight.w600),
-                  ),
-                  DropdownButtonHideUnderline(
-                    child: DropdownButton<int>(
-                      value: _rowsPerPage,
-                      dropdownColor: c.surface,
-                      icon: Icon(Icons.keyboard_arrow_down_rounded, size: 16, color: c.textSecondary),
-                      style: TextStyle(fontSize: 11, color: c.textPrimary),
-                      items: const [
-                        DropdownMenuItem(value: 10, child: Text("10 / page")),
-                        DropdownMenuItem(value: 25, child: Text("25 / page")),
-                        DropdownMenuItem(value: 50, child: Text("50 / page")),
-                      ],
-                      onChanged: (val) {
-                        if (val != null) {
-                          setState(() {
-                            _rowsPerPage = val;
-                            _currentPage = 1;
-                          });
-                        }
-                      },
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  IconButton(
-                    icon: const Icon(Icons.chevron_left_rounded, size: 20),
-                    onPressed: currentPage > 1 ? () => setState(() => _currentPage--) : null,
-                    color: c.textSecondary,
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    "Page $currentPage of $totalPages",
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: c.textPrimary),
-                  ),
-                  const SizedBox(width: 8),
-                  IconButton(
-                    icon: const Icon(Icons.chevron_right_rounded, size: 20),
-                    onPressed: currentPage < totalPages ? () => setState(() => _currentPage++) : null,
-                    color: c.textSecondary,
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
-                  ),
-                ],
-              ),
-            ],
-          );
-        }
-
-        return Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            // Showing info
-            Text(
-              "Showing ${startIdx + 1} to $endIdx of $totalRecords records",
-              style: TextStyle(fontSize: 12, color: c.textMuted),
-            ),
-
-            // Page buttons & Page Size selector
-            Row(
-              children: [
-                // Page buttons
-                IconButton(
-                  icon: const Icon(Icons.chevron_left_rounded, size: 18),
-                  onPressed: currentPage > 1 ? () => setState(() => _currentPage--) : null,
-                  color: c.textSecondary,
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-                ),
-                for (int p = 1; p <= totalPages && p <= 5; p++) ...[
-                  InkWell(
-                    onTap: () => setState(() => _currentPage = p),
-                    borderRadius: BorderRadius.circular(6),
-                    child: Container(
-                      width: 28,
-                      height: 28,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: p == currentPage ? c.brand.withValues(alpha: 0.15) : Colors.transparent,
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(color: p == currentPage ? c.brand : Colors.transparent),
-                      ),
-                      child: Text(
-                        "$p",
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: p == currentPage ? FontWeight.bold : FontWeight.normal,
-                          color: p == currentPage ? c.brand : c.textSecondary,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                ],
-                IconButton(
-                  icon: const Icon(Icons.chevron_right_rounded, size: 18),
-                  onPressed: currentPage < totalPages ? () => setState(() => _currentPage++) : null,
-                  color: c.textSecondary,
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-                ),
-                const SizedBox(width: 12),
-
-                // Rows per page selector
-                DropdownButtonHideUnderline(
-                  child: DropdownButton<int>(
-                    value: _rowsPerPage,
-                    dropdownColor: c.surface,
-                    icon: Icon(Icons.keyboard_arrow_down_rounded, size: 16, color: c.textSecondary),
-                    style: TextStyle(fontSize: 11, color: c.textPrimary),
-                    items: const [
-                      DropdownMenuItem(value: 10, child: Text("10 / page")),
-                      DropdownMenuItem(value: 25, child: Text("25 / page")),
-                      DropdownMenuItem(value: 50, child: Text("50 / page")),
-                    ],
-                    onChanged: (val) {
-                      if (val != null) {
-                        setState(() {
-                          _rowsPerPage = val;
-                          _currentPage = 1;
-                        });
-                      }
-                    },
-                  ),
-                ),
-              ],
-            ),
-          ],
-        );
-      },
-    );
-  }
-
-  Widget _buildCampFilterChip(String label, bool isSelected, VoidCallback onTap, Color color, RoleThemeData t) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(10),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-        decoration: BoxDecoration(
-          color: isSelected
-              ? Color.alphaBlend(
-                  color.withValues(alpha: 0.17),
-                  c.surface,
-                )
-              : c.surfaceSunken,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(
-            color: isSelected ? color : c.border,
-            width: isSelected ? 1.5 : 1.0,
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 8,
-              height: 8,
-              decoration: BoxDecoration(color: isSelected ? color : c.textMuted, shape: BoxShape.circle),
-            ),
-            const SizedBox(width: 8),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
-                color: isSelected ? color : c.textSecondary,
-              ),
-            ),
-          ],
-        ),
-      ),
+      ],
     );
   }
 }
@@ -4561,4 +3289,87 @@ class _PerformanceMultiLinePainter extends CustomPainter {
         oldDelegate.dispensaryData != dispensaryData ||
         oldDelegate.dateLabels != dateLabels;
   }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Patient records: one row per record, values worked out once (lazily) instead
+// of on every build of every cell.
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _RecordRow {
+  _RecordRow(this.p, this.key, this.branchId);
+
+  final Map<String, dynamic> p;
+  final String key;
+  final String branchId;
+
+  late final String serial = (p['serial'] ?? p['id'] ?? 'TK-000').toString();
+  late final String pid = p['patientId']?.toString() ?? p['id']?.toString() ?? '';
+  late final String name = () {
+    final raw = LocalStorageService.firstRealValue([p['patientName'], p['name'], p['fullName']]);
+    final low = raw.toLowerCase();
+    return (raw.isEmpty || low == 'unknown' || low == 'unknown patient') ? 'Unknown Patient' : raw;
+  }();
+  late final String age = (p['age'] ?? p['patientAge'] ?? '').toString();
+  late final String gender = (p['gender'] ?? p['patientGender'] ?? '').toString();
+  late final String ageGender = [
+    if (age.isNotEmpty && age != 'N/A') '$age yrs',
+    if (gender.isNotEmpty && gender != 'N/A') gender,
+  ].join(' • ');
+  late final String phone = (p['phone'] ?? p['patientPhone'] ?? p['contactPhone'] ?? '').toString().trim();
+  late final bool hasPhone = phone.isNotEmpty && phone != 'N/A' && phone != '-';
+  late final String rawCnic =
+      LocalStorageService.firstRealValue([p['displayCnic'], p['patientCnic'], p['cnic'], p['guardianCnic']]);
+  late final bool hasCnic = rawCnic.isNotEmpty && rawCnic != 'N/A' && rawCnic != '0000000000000' && rawCnic != '-';
+  late final String formattedCnic = hasCnic ? _formatCnic(rawCnic) : '—';
+  late final bool isChild = p['isChild'] == true ||
+      ((p['guardianCnic'] ?? '').toString().isNotEmpty && (p['patientCnic'] ?? p['cnic'] ?? '').toString().isEmpty);
+  late final String type = () {
+    final rawType = (p['queueType'] ?? p['type'] ?? p['category'] ?? '').toString().toLowerCase().trim();
+    if (rawType.isEmpty || rawType == 'unknown') {
+      return serial.contains('-NZ-') || serial.contains('NZ') ? 'non-zakat' : (serial.contains('-G-') ? 'gmwf' : 'zakat');
+    }
+    return rawType;
+  }();
+  late final bool isVitals = _BranchesState._isVitalsRecord(p);
+  late final String stage = _BranchesState._recordStage(p);
+  late final String statusLabel = stage == 'dispensed'
+      ? 'Dispensed'
+      : stage == 'waiting_dispensary'
+          ? 'Waiting for Dispensary'
+          : 'Waiting for Doctor';
+  late final String campLabel = _resolvePatientCampLabel(p, branchId);
+  late final int days = (p['daysOfMedicine'] as num?)?.toInt() ?? 1;
+  late final int visits = (p['totalVisits'] as num?)?.toInt() ?? 1;
+  late final bool isFrequent = p['frequentFlag'] == true;
+  late final String visitsText = isVitals
+      ? 'Vitals only'
+      : [visits > 1 ? '$visits+ Visits' : '1st Visit', if (days > 1) '$days d course'].join(' · ');
+}
+
+class _RecordsView {
+  const _RecordsView({
+    required this.rows,
+    required this.byKey,
+    required this.allCount,
+    required this.waitingDoctor,
+    required this.waitingDispensary,
+    required this.dispensed,
+    required this.vitals,
+    required this.normal,
+    required this.typeCounts,
+  });
+
+  /// Filtered and sorted rows (the table pages and re-sorts these itself).
+  final List<_RecordRow> rows;
+
+  /// Every row by key (the panel finds its record even when filtered out).
+  final Map<String, _RecordRow> byKey;
+  final int allCount;
+  final int waitingDoctor;
+  final int waitingDispensary;
+  final int dispensed;
+  final int vitals;
+  final int normal;
+  final Map<String, int> typeCounts;
 }

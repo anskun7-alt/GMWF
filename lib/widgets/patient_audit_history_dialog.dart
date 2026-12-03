@@ -1,7 +1,7 @@
 // lib/widgets/patient_audit_history_dialog.dart
 
 import 'package:flutter/material.dart';
-import 'package:gmwf/design/tokens/soft_palette.dart';
+import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:intl/intl.dart';
 import '../services/local_storage_service.dart';
 
@@ -39,18 +39,16 @@ class PatientAuditHistoryDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final c = context.comfort;
     final logs = LocalStorageService.getPatientAuditLogs(
       branchId: branchId,
       patientId: patientId,
       serial: serial,
     );
 
-    final bgCard = isDark ? SoftPalette.slate800 : SoftPalette.gray50;
-    final bgHeader = isDark ? SoftPalette.slate900 : SoftPalette.gray50;
-    final borderCol = isDark ? SoftPalette.slate700 : SoftPalette.slate150;
-    final textPrimary = isDark ? SoftPalette.gray50 : SoftPalette.slate900;
-    final textSecondary = isDark ? SoftPalette.slate350 : SoftPalette.slate550;
+    final borderCol = c.border;
+    final textPrimary = c.textPrimary;
+    final textSecondary = c.textSecondary;
 
     final displayName = patientName ??
         (logs.isNotEmpty ? logs.first['patientName']?.toString() : null) ??
@@ -60,9 +58,8 @@ class PatientAuditHistoryDialog extends StatelessWidget {
         '';
 
     return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      backgroundColor: bgCard,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 680, maxHeight: 720),
         child: Column(
@@ -71,22 +68,23 @@ class PatientAuditHistoryDialog extends StatelessWidget {
           children: [
             // Header
             Container(
-              padding: const EdgeInsets.fromLTRB(24, 20, 20, 16),
+              padding: const EdgeInsetsDirectional.fromSTEB(20, 16, 12, 14),
               decoration: BoxDecoration(
-                color: bgHeader,
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+                border: Border(bottom: BorderSide(color: borderCol)),
               ),
               child: Row(
                 children: [
                   Container(
-                    padding: const EdgeInsets.all(10),
+                    width: 32,
+                    height: 32,
+                    alignment: Alignment.center,
                     decoration: BoxDecoration(
-                      color: SoftPalette.teal500.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(12),
+                      color: c.brand.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(8),
                     ),
-                    child: const Icon(Icons.history_rounded, color: SoftPalette.teal500, size: 22),
+                    child: Icon(Icons.history_rounded, color: c.brand, size: 18),
                   ),
-                  const SizedBox(width: 14),
+                  const SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -109,13 +107,13 @@ class PatientAuditHistoryDialog extends StatelessWidget {
                               Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                 decoration: BoxDecoration(
-                                  color: SoftPalette.indigo500.withValues(alpha: 0.15),
+                                  color: c.info.withValues(alpha: 0.15),
                                   borderRadius: BorderRadius.circular(6),
                                 ),
                                 child: Text(
                                   displaySerial,
-                                  style: const TextStyle(
-                                    color: SoftPalette.indigo500,
+                                  style: TextStyle(
+                                    color: c.info,
                                     fontSize: 11,
                                     fontWeight: FontWeight.bold,
                                   ),
@@ -139,8 +137,6 @@ class PatientAuditHistoryDialog extends StatelessWidget {
                 ],
               ),
             ),
-            Divider(height: 1, thickness: 1, color: borderCol),
-
             // Content Body
             Expanded(
               child: logs.isEmpty
@@ -171,18 +167,16 @@ class PatientAuditHistoryDialog extends StatelessWidget {
                       itemCount: logs.length,
                       itemBuilder: (ctx, idx) {
                         final log = logs[idx];
-                        return _buildAuditItem(log, isDark, textPrimary, textSecondary, borderCol);
+                        return _buildAuditItem(log, c, textPrimary, textSecondary, borderCol);
                       },
                     ),
             ),
 
             // Footer
-            Divider(height: 1, thickness: 1, color: borderCol),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
               decoration: BoxDecoration(
-                color: bgHeader,
-                borderRadius: const BorderRadius.vertical(bottom: Radius.circular(20)),
+                border: Border(top: BorderSide(color: borderCol)),
               ),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -194,7 +188,7 @@ class PatientAuditHistoryDialog extends StatelessWidget {
                   TextButton(
                     onPressed: () => Navigator.of(context).pop(),
                     style: TextButton.styleFrom(
-                      foregroundColor: SoftPalette.teal500,
+                      foregroundColor: c.brand,
                       textStyle: const TextStyle(fontWeight: FontWeight.bold),
                     ),
                     child: const Text('Close'),
@@ -210,7 +204,7 @@ class PatientAuditHistoryDialog extends StatelessWidget {
 
   Widget _buildAuditItem(
     Map<String, dynamic> log,
-    bool isDark,
+    GComfortColors c,
     Color textPrimary,
     Color textSecondary,
     Color borderCol,
@@ -230,32 +224,32 @@ class PatientAuditHistoryDialog extends StatelessWidget {
     }
     final timeFormatted = dt != null ? DateFormat('dd MMM yyyy, hh:mm a').format(dt) : 'Recent';
 
-    Color actColor = SoftPalette.blue500;
+    Color actColor = c.info;
     IconData actIcon = Icons.edit_rounded;
     String actLabel = 'EDITED';
 
     if (act == 'CREATE') {
-      actColor = SoftPalette.emerald350;
+      actColor = c.success;
       actIcon = Icons.person_add_alt_1_rounded;
       actLabel = 'REGISTERED';
     } else if (act == 'DELETE' || act == 'DELETE_TOKEN') {
-      actColor = SoftPalette.red400;
+      actColor = c.danger;
       actIcon = Icons.delete_forever_rounded;
       actLabel = 'DELETED';
     } else if (act == 'REQUEST_EDIT') {
-      actColor = SoftPalette.amber300;
+      actColor = c.warning;
       actIcon = Icons.pending_actions_rounded;
       actLabel = 'EDIT REQUESTED';
     } else if (act == 'APPROVE_EDIT') {
-      actColor = SoftPalette.emerald350;
+      actColor = c.success;
       actIcon = Icons.check_circle_outline_rounded;
       actLabel = 'EDIT APPROVED';
     } else if (act == 'REJECT_EDIT') {
-      actColor = SoftPalette.red400;
+      actColor = c.danger;
       actIcon = Icons.cancel_outlined;
       actLabel = 'EDIT REJECTED';
     } else if (act == 'TOKEN_EXCEPTION_APPROVED') {
-      actColor = SoftPalette.violet500;
+      actColor = c.brand;
       actIcon = Icons.verified_user_rounded;
       actLabel = 'RESTRICTION OVERRIDDEN';
     }
@@ -283,7 +277,7 @@ class PatientAuditHistoryDialog extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: isDark ? SoftPalette.slate900 : SoftPalette.gray50,
+        color: c.surface,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: borderCol),
       ),
@@ -337,12 +331,12 @@ class PatientAuditHistoryDialog extends StatelessWidget {
               if (approvedBy != null && approvedBy.isNotEmpty)
                 Text(
                   '✅ Approved by: $approvedBy',
-                  style: const TextStyle(color: SoftPalette.emerald350, fontSize: 12, fontWeight: FontWeight.bold),
+                  style: TextStyle(color: c.success, fontSize: 12, fontWeight: FontWeight.bold),
                 ),
               if (rejectedBy != null && rejectedBy.isNotEmpty)
                 Text(
                   '❌ Rejected by: $rejectedBy',
-                  style: const TextStyle(color: SoftPalette.red400, fontSize: 12, fontWeight: FontWeight.bold),
+                  style: TextStyle(color: c.danger, fontSize: 12, fontWeight: FontWeight.bold),
                 ),
               if (requestedBy != null && requestedBy.isNotEmpty)
                 Text(
@@ -366,7 +360,7 @@ class PatientAuditHistoryDialog extends StatelessWidget {
             Container(
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: isDark ? SoftPalette.slate800 : SoftPalette.slate100,
+                color: c.surfaceSunken,
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Column(
@@ -391,12 +385,12 @@ class PatientAuditHistoryDialog extends StatelessWidget {
                               children: [
                                 TextSpan(
                                   text: oldVal,
-                                  style: const TextStyle(color: SoftPalette.red400, decoration: TextDecoration.lineThrough),
+                                  style: TextStyle(color: c.danger, decoration: TextDecoration.lineThrough),
                                 ),
-                                TextSpan(text: '  ➔  ', style: TextStyle(color: SoftPalette.adaptive(SoftPalette.gray350, isDark))),
+                                TextSpan(text: '  ➔  ', style: TextStyle(color: c.textMuted)),
                                 TextSpan(
                                   text: newVal,
-                                  style: const TextStyle(color: SoftPalette.emerald350, fontWeight: FontWeight.bold),
+                                  style: TextStyle(color: c.success, fontWeight: FontWeight.bold),
                                 ),
                               ],
                             ),

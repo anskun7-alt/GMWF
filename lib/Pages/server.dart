@@ -156,15 +156,15 @@ class ConnectedClient {
   Color colorIn(GComfortColors c) {
     final r = role.toLowerCase();
     if (r.contains('rec+dis') || r.contains('hybrid') || r.contains('+') || r.contains('_dis') || r.contains('rec_')) return c.info;
-    if (r.contains('receptionist') || r == 'rec') return c.chart1;
+    if (r.contains('receptionist') || r == 'rec') return c.brand;
     if (r.contains('doctor') || r == 'doc') return c.success;
     if (r.contains('dispenser') || r.contains('pharmacist') || r == 'dis') return c.warning;
     if (r.contains('supervisor') || r.contains('admin')) return c.danger;
-    if (r.contains('finance') || r.contains('donations')) return c.chart2;
+    if (r.contains('finance') || r.contains('donations')) return c.success;
     if (r.contains('teacher') || r.contains('faculty') || r.contains('madrassa') || r.contains('school')) return c.brand;
-    if (r.contains('library')) return c.chart4;
+    if (r.contains('library')) return c.warning;
     if (r.contains('dasterkhwaan')) return c.danger;
-    if (r.contains('attendance')) return c.chart3;
+    if (r.contains('attendance')) return c.info;
     if (r.contains('server')) return c.brandStrong;
     return c.textMuted;
   }

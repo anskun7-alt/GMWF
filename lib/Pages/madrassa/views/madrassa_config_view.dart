@@ -568,36 +568,56 @@ if (importResult.type == MadrassaCsvType.dailyLogs) {
               child: LayoutBuilder(
                 builder: (context, constraints) {
                   final isMobile = constraints.maxWidth < kConfigMobileBreakpoint;
-                  final bool isFeeEnabled = LocalStorageService.isMadrassaFeeEnabled(widget.branchId);
+                  const maxContent = 1200.0;
+                  final pad = isMobile ? Gsp.sp3 : Gsp.sp5;
+                  // Width the cards really get (page padding off, capped at maxContent).
+                  final contentW = (constraints.maxWidth - 2 * pad).clamp(0.0, maxContent);
+                  const cardInset = 28.0; // MadrassaCard padding (14 each side)
                   const gap = SizedBox(height: Gsp.sp4);
 
-                  final rules = (!isFeeEnabled || isMobile || constraints.maxWidth < 900)
-                      ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                          _buildActivePeriodCard(context),
-                          gap,
-                          _buildDeductionsCard(context),
-                        ])
-                      : Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Expanded(child: _buildActivePeriodCard(context)),
-                          const SizedBox(width: Gsp.sp4),
-                          Expanded(child: _buildDeductionsCard(context)),
-                        ]);
+                  // Desktop: Active Period and Deduction Params side by side with equal
+                  // heights (IntrinsicHeight + stretch), so no empty band under the
+                  // shorter card. The cards then receive explicit layout flags instead
+                  // of LayoutBuilders (those cannot report intrinsic sizes).
+                  final sideBySide = !isMobile && contentW >= 900;
+                  final Widget rules;
+                  if (sideBySide) {
+                    rules = IntrinsicHeight(
+                      child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                        Expanded(flex: 4, child: _buildActivePeriodCard(context, stackPtm: true)),
+                        const SizedBox(width: Gsp.sp4),
+                        Expanded(flex: 6, child: _buildDeductionsCard(context, twoCol: true)),
+                      ]),
+                    );
+                  } else {
+                    final cardW = contentW - cardInset;
+                    rules = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                      _buildActivePeriodCard(context, stackPtm: cardW < 420),
+                      gap,
+                      _buildDeductionsCard(context, twoCol: cardW >= 360),
+                    ]);
+                  }
 
                   return SingleChildScrollView(
-                    padding: EdgeInsets.all(isMobile ? Gsp.sp3 : Gsp.sp5),
+                    padding: EdgeInsets.all(pad),
                     child: Center(
                       child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 1200),
+                        constraints: const BoxConstraints(maxWidth: maxContent),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            _sectionTitle(context, context.isUrdu ? 'ماہانہ قواعد' : 'Monthly rules'),
+                            if (isMobile)
+                              _sectionTitle(context, context.isUrdu ? 'ماہانہ قواعد' : 'Monthly rules')
+                            else
+                              _buildRulesHeader(context),
                             rules,
-                            const SizedBox(height: Gsp.sp3),
-                            _buildSaveConfigBar(context, isMobile: isMobile),
+                            if (isMobile) ...[
+                              const SizedBox(height: Gsp.sp3),
+                              _buildSaveConfigBar(context, isMobile: true),
+                            ],
                             const SizedBox(height: Gsp.sp5),
                             _sectionTitle(context, context.isUrdu ? 'ڈیٹا' : 'Data'),
-                            _buildDataImportExportCard(context),
+                            _buildDataImportExportCard(context, wide: !isMobile && contentW >= 1000),
                             if (isMobile) ...[
                               const SizedBox(height: Gsp.sp5),
                               _sectionTitle(context, context.isUrdu ? 'اکاؤنٹ' : 'Account'),
@@ -661,9 +681,43 @@ if (importResult.type == MadrassaCsvType.dailyLogs) {
     );
   }
 
-  Widget _buildSaveConfigBar(BuildContext context, {required bool isMobile}) {
+  /// Desktop / tablet: the "Monthly rules" section title with the save note under
+  /// it and Save as the section's own header action (no separate bar below).
+  Widget _buildRulesHeader(BuildContext context) {
     final c = context.comfort;
-    final saveButton = FilledButton.icon(
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(start: 2, bottom: Gsp.sp3),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            Text(
+              context.isUrdu ? 'ماہانہ قواعد' : 'Monthly rules',
+              style: GText.label(c.textMuted).copyWith(letterSpacing: 0.3, fontFamilyFallback: const ['Noori']),
+            ),
+            const SizedBox(height: 2),
+            Row(children: [
+              Icon(GIcons.info, size: 14, color: c.textMuted),
+              const SizedBox(width: Gsp.sp1),
+              Flexible(child: _saveNote(context)),
+            ]),
+          ]),
+        ),
+        const SizedBox(width: Gsp.sp4),
+        _saveButton(context),
+      ]),
+    );
+  }
+
+  Widget _saveNote(BuildContext context) => Text(
+        context.isUrdu
+            ? 'تعلیمی سیشن اور کٹوتی کے قواعد محفوظ کرنے پر فوراً لاگو ہوں گے۔'
+            : 'The active month, PTM day and deduction rules apply as soon as you save.',
+        style: GText.caption(context.comfort.textMuted).copyWith(fontFamilyFallback: const ['Noori']),
+      );
+
+  Widget _saveButton(BuildContext context) {
+    final c = context.comfort;
+    return FilledButton.icon(
       onPressed: _isSaving ? null : _save,
       style: FilledButton.styleFrom(
         visualDensity: VisualDensity.compact,
@@ -675,13 +729,13 @@ if (importResult.type == MadrassaCsvType.dailyLogs) {
           : const Icon(GIcons.save, size: 18),
       label: Text(context.l.save),
     );
+  }
 
-    final note = Text(
-      context.isUrdu
-          ? 'تعلیمی سیشن اور کٹوتی کے قواعد محفوظ کرنے پر فوراً لاگو ہوں گے۔'
-          : 'The active month, PTM day and deduction rules apply as soon as you save.',
-      style: GText.caption(c.textMuted).copyWith(fontFamilyFallback: const ['Noori']),
-    );
+  /// Phones: the save note and a full-width Save under the rules cards.
+  Widget _buildSaveConfigBar(BuildContext context, {required bool isMobile}) {
+    final c = context.comfort;
+    final saveButton = _saveButton(context);
+    final note = _saveNote(context);
 
     if (isMobile) {
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -776,7 +830,9 @@ if (importResult.type == MadrassaCsvType.dailyLogs) {
     );
   }
 
-  Widget _buildActivePeriodCard(BuildContext context) {
+  /// [stackPtm]: Year | Month on one row and PTM day under them (desktop side
+  /// column and phones); otherwise all three on one row (tablet, full width).
+  Widget _buildActivePeriodCard(BuildContext context, {required bool stackPtm}) {
     final c = context.comfort;
     final urdu = context.isUrdu;
 
@@ -829,25 +885,30 @@ if (importResult.type == MadrassaCsvType.dailyLogs) {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          LayoutBuilder(builder: (context, box) {
-            if (box.maxWidth < 420) {
-              return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                Row(children: [Expanded(child: year), const SizedBox(width: Gsp.sp3), Expanded(child: month)]),
-                const SizedBox(height: Gsp.sp3),
-                ptm,
-              ]);
-            }
-            return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          if (stackPtm)
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Expanded(child: year),
+                const SizedBox(width: Gsp.sp3),
+                Expanded(child: month),
+              ]),
+              const SizedBox(height: Gsp.sp3),
+              ptm,
+            ])
+          else
+            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Expanded(child: year),
               const SizedBox(width: Gsp.sp3),
               Expanded(child: month),
               const SizedBox(width: Gsp.sp3),
               Expanded(child: ptm),
-            ]);
-          }),
+            ]),
           const SizedBox(height: Gsp.sp3),
+          // PTM date + the holidays action in one strip (holidays decide whether
+          // the PTM day is usable, so they sit together).
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: Gsp.sp2),
+            padding: const EdgeInsetsDirectional.only(start: Gsp.sp3, end: Gsp.sp1, top: 2, bottom: 2),
+            constraints: const BoxConstraints(minHeight: 36),
             decoration: BoxDecoration(color: c.surfaceSunken, borderRadius: BorderRadius.circular(8)),
             child: Row(children: [
               Icon(GIcons.event, size: 15, color: c.brand),
@@ -859,6 +920,15 @@ if (importResult.type == MadrassaCsvType.dailyLogs) {
                       : 'PTM falls on ${DateFormat('EEEE d MMMM yyyy').format(getPtmDate())}',
                   style: GText.caption(c.textSecondary).copyWith(fontFamilyFallback: const ['Noori']),
                 ),
+              ),
+              TextButton.icon(
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: Gsp.sp2),
+                ),
+                onPressed: _openHolidays,
+                icon: const Icon(GIcons.calendar, size: 15),
+                label: Text(urdu ? 'چھٹیاں' : 'Holidays'),
               ),
             ]),
           ),
@@ -914,7 +984,9 @@ if (importResult.type == MadrassaCsvType.dailyLogs) {
     );
   }
 
-  Widget _buildDataImportExportCard(BuildContext context) {
+  /// [wide]: export (left) and import (right) side by side, each a single row
+  /// of actions; otherwise export above import, as on phones.
+  Widget _buildDataImportExportCard(BuildContext context, {required bool wide}) {
     final c = context.comfort;
     final urdu = context.isUrdu;
     final busy = _isExporting || _isImporting;
@@ -931,13 +1003,10 @@ if (importResult.type == MadrassaCsvType.dailyLogs) {
           label: Text(label),
         );
 
-    return MadrassaCard(
-      icon: GIcons.download,
-      title: context.l.dataImportExport,
-      subtitle: context.l.dataImportExportSubtitle,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
+    final exportPane = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
           Text(urdu ? 'CSV میں برآمد کریں' : 'Export to CSV', style: GText.label(c.textSecondary)),
           const SizedBox(height: Gsp.sp2),
           Wrap(spacing: Gsp.sp2, runSpacing: Gsp.sp2, children: [
@@ -959,10 +1028,10 @@ if (importResult.type == MadrassaCsvType.dailyLogs) {
             const SizedBox(height: Gsp.sp2),
             LinearProgressIndicator(color: c.brand, backgroundColor: c.surfaceSunken),
           ],
-          const SizedBox(height: Gsp.sp3),
-          Divider(height: 1, color: c.border),
-          const SizedBox(height: Gsp.sp3),
-          Row(
+      ],
+    );
+
+    final importPane = Row(
             children: [
               Expanded(
                 child: Column(
@@ -987,13 +1056,38 @@ if (importResult.type == MadrassaCsvType.dailyLogs) {
                 label: Text(urdu ? 'فائل چنیں' : 'Choose file'),
               ),
             ],
-          ),
-        ],
-      ),
+    );
+
+    return MadrassaCard(
+      icon: GIcons.download,
+      title: context.l.dataImportExport,
+      subtitle: context.l.dataImportExportSubtitle,
+      child: wide
+          ? Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Expanded(flex: 3, child: exportPane),
+              const SizedBox(width: Gsp.sp4),
+              Expanded(
+                flex: 2,
+                child: Container(
+                  padding: const EdgeInsetsDirectional.only(start: Gsp.sp4),
+                  decoration: BoxDecoration(border: BorderDirectional(start: BorderSide(color: c.border))),
+                  child: importPane,
+                ),
+              ),
+            ])
+          : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              exportPane,
+              const SizedBox(height: Gsp.sp3),
+              Divider(height: 1, color: c.border),
+              const SizedBox(height: Gsp.sp3),
+              importPane,
+            ]),
     );
   }
 
-  Widget _buildDeductionsCard(BuildContext context) {
+  /// [twoCol]: the five amounts as a two-column grid with the sum check in the
+  /// sixth cell; otherwise one column with the check at the foot (phones).
+  Widget _buildDeductionsCard(BuildContext context, {required bool twoCol}) {
     final c = context.comfort;
     final urdu = context.isUrdu;
     final bool isFeeEnabled = LocalStorageService.isMadrassaFeeEnabled(widget.branchId);
@@ -1020,6 +1114,33 @@ if (importResult.type == MadrassaCsvType.dailyLogs) {
     final attF = field(context.l.maxAttSavings, _maxAttDeductionController, _maxAttDeductionError, () => _maxAttDeductionError = null);
     final uniF = field(context.l.maxUniSavings, _maxUniDeductionController, _maxUniDeductionError, () => _maxUniDeductionError = null);
 
+    Widget pair(Widget a, Widget b) => Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(child: a),
+          const SizedBox(width: Gsp.sp3),
+          Expanded(child: b),
+        ]);
+
+    final sumCheck = Container(
+      padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: Gsp.sp2),
+      constraints: const BoxConstraints(minHeight: 40),
+      decoration: BoxDecoration(
+        color: (balanced ? c.success : c.warning).withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(children: [
+        Icon(balanced ? GIcons.checkCircle : GIcons.warning, size: 15, color: balanced ? c.success : c.warning),
+        const SizedBox(width: Gsp.sp2),
+        Expanded(
+          child: Text(
+            urdu
+                ? 'کٹوتیوں کا مجموعہ ${sum.toStringAsFixed(0)} — بنیادی فیس ${base.toStringAsFixed(0)} کے برابر ہونا چاہیے'
+                : 'Deductions add up to ${sum.toStringAsFixed(0)}; they must equal the base ${base.toStringAsFixed(0)}',
+            style: GText.caption(balanced ? c.success : c.warning).copyWith(fontWeight: FontWeight.w600, fontFamilyFallback: const ['Noori']),
+          ),
+        ),
+      ]),
+    );
+
     return MadrassaCard(
       icon: GIcons.fees,
       tone: isFeeEnabled ? null : c.warning,
@@ -1037,45 +1158,36 @@ if (importResult.type == MadrassaCsvType.dailyLogs) {
             ),
             const SizedBox(height: Gsp.sp3),
           ],
-          LayoutBuilder(builder: (context, box) {
-            final two = box.maxWidth >= 360;
-            Widget pair(Widget a, Widget b) => two
-                ? Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Expanded(child: a),
-                    const SizedBox(width: Gsp.sp3),
-                    Expanded(child: b),
-                  ])
-                : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [a, const SizedBox(height: Gsp.sp3), b]);
-            return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (twoCol)
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               pair(baseF, ptmF),
+              const SizedBox(height: Gsp.sp3),
+              pair(msgF, attF),
+              const SizedBox(height: Gsp.sp3),
+              pair(
+                uniF,
+                // Sum check sits beside the last field, level with its input box.
+                isFeeEnabled
+                    ? Padding(padding: const EdgeInsets.only(top: 20), child: sumCheck)
+                    : const SizedBox.shrink(),
+              ),
+            ])
+          else
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              baseF,
+              const SizedBox(height: Gsp.sp3),
+              ptmF,
               const SizedBox(height: Gsp.sp3),
               msgF,
               const SizedBox(height: Gsp.sp3),
-              pair(attF, uniF),
-            ]);
-          }),
-          if (isFeeEnabled) ...[
-            const SizedBox(height: Gsp.sp3),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: Gsp.sp2),
-              decoration: BoxDecoration(
-                color: (balanced ? c.success : c.warning).withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Row(children: [
-                Icon(balanced ? GIcons.checkCircle : GIcons.warning, size: 15, color: balanced ? c.success : c.warning),
-                const SizedBox(width: Gsp.sp2),
-                Expanded(
-                  child: Text(
-                    urdu
-                        ? 'کٹوتیوں کا مجموعہ ${sum.toStringAsFixed(0)} — بنیادی فیس ${base.toStringAsFixed(0)} کے برابر ہونا چاہیے'
-                        : 'Deductions add up to ${sum.toStringAsFixed(0)}; they must equal the base ${base.toStringAsFixed(0)}',
-                    style: GText.caption(balanced ? c.success : c.warning).copyWith(fontWeight: FontWeight.w600, fontFamilyFallback: const ['Noori']),
-                  ),
-                ),
-              ]),
-            ),
-          ],
+              attF,
+              const SizedBox(height: Gsp.sp3),
+              uniF,
+              if (isFeeEnabled) ...[
+                const SizedBox(height: Gsp.sp3),
+                sumCheck,
+              ],
+            ]),
         ],
       ),
     );

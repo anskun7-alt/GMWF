@@ -3,9 +3,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
-import 'package:arabic_reshaper/arabic_reshaper.dart';
-
 import 'package:intl/intl.dart';
+
+import 'package:gmwf/pages/donations/donations_shared.dart' show branchPhonesFor;
+import 'package:gmwf/services/pdf/gmwf_pdf_theme.dart';
 
 class PatientFormHelper {
   static bool _isSyrup(String t, String n) =>
@@ -159,19 +160,18 @@ class PatientFormHelper {
   static final Map<String, Uint8List> _assetCache = {};
   static pw.Font? _cachedUrduFont;
   static pw.Font? _cachedEnglishFont;
+  /// Inter Bold, set by getEnglishFont (explicit ont: styles otherwise lose the bold face).
+  static pw.Font? _pdfBoldFont;
 
-  static String _processUrduText(String text) {
-    if (text.trim().isEmpty) return '';
-    final hasArabicUrdu = RegExp(r'[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]').hasMatch(text);
-    if (hasArabicUrdu) {
-      try {
-        return ArabicReshaper().reshape(text);
-      } catch (_) {
-        return text;
-      }
-    }
-    return text;
-  }
+  /// Urdu / Arabic for the PDF: passed through as is. The pdf package joins the letters
+  /// itself (Urdu letters \u06D2 \u06BA \u0679 \u06BE \u0688 \u0691 included) when the text is drawn right-to-left \u2014
+  /// always use [urduPdfText]. Pre-joining with ArabicReshaper and drawing left-to-right
+  /// printed the words backwards with loose letters (user, 2026-12-03).
+  static String _processUrduText(String text) => text.trim();
+
+  /// One Urdu / Arabic line for a PDF, right-to-left.
+  static pw.Widget urduPdfText(String text, pw.TextStyle style, {pw.TextAlign align = pw.TextAlign.right}) =>
+      pw.Text(text.trim(), style: style, textDirection: pw.TextDirection.rtl, textAlign: align);
 
   // ====================== TEXT STYLES (Flutter UI) ======================
   // No fixed colour: with [color] left null the text takes the theme's
@@ -454,7 +454,10 @@ class PatientFormHelper {
   }
 
   static Future<pw.Font> getEnglishFont() async {
-    _cachedEnglishFont ??= pw.Font.helvetica();
+    // Inter, the GMWF font (bundled; bold comes from the document theme, see pdfTheme).
+    final gf = await GmwfPdfFonts.load();
+    _pdfBoldFont = gf.bold;
+    _cachedEnglishFont ??= gf.regular;
     return _cachedEnglishFont!;
   }
 
@@ -491,19 +494,19 @@ class PatientFormHelper {
     final black = PdfColors.black;
     final grey = PdfColors.grey700;
 
-    final pdf = pw.Document();
+    final pdf = pw.Document(theme: (await GmwfPdfFonts.load()).theme);
 
     pw.Widget label(String text, {double size = 9, PdfColor? color}) =>
         pw.Text(text,
             style: pw.TextStyle(
-                font: english,
+                font: english, fontBold: _pdfBoldFont,
                 fontSize: size,
                 color: color ?? black,
                 fontWeight: pw.FontWeight.bold));
 
     pw.Widget value(String text, {double size = 9}) =>
         pw.Text(text,
-            style: pw.TextStyle(font: english, fontSize: size, color: black));
+            style: pw.TextStyle(font: english, fontBold: _pdfBoldFont, fontSize: size, color: black));
 
     // Build medicine rows — name left, dosage right — no bullets
     pw.Widget medRow(Map med) {
@@ -519,7 +522,7 @@ class PatientFormHelper {
               flex: 5,
               child: pw.Text(name,
                   style: pw.TextStyle(
-                      font: english,
+                      font: english, fontBold: _pdfBoldFont,
                       fontSize: 9,
                       fontWeight: pw.FontWeight.bold)),
             ),
@@ -528,7 +531,7 @@ class PatientFormHelper {
               flex: 5,
               child: pw.Text(dosage,
                   style: pw.TextStyle(
-                      font: english, fontSize: 8, color: PdfColors.grey800)),
+                      font: english, fontBold: _pdfBoldFont, fontSize: 8, color: PdfColors.grey800)),
             ),
           ],
         ),
@@ -560,19 +563,19 @@ class PatientFormHelper {
                       children: [
                         pw.Text('Gulzar Madina Welfare Foundation',
                             style: pw.TextStyle(
-                                font: english,
+                                font: english, fontBold: _pdfBoldFont,
                                 fontSize: 9,
                                 fontWeight: pw.FontWeight.bold,
                                 color: teal)),
                         pw.Text('Free Dispensary',
                             style: pw.TextStyle(
-                                font: english,
+                                font: english, fontBold: _pdfBoldFont,
                                 fontSize: 8,
                                 color: teal)),
                         if (branchName.isNotEmpty && branchName != 'Free Dispensary')
                           pw.Text(branchName,
                               style: pw.TextStyle(
-                                  font: english, fontSize: 7, color: grey)),
+                                  font: english, fontBold: _pdfBoldFont, fontSize: 7, color: grey)),
                       ],
                     ),
                   ),
@@ -587,7 +590,7 @@ class PatientFormHelper {
                 ...labTests.map((lab) => pw.Padding(
                       padding: const pw.EdgeInsets.symmetric(vertical: 1),
                       child: pw.Text(lab['name']?.toString() ?? '',
-                          style: pw.TextStyle(font: english, fontSize: 9)),
+                          style: pw.TextStyle(font: english, fontBold: _pdfBoldFont, fontSize: 9)),
                     )),
               ],
 
@@ -612,7 +615,7 @@ class PatientFormHelper {
               pw.Center(
                 child: pw.Text('gulzarmadina.com',
                     style: pw.TextStyle(
-                        font: english, fontSize: 7, color: grey)),
+                        font: english, fontBold: _pdfBoldFont, fontSize: 7, color: grey)),
               ),
             ],
           );
@@ -653,13 +656,13 @@ class PatientFormHelper {
           pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
             pw.Text('Gulzar Madina Welfare Foundation',
                 style: pw.TextStyle(
-                    font: english,
+                    font: english, fontBold: _pdfBoldFont,
                     fontSize: titleSize2,
                     fontWeight: pw.FontWeight.bold,
                     color: textColor)),
             pw.Text('Free Dispensary',
                 style: pw.TextStyle(
-                    font: english,
+                    font: english, fontBold: _pdfBoldFont,
                     fontSize: titleSize3,
                     fontWeight: pw.FontWeight.bold,
                     color: textColor)),
@@ -678,7 +681,7 @@ class PatientFormHelper {
                   color: drColor,
                   fontSize: doctorSize,
                   fontWeight: pw.FontWeight.bold,
-                  font: english),
+                  font: english, fontBold: _pdfBoldFont),
             ),
           ),
         ),
@@ -697,7 +700,7 @@ class PatientFormHelper {
       children: [
         pw.Text(titleText,
             style: pw.TextStyle(
-                font: english,
+                font: english, fontBold: _pdfBoldFont,
                 fontSize: titleSize,
                 fontWeight: pw.FontWeight.bold,
                 color: titleColor)),
@@ -708,7 +711,7 @@ class PatientFormHelper {
                   style: pw.TextStyle(
                       fontSize: itemSize,
                       color: PdfColors.black,
-                      font: english,
+                      font: english, fontBold: _pdfBoldFont,
                       fontWeight: pw.FontWeight.bold)),
             )),
       ],
@@ -733,7 +736,7 @@ class PatientFormHelper {
     final patientSize = isPrint ? 10.0 : 16.0;
     final diagTitleSize = isPrint ? 12.0 : 18.0;
     final diagSize = isPrint ? 10.0 : 16.0;
-    final patientStyle = pw.TextStyle(font: english, fontSize: patientSize);
+    final patientStyle = pw.TextStyle(font: english, fontBold: _pdfBoldFont, fontSize: patientSize);
     final labelStyle =
         pw.TextStyle(color: textColor, fontWeight: pw.FontWeight.bold);
 
@@ -758,12 +761,12 @@ class PatientFormHelper {
         pw.SizedBox(height: 6),
         pw.Text('Diagnosis',
             style: pw.TextStyle(
-                font: english,
+                font: english, fontBold: _pdfBoldFont,
                 fontSize: diagTitleSize,
                 fontWeight: pw.FontWeight.bold,
                 color: textColor)),
         pw.Text(diagnosis,
-            style: pw.TextStyle(fontSize: diagSize, font: english)),
+            style: pw.TextStyle(fontSize: diagSize, font: english, fontBold: _pdfBoldFont)),
       ],
       ...buildPdfMedicineSections(english, urdu,
           isPrint: isPrint,
@@ -782,10 +785,10 @@ class PatientFormHelper {
                   fontSize: 12,
                   fontWeight: pw.FontWeight.bold,
                   color: PdfColors.black,
-                  font: english)),
+                  font: english, fontBold: _pdfBoldFont)),
           pw.Text('Website: gulzarmadina.com',
               style: pw.TextStyle(
-                  fontSize: 10, color: PdfColors.grey, font: english)),
+                  fontSize: 10, color: PdfColors.grey, font: english, fontBold: _pdfBoldFont)),
         ]),
       );
 
@@ -813,7 +816,7 @@ class PatientFormHelper {
       sections.add(pw.SizedBox(height: spacing));
       sections.add(pw.Text(title,
           style: pw.TextStyle(
-              font: english,
+              font: english, fontBold: _pdfBoldFont,
               fontSize: titleSize,
               fontWeight: pw.FontWeight.bold,
               color: PdfColors.green)));
@@ -872,7 +875,7 @@ class PatientFormHelper {
                 flex: 5,
                 child: pw.Text(name,
                     style: pw.TextStyle(
-                        font: english,
+                        font: english, fontBold: _pdfBoldFont,
                         fontSize: nameSize,
                         fontWeight: pw.FontWeight.bold)),
               ),
@@ -881,7 +884,7 @@ class PatientFormHelper {
                 flex: 5,
                 child: pw.Text(dosage,
                     style: pw.TextStyle(
-                        font: english, fontSize: nameSize - 1, color: PdfColors.grey800)),
+                        font: english, fontBold: _pdfBoldFont, fontSize: nameSize - 1, color: PdfColors.grey800)),
               ),
             ],
           ),
@@ -898,7 +901,7 @@ class PatientFormHelper {
                   flex: 5,
                   child: pw.Text(name,
                       style: pw.TextStyle(
-                          font: english,
+                          font: english, fontBold: _pdfBoldFont,
                           fontSize: nameSize,
                           fontWeight: pw.FontWeight.bold)),
                 ),
@@ -910,7 +913,7 @@ class PatientFormHelper {
                         pw.TextSpan(
                             text: timingDisp,
                             style: pw.TextStyle(
-                                font: english,
+                                font: english, fontBold: _pdfBoldFont,
                                 fontSize: timingSize,
                                 fontWeight: pw.FontWeight.bold,
                                 color: timingColor)),
@@ -918,7 +921,7 @@ class PatientFormHelper {
                         pw.TextSpan(
                             text: '($total/day)',
                             style: pw.TextStyle(
-                                font: english,
+                                font: english, fontBold: _pdfBoldFont,
                                 fontSize: totalSize,
                                 fontWeight: pw.FontWeight.bold,
                                 color: totalColor)),
@@ -930,7 +933,7 @@ class PatientFormHelper {
                     flex: 5,
                     child: pw.Text('Qty: $quantity',
                         style: pw.TextStyle(
-                            font: english,
+                            font: english, fontBold: _pdfBoldFont,
                             fontSize: timingSize,
                             fontWeight: pw.FontWeight.bold,
                             color: timingColor)),
@@ -942,7 +945,7 @@ class PatientFormHelper {
                   child: pw.Text(
                     mealText,
                     style: pw.TextStyle(
-                      font: english,
+                      font: english, fontBold: _pdfBoldFont,
                       fontSize: nameSize - 2,
                       color: PdfColors.grey700,
                     ),
@@ -962,7 +965,7 @@ class PatientFormHelper {
     String gender,
     String age,
   ) async {
-    final pdf = pw.Document();
+    final pdf = pw.Document(theme: (await GmwfPdfFonts.load()).theme);
     final english = await getEnglishFont();
     final urdu = await getNooriFont();
     final logoBytes = await loadAssetBytes('assets/logo/gmwf-1.webp');
@@ -985,12 +988,14 @@ class PatientFormHelper {
     final prescriptions = (data['prescriptions'] ?? []) as List;
 
     final isPhysio = data['isPhysiotherapist'] == true;
-    final tealDark = PdfColor.fromHex('#00695C');
-    final tealLight = PdfColor.fromHex('#E0F2F1');
-    final textDark = PdfColor.fromHex('#0F172A');
-    final textMuted = PdfColor.fromHex('#64748B');
-    final borderGrey = PdfColor.fromHex('#E2E8F0');
-    final bgLight = PdfColor.fromHex('#F8FAFC');
+    // GMWF theme (gmwf_ui tokens, light): emerald brand, gold accent, warm stone neutrals.
+    final tealDark = PdfColor.fromHex('#13523A'); // emerald.800 (brand)
+    final gold = PdfColor.fromHex('#CB9B14'); // gold.500 (accent)
+    final tealLight = PdfColor.fromHex('#EAF4EE'); // emerald.50
+    final textDark = PdfColor.fromHex('#121E18'); // ink
+    final textMuted = PdfColor.fromHex('#66756E'); // stone.500
+    final borderGrey = PdfColor.fromHex('#DED6C5'); // stone.150
+    final bgLight = PdfColor.fromHex('#FBF8F1'); // stone.0
 
     final dateStr = DateFormat('dd MMM yyyy, hh:mm a').format(DateTime.now());
 
@@ -1030,7 +1035,7 @@ class PatientFormHelper {
                           pw.Text(
                             'GULZAR MADINA WELFARE FOUNDATION',
                             style: pw.TextStyle(
-                              font: english,
+                              font: english, fontBold: _pdfBoldFont,
                               fontSize: 13,
                               fontWeight: pw.FontWeight.bold,
                               color: PdfColors.white,
@@ -1041,9 +1046,9 @@ class PatientFormHelper {
                           pw.Text(
                             'Free Medical Dispensary & Clinical Welfare Services',
                             style: pw.TextStyle(
-                              font: english,
+                              font: english, fontBold: _pdfBoldFont,
                               fontSize: 9.5,
-                              color: PdfColor.fromHex('#B2DFDB'),
+                              color: PdfColor.fromHex('#A3D9BE'),
                             ),
                           ),
                         ],
@@ -1061,7 +1066,7 @@ class PatientFormHelper {
                           pw.Text(
                             'PRESCRIPTION',
                             style: pw.TextStyle(
-                              font: english,
+                              font: english, fontBold: _pdfBoldFont,
                               fontSize: 8.5,
                               fontWeight: pw.FontWeight.bold,
                               color: tealDark,
@@ -1070,7 +1075,7 @@ class PatientFormHelper {
                           pw.Text(
                             'Slip #$serial',
                             style: pw.TextStyle(
-                              font: english,
+                              font: english, fontBold: _pdfBoldFont,
                               fontSize: 8.5,
                               fontWeight: pw.FontWeight.bold,
                               color: textDark,
@@ -1083,6 +1088,11 @@ class PatientFormHelper {
                 ),
               ),
 
+              pw.Container(
+                height: 2,
+                margin: const pw.EdgeInsets.symmetric(horizontal: 14),
+                color: gold,
+              ),
               pw.SizedBox(height: 10),
 
               // ── 2. Patient & Clinical Metadata Card ───────────────────────
@@ -1093,46 +1103,30 @@ class PatientFormHelper {
                   borderRadius: const pw.BorderRadius.all(pw.Radius.circular(8)),
                   border: pw.Border.all(color: borderGrey, width: 1),
                 ),
-                child: pw.Row(
-                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                // Label above value, two tidy rows (user, 2026-12-03: no "Status: Verified
+                // Patient", no "Dr." — the label already says doctor).
+                child: pw.Column(
                   children: [
-                    pw.Expanded(
-                      flex: 3,
-                      child: pw.Column(
-                        crossAxisAlignment: pw.CrossAxisAlignment.start,
-                        children: [
-                          _buildPdfMetaRow(english, 'Patient Name', patientName, isBoldValue: true),
-                          pw.SizedBox(height: 4),
-                          _buildPdfMetaRow(english, 'Age / Gender', '$age Yrs / ${gender.toUpperCase()}'),
-                        ],
-                      ),
+                    pw.Row(
+                      crossAxisAlignment: pw.CrossAxisAlignment.start,
+                      children: [
+                        pw.Expanded(flex: 4, child: _pdfField(english, 'PATIENT', patientName, big: true)),
+                        pw.Expanded(flex: 3, child: _pdfField(english, 'AGE / GENDER', '${_ageLabel(age)} / ${_titleCase(gender)}')),
+                        pw.Expanded(flex: 3, child: _pdfField(english, 'TOKEN NO.', '$serial')),
+                      ],
                     ),
-                    pw.Expanded(
-                      flex: 3,
-                      child: pw.Column(
-                        crossAxisAlignment: pw.CrossAxisAlignment.start,
-                        children: [
-                          _buildPdfMetaRow(english, 'Dispensary', branchName),
-                          pw.SizedBox(height: 4),
-                          _buildPdfMetaRow(english, 'Visit Date', dateStr),
-                        ],
-                      ),
-                    ),
-                    pw.Expanded(
-                      flex: 3,
-                      child: pw.Column(
-                        crossAxisAlignment: pw.CrossAxisAlignment.start,
-                        children: [
-                          _buildPdfMetaRow(english, 'Consultant Doctor', doctorName.isNotEmpty ? 'Dr. $doctorName' : 'Attending Physician', isBoldValue: true),
-                          pw.SizedBox(height: 4),
-                          _buildPdfMetaRow(english, 'Status', 'Verified Patient'),
-                        ],
-                      ),
+                    pw.SizedBox(height: 8),
+                    pw.Row(
+                      crossAxisAlignment: pw.CrossAxisAlignment.start,
+                      children: [
+                        pw.Expanded(flex: 4, child: _pdfField(english, 'CONSULTANT DOCTOR', _doctorLabel(doctorName))),
+                        pw.Expanded(flex: 3, child: _pdfField(english, 'DISPENSARY', _titleCase(branchName))),
+                        pw.Expanded(flex: 3, child: _pdfField(english, 'VISIT DATE', dateStr)),
+                      ],
                     ),
                   ],
                 ),
               ),
-
               if (diagnosis.isNotEmpty || labTests.isNotEmpty) ...[
                 pw.SizedBox(height: 10),
                 pw.Row(
@@ -1144,9 +1138,9 @@ class PatientFormHelper {
                         child: pw.Container(
                           padding: const pw.EdgeInsets.all(10),
                           decoration: pw.BoxDecoration(
-                            color: PdfColor.fromHex('#F0FDF4'),
+                            color: PdfColor.fromHex('#EAF4EE'),
                             borderRadius: const pw.BorderRadius.all(pw.Radius.circular(8)),
-                            border: pw.Border.all(color: PdfColor.fromHex('#BBF7D0'), width: 0.8),
+                            border: pw.Border.all(color: PdfColor.fromHex('#D2E8DC'), width: 0.8),
                           ),
                           child: pw.Row(
                             crossAxisAlignment: pw.CrossAxisAlignment.start,
@@ -1160,7 +1154,7 @@ class PatientFormHelper {
                                 child: pw.Text(
                                   'Rx',
                                   style: pw.TextStyle(
-                                    font: english,
+                                    font: english, fontBold: _pdfBoldFont,
                                     fontSize: 10,
                                     fontWeight: pw.FontWeight.bold,
                                     color: PdfColors.white,
@@ -1173,9 +1167,9 @@ class PatientFormHelper {
                                   crossAxisAlignment: pw.CrossAxisAlignment.start,
                                   children: [
                                     pw.Text(
-                                      'Clinical Diagnosis / Notes',
+                                      'Diagnosis',
                                       style: pw.TextStyle(
-                                        font: english,
+                                        font: english, fontBold: _pdfBoldFont,
                                         fontSize: 8.5,
                                         fontWeight: pw.FontWeight.bold,
                                         color: tealDark,
@@ -1185,7 +1179,7 @@ class PatientFormHelper {
                                     pw.Text(
                                       diagnosis,
                                       style: pw.TextStyle(
-                                        font: english,
+                                        font: english, fontBold: _pdfBoldFont,
                                         fontSize: 9.5,
                                         color: textDark,
                                       ),
@@ -1204,29 +1198,52 @@ class PatientFormHelper {
                         child: pw.Container(
                           padding: const pw.EdgeInsets.all(10),
                           decoration: pw.BoxDecoration(
-                            color: PdfColor.fromHex('#EFF6FF'),
+                            color: PdfColor.fromHex('#FBF6E8'),
                             borderRadius: const pw.BorderRadius.all(pw.Radius.circular(8)),
-                            border: pw.Border.all(color: PdfColor.fromHex('#BFDBFE'), width: 0.8),
+                            border: pw.Border.all(color: PdfColor.fromHex('#EEDA9C'), width: 0.8),
                           ),
                           child: pw.Column(
                             crossAxisAlignment: pw.CrossAxisAlignment.start,
                             children: [
+                              // Advice, not a finding (user, 2026-12-03: "the tests feel like a diagnosis").
                               pw.Text(
-                                isPhysio ? 'Prescribed Physiotherapy' : 'Prescribed Lab Tests',
+                                isPhysio ? 'Suggested Physiotherapy' : 'Suggested Lab Tests',
                                 style: pw.TextStyle(
-                                  font: english,
+                                  font: english, fontBold: _pdfBoldFont,
                                   fontSize: 8.5,
                                   fontWeight: pw.FontWeight.bold,
-                                  color: PdfColor.fromHex('#1D4ED8'),
+                                  color: PdfColor.fromHex('#85620E'),
                                 ),
                               ),
-                              pw.SizedBox(height: 3),
-                              ...labTests.map((t) => pw.Text(
-                                    '• ${t['name'] ?? ''}',
-                                    style: pw.TextStyle(
-                                      font: english,
-                                      fontSize: 8.5,
-                                      color: textDark,
+                              pw.SizedBox(height: 1),
+                              pw.Text(
+                                isPhysio
+                                    ? 'Advised by the doctor, if possible.'
+                                    : 'Advised by the doctor. Please get these done if possible and bring the results on your next visit.',
+                                style: pw.TextStyle(font: english, fontBold: _pdfBoldFont, fontSize: 7, color: textMuted),
+                              ),
+                              pw.SizedBox(height: 4),
+                              ...labTests.map((t) => pw.Padding(
+                                    padding: const pw.EdgeInsets.only(bottom: 1.5),
+                                    child: pw.Row(
+                                      crossAxisAlignment: pw.CrossAxisAlignment.center,
+                                      children: [
+                                        pw.Container(
+                                          width: 3.5,
+                                          height: 3.5,
+                                          decoration: pw.BoxDecoration(
+                                            color: PdfColor.fromHex('#85620E'),
+                                            shape: pw.BoxShape.circle,
+                                          ),
+                                        ),
+                                        pw.SizedBox(width: 5),
+                                        pw.Expanded(
+                                          child: pw.Text(
+                                            '${t is Map ? (t['name'] ?? '') : t}',
+                                            style: pw.TextStyle(font: english, fontBold: _pdfBoldFont, fontSize: 8.5, color: textDark),
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                   )),
                             ],
@@ -1251,30 +1268,34 @@ class PatientFormHelper {
                     pw.Container(
                       padding: const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 7),
                       decoration: pw.BoxDecoration(
-                        color: PdfColor.fromHex('#F1F5F9'),
+                        color: PdfColor.fromHex('#F4EFE4'),
                         borderRadius: const pw.BorderRadius.vertical(top: pw.Radius.circular(7)),
                       ),
                       child: pw.Row(
                         children: [
                           pw.SizedBox(
                             width: 24,
-                            child: pw.Text('#', style: pw.TextStyle(font: english, fontSize: 8.5, fontWeight: pw.FontWeight.bold, color: textMuted)),
+                            child: pw.Text('#', style: pw.TextStyle(font: english, fontBold: _pdfBoldFont, fontSize: 8.5, fontWeight: pw.FontWeight.bold, color: textMuted)),
                           ),
                           pw.Expanded(
-                            flex: 5,
-                            child: pw.Text('MEDICINE / FORMULATION', style: pw.TextStyle(font: english, fontSize: 8.5, fontWeight: pw.FontWeight.bold, color: textMuted)),
+                            flex: 6,
+                            child: pw.Text('MEDICINE', style: pw.TextStyle(font: english, fontBold: _pdfBoldFont, fontSize: 8.5, fontWeight: pw.FontWeight.bold, color: textMuted)),
                           ),
                           pw.Expanded(
                             flex: 3,
-                            child: pw.Text('FREQUENCY / TIMING', style: pw.TextStyle(font: english, fontSize: 8.5, fontWeight: pw.FontWeight.bold, color: textMuted)),
+                            child: pw.Text('TIMING', style: pw.TextStyle(font: english, fontBold: _pdfBoldFont, fontSize: 8.5, fontWeight: pw.FontWeight.bold, color: textMuted)),
                           ),
                           pw.Expanded(
                             flex: 2,
-                            child: pw.Text('QTY', style: pw.TextStyle(font: english, fontSize: 8.5, fontWeight: pw.FontWeight.bold, color: textMuted)),
+                            child: pw.Text('QTY', style: pw.TextStyle(font: english, fontBold: _pdfBoldFont, fontSize: 8.5, fontWeight: pw.FontWeight.bold, color: textMuted)),
                           ),
                           pw.Expanded(
                             flex: 5,
-                            child: pw.Text('INSTRUCTIONS & USAGE (ہدایات)', style: pw.TextStyle(font: english, fontSize: 8.5, fontWeight: pw.FontWeight.bold, color: textMuted)),
+                            child: pw.Row(children: [
+                              pw.Text('INSTRUCTIONS', style: pw.TextStyle(font: english, fontBold: _pdfBoldFont, fontSize: 8.5, fontWeight: pw.FontWeight.bold, color: textMuted)),
+                              pw.Spacer(),
+                              urduPdfText('ہدایات', pw.TextStyle(font: urdu, fontSize: 9, color: textMuted)),
+                            ]),
                           ),
                         ],
                       ),
@@ -1287,7 +1308,7 @@ class PatientFormHelper {
                         child: pw.Center(
                           child: pw.Text(
                             'No prescription items recorded.',
-                            style: pw.TextStyle(font: english, fontSize: 9.5, color: textMuted),
+                            style: pw.TextStyle(font: english, fontBold: _pdfBoldFont, fontSize: 9.5, color: textMuted),
                           ),
                         ),
                       )
@@ -1298,7 +1319,12 @@ class PatientFormHelper {
                         final rawName = m['name']?.toString() ?? '';
                         final prefix = _getMedAbbrevStatic(m['type']);
                         final dose = (m['dose'] ?? m['dosage'] ?? '').toString().trim();
-                        final nameWithDose = '$prefix$rawName${dose.isNotEmpty ? ' ($dose)' : ''}'.trim();
+                        // Name on its own line; form and dose small underneath.
+                        final formWord = prefix.replaceAll('.', '').trim();
+                        final nameSub = [
+                          if (formWord.isNotEmpty) formWord[0].toUpperCase() + formWord.substring(1) + '.',
+                          if (dose.isNotEmpty) dose,
+                        ].join('  |  ');
                         final timing = m['timing']?.toString() ?? '';
                         final qty = m['quantity'] ?? 1;
                         final meal = (m['meal'] ?? '').toString().trim();
@@ -1319,50 +1345,68 @@ class PatientFormHelper {
                             children: [
                               pw.SizedBox(
                                 width: 24,
-                                child: pw.Text('${i + 1}', style: pw.TextStyle(font: english, fontSize: 8.5, fontWeight: pw.FontWeight.bold, color: tealDark)),
+                                child: pw.Text('${i + 1}', style: pw.TextStyle(font: english, fontBold: _pdfBoldFont, fontSize: 8.5, fontWeight: pw.FontWeight.bold, color: tealDark)),
                               ),
                               pw.Expanded(
-                                flex: 5,
-                                child: pw.Text(
-                                  nameWithDose,
-                                  style: pw.TextStyle(font: english, fontSize: 9.5, fontWeight: pw.FontWeight.bold, color: textDark),
+                                flex: 6,
+                                child: pw.Padding(
+                                  padding: const pw.EdgeInsets.only(right: 8),
+                                  child: pw.Column(
+                                    crossAxisAlignment: pw.CrossAxisAlignment.start,
+                                    children: [
+                                      pw.Text(
+                                        rawName,
+                                        style: pw.TextStyle(font: english, fontBold: _pdfBoldFont, fontSize: 10, fontWeight: pw.FontWeight.bold, color: textDark),
+                                      ),
+                                      if (nameSub.isNotEmpty)
+                                        pw.Padding(
+                                          padding: const pw.EdgeInsets.only(top: 1.5),
+                                          child: pw.Text(nameSub, style: pw.TextStyle(font: english, fontBold: _pdfBoldFont, fontSize: 8, color: textMuted)),
+                                        ),
+                                    ],
+                                  ),
                                 ),
                               ),
                               pw.Expanded(
                                 flex: 3,
-                                child: pw.Container(
-                                  padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                  decoration: pw.BoxDecoration(
-                                    color: tealLight,
-                                    borderRadius: const pw.BorderRadius.all(pw.Radius.circular(4)),
-                                  ),
-                                  child: pw.Text(
-                                    isInj ? 'Single Dose' : (timing.isNotEmpty ? timing : '-'),
-                                    style: pw.TextStyle(font: english, fontSize: 8.5, fontWeight: pw.FontWeight.bold, color: tealDark),
-                                  ),
+                                child: pw.Align(
+                                  alignment: pw.Alignment.centerLeft,
+                                  child: (isInj || timing.isNotEmpty)
+                                      ? pw.Container(
+                                          padding: const pw.EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
+                                          decoration: pw.BoxDecoration(
+                                            color: tealLight,
+                                            borderRadius: const pw.BorderRadius.all(pw.Radius.circular(4)),
+                                          ),
+                                          child: pw.Text(
+                                            isInj ? 'Single dose' : timing,
+                                            style: pw.TextStyle(font: english, fontBold: _pdfBoldFont, fontSize: 8.5, fontWeight: pw.FontWeight.bold, color: tealDark),
+                                          ),
+                                        )
+                                      : pw.Text('-', style: pw.TextStyle(font: english, fontSize: 9, color: textMuted)),
                                 ),
                               ),
                               pw.Expanded(
                                 flex: 2,
                                 child: pw.Text(
                                   '$qty',
-                                  style: pw.TextStyle(font: english, fontSize: 9, fontWeight: pw.FontWeight.bold, color: textDark),
+                                  style: pw.TextStyle(font: english, fontBold: _pdfBoldFont, fontSize: 9, fontWeight: pw.FontWeight.bold, color: textDark),
                                 ),
                               ),
                               pw.Expanded(
                                 flex: 5,
                                 child: pw.Column(
-                                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                                  crossAxisAlignment: pw.CrossAxisAlignment.stretch,
                                   children: [
                                     if (meal.isNotEmpty)
                                       pw.Text(
                                         meal,
-                                        style: pw.TextStyle(font: english, fontSize: 8.5, color: textMuted),
+                                        style: pw.TextStyle(font: english, fontBold: _pdfBoldFont, fontSize: 8.5, color: textMuted),
                                       ),
                                     if (urduDosage.isNotEmpty || mealUrdu.isNotEmpty)
-                                      pw.Text(
-                                        _processUrduText('$urduDosage ${mealUrdu.isNotEmpty ? '($mealUrdu)' : ''}'.trim()),
-                                        style: pw.TextStyle(font: urdu, fontSize: 8.5, color: tealDark),
+                                      urduPdfText(
+                                        _processUrduText('$urduDosage ${mealUrdu.isNotEmpty ? '($mealUrdu)' : ''}').replaceAll(RegExp(r'مقدار\s*:?\s*'), 'مقدار - '),
+                                        pw.TextStyle(font: urdu, fontSize: 10, color: tealDark, lineSpacing: 2),
                                       ),
                                   ],
                                 ),
@@ -1381,20 +1425,20 @@ class PatientFormHelper {
               pw.Container(
                 padding: const pw.EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                 decoration: pw.BoxDecoration(
-                  color: PdfColor.fromHex('#F0FDFA'),
+                  color: PdfColor.fromHex('#EAF4EE'),
                   borderRadius: const pw.BorderRadius.all(pw.Radius.circular(6)),
-                  border: pw.Border.all(color: PdfColor.fromHex('#CCFBF1'), width: 0.8),
+                  border: pw.Border.all(color: PdfColor.fromHex('#D2E8DC'), width: 0.8),
                 ),
                 child: pw.Row(
                   mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                   children: [
                     pw.Text(
-                      _processUrduText('اَللّٰهُمَّ رَبَّ النَّاسِ أَذْهِبِ الْبَاسَ اشْفِ أَنْتَ الشَّافِي'),
-                      style: pw.TextStyle(font: urdu, fontSize: 10, fontWeight: pw.FontWeight.bold, color: tealDark),
+                      'Free Humanitarian Healthcare  |  Non-Commercial Record',
+                      style: pw.TextStyle(font: english, fontBold: _pdfBoldFont, fontSize: 8, color: textMuted),
                     ),
-                    pw.Text(
-                      'Free Humanitarian Healthcare • Non-Commercial Record',
-                      style: pw.TextStyle(font: english, fontSize: 8, color: textMuted),
+                    urduPdfText(
+                      'اَللّٰهُمَّ يَا شَافِيَ الْأَمْرَاضِ',
+                      pw.TextStyle(font: urdu, fontSize: 12, color: tealDark),
                     ),
                   ],
                 ),
@@ -1407,12 +1451,13 @@ class PatientFormHelper {
                 mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                 children: [
                   pw.Text(
-                    'Gulzar Madina Free Dispensary ($branchName)',
-                    style: pw.TextStyle(font: english, fontSize: 8, fontWeight: pw.FontWeight.bold, color: textDark),
+                    'Gulzar Madina Free Dispensary (${_titleCase(branchName)})',
+                    style: pw.TextStyle(font: english, fontBold: _pdfBoldFont, fontSize: 8, fontWeight: pw.FontWeight.bold, color: textDark),
                   ),
                   pw.Text(
-                    'Official Portal: www.gulzarmadina.com  •  Helpline: +92 300 0000000',
-                    style: pw.TextStyle(font: english, fontSize: 8, color: textMuted),
+                    // Real branch numbers (the old line showed a made-up +92 300 0000000).
+                    'www.gulzarmadina.com  |  Helpline: ${branchPhonesFor((data['branchId'] ?? branchName).toString()).take(2).join(', ')}',
+                    style: pw.TextStyle(font: english, fontBold: _pdfBoldFont, fontSize: 8, color: textMuted),
                   ),
                 ],
               ),
@@ -1425,6 +1470,44 @@ class PatientFormHelper {
     return pdf.save();
   }
 
+  /// "25" → "25 Yrs"; "25 Years" / "6 Months" stay as they are (was "25 Years Yrs").
+  static String _ageLabel(String age) {
+    final a = age.trim();
+    if (a.isEmpty || a == 'N/A') return 'N/A';
+    return RegExp(r'^\d+(\.\d+)?$').hasMatch(a) ? '$a Yrs' : a;
+  }
+
+  /// Small grey label with the value under it (prescription header card).
+  static pw.Widget _pdfField(pw.Font font, String label, String value, {bool big = false}) {
+    return pw.Column(
+      crossAxisAlignment: pw.CrossAxisAlignment.start,
+      children: [
+        pw.Text(label,
+            style: pw.TextStyle(font: font, fontBold: _pdfBoldFont, fontSize: 6.5, letterSpacing: 0.6, color: PdfColor.fromHex('#66756E'))),
+        pw.SizedBox(height: 2),
+        pw.Text(value.trim().isEmpty ? '-' : value.trim(),
+            style: pw.TextStyle(
+                font: font,
+                fontBold: _pdfBoldFont,
+                fontSize: big ? 12 : 10,
+                fontWeight: pw.FontWeight.bold,
+                color: PdfColor.fromHex('#121E18'))),
+      ],
+    );
+  }
+
+  /// "JALAL PUR JATTAN" / "male" → "Jalal Pur Jattan" / "Male".
+  static String _titleCase(String v) => v
+      .trim()
+      .split(RegExp(r'\s+'))
+      .map((w) => w.isEmpty ? w : w[0].toUpperCase() + w.substring(1).toLowerCase())
+      .join(' ');
+
+  /// The doctor's name without a "Dr." in front (the label already says doctor).
+  static String _doctorLabel(String name) {
+    final n = name.trim().replaceFirst(RegExp(r'^(dr\.?|doctor)\s+', caseSensitive: false), '');
+    return n.isEmpty ? '-' : n;
+  }
   static pw.Widget _buildPdfMetaRow(pw.Font font, String label, String value, {bool isBoldValue = false}) {
     return pw.Row(
       crossAxisAlignment: pw.CrossAxisAlignment.start,

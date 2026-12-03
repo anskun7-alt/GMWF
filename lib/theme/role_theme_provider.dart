@@ -27,39 +27,53 @@ class RoleThemeScope extends InheritedNotifier<ValueNotifier<bool>> {
   static RoleTheme roleOf(BuildContext context) => of(context);
 
 
-  static RoleThemeData dataOf(BuildContext context, [Color? customColor, String? explicitUserKey]) {
-    Color? resolvedColor = customColor;
-    if (resolvedColor == null && Hive.isBoxOpen('app_settings')) {
-      final prefColorStr = Hive.box('app_settings').get('custom_accent_color') as String?;
-      if (prefColorStr != null && prefColorStr.isNotEmpty) {
-        try {
-          final hex = prefColorStr.replaceAll('#', '');
-          resolvedColor = Color(int.parse('FF$hex', radix: 16));
-        } catch (_) {}
-      }
+  // Speed (user, 2026-12-03): dataOf is called in ~57 places, often once per list row, and
+  // each call parsed the accent and built a whole colour set. Results are now reused per
+  // (role, brightness, theme, accent).
+  static final Map<String, RoleThemeData> _dataCache = {};
+  static String? _accentRaw;
+  static Color? _accentParsed;
+
+  static Color? _savedAccent() {
+    if (!Hive.isBoxOpen('app_settings')) return null;
+    final raw = Hive.box('app_settings').get('custom_accent_color') as String?;
+    if (raw == _accentRaw) return _accentParsed;
+    _accentRaw = raw;
+    _accentParsed = null;
+    if (raw != null && raw.isNotEmpty) {
+      try {
+        _accentParsed = Color(int.parse('FF${raw.replaceAll('#', '')}', radix: 16));
+      } catch (_) {}
     }
-    // Follow the theme that is actually active here (the app root, or a module
-    // scope such as Home / School / Madrassa): its theme choice (GMWF / Nexus /
-    // Twilight) and its light/dark mode. Only when no design-system theme is
-    // above us (e.g. the pre-start screen) or another user's settings are asked
-    // for, read the saved settings instead.
+    return _accentParsed;
+  }
+
+  static RoleThemeData dataOf(BuildContext context, [Color? customColor, String? explicitUserKey]) {
+    final resolvedColor = customColor ?? _savedAccent();
+    final role = of(context);
     if (explicitUserKey == null) {
       final theme = Theme.of(context);
       final active = theme.extension<GmwfThemeChoice>();
       if (active != null) {
+        final key = '$role|${theme.brightness}|${active.choice.name}|${resolvedColor?.toARGB32()}';
+        final hit = _dataCache[key];
+        if (hit != null) return hit;
+        if (_dataCache.length > 64) _dataCache.clear();
         final isDark = theme.brightness == Brightness.dark;
-        final colors = ui.GTheme.colors(
-          theme.brightness,
-          family: active.choice.family,
-          brandOverride: resolvedColor,
-        );
-        return RoleThemeData.of(of(context)).withDesignSystem(
+        final colors = ui.GTheme.colors(theme.brightness, family: active.choice.family, brandOverride: resolvedColor);
+        return _dataCache[key] = RoleThemeData.of(role).withDesignSystem(
           colors,
           isDark: isDark,
           legacyPreset: UserThemeService.legacyPresetFor(active.choice, isDark),
         );
       }
     }
+    return _dataOfUncached(context, resolvedColor, explicitUserKey);
+  }
+
+  /// No design-system theme above (e.g. the pre-start screen) or another user's settings
+  /// asked for: read the saved settings.
+  static RoleThemeData _dataOfUncached(BuildContext context, Color? resolvedColor, String? explicitUserKey) {
     final isDarkMode = UserThemeService.isDarkMode(explicitUserKey);
     final visualTheme = UserThemeService.getVisualTheme(explicitUserKey);
     return RoleThemeData.of(of(context)).withVisualTheme(
