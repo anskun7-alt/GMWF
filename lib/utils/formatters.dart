@@ -132,6 +132,16 @@ class ExpiryInputFormatter extends TextInputFormatter {
   const ExpiryInputFormatter({this.allowDay = true});
 
   static String format(String input, {bool allowDay = true}) {
+    // A stored year-first expiry put into the box ("2027-08-01", "2027-08") used to be
+    // re-cut digit by digit into "20-27-0801" on the first key press. Turn it round instead.
+    final ymd = RegExp(r'^\s*(\d{4})[-/.](\d{1,2})(?:[-/.](\d{1,2}))?').firstMatch(input);
+    if (ymd != null) {
+      final y = ymd.group(1)!;
+      final m = ymd.group(2)!.padLeft(2, '0');
+      final day = ymd.group(3);
+      if (allowDay && day != null && day.length == 2) return '$day-$m-$y';
+      return '$m-$y';
+    }
     var d = input.replaceAll(RegExp(r'\D'), '');
     final max = allowDay ? 8 : 6;
     if (d.length > max) d = d.substring(0, max);

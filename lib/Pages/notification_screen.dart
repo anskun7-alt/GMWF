@@ -1,6 +1,6 @@
 // lib/pages/notification_screen.dart
 
-import 'package:gmwf/utils/formatters.dart' show DateInputFormatter;
+import 'package:gmwf/pages/office/shared_widgets.dart' show OfficeDayFirstDateField;
 import 'package:gmwf/utils/debounced_box_listenable.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
@@ -382,13 +382,11 @@ class _NotificationScreenState extends State<NotificationScreen> {
                 ),
               ),
               const SizedBox(height: 12),
-              TextField(
+              // Typed and shown dd-mm-yyyy; holidayDateCtrl keeps yyyy-MM-dd for the broadcast.
+              OfficeDayFirstDateField(
                 controller: holidayDateCtrl,
-                keyboardType: TextInputType.number,
-                inputFormatters: [DateInputFormatter()], // dashes added automatically
-                decoration: const InputDecoration(
-                  labelText: 'Holiday Date (YYYY-MM-DD)',
-                ),
+                label: 'Holiday Date (dd-mm-yyyy)',
+                icon: Icons.event_rounded,
               ),
               const SizedBox(height: 12),
               TextField(
@@ -412,7 +410,7 @@ class _NotificationScreenState extends State<NotificationScreen> {
               final title = holidayTitleCtrl.text.trim();
               final msg = holidayMsgCtrl.text.trim();
               final date = holidayDateCtrl.text.trim();
-              if (msg.isEmpty) return;
+              if (msg.isEmpty || date.isEmpty) return;
 
               final nav = Navigator.of(ctx);
               final successColor = ctx.comfort.success;

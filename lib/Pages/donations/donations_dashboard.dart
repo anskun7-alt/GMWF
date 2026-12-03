@@ -1766,7 +1766,7 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
                               decoration: const InputDecoration(isDense: true, prefixIcon: Icon(Icons.calendar_today_rounded, size: 16)),
                               child: Text(
                                 _startDate != null
-                                    ? '${DateFormat('MMM d').format(_startDate!)} - ${DateFormat('MMM d').format(_endDate!)}'
+                                    ? '${DateFormat('d MMM').format(_startDate!)} - ${DateFormat('d MMM').format(_endDate!)}'
                                     : 'Select Dates',
                                 style: GText.body2(c.textPrimary),
                               ),

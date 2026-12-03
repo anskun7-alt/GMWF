@@ -93,7 +93,7 @@ class ImageUploadService {
 
       if (file != null) {
         final bytes = await file.readAsBytes();
-        return processBytesToBase64(bytes, quality: quality, maxWidth: maxWidth, maxHeight: maxHeight);
+        return processBytesToBase64Async(bytes, quality: quality, maxWidth: maxWidth, maxHeight: maxHeight);
       }
 
       // Secondary fallback via FilePicker for Desktop/Web if ImagePicker returned null/failed
@@ -130,7 +130,7 @@ class ImageUploadService {
 
       final ext = file.extension?.toLowerCase() ?? 'jpg';
       if (['jpg', 'jpeg', 'png', 'webp', 'bmp'].contains(ext)) {
-        return processBytesToBase64(bytes, quality: 60, maxWidth: 700, maxHeight: 700);
+        return processBytesToBase64Async(bytes, quality: 60, maxWidth: 700, maxHeight: 700);
       } else {
         // Enforce document byte size ceiling so it never exceeds Firestore document limits
         if (bytes.lengthInBytes > maxDocumentByteSize) {
@@ -146,6 +146,27 @@ class ImageUploadService {
       return null;
     }
   }
+
+  /// [processBytesToBase64] in a background isolate (desktop / phone): decoding a camera photo
+  /// with the Dart image package takes 0.5–2 s and froze the screen when a photo was picked
+  /// (VP8 / InputBuffer samples in gmwf_perf.log). Same result as the direct call; if the
+  /// isolate cannot run, it falls back to the direct call.
+  static Future<String?> processBytesToBase64Async(
+    Uint8List rawBytes, {
+    int quality = 65,
+    int maxWidth = 600,
+    int maxHeight = 600,
+  }) async {
+    try {
+      return await compute(_processInIsolate, (rawBytes, quality, maxWidth, maxHeight));
+    } catch (e) {
+      debugPrint('[ImageUploadService] background compression unavailable ($e); compressing here.');
+      return processBytesToBase64(rawBytes, quality: quality, maxWidth: maxWidth, maxHeight: maxHeight);
+    }
+  }
+
+  static String? _processInIsolate((Uint8List, int, int, int) a) =>
+      processBytesToBase64(a.$1, quality: a.$2, maxWidth: a.$3, maxHeight: a.$4);
 
   /// Processes raw image bytes: resizes, compresses JPEG quality, and returns a Base64 data URI string.
   static String? processBytesToBase64(

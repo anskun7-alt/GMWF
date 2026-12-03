@@ -308,7 +308,7 @@ class _GlobalAuditTrailScreenState extends State<GlobalAuditTrailScreen> {
     final e = r.entry;
     return OfficeErpDetailPanel(
       title: r.user,
-      subtitle: '${DateFormat('MMM dd, yyyy').format(dt)} • ${DateFormat('hh:mm a').format(dt)}',
+      subtitle: '${DateFormat('dd MMM yyyy').format(dt)} • ${DateFormat('hh:mm a').format(dt)}',
       onClose: onClose,
       leading: CircleAvatar(
         radius: 18,

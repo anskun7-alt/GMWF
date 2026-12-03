@@ -9,6 +9,7 @@ import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:intl/intl.dart';
 
 import 'package:gmwf/pages/donations/donations_shared.dart';
+import 'package:gmwf/pages/office/shared_widgets.dart' show OfficeDayFirstDateField;
 import 'package:gmwf/services/donations_local_storage.dart';
 import 'package:gmwf/models/donation_models.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' show GIcons;
@@ -233,6 +234,10 @@ class _BankSlipDialogState extends State<BankSlipDialog> {
   void _save() async {
     final c = context.comfort;
     if (!(_formKey.currentState?.validate() ?? false)) return;
+    if (_dateCtrl.text.trim().isEmpty) {
+      AppToast.showSnackBar(context, const SnackBar(content: Text('Enter the deposit date as dd-mm-yyyy.')));
+      return;
+    }
 
     final slip = BankSlip(
       id:            'BS-${DateTime.now().millisecondsSinceEpoch}',
@@ -618,7 +623,8 @@ class _SlipForm extends StatelessWidget {
                   Row(children: [
                     Expanded(child: _Field('Slip Number', slipCtrl, Icons.confirmation_num_rounded, context)),
                     const SizedBox(width: 12),
-                    Expanded(child: _Field('Deposit Date', dateCtrl, Icons.calendar_today_rounded, context)),
+                    // dd-mm-yyyy on screen; dateCtrl keeps yyyy-MM-dd as before.
+                    Expanded(child: OfficeDayFirstDateField(controller: dateCtrl, label: 'Deposit Date', icon: Icons.calendar_today_rounded)),
                   ]),
                   const SizedBox(height: 14),
                   _Field('Notes (Optional)', notesCtrl, Icons.notes_rounded, context, optional: true, maxLines: 2),

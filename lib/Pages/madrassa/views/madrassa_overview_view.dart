@@ -387,7 +387,8 @@ class _MadrassaOverviewViewState extends ConsumerState<MadrassaOverviewView> {
       final amountPaid = (p?['amountPaid'] as num?)?.toDouble() ?? 0.0;
       final balance = (p?['balanceDue'] as num?)?.toDouble();
       collected += amountPaid;
-      final isPaid = status == 'paid' || (p != null && balance != null && balance <= 0);
+      // Less than Rs 1 left is paid (leftover paisa kept months "partial", 2026-12-03).
+      final isPaid = status == 'paid' || (p != null && balance != null && balance < 1);
       if (isPaid) {
         paid++;
       } else if (status == 'partial' || amountPaid > 0) {
@@ -711,7 +712,9 @@ class _MadrassaOverviewViewState extends ConsumerState<MadrassaOverviewView> {
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             MadrassaErpStatStrip(stats),
             gap,
-            if (isDesktop)
+            // Desktop: two rows whose columns hold about the same amount, so no
+            // column ends far above the other (user: "fix the empty white spaces", 2026-12-03).
+            if (isDesktop) ...[
               Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Expanded(
                   flex: 7,
@@ -720,9 +723,6 @@ class _MadrassaOverviewViewState extends ConsumerState<MadrassaOverviewView> {
                     attendanceCard,
                     gap,
                     leaveCard,
-                    gap,
-                    _sectionTitle(context, urdu ? 'ہفتہ وار پیش رفت' : 'Weekly progress'),
-                    insights,
                   ]),
                 ),
                 const SizedBox(width: Gsp.sp4),
@@ -733,13 +733,45 @@ class _MadrassaOverviewViewState extends ConsumerState<MadrassaOverviewView> {
                     if (quick != null) ...[quick, gap],
                     teachersCard,
                     if (feesCard != null) ...[gap, feesCard],
-                    gap,
-                    _sectionTitle(context, urdu ? 'حالیہ سرگرمی' : 'Recent activity'),
-                    activity,
                   ]),
                 ),
-              ])
-            else ...[
+              ]),
+              gap,
+              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    _sectionTitle(context, urdu ? 'ہفتہ وار پیش رفت' : 'Weekly progress'),
+                    _buildInsightsCard(
+                      context: context,
+                      title: urdu ? 'بہترین کارکردگی (ٹاپ 5)' : 'Top performers',
+                      subtitle: urdu ? 'ہفتہ وار سب سے زیادہ حفظ کرنے والے' : 'Highest weekly memorization gain',
+                      students: best.take(5).toList(),
+                      isGood: true,
+                    ),
+                  ]),
+                ),
+                const SizedBox(width: Gsp.sp4),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    _sectionTitle(context, ' '),
+                    _buildInsightsCard(
+                      context: context,
+                      title: urdu ? 'توجہ طلب طالب علم (آخری 5)' : 'Needs attention',
+                      subtitle: urdu ? 'کم رفتار یا اضافی مدد کے ضرورت مند' : 'Slow pace or needs teacher support',
+                      students: worst.take(5).toList(),
+                      isGood: false,
+                    ),
+                  ]),
+                ),
+                const SizedBox(width: Gsp.sp4),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    _sectionTitle(context, urdu ? 'حالیہ سرگرمی' : 'Recent activity'),
+                    _buildRecentActivity(context, limit: 5),
+                  ]),
+                ),
+              ]),
+            ] else ...[
               if (quick != null) ...[quick, gap],
               _sectionTitle(context, urdu ? 'آج' : 'Today'),
               attendanceCard,
@@ -1218,7 +1250,7 @@ class _MadrassaOverviewViewState extends ConsumerState<MadrassaOverviewView> {
 
   // --- Recent activity -----------------------------------------------------------
 
-  Widget _buildRecentActivity(BuildContext context) {
+  Widget _buildRecentActivity(BuildContext context, {int limit = 10}) {
     final c = context.comfort;
 
     return ValueListenableBuilder<Box>(
@@ -1242,7 +1274,7 @@ class _MadrassaOverviewViewState extends ConsumerState<MadrassaOverviewView> {
           final tB = b['timestamp']?.toString() ?? b['date']?.toString() ?? '';
           return tB.compareTo(tA);
         });
-        final docs = logs.take(10).toList();
+        final docs = logs.take(limit).toList();
 
         return MadrassaCard(
           icon: GIcons.history,

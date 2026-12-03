@@ -112,20 +112,31 @@ class MadrassaConfig {
     final y = targetYear ?? DateTime.now().year;
     final m = targetMonth ?? DateTime.now().month;
 
+    // The LAST reschedule of that month wins ("Day 10", "10" or "Auto (1st Fri)").
+    Map<String, dynamic>? lastReschedule;
     for (final log in auditLog) {
       if (log['type'] == 'ptm_reschedule' &&
-          log['year'] == y &&
-          log['month'] == m) {
-        final newVal = int.tryParse(log['newValue']?.toString() ?? '');
-        if (newVal != null && newVal > 0) {
-          return DateTime(y, m, newVal);
-        }
+          '${log['year']}' == '$y' &&
+          '${log['month']}' == '$m') {
+        lastReschedule = log;
       }
+    }
+    if (lastReschedule != null) {
+      final text = lastReschedule['newValue']?.toString().trim() ?? '';
+      final digits = text.toLowerCase().startsWith('auto') ? null : RegExp(r'\d+').firstMatch(text)?.group(0);
+      final newVal = int.tryParse(digits ?? '');
+      if (newVal != null && newVal > 0 && newVal <= 31) {
+        return DateTime(y, m, newVal);
+      }
+      // "Auto" → first Friday below.
+      return _firstFriday(y, m);
     }
 
     if (ptmDay > 0) return DateTime(y, m, ptmDay);
+    return _firstFriday(y, m);
+  }
 
-    // Find first Friday of the month
+  static DateTime _firstFriday(int y, int m) {
     DateTime date = DateTime(y, m, 1);
     while (date.weekday != DateTime.friday) {
       date = date.add(const Duration(days: 1));

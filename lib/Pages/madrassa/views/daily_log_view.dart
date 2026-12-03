@@ -28,6 +28,7 @@ import '../madrassa_strings.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' show GIcons;
 import 'package:gmwf_ui/gmwf_ui.dart' as ui show GComfortColors;
 import '../widgets/madrassa_erp.dart';
+import '../widgets/madrassa_student_links.dart';
 import '../../../design/design_system.dart';
 import '../../../services/user_theme_service.dart';
 
@@ -79,6 +80,7 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
     super.initState();
     // Initialise streams/downloads for the initially selected date
     _updateDateStreams();
+    unawaited(_restoreDraft());
     // Leave requests are listed for last, this and next month: fetch next month's
     // days too (guardians ask ahead of time).
     final now = DateTime.now();
@@ -95,6 +97,11 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
     // Take our controls out of the hub bar (only if they are still ours).
     if (_publishedSlot != null && identical(MadrassaHubSlot.toolbar.value, _publishedSlot)) {
       MadrassaHubSlot.toolbar.value = null;
+    }
+    // Write a waiting draft now (the timer would not run after dispose).
+    if (_draftTimer?.isActive ?? false) {
+      _draftTimer!.cancel();
+      unawaited(_writeDraft(_draftKey, {for (final e in _localChanges.entries) e.key: Map<String, dynamic>.from(e.value)}));
     }
     _searchCtrl.dispose();
     _changeNotifier.dispose();
@@ -272,6 +279,7 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
       // Trigger background upload if online
       SyncService().triggerUpload();
 
+      _clearDraft(); // saved: the day's draft is no longer needed
       if (!mounted) return;
       setState(() {
         _localChanges = {};
@@ -314,6 +322,73 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
   void _updateLocalSilent(String sId, String key, dynamic value) {
     (_localChanges[sId] ??= <String, dynamic>{})[key] = value;
     _changeNotifier.value++;
+    _scheduleDraftWrite();
+  }
+
+  // ── Unsaved edits kept on the device (user, 2026-12-03: "data is not recorded") ──
+  // Ticks were only in memory until "Save": leaving the screen, the app being closed
+  // on a phone, or switching module lost them without a word. They are now kept as a
+  // draft per branch / day / editor and offered again when the day is opened.
+  static const String _draftBox = 'madrassa_daily_log_drafts';
+  Timer? _draftTimer;
+  String get _draftKey => '$_effectiveBranch|$_dateKey|${widget.editorName}';
+
+  void _scheduleDraftWrite() {
+    _draftTimer?.cancel();
+    final key = _draftKey;
+    final snapshot = {for (final e in _localChanges.entries) e.key: Map<String, dynamic>.from(e.value)};
+    _draftTimer = Timer(const Duration(milliseconds: 400), () => unawaited(_writeDraft(key, snapshot)));
+  }
+
+  static Future<void> _writeDraft(String key, Map<String, Map<String, dynamic>> changes) async {
+    try {
+      final box = await LocalStorageService.ensureBoxOpen(_draftBox);
+      if (changes.isEmpty) {
+        await box.delete(key);
+      } else {
+        await box.put(key, {
+          'savedAt': DateTime.now().toIso8601String(),
+          'changes': changes,
+        });
+      }
+      await box.flush();
+    } catch (e) {
+      debugPrint('[DailyLog] draft note: $e');
+    }
+  }
+
+  void _clearDraft([String? key]) {
+    _draftTimer?.cancel();
+    unawaited(_writeDraft(key ?? _draftKey, const {}));
+  }
+
+  Future<void> _restoreDraft() async {
+    final key = _draftKey;
+    try {
+      final box = await LocalStorageService.ensureBoxOpen(_draftBox);
+      final raw = box.get(key);
+      if (!mounted || key != _draftKey || _localChanges.isNotEmpty) return;
+      final changes = raw is Map ? raw['changes'] : null;
+      if (changes is! Map || changes.isEmpty) return;
+      setState(() {
+        _localChanges = {
+          for (final e in changes.entries)
+            if (e.value is Map) e.key.toString(): Map<String, dynamic>.from(e.value as Map),
+        };
+      });
+      _changeNotifier.value++;
+      if (!mounted) return;
+      AppToast.showSnackBar(
+        context,
+        SnackBar(
+          content: Text(context.isUrdu
+              ? '${_localChanges.length} طلباء کی غیر محفوظ تبدیلیاں واپس آ گئیں — محفوظ کریں دبائیں'
+              : 'Unsaved changes for ${_localChanges.length} student(s) were kept — press Save'),
+        ),
+      );
+    } catch (e) {
+      debugPrint('[DailyLog] draft restore note: $e');
+    }
   }
 
   void _updateSabakLines(String sId, int newSabak) {
@@ -627,6 +702,7 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
     if (target == DateTime(_selectedDate.year, _selectedDate.month, _selectedDate.day)) return;
     if (!await _confirmDiscard()) return;
     if (!mounted) return;
+    _clearDraft(); // the teacher chose to discard this day's unsaved edits
     setState(() {
       _selectedDate = target;
       _localChanges = {};
@@ -637,6 +713,7 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
     });
     _changeNotifier.value++;
     _updateDateStreams();
+    unawaited(_restoreDraft());
   }
 
   Future<void> _pickDate() async {
@@ -670,6 +747,9 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
           if (entry is! Map || !_isPendingLeave(entry)) return;
           final student = byId[sId];
           if (student == null) return;
+          // A student who has left / dropped out is not on the roll for that day.
+          final day = DateTime.tryParse(dateKey);
+          if (day != null && !MadrassaFeeLogic.isOnRollOn(student, day)) return;
           final id = '$dateKey|$sId';
           if (!seen.add(id)) return;
           out.add(_LeaveRequest(
@@ -768,6 +848,15 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
                   )
                 else
                   Text('${requests.length}', style: GText.label(c.textMuted)),
+                TextButton.icon(
+                  style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    _showLeaveHistory();
+                  },
+                  icon: const Icon(GIcons.history, size: 16),
+                  label: Text(urdu ? 'ریکارڈ' : 'History'),
+                ),
                 IconButton(tooltip: urdu ? 'بند کریں' : 'Close', onPressed: () => Navigator.pop(ctx), icon: const Icon(GIcons.close)),
               ]),
             ),
@@ -827,6 +916,165 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
       ),
     );
     if (picked != null && mounted) await _openLeaveRequest(picked);
+  }
+
+  /// Leave audit trail (user, 2026-12-03): every request, approval and decline
+  /// of the shown month and the month before, newest first — who, when, whom.
+  /// Read-only; built from each day's `leaveHistory`, plus the last decision of
+  /// days saved before the history existed.
+  Future<void> _showLeaveHistory() async {
+    final c = context.comfort;
+    final urdu = context.isUrdu;
+    final rows = <Map<String, dynamic>>[];
+    final shown = DateTime(_selectedDate.year, _selectedDate.month, 1);
+    for (final m in [DateTime(shown.year, shown.month - 1, 1), shown]) {
+      for (final day in MadrassaLocalStorage.getLogsForMonthCached(_effectiveBranch, m.year, m.month)) {
+        final dateKey = (day['dateKey'] ?? day['id'] ?? '').toString();
+        day.forEach((sId, v) {
+          if (v is! Map) return;
+          final hist = v['leaveHistory'];
+          if (hist is List && hist.isNotEmpty) {
+            for (final h in hist.whereType<Map>()) {
+              rows.add({...Map<String, dynamic>.from(h), 'dateKey': dateKey, 'studentId': sId});
+            }
+          } else if (v['leaveDecidedBy'] != null || v['leaveDecidedAt'] != null) {
+            final st = (v['leaveStatus'] ?? '').toString().toLowerCase();
+            if (st.isEmpty || st == 'pending') return;
+            rows.add({
+              'action': st == 'declined' ? 'denied' : st,
+              'by': v['leaveDecidedBy'] ?? '—',
+              'at': v['leaveDecidedAt'] ?? '',
+              'dateKey': dateKey,
+              'studentId': sId,
+              'legacy': true,
+            });
+          }
+        });
+      }
+    }
+    rows.sort((a, b) => (b['at'] ?? '').toString().compareTo((a['at'] ?? '').toString()));
+
+    String actionLabel(String a) => switch (a) {
+          'approved' => urdu ? 'منظور' : 'Approved',
+          'denied' => urdu ? 'مسترد' : 'Declined',
+          'cancelled' => urdu ? 'منسوخ' : 'Cancelled',
+          'requested' => urdu ? 'درخواست' : 'Requested',
+          _ => a,
+        };
+    Color actionColor(String a) => switch (a) {
+          'approved' => c.success,
+          'denied' => c.danger,
+          'requested' => _amberText,
+          _ => c.textMuted,
+        };
+    String when(dynamic raw) {
+      final d = DateTime.tryParse((raw ?? '').toString());
+      return d == null ? '—' : DateFormat('dd MMM yyyy, h:mm a').format(d.toLocal());
+    }
+
+    var filter = 'decisions';
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setD) {
+        final list = rows
+            .where((r) => filter == 'all' || (filter == 'decisions' ? r['action'] != 'requested' : r['action'] == filter))
+            .toList();
+        Widget chip(String key, String label) => Padding(
+              padding: const EdgeInsetsDirectional.only(end: Gsp.sp2),
+              child: ChoiceChip(
+                label: Text(label),
+                selected: filter == key,
+                visualDensity: VisualDensity.compact,
+                onSelected: (_) => setD(() => filter = key),
+              ),
+            );
+        return Dialog(
+          insetPadding: const EdgeInsets.all(Gsp.sp4),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Gr.r5)),
+          child: _urduSafe(ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 640, maxHeight: 620),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Padding(
+                padding: const EdgeInsetsDirectional.fromSTEB(Gsp.sp4, Gsp.sp3, Gsp.sp2, Gsp.sp2),
+                child: Row(children: [
+                  Icon(GIcons.history, size: 20, color: c.info),
+                  const SizedBox(width: Gsp.sp2),
+                  Expanded(
+                    child: Text(urdu ? 'رخصت کا ریکارڈ' : 'Leave history', style: GText.body1Bold(c.textPrimary)),
+                  ),
+                  IconButton(tooltip: urdu ? 'بند کریں' : 'Close', onPressed: () => Navigator.pop(ctx), icon: const Icon(GIcons.close)),
+                ]),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(Gsp.sp4, 0, Gsp.sp4, Gsp.sp2),
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(children: [
+                    chip('decisions', urdu ? 'فیصلے' : 'Decisions'),
+                    chip('approved', urdu ? 'منظور' : 'Approved'),
+                    chip('denied', urdu ? 'مسترد' : 'Declined'),
+                    chip('all', urdu ? 'سب' : 'All'),
+                  ]),
+                ),
+              ),
+              Divider(height: 1, color: c.border),
+              if (list.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.all(Gsp.sp6),
+                  child: AppEmptyState(
+                    icon: GIcons.history,
+                    title: urdu ? 'کوئی ریکارڈ نہیں' : 'Nothing recorded yet',
+                    subtitle: urdu ? 'اس مہینے اور پچھلے مہینے کے فیصلے یہاں آتے ہیں۔' : 'Leave decisions of this month and last month show here.',
+                    compact: true,
+                  ),
+                )
+              else
+                Flexible(
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: list.length,
+                    separatorBuilder: (_, _) => Divider(height: 1, color: c.border),
+                    itemBuilder: (_, i) {
+                      final r = list[i];
+                      final action = (r['action'] ?? '').toString();
+                      final student = MadrassaLocalStorage.getStudentCached(_effectiveBranch, r['studentId'].toString());
+                      final name = (student?['name'] ?? r['studentId']).toString();
+                      final reason = (r['reason'] ?? '').toString().trim();
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: Gsp.sp4, vertical: Gsp.sp2),
+                        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          SizedBox(
+                            width: 86,
+                            child: Text(actionLabel(action),
+                                style: GText.label(actionColor(action)).copyWith(fontWeight: FontWeight.w700)),
+                          ),
+                          Expanded(
+                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              MadrassaUrduAwareText(name, color: c.textPrimary),
+                              Text(
+                                '${urdu ? 'رخصت کا دن' : 'Leave for'} ${_friendlyDate(r['dateKey'].toString())}'
+                                '${reason.isNotEmpty ? '  ·  $reason' : ''}',
+                                style: GText.caption(c.textMuted),
+                              ),
+                            ]),
+                          ),
+                          const SizedBox(width: Gsp.sp2),
+                          Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                            Text((r['by'] ?? '—').toString(), style: GText.caption(c.textPrimary).copyWith(fontWeight: FontWeight.w600)),
+                            Text(when(r['at']), style: GText.caption(c.textMuted)),
+                            if (r['legacy'] == true)
+                              Text(urdu ? 'آخری فیصلہ' : 'last decision only', style: GText.micro(c.textMuted)),
+                          ]),
+                        ]),
+                      );
+                    },
+                  ),
+                ),
+            ]),
+          )),
+        );
+      }),
+    );
   }
 
   Future<void> _openLeaveRequest(_LeaveRequest r) async {
@@ -992,6 +1240,7 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
         if (local != null) {
           local.removeWhere((k, _) => payload.containsKey(k));
           if (local.isEmpty) _localChanges.remove(r.studentId);
+          _scheduleDraftWrite();
         }
       }
       _seenRequestIds.remove(r.id);
@@ -1401,6 +1650,27 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
     final urdu = context.isUrdu;
     final nazraCount = scoped.where((s) => _isNazraStudent(s, nazraOnly)).length;
     final unsaved = _localChanges.length;
+    // The day is saved on this device but not in the cloud yet (no internet, slow
+    // link, daily limit): say so, so nobody thinks it was not recorded.
+    final notUploaded = logData['pendingSync'] == true || logData['syncStatus'] == 'pending';
+    final uploadNote = notUploaded
+        ? Container(
+            padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: 6),
+            color: c.surfaceRaised,
+            child: Row(children: [
+              Icon(GIcons.cloudOff, size: 14, color: c.textMuted),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  urdu
+                      ? 'اس دن کا ریکارڈ اس ڈیوائس پر محفوظ ہے، ابھی اپ لوڈ نہیں ہوا — انٹرنیٹ ملنے پر خود چلا جائے گا'
+                      : 'Saved on this device, not uploaded yet — it uploads by itself when the internet is back',
+                  style: GText.caption(c.textMuted),
+                ),
+              ),
+            ]),
+          )
+        : null;
 
     // PTM claims waiting for the teacher
     final ptmClaims = <Map<String, dynamic>>[];
@@ -1691,6 +1961,7 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
             ]),
           ),
           Divider(height: 1, color: c.border),
+          ?uploadNote,
           Expanded(
             child: _registerTable(context,
                 rows: shown, logData: logData, nazraOnly: nazraOnly, isReadOnly: isReadOnly, isPtmDay: isPtmDay, allowLeave: allowLeave),
@@ -1716,8 +1987,9 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
     return MadrassaErpCard(
       title: urdu ? 'حاضری رجسٹر' : 'Register',
       subtitle: urdu
-          ? '${scoped.length} میں سے ${shown.length} طلباء'
-          : '${shown.length} of ${scoped.length} students${unsaved > 0 ? ' · $unsaved unsaved' : ''}',
+          ? '${scoped.length} میں سے ${shown.length} طلباء${notUploaded ? ' · اس ڈیوائس پر محفوظ، ابھی اپ لوڈ نہیں ہوا' : ''}'
+          : '${shown.length} of ${scoped.length} students${unsaved > 0 ? ' · $unsaved unsaved' : ''}'
+              '${notUploaded ? ' · saved on this device, not uploaded yet' : ''}',
       actions: actions,
       toolbar: phone
           ? SingleChildScrollView(
@@ -2445,6 +2717,21 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
             ),
             IconButton(tooltip: urdu ? 'بند کریں' : 'Close', onPressed: onClose, icon: const Icon(GIcons.close)),
           ]),
+        ),
+        // Links to the student's other records (user, 2026-12-03). Teachers get no fee ledger.
+        Container(
+          color: c.surfaceSunken,
+          padding: const EdgeInsetsDirectional.fromSTEB(Gsp.sp4, 0, Gsp.sp2, Gsp.sp3),
+          child: MadrassaStudentLinks(
+            branchId: _effectiveBranch,
+            studentId: sId,
+            studentData: s,
+            username: widget.editorName,
+            role: widget.editorRole,
+            year: _selectedDate.year,
+            month: _selectedDate.month,
+            showLedger: !widget.editorRole.toLowerCase().contains('teacher'),
+          ),
         ),
         Divider(height: 1, color: c.border),
         Expanded(

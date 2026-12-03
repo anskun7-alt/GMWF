@@ -23,6 +23,7 @@ import 'package:gmwf/services/stock/stock_pool.dart';
 import 'package:gmwf/services/stock/stock_reader.dart';
 import 'package:gmwf/utils/string_similarity_helper.dart';
 import 'package:gmwf/pages/dispensary/dispensar/add_medicine_page.dart';
+import 'package:gmwf/pages/dispensary/dispensar/repeat_add_confirm.dart';
 import 'package:gmwf/pages/request.dart';
 import 'package:gmwf/realtime/realtime_manager.dart';
 import 'package:gmwf/realtime/realtime_events.dart';
@@ -3870,6 +3871,17 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
         _snack('Please select a specific camp above before adding stock.', err: true);
         return;
       }
+
+      // The same medicine, quantity and expiry month already added in the last hours: ask
+      // before doubling the stock.
+      if (!mounted) return;
+      final goAhead = await RepeatAddConfirm.check(
+        context,
+        [(name: medName, type: medType, dose: medDose, qty: qty, expiry: expiryDateStr)],
+        branchId: _effectiveBranchId,
+        camp: targetCamp,
+      );
+      if (!goAhead) return;
 
       // ── Option A: Restock to Existing Batch ────────────────────────────────
       if (!isNewBatch && selectedExistingBatch != null) {

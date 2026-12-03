@@ -19,6 +19,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import 'package:arabic_reshaper/arabic_reshaper.dart';
+import '../../../services/pdf/gmwf_pdf_theme.dart';
 import '../models/madrassa_config.dart';
 import '../models/madrassa_fee_logic.dart';
 import 'madrassa_local_storage.dart';
@@ -229,17 +230,9 @@ class MadrassaReportHelper {
     required List<dynamic> logs,
     List<DateTime> holidays = const [],
   }) async {
-    if (_amiriFont == null) {
-      final amiriData = await rootBundle.load('assets/fonts/Amiri-Regular.ttf');
-      _amiriFont = pw.Font.ttf(amiriData);
-    }
-
-    final pdf = pw.Document(
-      theme: pw.ThemeData.withFont(
-        base: pw.Font.helvetica(),
-        bold: pw.Font.helveticaBold(),
-      ),
-    );
+    // GMWF PDF theme (user, 2026-12-03): Inter + Amiri, emerald / gold, stone neutrals.
+    final fonts = await GmwfPdfFonts.load();
+    final pdf = pw.Document(theme: fonts.theme);
 
     final monthName = DateFormat('MMMM yyyy').format(DateTime(config.year, config.month));
     final workingDays = MadrassaFeeLogic.getWorkingDaysCount(config.year, config.month, holidays);
@@ -259,7 +252,7 @@ class MadrassaReportHelper {
     // ── Pre-compute every row's data once so we can both render the table
     // AND build an accurate grand-totals row at the bottom. ───────────────
     final rows = <Map<String, dynamic>>[];
-    double totalAtt = 0, totalUni = 0, totalMsg = 0, totalSavings = 0, totalDue = 0;
+    double totalSavings = 0, totalDue = 0;
     int totalPresent = 0, totalLeave = 0, totalAbsent = 0;
 
     for (final s in students) {
@@ -276,13 +269,12 @@ class MadrassaReportHelper {
       final acad = getAcademicProgress(studentId: sId, logs: logs);
       final branchId = (sData['branchId']?.toString() ?? config.id).toLowerCase().trim();
       final pRec = MadrassaLocalStorage.getFeePaymentCached(branchId, config.year, config.month, sId);
-      final due = (fee['amountDue'] as num).toDouble();
-      final pStatus = pRec?['status']?.toString() ?? (due <= 0 ? 'paid' : 'unpaid');
-      final pPaid = (pRec?['amountPaid'] as num?)?.toDouble() ?? (pStatus == 'paid' ? due : 0.0);
+      final pState = MadrassaFeeLogic.paymentState((fee['amountDue'] as num).toDouble(), pRec);
+      // What is still to collect (today's fee − paid − concession; paid months are 0).
+      final due = pState.balanceDue;
+      final pStatus = pState.isPaid ? 'paid' : (pState.isPartial ? 'partial' : 'unpaid');
+      final pPaid = pState.amountPaid;
 
-      totalAtt += (fee['attSavings'] as num).toDouble();
-      totalUni += (fee['uniSavings'] as num).toDouble();
-      totalMsg += (fee['msgSavings'] as num).toDouble();
       totalSavings += (fee['totalSavings'] as num).toDouble();
       totalDue += due;
       totalPresent += (fee['present'] as num).toInt();
@@ -300,270 +292,254 @@ class MadrassaReportHelper {
       });
     }
 
+    // ── Layout on the GMWF PDF theme (user, 2026-12-03) ─────────────────────
+    final isFeeEnabled = config.enableFees;
+    final now = DateTime.now();
+    final isCurrentMonth = config.year == now.year && config.month == now.month;
+    final countedDays = rows.isEmpty
+        ? workingDays
+        : rows.map((r) => ((r['fee'] as Map)['workingDays'] as num?)?.toInt() ?? 0).fold<int>(0, (a, b) => a > b ? a : b);
+    final unpaidCount = rows.where((r) => r['isPaid'] != true && ((r['fee'] as Map)['amountDue'] as num) > 0.5).length;
+    final hasUrdu = RegExp(r'[؀-ۿݐ-ݿﭐ-﷿ﹰ-﻿]');
+
+    String rs(num v) => NumberFormat('#,##0').format(v.round());
+    String ptmText(Map fee) {
+      if (fee['ptm'] == true) return 'Yes';
+      if (fee['ptmNotHeld'] == true) return 'Not held';
+      if (fee['ptmNotYet'] == true) return 'Not yet';
+      if (((fee['ptmSavings'] as num?) ?? 0) > 0) return 'n/a';
+      return 'Missed';
+    }
+
+    pw.Widget headCell(String t, {pw.Alignment align = pw.Alignment.center}) => pw.Container(
+          alignment: align,
+          padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+          child: pw.Text(t, style: fonts.style(7.5, b: true, color: GmwfPdfColors.brandStrong), textAlign: pw.TextAlign.center),
+        );
+    pw.Widget cell(String t, {PdfColor color = GmwfPdfColors.ink, bool bold = false, pw.Alignment align = pw.Alignment.center}) =>
+        pw.Container(
+          alignment: align,
+          padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 4.5),
+          child: pw.Text(t, style: fonts.style(8, b: bold, color: color)),
+        );
+    pw.Widget nameCell(String name) => pw.Container(
+          alignment: pw.Alignment.centerLeft,
+          padding: const pw.EdgeInsets.symmetric(horizontal: 5, vertical: 3),
+          child: hasUrdu.hasMatch(name)
+              ? fonts.urdu(name, size: 10, align: pw.TextAlign.left)
+              : pw.Text(name, style: fonts.style(8.5, semi: true)),
+        );
+    pw.Widget kpi(String label, String value, {PdfColor color = GmwfPdfColors.ink}) => pw.Expanded(
+          child: pw.Container(
+            padding: const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+            decoration: pw.BoxDecoration(
+              color: GmwfPdfColors.white,
+              border: pw.Border.all(color: GmwfPdfColors.border, width: 0.6),
+              borderRadius: pw.BorderRadius.circular(6),
+            ),
+            child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+              pw.Text(label, style: fonts.style(7, semi: true, color: GmwfPdfColors.muted)),
+              pw.SizedBox(height: 2),
+              pw.Text(value, style: fonts.style(12.5, b: true, color: color)),
+            ]),
+          ),
+        );
+
+    final headers = <String>[
+      '#', 'Student', 'Roll', 'Days', 'P', 'L', 'A', 'Uniform', 'Reply', 'PTM',
+      'Sabak', 'Sabki', 'Manzil',
+      if (isFeeEnabled) ...['Saved Rs', 'Fee Rs', 'Status'],
+    ];
+    final widths = <int, pw.TableColumnWidth>{
+      0: const pw.FixedColumnWidth(20),
+      1: const pw.FlexColumnWidth(3.2),
+      2: const pw.FixedColumnWidth(30),
+      3: const pw.FixedColumnWidth(30),
+      4: const pw.FixedColumnWidth(24),
+      5: const pw.FixedColumnWidth(24),
+      6: const pw.FixedColumnWidth(24),
+      7: const pw.FixedColumnWidth(44),
+      8: const pw.FixedColumnWidth(40),
+      9: const pw.FixedColumnWidth(42),
+      10: const pw.FixedColumnWidth(54),
+      11: const pw.FixedColumnWidth(44),
+      12: const pw.FixedColumnWidth(44),
+      if (isFeeEnabled) ...{
+        13: const pw.FixedColumnWidth(50),
+        14: const pw.FixedColumnWidth(50),
+        15: const pw.FixedColumnWidth(54),
+      },
+    };
+
+    final tableRows = <pw.TableRow>[
+      pw.TableRow(
+        decoration: const pw.BoxDecoration(color: GmwfPdfColors.brandSoft),
+        repeat: true,
+        children: [
+          for (var i = 0; i < headers.length; i++)
+            headCell(headers[i], align: i == 1 ? pw.Alignment.centerLeft : pw.Alignment.center),
+        ],
+      ),
+    ];
+    for (var i = 0; i < rows.length; i++) {
+      final row = rows[i];
+      final fee = row['fee'] as Map<String, dynamic>;
+      final acad = row['acad'] as Map<String, dynamic>;
+      final days = fee['activeWorkingDays'];
+      final linesMemorized = acad['linesMemorized'] as int;
+      final cumulativeLines = acad['lastLines'] as int;
+      final sabkiPara = acad['sabkiPara'] as int;
+      final sabkiRatio = acad['sabkiRatio'] as String;
+      final manzilPara = acad['manzilPara'] as int;
+      final manzilRatio = acad['manzilRatio'] as String;
+      final sabakText = linesMemorized > 0
+          ? '+$linesMemorized ($cumulativeLines)'
+          : (cumulativeLines > 0 ? '($cumulativeLines)' : '-');
+      final sabkiText = sabkiPara > 0
+          ? '$sabkiPara (${formatRatioCompact(sabkiRatio)})'
+          : (sabkiRatio == 'nahi_sunaya' ? 'NS' : '-');
+      final manzilText = manzilPara > 0
+          ? '$manzilPara (${formatRatioCompact(manzilRatio)})'
+          : (manzilRatio == 'nahi_sunaya' ? 'NS' : '-');
+      final due = (fee['amountDue'] as num).toDouble();
+      final paid = row['isPaid'] == true;
+      final status = paid
+          ? 'Paid'
+          : (due <= 0.5 ? 'Nothing due' : (row['status'] == 'partial' ? 'Part paid' : 'Unpaid'));
+      final statusColor = paid || due <= 0.5
+          ? GmwfPdfColors.success
+          : (row['status'] == 'partial' ? GmwfPdfColors.warning : GmwfPdfColors.danger);
+      final absent = (fee['absent'] as num).toInt();
+      final ptm = ptmText(fee);
+
+      tableRows.add(pw.TableRow(
+        decoration: pw.BoxDecoration(color: i.isOdd ? GmwfPdfColors.surface : GmwfPdfColors.white),
+        verticalAlignment: pw.TableCellVerticalAlignment.middle,
+        children: [
+          cell('${i + 1}', color: GmwfPdfColors.muted),
+          nameCell('${row['name'] ?? ''}'),
+          cell('${row['rollNumber'] ?? ''}', color: GmwfPdfColors.text2),
+          cell('$days'),
+          cell('${fee['present']}', color: GmwfPdfColors.success, bold: true),
+          cell('${fee['leave']}', color: GmwfPdfColors.warning),
+          cell('$absent', color: absent > 0 ? GmwfPdfColors.danger : GmwfPdfColors.muted, bold: absent > 0),
+          cell('${fee['uniform']}/$days'),
+          cell('${fee['message']}/$days'),
+          cell(ptm, color: ptm == 'Missed' ? GmwfPdfColors.danger : GmwfPdfColors.text2),
+          cell(sabakText, color: GmwfPdfColors.text2),
+          cell(sabkiText, color: GmwfPdfColors.text2),
+          cell(manzilText, color: GmwfPdfColors.text2),
+          if (isFeeEnabled) ...[
+            cell(rs(fee['totalSavings'] as num), color: GmwfPdfColors.brandMid),
+            cell(rs(due), bold: true, color: due > 0.5 ? GmwfPdfColors.danger : GmwfPdfColors.success),
+            cell(status, bold: true, color: statusColor),
+          ],
+        ],
+      ));
+    }
+
     pdf.addPage(
       pw.MultiPage(
         pageFormat: PdfPageFormat.a4.landscape,
-        margin: const pw.EdgeInsets.all(24),
+        margin: const pw.EdgeInsets.fromLTRB(24, 20, 24, 18),
         header: (pw.Context context) => pw.Column(
-          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          crossAxisAlignment: pw.CrossAxisAlignment.stretch,
           children: [
             pw.Container(
-              padding: const pw.EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              padding: const pw.EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               decoration: const pw.BoxDecoration(
-                color: PdfColor.fromInt(0xFF00695C),
-                borderRadius: pw.BorderRadius.all(pw.Radius.circular(8)),
+                color: GmwfPdfColors.brand,
+                borderRadius: pw.BorderRadius.vertical(top: pw.Radius.circular(6)),
               ),
-              child: pw.Row(
-                mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-                children: [
-                  pw.Column(
-                    crossAxisAlignment: pw.CrossAxisAlignment.start,
-                    children: [
-                      pw.Text(
-                        'Gulzar Madina Madrassa',
-                        style: pw.TextStyle(
-                          fontSize: 20,
-                          fontWeight: pw.FontWeight.bold,
-                          color: PdfColors.white,
-                        ),
-                      ),
-                      pw.SizedBox(height: 4),
-                      pw.Text(
-                        'Madrassa Monthly Report - $monthName',
-                        style: const pw.TextStyle(
-                          fontSize: 12,
-                          color: PdfColors.teal50,
-                        ),
-                      ),
-                    ],
+              child: pw.Row(children: [
+                pw.ClipOval(
+                  child: pw.Container(
+                    color: GmwfPdfColors.white,
+                    width: 34,
+                    height: 34,
+                    padding: const pw.EdgeInsets.all(2),
+                    child: pw.Image(logoImage, fit: pw.BoxFit.contain),
                   ),
-                  pw.Row(
-                    children: [
-                      if (config.year == DateTime.now().year && config.month == DateTime.now().month)
-                        pw.Container(
-                          padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                          decoration: const pw.BoxDecoration(
-                            color: PdfColor.fromInt(0xFF004D40),
-                            borderRadius: pw.BorderRadius.all(pw.Radius.circular(4)),
-                          ),
-                          child: pw.Text(
-                            'Status: Active (${DateFormat('yyyy-MM-dd').format(DateTime.now())})',
-                            style: pw.TextStyle(
-                              fontSize: 9,
-                              color: PdfColors.teal100,
-                              fontStyle: pw.FontStyle.italic,
-                            ),
-                          ),
-                        ),
-                      pw.SizedBox(width: 16),
-                      pw.ClipOval(
-                        child: pw.Container(
-                          color: PdfColors.white,
-                          width: 42,
-                          height: 42,
-                          child: pw.Image(logoImage, fit: pw.BoxFit.contain),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
+                ),
+                pw.SizedBox(width: 10),
+                pw.Expanded(
+                  child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+                    pw.Text('GULZAR MADINA WELFARE  ·  MADRASSA', style: fonts.style(7.5, semi: true, color: GmwfPdfColors.brandOnDark)),
+                    pw.SizedBox(height: 2),
+                    pw.Text('Monthly report  ·  $monthName', style: fonts.style(15, b: true, color: GmwfPdfColors.white)),
+                  ]),
+                ),
+                pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.end, children: [
+                  pw.Text('$countedDays working days counted', style: fonts.style(8.5, semi: true, color: GmwfPdfColors.white)),
+                  if (isCurrentMonth)
+                    pw.Text('Up to ${DateFormat('dd MMM yyyy').format(now)} (month not over)',
+                        style: fonts.style(7.5, color: GmwfPdfColors.brandOnDark)),
+                ]),
+              ]),
             ),
-            pw.SizedBox(height: 16),
+            GmwfPdf.goldRule(),
+            pw.SizedBox(height: 10),
           ],
         ),
-        build: (pw.Context context) {
-          // Column layout (index reference for cellAlignments/columnWidths/decoration):
-          // 0 #  1 Student  2 Roll  3 Days  4 P  5 L  6 A  7 Uniform  8 Sabak  9 Sabki  10 Manzil
-          // [If fees enabled: 11 Att.Rs  12 Uni.Rs  13 Msg  14 Msg.Rs  15 PTM  16 Total Rs  17 Due  18 Status]
-          // [If fees disabled: 11 Msg  12 PTM]
-          final bool isFeeEnabled = config.enableFees;
-          final headers = [
-            '#', 'Student', 'Roll', 'Days', 'P', 'L', 'A', 'Uniform',
-            'Sabak', 'Sabki', 'Manzil',
-            if (isFeeEnabled) 'Att. Rs',
-            if (isFeeEnabled) 'Uni. Rs',
-            'Msg',
-            if (isFeeEnabled) 'Msg. Rs',
-            'PTM',
-            if (isFeeEnabled) 'Total Rs',
-            if (isFeeEnabled) 'Due',
-            if (isFeeEnabled) 'Status',
-          ];
-          final int dueColIndex = isFeeEnabled ? (headers.length - 2) : -1;
-
-          return [
-            pw.TableHelper.fromTextArray(
-              headers: headers,
-              data: List.generate(rows.length, (i) {
-                final row = rows[i];
-                final fee = row['fee'] as Map<String, dynamic>;
-                final acad = row['acad'] as Map<String, dynamic>;
-
-                final linesMemorized = acad['linesMemorized'] as int;
-                final cumulativeLines = acad['lastLines'] as int;
-                final sabkiPara = acad['sabkiPara'] as int;
-                final sabkiRatio = acad['sabkiRatio'] as String;
-                final manzilPara = acad['manzilPara'] as int;
-                final manzilRatio = acad['manzilRatio'] as String;
-
-                final String sabakText;
-                if (linesMemorized > 0) {
-                  sabakText = '+$linesMemorized ($cumulativeLines)';
-                } else if (cumulativeLines > 0) {
-                  sabakText = '($cumulativeLines)';
-                } else {
-                  sabakText = '-';
-                }
-
-                final sabkiText = sabkiPara > 0
-                    ? '$sabkiPara (${formatRatioCompact(sabkiRatio)})'
-                    : (sabkiRatio == 'nahi_sunaya' ? 'NS' : '-');
-                final manzilText = manzilPara > 0
-                    ? '$manzilPara (${formatRatioCompact(manzilRatio)})'
-                    : (manzilRatio == 'nahi_sunaya' ? 'NS' : '-');
-
-                return [
-                  '${i + 1}',
-                  _processUrduCell(row['name'] ?? '', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold), alignment: pw.Alignment.centerLeft),
-                  '${row['rollNumber'] ?? ''}',
-                  '${fee['activeWorkingDays']}',
-                  '${fee['present']}',
-                  '${fee['leave']}',
-                  '${fee['absent']}',
-                  '${fee['uniform']}/${fee['activeWorkingDays']}',
-                  sabakText,
-                  sabkiText,
-                  manzilText,
-                  if (isFeeEnabled) ((fee['attSavings'] as num).toStringAsFixed(0)),
-                  if (isFeeEnabled) ((fee['uniSavings'] as num).toStringAsFixed(0)),
-                  '${fee['message']}/${fee['activeWorkingDays']}',
-                  if (isFeeEnabled) ((fee['msgSavings'] as num).toStringAsFixed(0)),
-                  fee['ptm'] ? 'Joined' : 'Missed',
-                  if (isFeeEnabled) ((fee['totalSavings'] as num).toStringAsFixed(0)),
-                  if (isFeeEnabled) ((fee['amountDue'] as num).toStringAsFixed(0)),
-                  if (isFeeEnabled) (row['isPaid'] == true ? 'Paid' : ((fee['amountDue'] as num) <= 0 ? 'Waived' : 'Unpaid')),
-                ];
-              }),
-              headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 8.5, color: PdfColors.white, letterSpacing: 0.3),
-              cellStyle: const pw.TextStyle(fontSize: 8.5),
-              headerDecoration: const pw.BoxDecoration(color: PdfColor.fromInt(0xFF00695C)),
-              headerPadding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 9),
-              cellAlignment: pw.Alignment.center,
-              cellAlignments: {
-                for (int col = 0; col < headers.length; col++)
-                  col: (col == 1 ? pw.Alignment.centerLeft : pw.Alignment.center),
-              },
-              cellPadding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 10),
-              columnWidths: isFeeEnabled
-                  ? {
-                      0: const pw.FixedColumnWidth(24),
-                      1: const pw.FlexColumnWidth(3),
-                      2: const pw.FixedColumnWidth(28),
-                      3: const pw.FixedColumnWidth(36),
-                      4: const pw.FixedColumnWidth(30),
-                      5: const pw.FixedColumnWidth(30),
-                      6: const pw.FixedColumnWidth(30),
-                      7: const pw.FixedColumnWidth(44),
-                      8: const pw.FixedColumnWidth(38),
-                      9: const pw.FixedColumnWidth(38),
-                      10: const pw.FixedColumnWidth(38),
-                      11: const pw.FixedColumnWidth(36),
-                      12: const pw.FixedColumnWidth(36),
-                      13: const pw.FixedColumnWidth(38),
-                      14: const pw.FixedColumnWidth(40),
-                      15: const pw.FixedColumnWidth(48),
-                      16: const pw.FixedColumnWidth(46),
-                      17: const pw.FixedColumnWidth(42),
-                      18: const pw.FixedColumnWidth(44),
-                    }
-                  : {
-                      0: const pw.FixedColumnWidth(30),
-                      1: const pw.FlexColumnWidth(3),
-                      2: const pw.FixedColumnWidth(36),
-                      3: const pw.FixedColumnWidth(48),
-                      4: const pw.FixedColumnWidth(40),
-                      5: const pw.FixedColumnWidth(40),
-                      6: const pw.FixedColumnWidth(40),
-                      7: const pw.FixedColumnWidth(56),
-                      8: const pw.FixedColumnWidth(50),
-                      9: const pw.FixedColumnWidth(50),
-                      10: const pw.FixedColumnWidth(50),
-                      11: const pw.FixedColumnWidth(48),
-                      12: const pw.FixedColumnWidth(58),
-                    },
-              // Full grid lines (horizontal AND vertical) so the dense,
-              // wide table is easy to track across both rows and columns,
-              // plus a slightly bolder border framing the whole table.
-              // Previously only horizontalInside was set, which is why the
-              // table looked like un-separated stripes with no column
-              // lines — that's the "lines must be added" fix.
-              border: pw.TableBorder(
-                horizontalInside: const pw.BorderSide(color: PdfColor.fromInt(0xFFCBD5E1), width: 0.5),
-                verticalInside: const pw.BorderSide(color: PdfColor.fromInt(0xFFCBD5E1), width: 0.5),
-                top: const pw.BorderSide(color: PdfColor.fromInt(0xFF00695C), width: 1),
-                bottom: const pw.BorderSide(color: PdfColor.fromInt(0xFF00695C), width: 1),
-                left: const pw.BorderSide(color: PdfColor.fromInt(0xFF00695C), width: 1),
-                right: const pw.BorderSide(color: PdfColor.fromInt(0xFF00695C), width: 1),
-              ),
-              // ── Zebra striping + highlight the Due column so the most
-              // actionable number on the page (who still owes money) jumps
-              // out, instead of looking identical to a fully-paid row.
-              rowDecoration: const pw.BoxDecoration(color: PdfColors.white),
-              oddRowDecoration: const pw.BoxDecoration(color: PdfColor.fromInt(0xFFF0FAF8)),
-              cellDecoration: (int colIndex, dynamic cellData, int rowIndex) {
-                // NOTE: pdf 3.11.3's TableHelper.fromTextArray declares
-                // `cellDecoration` as returning a non-nullable BoxDecoration,
-                // so `return null;` fails to compile on this version.
-                // Returning an "empty" BoxDecoration is the equivalent of
-                // "no decoration" and renders transparently.
-                if (colIndex != dueColIndex) {
-                  return const pw.BoxDecoration();
-                }
-                final due = double.tryParse(cellData.toString()) ?? 0;
-                if (due <= 0) {
-                  return const pw.BoxDecoration(color: PdfColor.fromInt(0xFFDFF5E1)); // paid — soft green
-                }
-                if (due > 1000) {
-                  return const pw.BoxDecoration(color: PdfColor.fromInt(0xFFFBE0E0)); // high due — soft red
-                }
-                return const pw.BoxDecoration(color: PdfColor.fromInt(0xFFFFF3D6)); // some due — soft amber
-              },
-            ),
-            pw.SizedBox(height: 14),
-            // ── Grand-totals summary row, mirroring the Excel export ──────
-            pw.Container(
-              padding: const pw.EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              decoration: pw.BoxDecoration(
-                color: const PdfColor.fromInt(0xFFE0F2F1),
-                borderRadius: pw.BorderRadius.circular(8),
-                border: pw.Border.all(color: const PdfColor.fromInt(0xFF00695C), width: 0.75),
-              ),
-              child: pw.Row(
-                mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-                children: [
-                  _totalChip('Students', '${rows.length}'),
-                  _totalChip('Present', '$totalPresent'),
-                  _totalChip('Leave', '$totalLeave'),
-                  _totalChip('Absent', '$totalAbsent'),
-                  if (isFeeEnabled) ...[
-                    _totalChip('Att. Savings', totalAtt.toStringAsFixed(0)),
-                    _totalChip('Uni. Savings', totalUni.toStringAsFixed(0)),
-                    _totalChip('Msg Savings', totalMsg.toStringAsFixed(0)),
-                    _totalChip('Total Savings', totalSavings.toStringAsFixed(0)),
-                    _totalChip('GRAND TOTAL DUE', totalDue.toStringAsFixed(0), emphasize: true),
-                  ],
-                ],
-              ),
-            ),
-          ];
-        },
-        footer: (pw.Context context) => pw.Align(
-          alignment: pw.Alignment.centerRight,
-          child: pw.Text('Page ${context.pageNumber} of ${context.pagesCount}', style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey)),
+        footer: (pw.Context context) => pw.Container(
+          padding: const pw.EdgeInsets.only(top: 6),
+          decoration: const pw.BoxDecoration(border: pw.Border(top: pw.BorderSide(color: GmwfPdfColors.border, width: 0.5))),
+          child: pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
+            pw.Text('Gulzar Madina Welfare  ·  Madrassa monthly report', style: fonts.style(7, color: GmwfPdfColors.muted)),
+            pw.Text('Printed ${DateFormat('dd MMM yyyy, h:mm a').format(now)}  ·  Page ${context.pageNumber} of ${context.pagesCount}',
+                style: fonts.style(7, color: GmwfPdfColors.muted)),
+          ]),
         ),
+        build: (pw.Context context) => [
+          pw.Row(children: [
+            kpi('Students', '${rows.length}'),
+            pw.SizedBox(width: 6),
+            kpi('Present (days)', '$totalPresent', color: GmwfPdfColors.success),
+            pw.SizedBox(width: 6),
+            kpi('Leave (days)', '$totalLeave', color: GmwfPdfColors.warning),
+            pw.SizedBox(width: 6),
+            kpi('Absent (days)', '$totalAbsent', color: totalAbsent > 0 ? GmwfPdfColors.danger : GmwfPdfColors.ink),
+            if (isFeeEnabled) ...[
+              pw.SizedBox(width: 6),
+              kpi('Savings given', 'Rs ${rs(totalSavings)}', color: GmwfPdfColors.brandMid),
+              pw.SizedBox(width: 6),
+              kpi('Still to collect', 'Rs ${rs(totalDue)}', color: totalDue > 0.5 ? GmwfPdfColors.danger : GmwfPdfColors.success),
+              pw.SizedBox(width: 6),
+              kpi('Students with dues', '$unpaidCount', color: unpaidCount > 0 ? GmwfPdfColors.danger : GmwfPdfColors.success),
+            ],
+          ]),
+          pw.SizedBox(height: 10),
+          pw.Table(
+            columnWidths: widths,
+            border: const pw.TableBorder(
+              horizontalInside: pw.BorderSide(color: GmwfPdfColors.border, width: 0.4),
+              top: pw.BorderSide(color: GmwfPdfColors.brandLine, width: 0.8),
+              bottom: pw.BorderSide(color: GmwfPdfColors.brandLine, width: 0.8),
+            ),
+            children: tableRows,
+          ),
+          if (isFeeEnabled) ...[
+            pw.SizedBox(height: 8),
+            pw.Container(
+              padding: const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+              decoration: pw.BoxDecoration(
+                color: GmwfPdfColors.accentSoft,
+                border: pw.Border.all(color: GmwfPdfColors.accentLine, width: 0.6),
+                borderRadius: pw.BorderRadius.circular(6),
+              ),
+              child: pw.Text(
+                'How the fee is counted: base fee Rs ${rs(config.baseFee)}; savings up to Rs ${rs(config.attendanceMaxDeduction)} attendance, '
+                'Rs ${rs(config.uniformMaxDeduction)} uniform, Rs ${rs(config.messageTotalDeduction)} message reply and Rs ${rs(config.ptmDeduction)} PTM, '
+                'shared over the working days. Sundays, holidays and days the madrassa was closed are not counted, and nothing is asked of a '
+                'student on approved leave (it counts as present, clean uniform and replied). A reply sent on Sunday counts for Saturday.',
+                style: fonts.style(7.5, color: GmwfPdfColors.accentStrong),
+              ),
+            ),
+          ],
+        ],
       ),
     );
+
 
     final bytes = await pdf.save();
     await _saveAndNotify('Madrassa_Monthly_Report_${monthName.replaceAll(' ', '_')}.pdf', bytes);
@@ -781,20 +757,12 @@ class MadrassaReportHelper {
     List<DateTime> holidays = const [],
   }) async {
     try {
-      if (_amiriFont == null) {
-        final amiriData = await rootBundle.load('assets/fonts/Amiri-Regular.ttf');
-        _amiriFont = pw.Font.ttf(amiriData);
-      }
-
-    final pdf = pw.Document(
-      theme: pw.ThemeData.withFont(
-        base: pw.Font.helvetica(),
-        bold: pw.Font.helveticaBold(),
-      ),
-    );
+    // GMWF PDF theme (user, 2026-12-03).
+    final fonts = await GmwfPdfFonts.load();
+    final pdf = pw.Document(theme: fonts.theme);
 
     final monthName = DateFormat('MMMM yyyy').format(DateTime(config.year, config.month));
-   final workingDays = MadrassaFeeLogic.getWorkingDaysCount(config.year, config.month, holidays);
+    final workingDays = MadrassaFeeLogic.getWorkingDaysCount(config.year, config.month, holidays);
     final fee = MadrassaFeeLogic.calculateStudentFee(
       studentId: studentId,
       studentData: studentData,
@@ -820,9 +788,9 @@ class MadrassaReportHelper {
     final branchId = (studentData['branchId']?.toString() ?? config.id).toLowerCase().trim();
     final paymentRecord = MadrassaLocalStorage.getFeePaymentCached(branchId, config.year, config.month, studentId);
     final due = (fee['amountDue'] as num).toDouble();
-    final paymentStatus = paymentRecord?['status']?.toString() ?? (due <= 0 ? 'paid' : 'unpaid');
-    final amountPaid = (paymentRecord?['amountPaid'] as num?)?.toDouble() ?? (paymentStatus == 'paid' ? due : 0.0);
-    final isPaid = paymentStatus == 'paid';
+    final payState = MadrassaFeeLogic.paymentState(due, paymentRecord);
+    final amountPaid = payState.amountPaid;
+    final isPaid = payState.isPaid && paymentRecord != null;
 
     double totalHistoricalPendingDues = 0.0;
     int unpaidMonthsCount = 0;
@@ -846,10 +814,10 @@ class MadrassaReportHelper {
           holidays: holidays,
         );
         final mDue = ((mFee['amountDue'] as num?) ?? 0.0).toDouble();
-        final mStatus = pRec?['status']?.toString() ?? (mDue <= 0 ? 'paid' : 'unpaid');
+        final mState = MadrassaFeeLogic.paymentState(mDue, pRec);
         final activeDays = (mFee['activeWorkingDays'] as num?)?.toInt() ?? 0;
-        if (activeDays > 0 && mStatus != 'paid' && mDue > 0) {
-          totalHistoricalPendingDues += mDue;
+        if (activeDays > 0 && !mState.isPaid && mState.balanceDue > 0) {
+          totalHistoricalPendingDues += mState.balanceDue;
           unpaidMonthsCount++;
         }
         if (iter.month == 1) {
@@ -935,11 +903,11 @@ class MadrassaReportHelper {
       try {
         final image = pw.MemoryImage(photoResponse.bodyBytes);
         studentPhotoWidget = pw.Container(
-          width: 90,
-          height: 90,
+          width: 72,
+          height: 72,
           decoration: pw.BoxDecoration(
             shape: pw.BoxShape.circle,
-            border: pw.Border.all(color: PdfColor.fromInt(0xFF008080), width: 2),
+            border: pw.Border.all(color: GmwfPdfColors.accent, width: 1.5),
           ),
           padding: const pw.EdgeInsets.all(2),
           child: pw.ClipOval(
@@ -960,269 +928,280 @@ class MadrassaReportHelper {
       return ratio.isEmpty ? '-' : ratio;
     }
 
-    // FIX — Urdu name showing as garbled/boxed unicode: the profile-strip
-    // student name was rendered with a plain pw.Text() using the document's
-    // default Helvetica font and default (LTR) text direction. Helvetica
-    // has no Urdu/Arabic glyphs at all, and without reshaping + RTL
-    // direction the joined letterforms break apart even when a font does
-    // support them. Every other Urdu string in this file goes through this
-    // same reshape + Amiri-font + RTL pattern (see _row/_processUrduCell);
-    // the name in the header strip was the one spot that didn't.
+    // Urdu names go through fonts.urdu (Amiri, right-to-left; the pdf package
+    // joins the letters itself — pre-reshaping printed them backwards).
     final studentNameRaw = '${studentData['name'] ?? ''}';
     final nameHasUrdu = RegExp(r'[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]').hasMatch(studentNameRaw);
-    final studentNameDisplay = nameHasUrdu ? ArabicReshaper().reshape(studentNameRaw) : studentNameRaw;
+    final studentName = studentNameRaw.trim();
+
+    // ── Layout on the GMWF PDF theme (user, 2026-12-03) ─────────────────────
+    final isCurrentMonth = config.year == now.year && config.month == now.month;
+    final countedDays = (fee['workingDays'] as num?)?.toInt() ?? workingDays;
+    final activeDays = (fee['activeWorkingDays'] as num?)?.toInt() ?? 0;
+    final present = (fee['present'] as num?)?.toInt() ?? 0;
+    final leave = (fee['leave'] as num?)?.toInt() ?? 0;
+    final absent = (fee['absent'] as num?)?.toInt() ?? 0;
+    final uniformDays = (fee['uniform'] as num?)?.toInt() ?? 0;
+    final replyDays = (fee['message'] as num?)?.toInt() ?? 0;
+    final proRated = ((fee['proRatedBaseFee'] as num?) ?? config.baseFee).toDouble();
+    final nothingDue = due <= 0.5;
+
+    String rs(num v) => NumberFormat('#,##0').format(v.round());
+    String ptmLabel() {
+      if (fee['ptm'] == true) return 'attended';
+      if (fee['ptmNotHeld'] == true) return 'no PTM held this month';
+      if (fee['ptmNotYet'] == true) return 'PTM not held yet';
+      if (((fee['ptmSavings'] as num?) ?? 0) > 0) return 'not needed';
+      return 'missed';
+    }
+
+    pw.Widget section(String title) => pw.Padding(
+          padding: const pw.EdgeInsets.only(top: 12, bottom: 5),
+          child: pw.Row(children: [
+            pw.Container(width: 3, height: 11, color: GmwfPdfColors.accent),
+            pw.SizedBox(width: 6),
+            pw.Text(title.toUpperCase(), style: fonts.style(8, b: true, color: GmwfPdfColors.brand)),
+          ]),
+        );
+    pw.Widget stat(String label, String value, {String? sub, PdfColor color = GmwfPdfColors.ink}) => pw.Expanded(
+          child: pw.Container(
+            padding: const pw.EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+            decoration: pw.BoxDecoration(
+              color: GmwfPdfColors.white,
+              border: pw.Border.all(color: GmwfPdfColors.border, width: 0.6),
+              borderRadius: pw.BorderRadius.circular(6),
+            ),
+            child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+              pw.Text(label, style: fonts.style(7, semi: true, color: GmwfPdfColors.muted)),
+              pw.SizedBox(height: 2),
+              pw.Text(value, style: fonts.style(13, b: true, color: color)),
+              if (sub != null) pw.Text(sub, style: fonts.style(6.5, color: GmwfPdfColors.muted)),
+            ]),
+          ),
+        );
+    pw.Widget line(String label, String value, {String? note, PdfColor valueColor = GmwfPdfColors.ink, bool last = false, bool strong = false}) =>
+        pw.Container(
+          padding: const pw.EdgeInsets.symmetric(vertical: 6),
+          decoration: last
+              ? null
+              : const pw.BoxDecoration(border: pw.Border(bottom: pw.BorderSide(color: GmwfPdfColors.border, width: 0.4))),
+          child: pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+            pw.Expanded(
+              child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+                pw.Text(label, style: fonts.style(9, semi: strong, color: GmwfPdfColors.ink)),
+                if (note != null) pw.Text(note, style: fonts.style(7, color: GmwfPdfColors.muted)),
+              ]),
+            ),
+            pw.SizedBox(width: 10),
+            pw.Text(value, style: fonts.style(9, b: true, color: valueColor)),
+          ]),
+        );
+    pw.Widget card(List<pw.Widget> children) => pw.Container(
+          padding: const pw.EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+          decoration: pw.BoxDecoration(
+            color: GmwfPdfColors.white,
+            border: pw.Border.all(color: GmwfPdfColors.border, width: 0.6),
+            borderRadius: pw.BorderRadius.circular(6),
+          ),
+          child: pw.Column(children: children),
+        );
+
+    final statusText = isPaid ? 'PAID' : (nothingDue ? 'NOTHING DUE' : 'TO PAY');
+    final statusAmount = isPaid ? 'Rs ${rs(amountPaid)}' : 'Rs ${rs(nothingDue ? 0 : payState.balanceDue)}';
+    final statusGood = isPaid || nothingDue;
 
     pdf.addPage(
       pw.MultiPage(
         pageFormat: PdfPageFormat.a4,
-        margin: const pw.EdgeInsets.all(28),
+        margin: const pw.EdgeInsets.fromLTRB(28, 24, 28, 22),
         header: (pw.Context context) {
           if (context.pageNumber > 1) return pw.SizedBox();
-          return pw.Column(
-            crossAxisAlignment: pw.CrossAxisAlignment.start,
-            children: [
-              pw.Container(
-                padding: const pw.EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-                decoration: const pw.BoxDecoration(
-                  color: PdfColor.fromInt(0xFF00695C),
-                  borderRadius: pw.BorderRadius.all(pw.Radius.circular(10)),
-                ),
-                child: pw.Row(
-                  mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-                  crossAxisAlignment: pw.CrossAxisAlignment.center,
-                  children: [
-                    pw.Column(
-                      crossAxisAlignment: pw.CrossAxisAlignment.start,
-                      children: [
-                        pw.Text('Gulzar Madina Madrassa', style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold, color: PdfColors.white)),
-                        pw.SizedBox(height: 3),
-                        pw.Text('Student Report Card  •  $monthName', style: const pw.TextStyle(fontSize: 10, color: PdfColors.teal50)),
-                        if (config.year == DateTime.now().year && config.month == DateTime.now().month)
-                          pw.Padding(
-                            padding: const pw.EdgeInsets.only(top: 4),
-                            child: pw.Text(
-                              'Compiled till ${DateFormat('dd MMM yyyy').format(DateTime.now())}',
-                              style: pw.TextStyle(fontSize: 8, color: PdfColors.teal100, fontStyle: pw.FontStyle.italic),
-                            ),
-                          ),
-                      ],
-                    ),
-                    pw.ClipOval(
-                      child: pw.Container(
-                        color: PdfColors.white,
-                        width: 40,
-                        height: 40,
-                        child: pw.Image(logoImage, fit: pw.BoxFit.contain),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              pw.SizedBox(height: 16),
-            ],
-          );
-        },
-        footer: (pw.Context context) => pw.Align(
-          alignment: pw.Alignment.centerRight,
-          child: pw.Text('Page ${context.pageNumber} of ${context.pagesCount}', style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey)),
-        ),
-        build: (pw.Context context) {
-          final due = (fee['amountDue'] as num).toDouble();
-          return [
-            // ── Profile strip ──────────────────────────────────────────
+          return pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [
             pw.Container(
-              padding: const pw.EdgeInsets.all(14),
-              decoration: pw.BoxDecoration(
-                color: const PdfColor.fromInt(0xFFF0FDFC),
-                borderRadius: pw.BorderRadius.circular(10),
-                border: pw.Border.all(color: const PdfColor.fromInt(0xFFCCFBF1)),
+              padding: const pw.EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+              decoration: const pw.BoxDecoration(
+                color: GmwfPdfColors.brand,
+                borderRadius: pw.BorderRadius.vertical(top: pw.Radius.circular(6)),
               ),
-              child: pw.Row(
-                crossAxisAlignment: pw.CrossAxisAlignment.center,
-                children: [
-                  if (studentPhotoWidget != null) ...[
-                    studentPhotoWidget,
-                    pw.SizedBox(width: 14),
-                  ],
-                  pw.Expanded(
-                    child: pw.Column(
-                      crossAxisAlignment: pw.CrossAxisAlignment.start,
-                      children: [
-                        pw.Text(
-                          studentNameDisplay,
-                          style: pw.TextStyle(
-                            font: nameHasUrdu ? _amiriFont : null,
-                            fontSize: 17,
-                            fontWeight: pw.FontWeight.bold,
-                            color: const PdfColor.fromInt(0xFF0F172A),
-                          ),
-                          textDirection: nameHasUrdu ? pw.TextDirection.rtl : null,
-                        ),
-                        pw.SizedBox(height: 5),
-                        pw.Wrap(
-                          spacing: 16,
-                          runSpacing: 4,
-                          children: [
-                            pw.Text('Roll # ${studentData['rollNumber'] ?? '-'}', style: const pw.TextStyle(fontSize: 9.5, color: PdfColor.fromInt(0xFF475569))),
-                            pw.Text('Joined: $joinDateStr', style: const pw.TextStyle(fontSize: 9.5, color: PdfColor.fromInt(0xFF475569))),
-                          ],
-                        ),
-                      ],
-                    ),
+              child: pw.Row(children: [
+                pw.ClipOval(
+                  child: pw.Container(
+                    color: GmwfPdfColors.white,
+                    width: 36,
+                    height: 36,
+                    padding: const pw.EdgeInsets.all(2),
+                    child: pw.Image(logoImage, fit: pw.BoxFit.contain),
                   ),
-                  pw.SizedBox(width: 10),
-                  pw.Container(
-                    padding: const pw.EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-                    decoration: pw.BoxDecoration(
-                      color: isPaid || due <= 0 ? const PdfColor.fromInt(0xFFDFF5E1) : const PdfColor.fromInt(0xFFFBE0E0),
-                      borderRadius: pw.BorderRadius.circular(8),
-                    ),
-                    child: pw.Column(
-                      crossAxisAlignment: pw.CrossAxisAlignment.end,
-                      children: [
-                        pw.Text(
-                          isPaid ? 'STATUS: PAID' : (due <= 0 ? 'STATUS: WAIVED' : 'STATUS: UNPAID'),
-                          style: pw.TextStyle(
-                            fontSize: 7,
-                            fontWeight: pw.FontWeight.bold,
-                            color: isPaid || due <= 0 ? const PdfColor.fromInt(0xFF0F766E) : const PdfColor.fromInt(0xFF991B1B),
-                          ),
-                        ),
-                        pw.SizedBox(height: 2),
-                        pw.Text(
-                          isPaid
-                              ? 'Rs. ${amountPaid.toStringAsFixed(0)} (Paid)'
-                              : (due <= 0 ? 'Rs. 0 (Waived)' : 'Rs. ${due.toStringAsFixed(0)} Due'),
-                          style: pw.TextStyle(
-                            fontSize: 14,
-                            fontWeight: pw.FontWeight.bold,
-                            color: isPaid || due <= 0 ? const PdfColor.fromInt(0xFF166534) : const PdfColor.fromInt(0xFFB91C1C),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
+                ),
+                pw.SizedBox(width: 10),
+                pw.Expanded(
+                  child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+                    pw.Text('GULZAR MADINA WELFARE  ·  MADRASSA', style: fonts.style(7.5, semi: true, color: GmwfPdfColors.brandOnDark)),
+                    pw.SizedBox(height: 2),
+                    pw.Text('Student report  ·  $monthName', style: fonts.style(15, b: true, color: GmwfPdfColors.white)),
+                  ]),
+                ),
+                if (isCurrentMonth)
+                  pw.Text('Up to ${DateFormat('dd MMM yyyy').format(now)}\n(month not over)',
+                      textAlign: pw.TextAlign.right, style: fonts.style(7.5, color: GmwfPdfColors.brandOnDark)),
+              ]),
             ),
+            GmwfPdf.goldRule(),
             pw.SizedBox(height: 10),
-
-            // ── Monthly snapshot stat tiles ────────────────────────────
-            _sectionHeader('MONTHLY SNAPSHOT'),
-            pw.SizedBox(height: 6),
-            pw.Row(
-              children: [
-                pw.Expanded(child: _statTile('Active', '${fee['activeWorkingDays']}', const PdfColor.fromInt(0xFF64748B))),
-                pw.SizedBox(width: 8),
-                pw.Expanded(child: _statTile('Present', '${fee['present']}', const PdfColor.fromInt(0xFF16A34A))),
-                pw.SizedBox(width: 8),
-                pw.Expanded(child: _statTile('Absent', '${fee['absent']}', const PdfColor.fromInt(0xFFDC2626))),
-                pw.SizedBox(width: 8),
-                pw.Expanded(child: _statTile('Leave', '${fee['leave']}', const PdfColor.fromInt(0xFFD97706))),
-                pw.SizedBox(width: 8),
-                pw.Expanded(child: _statTile('Uniform', '${fee['uniform']}/${fee['activeWorkingDays']}', const PdfColor.fromInt(0xFF0EA5E9))),
-              ],
+          ]);
+        },
+        footer: (pw.Context context) => pw.Container(
+          padding: const pw.EdgeInsets.only(top: 6),
+          decoration: const pw.BoxDecoration(border: pw.Border(top: pw.BorderSide(color: GmwfPdfColors.border, width: 0.5))),
+          child: pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
+            pw.Text('Gulzar Madina Welfare  ·  Madrassa student report', style: fonts.style(7, color: GmwfPdfColors.muted)),
+            pw.Text('Printed ${DateFormat('dd MMM yyyy, h:mm a').format(now)}  ·  Page ${context.pageNumber} of ${context.pagesCount}',
+                style: fonts.style(7, color: GmwfPdfColors.muted)),
+          ]),
+        ),
+        build: (pw.Context context) => [
+          // ── Student card ──────────────────────────────────────────────
+          pw.Container(
+            padding: const pw.EdgeInsets.all(12),
+            decoration: pw.BoxDecoration(
+              color: GmwfPdfColors.brandSoft,
+              border: pw.Border.all(color: GmwfPdfColors.brandLine, width: 0.8),
+              borderRadius: pw.BorderRadius.circular(8),
             ),
-            pw.SizedBox(height: 12),
+            child: pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.center, children: [
+              if (studentPhotoWidget != null) ...[studentPhotoWidget, pw.SizedBox(width: 12)],
+              pw.Expanded(
+                child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+                  nameHasUrdu
+                      ? fonts.urdu(studentName, size: 17, align: pw.TextAlign.left)
+                      : pw.Text(studentName, style: fonts.style(16, b: true)),
+                  pw.SizedBox(height: 4),
+                  pw.Text('Roll no. ${studentData['rollNumber'] ?? '-'}   ·   Joined $joinDateStr',
+                      style: fonts.style(8.5, color: GmwfPdfColors.text2)),
+                ]),
+              ),
+              if (config.enableFees) ...[
+                pw.SizedBox(width: 10),
+                pw.Container(
+                  padding: const pw.EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  decoration: pw.BoxDecoration(
+                    color: statusGood ? GmwfPdfColors.white : GmwfPdfColors.dangerSoft,
+                    border: pw.Border.all(color: statusGood ? GmwfPdfColors.brandLine : GmwfPdfColors.danger, width: 0.8),
+                    borderRadius: pw.BorderRadius.circular(6),
+                  ),
+                  child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.end, children: [
+                    pw.Text(statusText, style: fonts.style(7, b: true, color: statusGood ? GmwfPdfColors.brandMid : GmwfPdfColors.danger)),
+                    pw.SizedBox(height: 2),
+                    pw.Text(statusAmount, style: fonts.style(15, b: true, color: statusGood ? GmwfPdfColors.brand : GmwfPdfColors.danger)),
+                  ]),
+                ),
+              ],
+            ]),
+          ),
 
-            // ── Academic progress ───────────────────────────────────────
-            _sectionHeader('ACADEMIC PROGRESS'),
+          // ── This month ───────────────────────────────────────────────
+          section('This month'),
+          pw.Row(children: [
+            stat('Working days', '$activeDays', sub: activeDays < countedDays ? 'of $countedDays for the madrassa' : 'Sundays & holidays not counted'),
+            pw.SizedBox(width: 6),
+            stat('Present', '$present', color: GmwfPdfColors.success),
+            pw.SizedBox(width: 6),
+            stat('Leave', '$leave', sub: 'approved leave', color: GmwfPdfColors.warning),
+            pw.SizedBox(width: 6),
+            stat('Absent', '$absent', color: absent > 0 ? GmwfPdfColors.danger : GmwfPdfColors.ink),
+            pw.SizedBox(width: 6),
+            stat('Clean uniform', '$uniformDays/$activeDays', color: GmwfPdfColors.info),
+            pw.SizedBox(width: 6),
+            stat('Replies', '$replyDays/$activeDays', color: GmwfPdfColors.info),
+          ]),
+
+          // ── Quran progress ───────────────────────────────────────────
+          section('Quran progress'),
+          card([
+            line('Lines memorised this month', '$linesMemorized lines'),
+            line('Total memorised', '$currentTotalLines of 8,640 (${(currentTotalLines / 8640 * 100).toStringAsFixed(1)}%)'),
+            line('Latest Sabki',
+                latestSabkiPara > 0 ? 'Para $latestSabkiPara (${formatRatio(latestSabkiRatio)})' : (latestSabkiRatio == 'nahi_sunaya' ? 'Did not recite' : 'No recitation')),
+            line('Latest Manzil',
+                latestManzilPara > 0 ? 'Para $latestManzilPara (${formatRatio(latestManzilRatio)})' : (latestManzilRatio == 'nahi_sunaya' ? 'Did not recite' : 'No recitation')),
+            line('Lines left', '$remainingLines lines'),
+            line('Pace', '${paceWeekly.toStringAsFixed(1)} lines a week'),
+            line('Expected to finish in', estCompletionStr, last: true),
+          ]),
+
+          // ── Fee ──────────────────────────────────────────────────────
+          if (config.enableFees) ...[
+            section('Fee for $monthName'),
+            card([
+              line('Monthly fee', 'Rs ${rs(config.baseFee)}'),
+              if (config.baseFee - proRated > 0.5)
+                line('Fewer days enrolled', '- Rs ${rs(config.baseFee - proRated)}',
+                    note: '$activeDays of $countedDays working days', valueColor: GmwfPdfColors.brandMid),
+              line('Attendance saving', '- Rs ${rs((fee['attSavings'] as num?) ?? 0)}',
+                  note: '${present + leave} of $activeDays days present or on leave', valueColor: GmwfPdfColors.brandMid),
+              line('Clean uniform saving', '- Rs ${rs((fee['uniSavings'] as num?) ?? 0)}',
+                  note: '$uniformDays of $activeDays days', valueColor: GmwfPdfColors.brandMid),
+              line('Message reply saving', '- Rs ${rs((fee['msgSavings'] as num?) ?? 0)}',
+                  note: '$replyDays of $activeDays days', valueColor: GmwfPdfColors.brandMid),
+              line('PTM saving', '- Rs ${rs((fee['ptmSavings'] as num?) ?? 0)}', note: 'PTM ${ptmLabel()}', valueColor: GmwfPdfColors.brandMid, last: true),
+            ]),
             pw.SizedBox(height: 6),
             pw.Container(
-              padding: const pw.EdgeInsets.symmetric(horizontal: 12),
+              padding: const pw.EdgeInsets.symmetric(horizontal: 12, vertical: 9),
               decoration: pw.BoxDecoration(
-                color: PdfColors.white,
-                borderRadius: pw.BorderRadius.circular(8),
-                border: pw.Border.all(color: const PdfColor.fromInt(0xFFE2E8F0)),
+                color: GmwfPdfColors.brand,
+                borderRadius: pw.BorderRadius.circular(6),
               ),
-              child: pw.Column(
-                children: [
-                  _row('Lines Memorized This Month', '$linesMemorized lines'),
-                  _row('Total Cumulative Lines', '$currentTotalLines of 8,640 (${(currentTotalLines / 8640 * 100).toStringAsFixed(1)}%)'),
-                  _row('Latest Sabki Progress', latestSabkiPara > 0 ? 'Para $latestSabkiPara (${formatRatio(latestSabkiRatio)})' : (latestSabkiRatio == 'nahi_sunaya' ? 'Did not recite' : 'No recitation')),
-                  _row('Latest Manzil Progress', latestManzilPara > 0 ? 'Para $latestManzilPara (${formatRatio(latestManzilRatio)})' : (latestManzilRatio == 'nahi_sunaya' ? 'Did not recite' : 'No recitation')),
-                  _row('Remaining Lines', '$remainingLines lines'),
-                  _row('Weekly Pace', '${paceWeekly.toStringAsFixed(1)} lines/week'),
-                  _row('Est. Completion Time', estCompletionStr, isLast: true),
-                ],
+              child: pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
+                pw.Text('To pay for this month', style: fonts.style(10, b: true, color: GmwfPdfColors.white)),
+                pw.Text('Rs ${rs(nothingDue ? 0 : due)}', style: fonts.style(15, b: true, color: GmwfPdfColors.white)),
+              ]),
+            ),
+            pw.Padding(
+              padding: const pw.EdgeInsets.only(top: 4, left: 2),
+              child: pw.Text(
+                isPaid
+                    ? 'Paid: Rs ${rs(amountPaid)}'
+                    : (nothingDue
+                        ? 'Nothing to pay this month.'
+                        : (payState.isPartial
+                            ? 'Paid Rs ${rs(amountPaid)}${payState.discount > 0 ? ' + concession Rs ${rs(payState.discount)}' : ''} — still to pay Rs ${rs(payState.balanceDue)}'
+                            : 'Not paid yet.')),
+                style: fonts.style(8, semi: true, color: statusGood ? GmwfPdfColors.brandMid : GmwfPdfColors.danger),
               ),
             ),
-            if (config.enableFees) ...[
-              pw.SizedBox(height: 12),
-              // ── Financial summary ───────────────────────────────────────
-              _sectionHeader('FINANCIAL SUMMARY'),
+            if (totalHistoricalPendingDues > 0) ...[
               pw.SizedBox(height: 6),
               pw.Container(
-                padding: const pw.EdgeInsets.symmetric(horizontal: 12),
+                padding: const pw.EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                 decoration: pw.BoxDecoration(
-                  color: PdfColors.white,
-                  borderRadius: pw.BorderRadius.circular(8),
-                  border: pw.Border.all(color: const PdfColor.fromInt(0xFFE2E8F0)),
+                  color: GmwfPdfColors.dangerSoft,
+                  border: pw.Border.all(color: GmwfPdfColors.danger, width: 0.6),
+                  borderRadius: pw.BorderRadius.circular(6),
                 ),
-                child: pw.Column(
-                  children: [
-                    _row('Base Fee', 'Rs. ${config.baseFee.toStringAsFixed(0)}'),
-                    if (config.baseFee - fee['proRatedBaseFee'] > 0.5)
-                      _row(
-                        'Holiday Adjustment (${fee['activeWorkingDays']}/${workingDays} days)',
-                        '- Rs. ${(config.baseFee - fee['proRatedBaseFee']).toStringAsFixed(0)}',
-                      ),
-                    _row('Attendance Savings (${fee['present'] + fee['leave']}/${fee['activeWorkingDays']} present/leave)', '- Rs. ${fee['attSavings'].toStringAsFixed(0)}'),
-                    _row('Uniform Savings (${fee['uniform']}/${fee['activeWorkingDays']} clean)', '- Rs. ${fee['uniSavings'].toStringAsFixed(0)}'),
-                    _row('Message Savings (${fee['message']}/${fee['activeWorkingDays']} replied)', '- Rs. ${fee['msgSavings'].toStringAsFixed(0)}'),
-                    _row('PTM Savings (${fee['ptm'] ? 'Attended' : 'Missed'})', '- Rs. ${fee['ptmSavings'].toStringAsFixed(0)}'),
-                    _row(
-                      'Payment Status',
-                      isPaid
-                          ? 'PAID (Rs. ${amountPaid.toStringAsFixed(0)})'
-                          : (due <= 0 ? 'WAIVED (Rs. 0)' : 'UNPAID (Pending Rs. ${due.toStringAsFixed(0)})'),
-                      isLast: true,
-                    ),
-                  ],
-                ),
+                child: pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
+                  pw.Text('Unpaid, all months ($unpaidMonthsCount)', style: fonts.style(9, b: true, color: GmwfPdfColors.danger)),
+                  pw.Text('Rs ${rs(totalHistoricalPendingDues)}', style: fonts.style(11, b: true, color: GmwfPdfColors.danger)),
+                ]),
               ),
-              pw.SizedBox(height: 8),
-              pw.Container(
-                width: double.infinity,
-                padding: const pw.EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                decoration: pw.BoxDecoration(
-                  color: const PdfColor.fromInt(0xFFE0F2F1),
-                  borderRadius: pw.BorderRadius.circular(8),
-                  border: pw.Border.all(color: const PdfColor.fromInt(0xFF00695C), width: 0.75),
-                ),
-                child: pw.Row(
-                  mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-                  children: [
-                    pw.Text('MONTH NET AMOUNT DUE', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: const PdfColor.fromInt(0xFF0F766E))),
-                    pw.Text('Rs. ${due.toStringAsFixed(0)}', style: pw.TextStyle(fontSize: 15, fontWeight: pw.FontWeight.bold, color: const PdfColor.fromInt(0xFF004D40))),
-                  ],
-                ),
-              ),
-              if (totalHistoricalPendingDues > 0) ...[
-                pw.SizedBox(height: 8),
-                pw.Container(
-                  width: double.infinity,
-                  padding: const pw.EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-                  decoration: pw.BoxDecoration(
-                    color: const PdfColor.fromInt(0xFFFEF2F2),
-                    borderRadius: pw.BorderRadius.circular(8),
-                    border: pw.Border.all(color: const PdfColor.fromInt(0xFFEF4444), width: 0.75),
-                  ),
-                  child: pw.Row(
-                    mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-                    children: [
-                      pw.Text('TOTAL OUTSTANDING PENDING DUES (ALL MONTHS)', style: pw.TextStyle(fontSize: 8.5, fontWeight: pw.FontWeight.bold, color: const PdfColor.fromInt(0xFF991B1B))),
-                      pw.Text('Rs. ${totalHistoricalPendingDues.toStringAsFixed(0)} ($unpaidMonthsCount Unpaid Month(s))', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: const PdfColor.fromInt(0xFFDC2626))),
-                    ],
-                  ),
-                ),
-              ],
             ],
-            // Attendance & Compliance Details section removed from the PDF
-            // per request — it's still available in the Excel export via
-            // getAttendanceDetails(), just not rendered here anymore.
-          ];
-        },
+            pw.SizedBox(height: 8),
+            pw.Container(
+              padding: const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+              decoration: pw.BoxDecoration(
+                color: GmwfPdfColors.accentSoft,
+                border: pw.Border.all(color: GmwfPdfColors.accentLine, width: 0.6),
+                borderRadius: pw.BorderRadius.circular(6),
+              ),
+              child: pw.Text(
+                'How the fee is counted: each saving is shared over the working days. Sundays, holidays and days the madrassa '
+                'was closed are not counted. Nothing is asked of a student on approved leave (it counts as present, clean uniform '
+                'and replied). A reply sent on Sunday counts for Saturday.',
+                style: fonts.style(7.5, color: GmwfPdfColors.accentStrong),
+              ),
+            ),
+          ],
+        ],
       ),
     );
 
@@ -1936,55 +1915,6 @@ class MadrassaReportHelper {
                 ),
               ],
             ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// Label/value row used inside the Academic Progress and Financial
-  /// Summary cards. A thin divider trails each row except the last one
-  /// (set [isLast] to true on the final row in a block) so the card looks
-  /// like a clean, structured list instead of a stack of plain text lines.
-  static pw.Widget _row(String label, String value, {bool isBold = false, bool isLast = false}) {
-    final hasUrduVal = RegExp(r'[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]').hasMatch(value);
-    final displayValue = hasUrduVal ? ArabicReshaper().reshape(value) : value;
-
-    final hasUrduLabel = RegExp(r'[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]').hasMatch(label);
-    final displayLabel = hasUrduLabel ? ArabicReshaper().reshape(label) : label;
-
-    return pw.Container(
-      padding: const pw.EdgeInsets.symmetric(vertical: 5),
-      decoration: pw.BoxDecoration(
-        border: isLast
-            ? null
-            : const pw.Border(bottom: pw.BorderSide(color: PdfColor.fromInt(0xFFF1F5F9), width: 0.5)),
-      ),
-      child: pw.Row(
-        mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-        children: [
-          pw.Expanded(
-            child: pw.Text(
-              displayLabel,
-              style: pw.TextStyle(
-                font: hasUrduLabel ? _amiriFont : null,
-                fontSize: 9.5,
-                fontWeight: isBold ? pw.FontWeight.bold : pw.FontWeight.normal,
-                color: const PdfColor.fromInt(0xFF475569),
-              ),
-              textDirection: hasUrduLabel ? pw.TextDirection.rtl : null,
-            ),
-          ),
-          pw.SizedBox(width: 10),
-          pw.Text(
-            displayValue,
-            style: pw.TextStyle(
-              font: hasUrduVal ? _amiriFont : null,
-              fontSize: 9.5,
-              fontWeight: isBold ? pw.FontWeight.bold : pw.FontWeight.bold,
-              color: const PdfColor.fromInt(0xFF0F172A),
-            ),
-            textDirection: hasUrduVal ? pw.TextDirection.rtl : null,
           ),
         ],
       ),

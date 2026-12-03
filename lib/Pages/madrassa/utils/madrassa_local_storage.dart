@@ -11,6 +11,7 @@ import '../../../services/firebase_session_guard.dart';
 import '../../../services/image_upload_service.dart';
 import '../../../services/local_storage_service.dart';
 import '../../../services/sync_service.dart';
+import '../../../services/user_record_rules.dart';
 import '../../../realtime/realtime_manager.dart';
 import '../../../realtime/realtime_events.dart';
 import '../../../services/zkteco_network_service.dart';
@@ -1970,8 +1971,80 @@ class MadrassaLocalStorage {
     return sameReason;
   }
 
+  // ── Leave audit trail (user, 2026-12-03) ─────────────────────────────────
+  // Every leave request and every approve / decline is kept on the day's
+  // student entry as `leaveHistory` (who, role, when, what), so a teacher can
+  // see whom they allowed and whom they declined, even after a later change.
+  // The list only grows; copies from other PCs are joined, never replaced.
+
+  static String _leaveHistoryId(Map e) => '${e['action']}|${e['by']}|${e['at']}';
+
+  /// Both lists joined, each entry once, oldest first.
+  static List<Map<String, dynamic>> joinLeaveHistory(dynamic a, dynamic b) {
+    final seen = <String>{};
+    final out = <Map<String, dynamic>>[];
+    for (final src in [a, b]) {
+      if (src is! List) continue;
+      for (final e in src) {
+        if (e is! Map) continue;
+        final m = Map<String, dynamic>.from(e);
+        if (seen.add(_leaveHistoryId(m))) out.add(m);
+      }
+    }
+    out.sort((x, y) => (x['at'] ?? '').toString().compareTo((y['at'] ?? '').toString()));
+    return out;
+  }
+
+  /// The history entry this save adds, or null when nothing about the leave changed.
+  static Map<String, dynamic>? leaveHistoryEntryFor(
+    Map<String, dynamic> existing,
+    Map<String, dynamic> incoming, {
+    required String editorName,
+    required String editorRole,
+    required String nowIso,
+  }) {
+    if (!incoming.containsKey('leaveStatus') && incoming['attendance'] != 'leave_requested') return null;
+    final before = _normLeaveStatus(existing['leaveStatus']);
+    final after = _normLeaveStatus(incoming['leaveStatus']);
+    if (_decidedLeave.contains(after)) {
+      // Same decision re-sent (heal, LAN echo): not a new event.
+      if (before == after) return null;
+      return {
+        'action': after == 'declined' ? 'denied' : after,
+        'by': (incoming['leaveDecidedBy'] ?? editorName).toString(),
+        'role': editorRole,
+        'at': (incoming['leaveDecidedAt'] ?? nowIso).toString(),
+        if (before.isNotEmpty) 'from': before,
+      };
+    }
+    final requested = after == 'pending' &&
+        (incoming['isParentRequested'] == true || incoming['attendance'] == 'leave_requested');
+    if (requested && before != 'pending') {
+      final reason = (incoming['leaveReason'] ?? '').toString().trim();
+      return {
+        'action': 'requested',
+        'by': editorName,
+        'role': editorRole,
+        'at': (incoming['leaveRequestedAt'] ?? nowIso).toString(),
+        if (reason.isNotEmpty) 'reason': reason,
+      };
+    }
+    return null;
+  }
+
   /// One student's entry: this PC's copy [local] against an incoming copy [remote].
+  /// The leave history of both copies is always kept.
   static ({Map<String, dynamic> entry, bool reupload}) _mergeStudentEntry(
+      Map<String, dynamic> local, Map<String, dynamic> remote,
+      {required bool localPending, Set<String>? pendingFields}) {
+    final r = _mergeStudentEntryCore(local, remote, localPending: localPending, pendingFields: pendingFields);
+    if (local['leaveHistory'] is List || remote['leaveHistory'] is List) {
+      r.entry['leaveHistory'] = joinLeaveHistory(local['leaveHistory'], remote['leaveHistory']);
+    }
+    return r;
+  }
+
+  static ({Map<String, dynamic> entry, bool reupload}) _mergeStudentEntryCore(
       Map<String, dynamic> local, Map<String, dynamic> remote,
       {required bool localPending, Set<String>? pendingFields}) {
     final localStatus = _normLeaveStatus(local['leaveStatus']);
@@ -2172,6 +2245,25 @@ class MadrassaLocalStorage {
             (incoming['isParentRequested'] == true || incoming['attendance'] == 'leave_requested')) {
           incoming['leaveRequestedAt'] ??= nowIso;
         }
+        final historyEntry = leaveHistoryEntryFor(existingStudentLog, incoming,
+            editorName: editorName, editorRole: editorRole, nowIso: nowIso);
+        if (historyEntry != null) {
+          incoming['leaveHistory'] = joinLeaveHistory(
+              joinLeaveHistory(existingStudentLog['leaveHistory'], incoming['leaveHistory']), [historyEntry]);
+          final action = historyEntry['action'];
+          if (action != 'requested') {
+            final studentName = (getStudentCached(effectiveBranch, sId)?['name'] ?? '').toString();
+            unawaited(MadrassaAuditService.logAction(
+              branchId: effectiveBranch,
+              editor: editorName,
+              role: editorRole,
+              type: action == 'approved' ? 'leave_approved' : 'leave_$action',
+              message: 'Leave ${action == 'approved' ? 'approved' : action} for ${studentName.isEmpty ? sId : studentName} on $dateKey',
+              studentId: sId.toString(),
+              studentName: studentName.isEmpty ? null : studentName,
+            ));
+          }
+        }
         incoming['lastEditedBy'] = editorName;
         incoming['lastEditedAt'] = nowIso;
 
@@ -2271,9 +2363,52 @@ class MadrassaLocalStorage {
       debugPrint('[MadrassaLocalStorage] enqueueSync error: $e');
     }
 
-    // Immediate direct cloud upload if online (Android APK lifecycle protection:
-    // ensures daily logs & parent replies reach Firestore immediately before the
-    // app is backgrounded or closed).
+    // The save is complete here: the day is on this device and queued. The direct
+    // cloud write runs in the background (user, 2026-12-03: "app or internet is slow
+    // … data is not recorded"): Save used to wait for it — up to ~50 s on a bad
+    // connection (sign-in check + 10 s write) — and teachers left the screen thinking
+    // nothing had been saved.
+    unawaited(_directUploadDay(
+      key: key,
+      effectiveBranch: effectiveBranch,
+      dateKey: dateKey,
+      delta: delta,
+      studentDeltas: studentDeltas,
+      logData: logData,
+      sanitized: sanitized,
+    ));
+  }
+
+  /// What is still unsent in a queued day upload after [uploaded] (one student's
+  /// fields just written to the cloud) went out: only fields whose queued value is the
+  /// one uploaded are removed. Before, the student's WHOLE queued entry was dropped
+  /// when its edit time matched, so an earlier edit that had failed to upload (e.g.
+  /// the uniform tick, merged into the same queue item) was lost for good, and the
+  /// day was marked uploaded so the backfill never sent it either.
+  static Map<String, dynamic>? remainingAfterUpload(Map<String, dynamic>? queued, Map<String, dynamic> uploaded) {
+    if (queued == null) return null;
+    final rest = <String, dynamic>{};
+    queued.forEach((f, v) {
+      if (f == 'lastEditedBy' || f == 'lastEditedAt') return;
+      if (uploaded.containsKey(f) && _deepEq.equals(uploaded[f], v)) return;
+      rest[f] = v;
+    });
+    if (rest.isEmpty) return null;
+    rest['lastEditedBy'] = queued['lastEditedBy'];
+    rest['lastEditedAt'] = queued['lastEditedAt'];
+    return rest;
+  }
+
+  static Future<void> _directUploadDay({
+    required String key,
+    required String effectiveBranch,
+    required String dateKey,
+    required Map<String, dynamic> delta,
+    required Map<String, Map<String, dynamic>> studentDeltas,
+    required Map<String, dynamic> logData,
+    required Map<String, dynamic> sanitized,
+  }) async {
+    final box = await LocalStorageService.ensureBoxOpen(logsBox);
     bool directUploaded = false;
     if (Firebase.apps.isNotEmpty) {
       try {
@@ -2316,32 +2451,13 @@ class MadrassaLocalStorage {
           }
 
           directUploaded = true;
-          final uploadedDay = _pendingFields[key];
-          if (uploadedDay != null) {
-            for (final sId in studentDeltas.keys) {
-              uploadedDay.remove(sId);
-            }
-            if (uploadedDay.isEmpty) _pendingFields.remove(key);
-            unawaited(_savePendingFields(key));
-          }
-          // Flip the flags on the day AS IT IS NOW. Writing back the copy taken before
-          // the upload undid anything merged in meanwhile (Firestore echoes the write
-          // at once, with other PCs' Sabak/Sabqi/Manzil in it), so those vanished here.
-          final current = box.get(key);
-          final marked = current is Map ? Map<String, dynamic>.from(current) : sanitized;
-          final newerLocalEdit = (_pendingFields[key]?.isNotEmpty ?? false);
-          if (!newerLocalEdit) {
-            marked['syncStatus'] = 'synced';
-            marked['pendingSync'] = false;
-            marked['synced'] = true;
-            marked['lastSyncedAt'] = DateTime.now().toUtc().toIso8601String();
-          }
-          await box.put(key, marked);
-          await box.flush();
 
-          // Remove the already-uploaded student deltas from syncBox so a stale pending
-          // leave request does not sit in the queue and overwrite a teacher's later
-          // approval or denial when SyncService next flushes.
+          // Remove what was just uploaded from the queued day upload — field by field,
+          // so an earlier edit that failed to upload stays queued (see
+          // remainingAfterUpload). Uploaded fields must leave the queue so a stale pending
+          // leave request there cannot overwrite a teacher's later decision.
+          Map<String, dynamic>? stillQueued;
+          var queueStillHasDay = false;
           try {
             if (Hive.isBoxOpen(LocalStorageService.syncBox)) {
               final sBox = Hive.box(LocalStorageService.syncBox);
@@ -2351,14 +2467,19 @@ class MadrassaLocalStorage {
                 final qData = Map<String, dynamic>.from(queued['data'] as Map);
                 for (final entry in studentDeltas.entries) {
                   final qStudent = qData[entry.key];
-                  if (qStudent is Map && qStudent['lastEditedAt'] == entry.value['lastEditedAt']) {
+                  if (qStudent is! Map) continue;
+                  final rest = remainingAfterUpload(Map<String, dynamic>.from(qStudent), entry.value);
+                  if (rest == null) {
                     qData.remove(entry.key);
+                  } else {
+                    qData[entry.key] = rest;
                   }
                 }
-                final hasRemainingStudents = qData.values.any((v) => v is Map);
-                if (!hasRemainingStudents) {
+                queueStillHasDay = qData.values.any((v) => v is Map);
+                if (!queueStillHasDay) {
                   await sBox.delete(syncKey);
                 } else {
+                  stillQueued = qData;
                   final updatedQueued = Map<String, dynamic>.from(queued);
                   updatedQueued['data'] = qData;
                   await sBox.put(syncKey, _sanitize(updatedQueued));
@@ -2366,8 +2487,45 @@ class MadrassaLocalStorage {
               }
             }
           } catch (e) {
+            // Unknown queue state: keep the day marked unsent (the queue will send it).
+            queueStillHasDay = true;
             debugPrint('[MadrassaLocalStorage] syncBox prune after direct upload note: $e');
           }
+
+          // Unsent-field marks follow the queue: for the students just uploaded, only
+          // fields still waiting in the queue stay marked.
+          final uploadedDay = _pendingFields[key];
+          if (uploadedDay != null) {
+            for (final sId in studentDeltas.keys) {
+              final still = stillQueued?[sId];
+              if (still is Map) {
+                uploadedDay[sId] = {
+                  for (final f in still.keys)
+                    if (f != 'lastEditedBy' && f != 'lastEditedAt') f.toString(),
+                };
+              } else {
+                uploadedDay.remove(sId);
+              }
+            }
+            if (uploadedDay.isEmpty) _pendingFields.remove(key);
+            unawaited(_savePendingFields(key));
+          }
+
+          // Flip the flags on the day AS IT IS NOW. Writing back the copy taken before
+          // the upload undid anything merged in meanwhile (Firestore echoes the write
+          // at once, with other PCs' Sabak/Sabqi/Manzil in it), so those vanished here.
+          // The day stays "not uploaded" while anything for it is still queued.
+          final current = box.get(key);
+          final marked = current is Map ? Map<String, dynamic>.from(current) : sanitized;
+          final newerLocalEdit = (_pendingFields[key]?.isNotEmpty ?? false) || queueStillHasDay;
+          if (!newerLocalEdit) {
+            marked['syncStatus'] = 'synced';
+            marked['pendingSync'] = false;
+            marked['synced'] = true;
+            marked['lastSyncedAt'] = DateTime.now().toUtc().toIso8601String();
+          }
+          await box.put(key, marked);
+          await box.flush();
         }
       } catch (e) {
         debugPrint('[MadrassaLocalStorage] Direct daily log upload deferred to sync queue: $e');
@@ -2983,78 +3141,113 @@ class MadrassaLocalStorage {
     return !inactive.contains(status) && !inactive.contains(account);
   }
 
+  /// When a teacher copy was last changed (`updatedAt`, else the madrassa `lastUpdatedAt`).
+  static DateTime? _teacherCopyTime(Map m) =>
+      UserRecordRules.updatedAtOf(m) ??
+      (m['lastUpdatedAt'] is String ? DateTime.tryParse(m['lastUpdatedAt'] as String)?.toUtc() : null);
+
+  /// One record per teacher account, built from every copy in the users box (2026-12-03).
+  ///
+  /// The users box keeps one account under several keys (uid, `user:<uid>`, `user:<email>`,
+  /// `user:<username>`), and those copies could disagree: after Neelam was moved to Karachi,
+  /// an old copy still said Gujrat. The list used to filter EACH copy by branch, so the old
+  /// copy alone kept her in the Gujrat list. Now the copies are grouped first and the most
+  /// recently changed copy decides the branch and the details; older copies only fill blanks.
+  static List<Map<String, dynamic>> mergeTeacherCopies(Iterable<MapEntry<dynamic, Map>> entries) {
+    final groups = <List<MapEntry<dynamic, Map<String, dynamic>>>>[];
+    final uidTo = <String, int>{};
+    final emailTo = <String, int>{};
+    final nameTo = <String, int>{};
+    String clean(Object? v) {
+      final s = (v ?? '').toString().trim();
+      return s == 'null' ? '' : s;
+    }
+
+    for (final e in entries) {
+      final m = Map<String, dynamic>.from(e.value);
+      final role = (m['role'] ?? '').toString().toLowerCase();
+      if (!(role.contains('teacher') || role == 'qari' || role == 'nazim')) continue;
+      final uid = clean(m['uid'] ?? m['id']);
+      final email = clean(m['email']).toLowerCase();
+      final name = clean(m['usernameLower'] ?? m['username']).toLowerCase();
+      int? idx;
+      if (uid.isNotEmpty) idx = uidTo[uid];
+      if (idx == null && email.isNotEmpty) {
+        final byMail = emailTo[email];
+        // Same e-mail but another uid = another account (re-created later): kept apart.
+        final otherUid = byMail != null && uid.isNotEmpty &&
+            groups[byMail].any((g) {
+              final gu = clean(g.value['uid'] ?? g.value['id']);
+              return gu.isNotEmpty && gu != uid;
+            });
+        if (!otherUid) idx = byMail;
+      }
+      if (idx == null && uid.isEmpty && name.isNotEmpty) idx = nameTo[name];
+      if (idx == null) {
+        idx = groups.length;
+        groups.add([]);
+      }
+      groups[idx].add(MapEntry(e.key, m));
+      if (uid.isNotEmpty) uidTo[uid] = idx;
+      if (email.isNotEmpty) emailTo.putIfAbsent(email, () => idx!);
+      if (name.isNotEmpty) nameTo.putIfAbsent(name, () => idx!);
+    }
+
+    final out = <Map<String, dynamic>>[];
+    for (final g in groups) {
+      // Newest copy first; copies without a time come after every dated one.
+      final sorted = [...g]..sort((a, b) {
+          final ta = _teacherCopyTime(a.value);
+          final tb = _teacherCopyTime(b.value);
+          if (ta == null && tb == null) return 0;
+          if (ta == null) return 1;
+          if (tb == null) return -1;
+          return tb.compareTo(ta);
+        });
+      final merged = <String, dynamic>{...sorted.first.value};
+      for (final c in sorted.skip(1)) {
+        c.value.forEach((key, val) {
+          final cur = merged[key];
+          final blank = cur == null || cur.toString().trim().isEmpty || cur == 'null';
+          if (blank && val != null && val.toString().trim().isNotEmpty && val != 'null') merged[key] = val;
+        });
+      }
+      final uid = clean(merged['uid'] ?? merged['id']);
+      final id = uid.isNotEmpty ? uid : sorted.first.key.toString().replaceAll('user:', '');
+      merged['id'] = id;
+      merged['uid'] = id;
+      out.add(merged);
+    }
+    return out;
+  }
+
+  /// Is this teacher (one merged record, see [mergeTeacherCopies]) in branch [branchId]?
+  static bool teacherInBranch(Map<String, dynamic> t, String branchId) {
+    final raw = branchId.toLowerCase().trim();
+    final want = normalizeBranch(raw);
+    if (raw.isEmpty || want == 'all' || want == 'global') return true;
+    final own = (t['branchId'] ?? '').toString().trim();
+    // A teacher with no branch at all is still listed everywhere (old records), as before.
+    if (own.isEmpty || own == 'null') return true;
+    return normalizeBranch(own) == want;
+  }
+
   static List<Map<String, dynamic>> getAllTeachersCached(String branchId) {
     if (!Hive.isBoxOpen(LocalStorageService.usersBox)) return const [];
-    final rawBranch = branchId.toLowerCase().trim();
-    final cleanBranch = normalizeBranch(rawBranch);
-    final isGlobal = cleanBranch == 'all' || cleanBranch == 'global' || rawBranch.isEmpty || rawBranch == 'all' || rawBranch == 'main' || rawBranch == 'global';
     final box = Hive.box(LocalStorageService.usersBox);
 
-    final List<Map<String, dynamic>> teachers = [];
-    final Map<String, int> uidToIndex = {};
-    final Map<String, int> emailToIndex = {};
-    final Map<String, int> usernameToIndex = {};
-
+    final entries = <MapEntry<dynamic, Map>>[];
     for (final k in box.keys) {
       final raw = box.get(k);
-      if (raw == null || raw is! Map) continue;
-      final m = Map<String, dynamic>.from(raw);
-      final role = (m['role'] ?? '').toString().toLowerCase();
-      final isTeacher = role.contains('teacher') || role == 'qari' || role == 'nazim';
-      if (!isTeacher) continue;
-
-      final uBranch = (m['branchId'] ?? '').toString().toLowerCase().trim();
-      final isMatchBranch = isGlobal || uBranch.isEmpty || uBranch == cleanBranch ||
-          ((uBranch.contains('karachi') || uBranch.contains('saddar') || uBranch.contains('haji')) &&
-              (cleanBranch.contains('karachi') || cleanBranch.contains('saddar') || cleanBranch.contains('haji')));
-
-      final isOffboarded = m['status']?.toString().toLowerCase() == 'offboarded' ||
-          m['status']?.toString().toLowerCase() == 'deleted' ||
-          m['isDeleted'] == true;
-
-      if (isMatchBranch && !isOffboarded) {
-        final uid = (m['uid'] ?? m['id'] ?? '').toString().trim();
-        final email = (m['email'] ?? '').toString().trim().toLowerCase();
-        final username = (m['username'] ?? m['usernameLower'] ?? '').toString().trim().toLowerCase();
-
-        int? existingIndex;
-        if (uid.isNotEmpty && uid != 'null' && uidToIndex.containsKey(uid)) {
-          existingIndex = uidToIndex[uid];
-        } else if (email.isNotEmpty && email != 'null' && emailToIndex.containsKey(email)) {
-          existingIndex = emailToIndex[email];
-        } else if (username.isNotEmpty && username != 'null' && usernameToIndex.containsKey(username)) {
-          existingIndex = usernameToIndex[username];
-        }
-
-        m['id'] = uid.isNotEmpty && uid != 'null' ? uid : (m['id'] ?? k.toString().replaceAll('user:', ''));
-        m['uid'] = uid.isNotEmpty && uid != 'null' ? uid : m['id'];
-
-        if (existingIndex != null) {
-          final existing = teachers[existingIndex];
-          final merged = <String, dynamic>{...existing};
-          m.forEach((key, val) {
-            if (val != null && val.toString().trim().isNotEmpty && val != 'null') {
-              merged[key] = val;
-            }
-          });
-          teachers[existingIndex] = merged;
-
-          final finalUid = (merged['uid'] ?? merged['id'] ?? '').toString().trim();
-          final finalEmail = (merged['email'] ?? '').toString().trim().toLowerCase();
-          final finalUsername = (merged['username'] ?? merged['usernameLower'] ?? '').toString().trim().toLowerCase();
-
-          if (finalUid.isNotEmpty && finalUid != 'null') uidToIndex[finalUid] = existingIndex;
-          if (finalEmail.isNotEmpty && finalEmail != 'null') emailToIndex[finalEmail] = existingIndex;
-          if (finalUsername.isNotEmpty && finalUsername != 'null') usernameToIndex[finalUsername] = existingIndex;
-        } else {
-          final idx = teachers.length;
-          teachers.add(m);
-          if (uid.isNotEmpty && uid != 'null') uidToIndex[uid] = idx;
-          if (email.isNotEmpty && email != 'null') emailToIndex[email] = idx;
-          if (username.isNotEmpty && username != 'null') usernameToIndex[username] = idx;
-        }
-      }
+      if (raw is Map) entries.add(MapEntry(k, raw));
     }
+
+    final teachers = mergeTeacherCopies(entries).where((m) {
+      final status = m['status']?.toString().toLowerCase();
+      if (status == 'offboarded' || status == 'deleted' || m['isDeleted'] == true) return false;
+      if (UserRecordRules.isDeletedRecord(m)) return false;
+      return teacherInBranch(m, branchId);
+    }).toList();
 
     teachers.sort((a, b) {
       final nameA = (a['displayName'] ?? a['username'] ?? a['name'] ?? '').toString().toLowerCase();
@@ -3088,7 +3281,14 @@ class MadrassaLocalStorage {
           cleanBranch == 'headquarters' ||
           cleanBranch == 'hq';
 
-      final Map<String, dynamic> updates = {};
+      bool isTeacherDoc(DocumentSnapshot d) {
+        final data = d.data();
+        if (data is! Map) return false;
+        final role = (data['role'] ?? '').toString().toLowerCase();
+        return role.contains('teacher') || role == 'qari' || role == 'nazim';
+      }
+
+      final docs = <DocumentSnapshot>[];
 
       if (isGlobal) {
         try {
@@ -3104,65 +3304,93 @@ class MadrassaLocalStorage {
                 'madrassa_teacher', 'school_teacher', 'head_teacher',
               ])
               .get();
-          for (final doc in rootSnap.docs) {
-            final data = doc.data();
-            final role = (data['role'] ?? '').toString().toLowerCase();
-            if (role.contains('teacher') || role == 'qari' || role == 'nazim') {
-              final u = {'id': doc.id, 'uid': doc.id, ...data};
-              final email = (u['email'] ?? '').toString().toLowerCase().trim();
-              final cacheKey = email.isNotEmpty ? 'user:$email' : 'user:${doc.id}';
-              updates[cacheKey] = _sanitize(u);
-            }
-          }
+          docs.addAll(rootSnap.docs.where(isTeacherDoc));
         } catch (e) {
           debugPrint('[MadrassaLocalStorage] Error downloading global teachers: $e');
         }
       } else {
         // 1. Fetch from branch users subcollection
+        final branchDocs = <DocumentSnapshot>[];
         try {
           final branchSnap = await FirebaseFirestore.instance
               .collection('branches')
               .doc(cleanBranch)
               .collection('users')
               .get();
-
-          for (final doc in branchSnap.docs) {
-            final data = doc.data();
-            final role = (data['role'] ?? '').toString().toLowerCase();
-            if (role.contains('teacher') || role == 'qari' || role == 'nazim') {
-              final u = {'id': doc.id, 'uid': doc.id, ...data};
-              final email = (u['email'] ?? '').toString().toLowerCase().trim();
-              final cacheKey = email.isNotEmpty ? 'user:$email' : 'user:${doc.id}';
-              updates[cacheKey] = _sanitize(u);
-            }
-          }
+          branchDocs.addAll(branchSnap.docs.where(isTeacherDoc));
         } catch (_) {}
 
         // 2. Fetch from root users collection matching branch
+        final rootIds = <String>{};
         try {
           final rootSnap = await FirebaseFirestore.instance
               .collection('users')
               .where('branchId', isEqualTo: cleanBranch)
               .get();
-
-          for (final doc in rootSnap.docs) {
-            final data = doc.data();
-            final role = (data['role'] ?? '').toString().toLowerCase();
-            if (role.contains('teacher') || role == 'qari' || role == 'nazim') {
-              final u = {'id': doc.id, 'uid': doc.id, ...data};
-              final email = (u['email'] ?? '').toString().toLowerCase().trim();
-              final cacheKey = email.isNotEmpty ? 'user:$email' : 'user:${doc.id}';
-              updates[cacheKey] = _sanitize(u);
-            }
+          for (final d in rootSnap.docs.where(isTeacherDoc)) {
+            docs.add(d);
+            rootIds.add(d.id);
           }
         } catch (_) {}
+
+        // 3. A copy under branches/<b>/users can be left over from before a move to another
+        //    branch (Neelam, moved to Karachi, kept coming back in Gujrat). Its main record
+        //    users/<uid> decides: read it for every branch copy the query above did not bring.
+        final missing = <String>{};
+        for (final d in branchDocs) {
+          final data = d.data() as Map;
+          final uid = (data['uid'] ?? data['id'] ?? d.id).toString().trim();
+          if (uid.isNotEmpty && !rootIds.contains(uid)) missing.add(uid);
+        }
+        final ids = missing.toList();
+        for (var i = 0; i < ids.length; i += 30) {
+          try {
+            final snap = await FirebaseFirestore.instance
+                .collection('users')
+                .where(FieldPath.documentId, whereIn: ids.sublist(i, (i + 30).clamp(0, ids.length)))
+                .get();
+            docs.addAll(snap.docs);
+          } catch (_) {}
+        }
+        docs.addAll(branchDocs);
+      }
+
+      // One copy per account: the main record wins over branch copies (see pickAccountDocs).
+      // Deleted accounts are skipped, and a copy never replaces a newer or unsent copy here.
+      final updates = <dynamic, dynamic>{};
+      final now = DateTime.now().toIso8601String();
+      for (final doc in UserRecordRules.pickAccountDocs(docs)) {
+        final data = Map<String, dynamic>.from(doc.data() as Map);
+        final uid = (data['uid'] ?? data['id'] ?? doc.id).toString().trim();
+        if (UserRecordRules.listedDeleted(data, uid)) continue;
+        if (data['isDeleted'] == true || (data['status'] ?? '').toString().toLowerCase() == 'deleted') continue;
+        final u = _sanitize({'id': uid, 'uid': uid, ...data})
+          ..['id'] = uid
+          ..['uid'] = uid
+          ..['pendingSync'] = false
+          ..['cloudPushedAt'] = now;
+        final email = (u['email'] ?? '').toString().toLowerCase().trim();
+        final username = (u['usernameLower'] ?? u['username'] ?? '').toString().toLowerCase().trim();
+        final keys = UserRecordRules.keysOf(box, uid: uid, email: email, username: username);
+        if (keys.any((k) {
+          final local = box.get(k);
+          return local is Map && !UserRecordRules.takeIncoming(local, u);
+        })) {
+          continue;
+        }
+        // Every stored copy gets the same record, so no old copy is left behind to disagree.
+        final cacheKey = email.isNotEmpty ? 'user:$email' : 'user:$uid';
+        for (final k in {...keys, cacheKey}) {
+          final local = box.get(k);
+          updates[k] = local is Map ? {...Map<String, dynamic>.from(local), ...u} : u;
+        }
       }
 
       if (updates.isNotEmpty) {
         await box.putAll(updates);
         await box.flush();
       }
-      debugPrint('[MadrassaLocalStorage] Downloaded ${updates.length} teachers for $cleanBranch');
+      debugPrint('[MadrassaLocalStorage] Downloaded teachers for $cleanBranch (${updates.length} copies written)');
     } catch (e) {
       debugPrint('[MadrassaLocalStorage] Error downloading teachers: $e');
     }
@@ -3173,7 +3401,13 @@ class MadrassaLocalStorage {
     required String teacherId,
     required Map<String, dynamic> teacherData,
   }) async {
-    final cleanBranch = branchId.toLowerCase().trim();
+    // The teacher keeps their OWN branch. This used to write the branch of the screen the
+    // edit was made from, so editing a Karachi teacher who (wrongly) showed in the Gujrat
+    // list moved her to Gujrat for good (Neelam, 2026-12-03). The screen's branch is used
+    // only when the record has no branch at all.
+    final ownBranch = (teacherData['branchId'] ?? '').toString().toLowerCase().trim();
+    final ownValid = ownBranch.isNotEmpty && ownBranch != 'null' && normalizeBranch(ownBranch) != 'all';
+    final cleanBranch = ownValid ? ownBranch : branchId.toLowerCase().trim();
     final cleanData = Map<String, dynamic>.from(teacherData);
     cleanData['uid'] = cleanData['uid'] ?? teacherId;
     cleanData['id'] = cleanData['id'] ?? teacherId;
@@ -3184,15 +3418,22 @@ class MadrassaLocalStorage {
     final email = (cleanData['email'] ?? '').toString().toLowerCase().trim();
     final cacheKey = email.isNotEmpty ? 'user:$email' : 'user:$teacherId';
 
-    // 1. Immediately cache in Hive
+    // 1. Save through the users store: dated (`updatedAt`) and kept "not uploaded yet", written
+    //    under every key of the account, and queued once. It wrote only `user:<email>` before,
+    //    undated, so the other copies (and any download) put the old details back.
     final box = await LocalStorageService.ensureBoxOpen(LocalStorageService.usersBox);
     final rawExisting = box.get(cacheKey);
-    final merged = <String, dynamic>{
+    final toSave = <String, dynamic>{
       if (rawExisting is Map) ...Map<String, dynamic>.from(rawExisting),
       ...cleanData,
     };
-    await box.put(cacheKey, _sanitize(merged));
-    await box.flush();
+    await LocalStorageService.saveUserOffline(
+      uid: (cleanData['uid'] ?? teacherId).toString(),
+      branchId: cleanBranch,
+      userData: _sanitize(toSave),
+    );
+    final stored = box.get(cacheKey);
+    final merged = stored is Map ? Map<String, dynamic>.from(stored) : _sanitize(toSave);
 
     // 2. Broadcast LAN
     try {
@@ -3206,19 +3447,11 @@ class MadrassaLocalStorage {
       debugPrint('[MadrassaLocalStorage] LAN broadcast error: $e');
     }
 
-    // 3. Enqueue sync
+    // 3. Upload. The save_user item was queued by saveUserOffline above (with the old branch
+    //    copies to remove when the branch changed). The direct write that was here was a second
+    //    write of the same document, left in the SDK's hidden queue whenever Firestore
+    //    did not answer (and sent again later, costing quota twice).
     try {
-      await LocalStorageService.enqueueSync({
-        'type': 'save_user',
-        'branchId': cleanBranch,
-        'uid': teacherId,
-        'data': merged,
-      });
-
-      // Uploaded by the queued item above. The direct write that was here was a second
-      // write of the same document, left in the SDK's hidden queue whenever Firestore
-      // did not answer (and sent again later, costing quota twice).
-
       unawaited(SyncService().triggerUpload(urgent: true));
     } catch (e) {
       debugPrint('[MadrassaLocalStorage] enqueueSync error: $e');

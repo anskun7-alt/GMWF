@@ -34,6 +34,9 @@ import 'stock/stock_reader.dart';
 import 'stock/stock_sync.dart';
 import 'offline_auth_service.dart';
 import 'finance_local_storage.dart';
+import 'deleted_records.dart';
+import 'user_record_rules.dart';
+import 'patient_record_rules.dart';
 import 'network_health_service.dart';
 import '../tools/legacy_data_migration_adapter.dart';
 import '../realtime/realtime_manager.dart';
@@ -3491,15 +3494,20 @@ class LocalStorageService {
     if (actionCopy['pendingSync'] != true && actionCopy['forceUpload'] != true) {
       if (type == 'save_patient') {
         final pid = (actionCopy['patientId'] ?? (actionCopy['data'] is Map ? actionCopy['data']['patientId'] : null) ?? actionCopy['id'])?.toString().trim();
-        if (pid != null && pid.isNotEmpty) {
+        // An EDIT of an uploaded patient must still upload. The "uploaded once" flag is never
+        // cleared, so this guard used to drop every later edit of that patient: it then
+        // reached the cloud only by luck and was undone by the next download (2026-12-03).
+        final dataPending = actionCopy['data'] is Map && actionCopy['data']['pendingSync'] == true;
+        final local = (pid != null && pid.isNotEmpty && Hive.isBoxOpen(patientsBox))
+            ? Hive.box(patientsBox).get(pid)
+            : null;
+        final localPending = local is Map && (local['pendingSync'] == true || local['syncStatus'] == 'pending');
+        if (pid != null && pid.isNotEmpty && !dataPending && !localPending) {
           if (Hive.isBoxOpen('app_flags') && Hive.box('app_flags').get('patient_synced_$pid') == true) {
             return;
           }
-          if (Hive.isBoxOpen(patientsBox)) {
-            final local = Hive.box(patientsBox).get(pid);
-            if (local is Map && (local['synced'] == true || local['syncStatus'] == 'synced') && local['pendingSync'] != true) {
-              return;
-            }
+          if (local is Map && (local['synced'] == true || local['syncStatus'] == 'synced')) {
+            return;
           }
         }
       } else if (type == 'save_entry') {
@@ -3721,6 +3729,32 @@ class LocalStorageService {
     await Hive.box(syncBox).delete(key);
   }
 
+  /// Removes queued uploads of [types] for which [matches] is true. Used when a record is
+  /// deleted: an older save of it still waiting in the queue would re-create it in the cloud
+  /// after the delete. Returns how many were removed.
+  static Future<int> removeQueuedSyncItems({
+    required Set<String> types,
+    required bool Function(Map item) matches,
+  }) async {
+    try {
+      if (!Hive.isBoxOpen(syncBox)) await openBoxSafe(syncBox);
+      final box = Hive.box(syncBox);
+      final drop = <dynamic>[];
+      for (final key in box.keys) {
+        final v = box.get(key);
+        if (v is! Map) continue;
+        if (!types.contains((v['type'] ?? '').toString())) continue;
+        try {
+          if (matches(v)) drop.add(key);
+        } catch (_) {}
+      }
+      if (drop.isNotEmpty) await box.deleteAll(drop);
+      return drop.length;
+    } catch (_) {
+      return 0;
+    }
+  }
+
 
   static String _branchCode(String branchId) {
     final id = branchId.toLowerCase().trim();
@@ -3929,10 +3963,11 @@ class LocalStorageService {
 
   static DateTime? _lastUsersDownloadAt;
 
-  static Future<void> downloadUsers([String? branchId]) =>
-      SyncActivity.download('user accounts', () => _downloadUsers(branchId));
+  /// [force]: skip the 24-hour pause (the Users screen's Refresh button).
+  static Future<void> downloadUsers([String? branchId, bool force = false]) =>
+      SyncActivity.download('user accounts', () => _downloadUsers(branchId, force));
 
-  static Future<void> _downloadUsers([String? branchId]) async {
+  static Future<void> _downloadUsers([String? branchId, bool force = false]) async {
     if (LanFirestoreGate.isLanDesk) return; // a dispensary desk on the LAN gets this from the LAN server
     UiStallMonitor.mark('sync: downloadUsers');
     try {
@@ -3945,12 +3980,30 @@ class LocalStorageService {
       final flagBox = Hive.isBoxOpen('app_flags') ? Hive.box('app_flags') : null;
       final lastUsers = _lastUsersDownloadAt ??
           DateTime.tryParse(flagBox?.get('users_download_at')?.toString() ?? '');
-      if (box.isNotEmpty && lastUsers != null && DateTime.now().difference(lastUsers) < const Duration(hours: 24)) {
+      if (!force && box.isNotEmpty && lastUsers != null && DateTime.now().difference(lastUsers) < const Duration(hours: 24)) {
         return;
       }
       _lastUsersDownloadAt = DateTime.now();
       unawaited(flagBox?.put('users_download_at', _lastUsersDownloadAt!.toIso8601String()));
       final List<DocumentSnapshot> allDocs = [];
+
+      // 0. Accounts deleted on any PC: removed here, never written back.
+      await DeletedRecords.pull(DeletedRecords.user);
+      await UserRecordRules.removeDeletedLocally();
+
+      // 0b. The most recently changed accounts first: the plain read below stops at 300 of
+      //     ~2,000 accounts in no order, so a recent edit or delete was often never seen.
+      try {
+        final recent = await FirebaseFirestore.instance
+            .collection('users')
+            .orderBy('updatedAt', descending: true)
+            .limit(300)
+            .get(const GetOptions(source: Source.server))
+            .timeout(const Duration(seconds: 8));
+        allDocs.addAll(recent.docs);
+      } catch (e) {
+        debugPrint('[LS] Download recent users error: $e');
+      }
 
       // 1. Download canonical users from root /users collection
       try {
@@ -3959,7 +4012,10 @@ class LocalStorageService {
             .limit(300)
             .get(const GetOptions(source: Source.serverAndCache))
             .timeout(const Duration(seconds: 8));
-        allDocs.addAll(rootSnap.docs);
+        final seenRoot = {for (final d in allDocs) d.reference.path};
+        for (final d in rootSnap.docs) {
+          if (seenRoot.add(d.reference.path)) allDocs.add(d);
+        }
       } catch (e) {
         debugPrint('[LS] Download root users error: $e');
       }
@@ -3994,6 +4050,15 @@ class LocalStorageService {
           }
         } catch (_) {}
       }
+
+      // 4. One copy per account. The main record users/<uid> decides; a branch copy is used
+      //    only when it is newer AND names the same branch. A branch copy left under an old
+      //    branch (user moved) used to overwrite the main record here — a Karachi teacher
+      //    kept coming back in the Gujrat madrassa (2026-12-03).
+      final chosen = UserRecordRules.pickAccountDocs(allDocs);
+      allDocs
+        ..clear()
+        ..addAll(chosen);
 
       // 5. Pre-scan active users across allDocs: active accounts must NEVER be deleted by stale branch duplicates!
       final activeUserUids = <String>{};
@@ -4030,12 +4095,20 @@ class LocalStorageService {
         if (data.isEmpty) continue;
 
         final status = (data['status'] ?? data['accountStatus'] ?? '').toString().toLowerCase().trim();
-        final isDeleted = data['isDeleted'] == true || status == 'deleted';
         final email = (data['email'] ?? '').toString().toLowerCase().trim();
         final username = (data['username'] ?? '').toString().toLowerCase().trim();
         final usernameLower = (data['usernameLower'] ?? username).toString().toLowerCase().trim();
         final uid = (data['uid'] ?? data['id'] ?? doc.id).toString().trim();
         final docId = doc.id.trim();
+        final isDeleted = data['isDeleted'] == true || status == 'deleted' ||
+            UserRecordRules.listedDeleted(data, uid.isNotEmpty ? uid : docId);
+
+        // This PC's copy of the account (by uid). Newest wins; an unsent edit here is only
+        // replaced by a newer edit made elsewhere.
+        final localCopies = UserRecordRules.keysOf(box, uid: uid.isNotEmpty ? uid : docId);
+        final localNow = localCopies.isEmpty ? null : box.get(localCopies.first);
+        final localMap = localNow is Map ? localNow : null;
+        if (localMap != null && !UserRecordRules.takeIncoming(localMap, data)) continue;
 
         String bId = (data['branchId'] ?? '').toString().toLowerCase().trim();
         if (bId.isEmpty || bId == 'all' || bId == 'unknown') {
@@ -4046,26 +4119,19 @@ class LocalStorageService {
         }
 
         if (isDeleted) {
-          // Guard: If an active profile exists in cloud for this UID, email, or username, NEVER delete it!
-          if ((uid.isNotEmpty && activeUserUids.contains(uid)) ||
+          // Deleted in the cloud (and not edited here later — checked above): every copy of
+          // THIS account goes. The old "keep it if the local copy is active with a role"
+          // guard kept almost every deleted account alive on the other PCs, and from there it
+          // was uploaded again. Copies belonging to another (re-created) account with the same
+          // e-mail / username are kept: only keys holding this uid are removed by uid.
+          final effUid = uid.isNotEmpty ? uid : docId;
+          if (effUid.isNotEmpty) await DeletedRecords.add(DeletedRecords.user, effUid);
+          final ownKeys = UserRecordRules.keysOf(box, uid: effUid);
+          if (ownKeys.isNotEmpty) await box.deleteAll(ownKeys);
+          final otherActive = (uid.isNotEmpty && activeUserUids.contains(uid)) ||
               (email.isNotEmpty && activeUserEmails.contains(email)) ||
-              (usernameLower.isNotEmpty && activeUserUsernames.contains(usernameLower))) {
-            continue; // Skip purging — active cloud account takes precedence
-          }
-
-          // Guard: If an active local user exists with valid role, DO NOT delete it!
-          final local = (email.isNotEmpty ? box.get('user:$email') : null) ??
-              (usernameLower.isNotEmpty ? box.get('user:$usernameLower') : null) ??
-              (uid.isNotEmpty ? (box.get('user:$uid') ?? box.get(uid)) : null);
-          if (local is Map) {
-            final localStatus = (local['status'] ?? local['accountStatus'] ?? '').toString().toLowerCase().trim();
-            final localDeleted = local['isDeleted'] == true || localStatus == 'deleted' || localStatus == 'purged';
-            final localRole = (local['role'] ?? '').toString().trim().toLowerCase();
-            final hasValidRole = localRole.isNotEmpty && localRole != 'unknown' && localRole != 'unassigned';
-            if (!localDeleted && hasValidRole) {
-              continue; // Keep valid local active account intact
-            }
-          }
+              (usernameLower.isNotEmpty && activeUserUsernames.contains(usernameLower));
+          if (otherActive) continue; // e-mail / username now belong to another live account
           if (email.isNotEmpty) await box.delete('user:$email');
           if (usernameLower.isNotEmpty) await box.delete('user:$usernameLower');
           if (uid.isNotEmpty) {
@@ -4136,7 +4202,14 @@ class LocalStorageService {
               (usernameLower.isNotEmpty ? (box.get('user:$usernameLower') ?? box.get(usernameLower)) : null) ??
               (uid.isNotEmpty ? (box.get('user:$uid') ?? box.get(uid)) : null) ??
               (docId.isNotEmpty ? (box.get('user:$docId') ?? box.get(docId)) : null);
-          if (existingRestore is Map) {
+          // Only when the cloud copy is not newer than this PC's (a newer change made on
+          // another PC — e.g. access given back — must arrive here).
+          final cloudIsNewer = existingRestore is Map && (() {
+            final mine = UserRecordRules.updatedAtOf(existingRestore);
+            final theirs = UserRecordRules.updatedAtOf(data);
+            return mine != null && theirs != null && theirs.isAfter(mine);
+          })();
+          if (existingRestore is Map && !cloudIsNewer) {
             final localStatus = (existingRestore['restoreRequestStatus'] ?? '').toString().toLowerCase().trim();
             final localReq = existingRestore['restoreRequested'] == true;
             if (!localReq && (localStatus == 'approved' || localStatus == 'rejected')) {
@@ -4153,7 +4226,7 @@ class LocalStorageService {
           }
 
           // Protect local revocation: if local user is revoked, do not let stale remote active profile overwrite it!
-          final isLocallyRevoked = existingRestore != null && (
+          final isLocallyRevoked = existingRestore != null && !cloudIsNewer && (
               existingRestore['isRevoked'] == true ||
               existingRestore['accessRevoked'] == true ||
               existingRestore['status'] == 'revoked' ||
@@ -5720,9 +5793,38 @@ class LocalStorageService {
         final uid = (u['uid'] ?? u['id'] ?? '').toString().trim();
         if (uid.isEmpty || processedUids.contains(uid)) continue;
         processedUids.add(uid);
+        // Deleted on some PC: never pushed back (2026-12-03).
+        if (UserRecordRules.isDeletedRecord(u)) continue;
         // Already pushed from this PC and not changed since. Re-pushing every user on every
         // sweep cost ~3 writes per user, per PC, on each start and each "Sync now".
         if (u['cloudPushedAt'] != null && u['pendingSync'] != true) continue;
+        if (u['pendingSync'] != true) {
+          // Not edited here, only never marked as uploaded (older builds, LAN copies). Pushing
+          // it blindly put this PC's OLD copy over newer edits / deletes made elsewhere. Only
+          // a copy the cloud does not have, or holds older, is pushed.
+          try {
+            final cloud = await FirebaseFirestore.instance
+                .collection('users')
+                .doc(uid)
+                .get(const GetOptions(source: Source.server))
+                .timeout(const Duration(seconds: 8));
+            final cd = cloud.data();
+            if (cd != null) {
+              final cloudDeleted = cd['isDeleted'] == true ||
+                  (cd['status'] ?? '').toString().toLowerCase() == 'deleted';
+              if (cloudDeleted || !UserRecordRules.takeIncoming(cd, u)) {
+                if (cloudDeleted) await DeletedRecords.add(DeletedRecords.user, uid);
+                final marked = Map<String, dynamic>.from(u)
+                  ..['cloudPushedAt'] = DateTime.now().toIso8601String()
+                  ..['pendingSync'] = false;
+                await box.put(key, marked);
+                continue;
+              }
+            }
+          } catch (_) {
+            continue; // no answer: try again on a later sweep rather than push blind
+          }
+        }
 
         final branchId = (u['branchId'] ?? '').toString().trim().toLowerCase();
 
@@ -5738,18 +5840,17 @@ class LocalStorageService {
         firestoreData['role'] = healedRole;
         firestoreData['userRole'] = healedRole;
         firestoreData['roles'] = [healedRole];
-        firestoreData['isDeleted'] = false;
-        firestoreData['status'] = 'active';
-        firestoreData['accountStatus'] = 'active';
-        firestoreData['isActive'] = true;
-        firestoreData['isRevoked'] = false;
-        firestoreData['accessRevoked'] = false;
-        firestoreData['isCorruptedOrOrphanAuth'] = false;
+        // The record's own status and time (no longer forced to active "now": that undid
+        // revokes and deletes made on other PCs).
+        UserRecordRules.applyStatusDefaults(firestoreData);
         firestoreData.remove('deletedAt');
+        firestoreData.remove('pendingSync');
+        firestoreData.remove('cloudPushedAt');
         firestoreData.remove(null);
         firestoreData.remove('null');
-        firestoreData['restoredAt'] = FieldValue.serverTimestamp();
-        firestoreData['updatedAt'] = FieldValue.serverTimestamp();
+        if (UserRecordRules.updatedAtOf(u) == null) {
+          firestoreData['updatedAt'] = FieldValue.serverTimestamp();
+        }
 
         final email = (u['email'] ?? '').toString().trim().toLowerCase();
         final rawUser = (firestoreData['username'] ?? firestoreData['usernameLower'] ?? (email.isNotEmpty ? email.split('@').first : '')).toString().trim();
@@ -5798,13 +5899,7 @@ class LocalStorageService {
 
           // Also heal the local record so the UI immediately updates
           final updatedLocal = Map<String, dynamic>.from(u);
-          updatedLocal['status'] = 'active';
-          updatedLocal['accountStatus'] = 'active';
-          updatedLocal['isActive'] = true;
-          updatedLocal['isRevoked'] = false;
-          updatedLocal['accessRevoked'] = false;
-          updatedLocal['isCorruptedOrOrphanAuth'] = false;
-          updatedLocal['isDeleted'] = false;
+          UserRecordRules.applyStatusDefaults(updatedLocal);
           updatedLocal['role'] = healedRole;
           updatedLocal['cloudPushedAt'] = DateTime.now().toIso8601String();
           updatedLocal['pendingSync'] = false;
@@ -5873,10 +5968,15 @@ class LocalStorageService {
     }
   }
 
-  static Future<void> saveUserOffline({
+  /// Saves an account on this PC (all its keys) and queues the upload.
+  /// [fromSync]: the copy came from another PC (LAN): it keeps its own `updatedAt`, is not
+  /// queued here, and is refused (returns false) when the account is deleted or this PC
+  /// holds a newer copy.
+  static Future<bool> saveUserOffline({
     required String uid,
     required String branchId,
     required Map<String, dynamic> userData,
+    bool fromSync = false,
   }) async {
     if (!Hive.isBoxOpen(usersBox)) {
       await openBoxSafe(usersBox);
@@ -5901,6 +6001,30 @@ class LocalStorageService {
     flattened['id'] = effectiveUid;
     flattened['email'] = effectiveEmail;
     flattened['usernameLower'] = effectiveUsername;
+
+    if (fromSync) {
+      if (UserRecordRules.isDeletedRecord(flattened)) return false;
+      for (final k in UserRecordRules.keysOf(box, uid: effectiveUid, email: effectiveEmail, username: effectiveUsername)) {
+        final local = box.get(k);
+        if (local is Map && !UserRecordRules.takeIncoming(local, flattened)) return false;
+      }
+      flattened['pendingSync'] = false;
+    } else {
+      // An edit made here: dated, and kept as "not uploaded yet" until the upload succeeds,
+      // so no download / LAN copy that is older can overwrite it (it used to, 2026-12-03).
+      flattened['updatedAt'] = DateTime.now().toUtc().toIso8601String();
+      flattened['pendingSync'] = true;
+    }
+
+    // Branches the account was stored under before (branch changed): their cloud copies
+    // are removed by the upload, else an old copy puts the user back in the old branch.
+    final staleBranches = <String>{};
+    final newBranch = (flattened['branchId'] ?? branchId).toString().trim().toLowerCase();
+    for (final k in UserRecordRules.keysOf(box, uid: effectiveUid, email: effectiveEmail, username: effectiveUsername)) {
+      final old = box.get(k);
+      final ob = old is Map ? (old['branchId'] ?? '').toString().trim().toLowerCase() : '';
+      if (ob.isNotEmpty && ob != newBranch && isValidBranchId(ob)) staleBranches.add(ob);
+    }
 
     if (effectiveUid.isNotEmpty) {
       await box.put(effectiveUid, flattened);
@@ -5927,13 +6051,16 @@ class LocalStorageService {
       }
     }
     await box.flush();
+    if (fromSync) return true;
 
     await enqueueSync({
       'type': 'save_user',
       'uid': effectiveUid,
       'branchId': branchId,
       'data': flattened,
+      if (staleBranches.isNotEmpty) 'staleBranchIds': staleBranches.toList(),
     });
+    return true;
   }
 
   static Future<void> deleteUserOffline({
@@ -5945,6 +6072,22 @@ class LocalStorageService {
     final targetUid = uid.trim();
     final targetEmail = email.trim().toLowerCase();
     final targetUsername = username.trim().toLowerCase();
+
+    // 0. Remember the delete on this PC (and, through the upload, on every PC), and drop any
+    //    save of this account still waiting in the queue: uploaded after the delete, it
+    //    re-created the account everywhere (2026-12-03).
+    await DeletedRecords.addAll(
+        DeletedRecords.user, UserRecordRules.idsOf(uid: targetUid, email: targetEmail, username: targetUsername));
+    await removeQueuedSyncItems(
+      types: const {'save_user'},
+      matches: (item) {
+        final d = item['data'] is Map ? item['data'] as Map : const {};
+        final iu = (item['uid'] ?? d['uid'] ?? d['id'] ?? '').toString().trim();
+        if (targetUid.isNotEmpty && iu.isNotEmpty) return iu == targetUid;
+        final ie = (d['email'] ?? '').toString().trim().toLowerCase();
+        return targetEmail.isNotEmpty && ie == targetEmail;
+      },
+    );
 
     // 1. Purge across all potential local user boxes
     final candidateBoxes = [usersBox, 'local_users', 'users', 'local'];
@@ -6263,6 +6406,16 @@ class LocalStorageService {
     sanitized['patientId'] = key;
     final existing = box.get(key) ?? existingPre;
 
+    if (isFromSync) {
+      // A copy from another PC / the cloud never brings back a deleted patient.
+      if (PatientRecordRules.isDeleted(key) || PatientRecordRules.isDeleted(preKey)) return;
+      // Its "not uploaded yet" flag belongs to the PC that sent it, not to this PC.
+      sanitized.remove('pendingSync');
+    } else if (PatientRecordRules.isDeleted(key)) {
+      // Registered again on purpose here: no longer deleted.
+      await PatientRecordRules.undelete(key);
+    }
+
     // MERGE, never overwrite with blanks: partial records (token syncs, stubs carrying only an id)
     // used to replace the full patient and wipe the name, CNIC and phone.
     // Never merge an adult record with a child record (or vice versa).
@@ -6272,8 +6425,15 @@ class LocalStorageService {
       final existingIsChild = isChildPatientRecord(existingMap);
       if (incomingIsChild == existingIsChild) {
         bool blank(dynamic v) => _isBlankPatientField(v);
-        final localHasPendingEdit = isFromSync && (existingMap['pendingSync'] == true ||
-            (existingMap['nameEditedAt'] != null && sanitized['nameEditedAt'] == null));
+        // An older copy (by updatedAt) only fills empty fields here; it never undoes a newer
+        // edit (old LAN messages, outbox resends and late hand-offs used to, 2026-12-03).
+        // A local "pending" flag no longer blocks a copy that is clearly NEWER (that flag was
+        // stuck on for good on many PCs, so later edits from elsewhere never arrived).
+        final localHasPendingEdit = isFromSync &&
+            ((existingMap['pendingSync'] == true && !PatientRecordRules.isOlder(existingMap, sanitized)) ||
+                (existingMap['nameEditedAt'] != null && sanitized['nameEditedAt'] == null &&
+                    !PatientRecordRules.isOlder(existingMap, sanitized)) ||
+                PatientRecordRules.isOlder(sanitized, existingMap));
         final merged = existingMap;
         sanitized.forEach((k, v) {
           if (localHasPendingEdit) {
@@ -6599,7 +6759,36 @@ class LocalStorageService {
     } catch (_) {}
   }
 
-  static Future<void> deleteLocalPatient(String patientId, {String? reason, String? performedBy, String? approvedBy}) async {
+  /// A patient deleted HERE (2026-12-03): on the shared deleted list (every spelling of the
+  /// id), every local key removed, any queued upload of it dropped, and the delete sent to
+  /// the other PCs on the LAN (no PC learned about a delete before, so their copies came back).
+  static Future<void> _markPatientDeletedEverywhere(String patientId, String branchId) async {
+    final variants = PatientRecordRules.idVariants(patientId);
+    await PatientRecordRules.markDeletedLocally(variants);
+    try {
+      final box = await ensureBoxOpen(patientsBox);
+      await box.deleteAll(variants);
+    } catch (_) {}
+    await removeQueuedSyncItems(
+      types: const {'save_patient'},
+      matches: (item) {
+        final d = item['data'] is Map ? item['data'] as Map : const {};
+        final id = (item['patientId'] ?? d['patientId'] ?? d['id'] ?? '').toString().trim();
+        return variants.contains(id);
+      },
+    );
+    try {
+      RealtimeManager().sendMessage(RealtimeEvents.payload(
+        type: RealtimeEvents.deletePatient,
+        branchId: branchId,
+        data: {'patientId': patientId},
+      ));
+    } catch (_) {}
+  }
+
+  /// [fromSync]: the delete came from another PC over the LAN: remembered and applied here,
+  /// not sent back out (and the cloud delete is queued only by the LAN server).
+  static Future<void> deleteLocalPatient(String patientId, {String? reason, String? performedBy, String? approvedBy, bool fromSync = false}) async {
     final box = Hive.box(patientsBox);
     final existing = box.get(patientId);
     String pName = 'Unknown';
@@ -6611,6 +6800,20 @@ class LocalStorageService {
       cnic = (existing['cnic'] ?? existing['patientCnic'] ?? existing['guardianCnic'])?.toString();
     }
     await box.delete(patientId);
+    if (fromSync) {
+      final variants = PatientRecordRules.idVariants(patientId);
+      await PatientRecordRules.markDeletedLocally(variants);
+      await box.deleteAll(variants);
+      if (!(LanServer.isRunning || LanHostManager.isHostRunning)) return;
+      await enqueueSync({
+        'type': 'delete_patient',
+        'branchId': branchId,
+        'patientId': patientId,
+        'reason': reason ?? 'Patient Record Deleted',
+      });
+      return;
+    }
+    await _markPatientDeletedEverywhere(patientId, branchId);
 
     // Record Audit Log for Patient Deletion
     await recordPatientAuditLog(
@@ -6905,16 +7108,24 @@ class LocalStorageService {
           await box.delete(key);
           final rawId = (s['patientId'] ?? s['id'])?.toString();
           if (rawId != null && rawId.isNotEmpty) await box.delete(rawId);
-          final cnic = (s['cnic'] ?? s['patientCnic'] ?? s['guardianCnic'])?.toString();
-          if (cnic != null && cnic.isNotEmpty) await box.delete(cnic);
+          // A child's record carries the guardian's CNIC: deleting that key removed the
+          // guardian. Only an adult's own CNIC key goes.
+          final cnic = (s['cnic'] ?? s['patientCnic'])?.toString();
+          if (!isChildPatientRecord(s) && cnic != null && cnic.isNotEmpty) await box.delete(cnic);
+          await PatientRecordRules.markDeletedLocally([key, if (rawId != null) rawId]);
+          continue;
+        }
+        // Deleted on some PC (shared list): not brought back by a copy that is still live.
+        if (PatientRecordRules.isDeleted(key)) {
+          await box.delete(key);
           continue;
         }
         s['patientId'] = key;
-        if (s['pendingSync'] != true) {
-          s['syncStatus'] = 'synced';
-          s['synced'] = true;
-          s['pendingSync'] = false;
-        }
+        // A cloud copy IS uploaded. Its pendingSync came from another PC's copy written
+        // into the cloud by mistake; keeping it made this PC's copy 'newer' for good.
+        s['syncStatus'] = 'synced';
+        s['synced'] = true;
+        s['pendingSync'] = false;
 
         // MERGE with existing record in Hive so partial objects (sync stubs) or older cloud
         // snapshots never wipe genuine patient data or local edits pending upload.
@@ -6928,9 +7139,12 @@ class LocalStorageService {
             final inUpdated = s['updatedAt']?.toString() ?? '';
             final exEdited = existingMap['nameEditedAt']?.toString() ?? '';
             final inEdited = s['nameEditedAt']?.toString() ?? '';
-            final localIsNewer = existingMap['pendingSync'] == true ||
-                (exEdited.isNotEmpty && exEdited.compareTo(inEdited) > 0) ||
-                (exUpdated.isNotEmpty && inUpdated.isNotEmpty && exUpdated.compareTo(inUpdated) > 0) ||
+            // Times are compared as dates (string order is wrong across formats). A local
+            // 'pending' copy loses to a clearly newer cloud copy (the flag was often stuck).
+            final incomingNewer = PatientRecordRules.isOlder(existingMap, s);
+            final localIsNewer = (existingMap['pendingSync'] == true && !incomingNewer) ||
+                (exEdited.isNotEmpty && exEdited.compareTo(inEdited) > 0 && !incomingNewer) ||
+                PatientRecordRules.isOlder(s, existingMap) ||
                 (exUpdated.isNotEmpty && inUpdated.isEmpty);
 
             final merged = existingMap;
@@ -7400,12 +7614,27 @@ class LocalStorageService {
         .whereType<Map>()
         .map((v) => Map<String, dynamic>.from(v))
         .toList();
-    if (branchId != null) {
-      patients = patients
-          .where((p) => p['branchId'] == branchId)
-          .toList();
+    // "all" / "global" (the HQ "All Branches" choice) means every branch: no record
+    // carries that id, so filtering on it showed an empty list (2026-12-03).
+    final want = patientBranchKey(branchId);
+    if (want.isNotEmpty && want != 'all' && want != 'global') {
+      patients = patients.where((p) => patientBranchKey(p['branchId']?.toString()) == want).toList();
     }
     return patients;
+  }
+
+  /// Branch id of a patient record for comparing: lower case, old spellings
+  /// (Gujrat / grt, jalalpur_jattan…) read as the id uploads use. Empty stays empty
+  /// (never the session's branch).
+  static String patientBranchKey(String? branchId) {
+    final raw = (branchId ?? '').trim().toLowerCase();
+    if (raw.isEmpty || raw == 'all' || raw == 'global') return raw;
+    if (raw.contains('karachi') || raw == 'khi' || raw == 'saddar' || raw == 'haji_camp' || raw == 'haji') return 'karachi';
+    if (raw.contains('gujrat') || raw == 'grt' || raw == 'gjt') return 'gujrat';
+    if (raw.contains('sialkot') || raw == 'skt') return 'sialkot';
+    if (raw.contains('rawalpindi') || raw == 'rwp' || raw.contains('pindi')) return 'rawalpindi';
+    if (raw.contains('jalalpur') || raw == 'jlj') return 'jalalpurjattan';
+    return raw;
   }
 
   static List<Map<String, dynamic>> searchPatientsByCnicOrGuardian(
@@ -12478,7 +12707,11 @@ class LocalStorageService {
     }
 
     await pBox.delete(patientId);
-    if (cnic != null && cnic.isNotEmpty) {
+    await _markPatientDeletedEverywhere(patientId, bId);
+    // Only an ADULT's own CNIC key: a child's record carries the guardian's CNIC, and this
+    // used to delete the guardian's record together with the child's.
+    if (!patientId.contains('_child_') && existing is Map && !isChildPatientRecord(Map<String, dynamic>.from(existing)) &&
+        cnic != null && cnic.isNotEmpty) {
       await pBox.delete(cnic);
       final clean = cnic.replaceAll('-', '').trim();
       if (clean.isNotEmpty) await pBox.delete(clean);

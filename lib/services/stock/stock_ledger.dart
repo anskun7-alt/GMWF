@@ -24,6 +24,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 
@@ -592,9 +593,30 @@ class StockLedger {
     base.addAll(clean);
     base.remove('deleted');
     _stampIdentity(base, pool, medicineId);
-    await _items.put(key, base);
+    // Unchanged (LAN snapshots re-send every batch): no write. Each write woke every stock
+    // screen; a snapshot of a few hundred batches was hundreds of wake-ups (perf log:
+    // freezes right after "lan in: stock_snapshot"). The change event is still sent as before.
+    if (!_sameRecord(cur, base)) await _items.put(key, base);
     await _recompute(key);
     _changes.add({key});
+  }
+
+  static const DeepCollectionEquality _deepEq = DeepCollectionEquality();
+
+  /// Whether the stored record [cur] already equals [next] (then writing it changes nothing).
+  /// `updatedAt` is left out: it is a local stamp only (the cloud sets its own, nothing reads
+  /// it on a batch), and a snapshot carries the SERVER's stamp, which differs on every PC —
+  /// so comparing it made every batch look changed.
+  static bool _sameRecord(Object? cur, Map next) {
+    if (cur is! Map) return false;
+    for (final e in next.entries) {
+      if (e.key == 'updatedAt') continue;
+      if (!cur.containsKey(e.key) || !_deepEq.equals(cur[e.key], e.value)) return false;
+    }
+    for (final k in cur.keys) {
+      if (k != 'updatedAt' && !next.containsKey(k)) return false;
+    }
+    return true;
   }
 
   /// Takes a confirmed figure from the cloud or the LAN server. It replaces the base only if
@@ -626,7 +648,7 @@ class StockLedger {
       it['baseOps'] = baseOps.length > baseOpsCap ? baseOps.sublist(baseOps.length - baseOpsCap) : baseOps;
       if (baseOps.length >= baseOpsCap) await _coverOlderThanList(key, it['baseOps'] as List<String>, rev);
     }
-    await _items.put(key, it);
+    if (!_sameRecord(cur, it)) await _items.put(key, it);
     final after = await _recompute(key);
     _changes.add({key});
     return (after - before).abs() > 1e-9;
@@ -929,6 +951,12 @@ class StockLedger {
       q = math.max(0.0, q + m.delta);
     }
     q = double.parse(math.max(0.0, q).toStringAsFixed(4));
+    // Same figure and nothing clamped: no write (it only renewed updatedAt, which is local —
+    // the cloud stamps its own — and woke every stock screen).
+    if (rawBase >= 0 && _num(cur['quantityRaw']) == q && _num(cur['quantity']) == q &&
+        cur.containsKey('quantityRaw') && cur.containsKey('quantity')) {
+      return q;
+    }
     it['quantityRaw'] = q;
     it['quantity'] = q;
     it['updatedAt'] = DateTime.now().toIso8601String();

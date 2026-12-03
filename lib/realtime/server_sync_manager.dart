@@ -39,6 +39,9 @@
 import 'package:gmwf/utils/ui_stall_monitor.dart';
 import 'package:gmwf/services/network_health_service.dart';
 import 'dart:async';
+import 'package:gmwf/services/finance_local_storage.dart';
+import 'package:gmwf/services/deleted_records.dart';
+import 'package:gmwf/services/user_record_rules.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -462,6 +465,15 @@ class ServerSyncManager {
 
       case 'save_patient':
         _savePatient(data, msg, user: user);
+        break;
+
+      case 'delete_patient':
+        // A desk deleted a patient: remembered and applied here; the cloud delete is queued
+        // by this server (2026-12-03 — before, no PC ever heard of a delete).
+        final delId = (data['patientId'] ?? data['id'] ?? '').toString().trim();
+        if (delId.isNotEmpty) {
+          unawaited(LocalStorageService.deleteLocalPatient(delId, fromSync: true));
+        }
         break;
 
       case 'save_dispensary_record':
@@ -1099,6 +1111,7 @@ class ServerSyncManager {
     final localId = data['localId']?.toString() ?? data['id']?.toString() ?? '';
     if (localId.isEmpty) return;
 
+    if (FinanceLocalStorage.isEmployeeDeleted(localId)) return;
     final rec = {...data, 'branchId': branchId, 'localId': localId, ...?user?.toAuditMap()};
 
     // Update local Hive box on host
@@ -1106,6 +1119,12 @@ class ServerSyncManager {
       if (Hive.isBoxOpen(LocalStorageService.employeesBox)) {
         final box = Hive.box(LocalStorageService.employeesBox);
         final existing = box.get(localId);
+        if (existing is Map) {
+          final mine = FinanceLocalStorage.employeeUpdatedAt(existing);
+          final theirs = FinanceLocalStorage.employeeUpdatedAt(rec);
+          // An older copy from a desk never overwrites the newer one here or in the cloud.
+          if (mine != null && theirs != null && theirs.isBefore(mine)) return;
+        }
         final merged = existing is Map ? (Map<String, dynamic>.from(existing)..addAll(rec)) : rec;
         merged['syncStatus'] = 'synced';
         box.put(localId, LocalStorageService.sanitize(merged));
@@ -1125,7 +1144,9 @@ class ServerSyncManager {
     final localId = data['localId']?.toString() ?? data['id']?.toString() ?? '';
     if (localId.isEmpty) return;
 
+    final permanent = data['permanent'] == true;
     try {
+      if (permanent) unawaited(FinanceLocalStorage.addDeletedEmployeeTombstone(localId));
       if (Hive.isBoxOpen(LocalStorageService.employeesBox)) {
         Hive.box(LocalStorageService.employeesBox).delete(localId);
       }
@@ -1135,6 +1156,7 @@ class ServerSyncManager {
       'type': 'delete_employee',
       'branchId': branchId,
       'localId': localId,
+      if (permanent) 'permanent': true,
     });
   }
 
@@ -1148,21 +1170,26 @@ class ServerSyncManager {
 
     final rec = {...data, 'branchId': branchId, 'uid': uid, ...?user?.toAuditMap()};
 
-    // Update local Hive box on host
-    try {
-      LocalStorageService.saveUserOffline(
-        uid: uid,
-        branchId: branchId,
-        userData: rec,
-      ).ignore();
-    } catch (_) {}
-
-    _enqueue({
-      'type': 'save_user',
-      'branchId': branchId,
-      'uid': uid,
-      'data': rec,
-    });
+    // Update local Hive box on host. A deleted account, or an older copy than the one
+    // here, is neither stored nor uploaded (it used to undo newer edits and deletes).
+    unawaited(() async {
+      try {
+        final taken = await LocalStorageService.saveUserOffline(
+          uid: uid,
+          branchId: branchId,
+          userData: rec,
+          fromSync: true,
+        );
+        if (!taken) return;
+        _enqueue({
+          'type': 'save_user',
+          'branchId': branchId,
+          'uid': uid,
+          'data': rec,
+          if (data['staleBranchIds'] is List) 'staleBranchIds': data['staleBranchIds'],
+        });
+      } catch (_) {}
+    }());
   }
 
   void _deleteUser(Map<String, dynamic> data, Map<String, dynamic> full, {_UserContext? user}) {
@@ -1173,6 +1200,9 @@ class ServerSyncManager {
     final uid = (data['uid'] ?? data['id'] ?? '').toString().trim();
     if (uid.isEmpty) return;
 
+    unawaited(DeletedRecords.addAll(DeletedRecords.user,
+            UserRecordRules.idsOf(uid: uid, email: data['email'], username: data['username']))
+        .then((_) => UserRecordRules.removeDeletedLocally()));
     _enqueue({
       'type': 'delete_user',
       'branchId': branchId,
@@ -2320,6 +2350,7 @@ class ServerSyncManager {
         final localId = op['localId']?.toString() ?? cleanData['localId']?.toString() ?? cleanData['id']?.toString();
         final bId = op['branchId']?.toString() ?? cleanData['branchId']?.toString() ?? branchId;
         if (localId == null || localId.isEmpty) return;
+        if (FinanceLocalStorage.isEmployeeDeleted(localId)) return;
         final fsData = Map<String, dynamic>.from(cleanData)..remove('syncStatus');
         await _db.collection('branches').doc(bId).collection('employees').doc(localId).set(fsData, SetOptions(merge: true));
         break;
@@ -2328,38 +2359,48 @@ class ServerSyncManager {
         final localId = op['localId']?.toString();
         final bId = op['branchId']?.toString() ?? branchId;
         if (localId == null || localId.isEmpty) return;
+        if (op['permanent'] == true) {
+          await DeletedRecords.markInCloud(DeletedRecords.employee, [localId], db: _db);
+        }
         await _db.collection('branches').doc(bId).collection('employees').doc(localId).delete();
         break;
 
       case 'save_user':
         final uid = (op['uid'] ?? cleanData['uid'] ?? cleanData['id'] ?? '').toString().trim();
+        // The record's own branch first (the op's may be this server's branch).
         final bId = LocalStorageService.sanitizeBranchId(
-          (op['branchId'] ?? cleanData['branchId'] ?? branchId).toString(),
+          (cleanData['branchId'] ?? op['branchId'] ?? branchId).toString(),
           fallback: branchId,
         );
         if (uid.isEmpty) return;
+        if (UserRecordRules.isDeletedUser(uid: uid, email: cleanData['email'], username: cleanData['usernameLower'] ?? cleanData['username'])) {
+          return; // deleted since queued: never upload it again
+        }
 
         final fsData = LocalStorageService.sanitizeForCloudUpload(cleanData);
         if (bId.isNotEmpty && bId != 'all' && bId != 'global') {
           fsData['branchId'] = bId;
         }
-        fsData['isDeleted'] = false;
-        fsData['status'] = 'active';
-        fsData['accountStatus'] = 'active';
-        fsData['isActive'] = true;
-        fsData['isRevoked'] = false;
-        fsData['accessRevoked'] = false;
-        fsData['isCorruptedOrOrphanAuth'] = false;
-        fsData.remove('deletedAt');
-        fsData['updatedAt'] = FieldValue.serverTimestamp();
+        // The record's own status (no longer forced to active: that undid revokes / deletes).
+        UserRecordRules.applyStatusDefaults(fsData);
+        if (fsData['isDeleted'] != true) fsData.remove('deletedAt');
+        fsData.remove('pendingSync');
+        fsData.remove('cloudPushedAt');
+        if (UserRecordRules.updatedAtOf(cleanData) == null) {
+          fsData['updatedAt'] = FieldValue.serverTimestamp();
+        }
 
         // Write to BOTH root and branch. deletedAt is deleted explicitly: leaving it out of a
         // merge write kept the old value, and restored accounts stayed "Access Revoked".
-        final cloudUser = {...fsData, 'deletedAt': FieldValue.delete()};
+        final cloudUser = {...fsData, if (fsData['isDeleted'] != true) 'deletedAt': FieldValue.delete()};
         await _db.collection('users').doc(uid).set(cloudUser, SetOptions(merge: true)).timeout(const Duration(seconds: 10));
         if (bId.isNotEmpty && bId != 'all' && bId != 'global') {
           await _db.collection('branches').doc(bId).collection('users').doc(uid).set(cloudUser, SetOptions(merge: true)).timeout(const Duration(seconds: 10)).catchError((_) {});
         }
+        for (final old in UserRecordRules.staleBranchesOf(op, bId)) {
+          await _db.collection('branches').doc(old).collection('users').doc(uid).delete().catchError((_) {});
+        }
+        await UserRecordRules.markUploaded(uid: uid, uploadedUpdatedAt: UserRecordRules.updatedAtOf(cleanData));
         break;
 
       case 'delete_user':
@@ -2373,7 +2414,11 @@ class ServerSyncManager {
           'status': 'deleted',
           'accountStatus': 'deleted',
           'deletedAt': FieldValue.serverTimestamp(),
+          'updatedAt': DateTime.now().toUtc().toIso8601String(),
         };
+        await DeletedRecords.markInCloud(
+            DeletedRecords.user, UserRecordRules.idsOf(uid: uid, email: op['email'], username: op['username']),
+            db: _db);
         if (uid.isNotEmpty) {
           await _db.collection('users').doc(uid).set(deletePayload, SetOptions(merge: true)).timeout(const Duration(seconds: 10)).catchError((_) {});
           if (bId.isNotEmpty && bId != 'all' && bId != 'global') {

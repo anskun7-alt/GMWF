@@ -23,6 +23,7 @@ import 'package:hive_flutter/hive_flutter.dart';
 
 import 'firestore_service.dart';
 import 'local_storage_service.dart';
+import 'patient_record_rules.dart';
 
 typedef PatientUploader = Future<void> Function(
     String branchId, String patientId, Map<String, dynamic> data);
@@ -299,6 +300,8 @@ class PatientRepair {
       final name = _nameOf(m);
       final key = '${_dash(g)}_child_${_norm(name)}';
       if (pBox.containsKey(key)) continue;
+      // A child deleted on purpose keeps its tokens; it must not be rebuilt from them.
+      if (PatientRecordRules.isDeleted(key)) continue;
       final age = _ageOf(m);
       final dob = m['dob'] ?? m['dateOfBirth'] ?? m['patientDob'];
       final gender = (m['gender'] ?? m['patientGender'] ??

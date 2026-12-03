@@ -1563,12 +1563,9 @@ class _UserDetailScreenState extends State<UserDetailScreen>
         );
       }
 
-      await LocalStorageService.enqueueSync({
-        'type': 'save_user',
-        'branchId': widget.branchId,
-        'uid': widget.userId,
-        'data': fullUserData,
-      });
+      // (A second save_user was queued here with the SCREEN's branch and the record's OLD
+      // updatedAt. saveUserOffline above already queues the upload, dated, with the user's
+      // own branch, and removes copies under a branch the user left. Removed 2026-12-03.)
 
       _remoteUserData = fullUserData;
 
@@ -1587,6 +1584,8 @@ class _UserDetailScreenState extends State<UserDetailScreen>
         try {
           final firestoreData = Map<String, dynamic>.from(fullUserData);
           firestoreData.remove('password'); // Never store plaintext password in Firestore
+          firestoreData.remove('pendingSync');
+          firestoreData.remove('cloudPushedAt');
           firestoreData['updatedAt'] = FieldValue.serverTimestamp();
 
           await _firestore
@@ -4441,6 +4440,8 @@ class _UserDetailScreenState extends State<UserDetailScreen>
     final cleanEmail = email.toLowerCase();
     final cleanName = name.toLowerCase();
 
+    // Dated and marked not-uploaded, so an older cloud / LAN copy cannot undo this decision.
+    final localUpdates = <String, dynamic>{...updates, 'updatedAt': updates['updatedAt'] ?? nowIso, 'pendingSync': true};
     // 1. Multi-key update in local_users
     try {
       final box = Hive.isBoxOpen('local_users') ? Hive.box('local_users') : await Hive.openBox('local_users');
@@ -4461,29 +4462,29 @@ class _UserDetailScreenState extends State<UserDetailScreen>
       for (final k in box.keys) {
         final val = box.get(k);
         if (val is Map && matchesUser(k, val)) {
-          final u = Map<String, dynamic>.from(val)..addAll(updates);
+          final u = Map<String, dynamic>.from(val)..addAll(localUpdates);
           await box.put(k, u);
         }
       }
       if (cleanEmail.isNotEmpty) {
         final raw = box.get('user:$cleanEmail') ?? box.get(cleanEmail);
         if (raw is Map) {
-          await box.put('user:$cleanEmail', Map<String, dynamic>.from(raw)..addAll(updates));
-          await box.put(cleanEmail, Map<String, dynamic>.from(raw)..addAll(updates));
+          await box.put('user:$cleanEmail', Map<String, dynamic>.from(raw)..addAll(localUpdates));
+          await box.put(cleanEmail, Map<String, dynamic>.from(raw)..addAll(localUpdates));
         }
       }
       if (cleanUsername.isNotEmpty) {
         final raw = box.get('user:$cleanUsername') ?? box.get(cleanUsername);
         if (raw is Map) {
-          await box.put('user:$cleanUsername', Map<String, dynamic>.from(raw)..addAll(updates));
-          await box.put(cleanUsername, Map<String, dynamic>.from(raw)..addAll(updates));
+          await box.put('user:$cleanUsername', Map<String, dynamic>.from(raw)..addAll(localUpdates));
+          await box.put(cleanUsername, Map<String, dynamic>.from(raw)..addAll(localUpdates));
         }
       }
       if (cleanUid.isNotEmpty) {
         final raw = box.get('user:$cleanUid') ?? box.get(cleanUid);
         if (raw is Map) {
-          await box.put('user:$cleanUid', Map<String, dynamic>.from(raw)..addAll(updates));
-          await box.put(cleanUid, Map<String, dynamic>.from(raw)..addAll(updates));
+          await box.put('user:$cleanUid', Map<String, dynamic>.from(raw)..addAll(localUpdates));
+          await box.put(cleanUid, Map<String, dynamic>.from(raw)..addAll(localUpdates));
         }
       }
       await box.flush();
@@ -4549,6 +4550,7 @@ class _UserDetailScreenState extends State<UserDetailScreen>
 
     final fsPayload = <String, dynamic>{
       ...updates,
+      'updatedAt': updates['updatedAt'] ?? nowIso,
       if (isAllow) 'restoredAt': FieldValue.serverTimestamp(),
       if (!isAllow) 'revokedAt': FieldValue.serverTimestamp(),
     };

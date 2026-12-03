@@ -3589,13 +3589,12 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
     final monthText = DateFormat('MMMM yyyy').format(DateTime(_selectedYear, _selectedMonth));
 
     final payment = MadrassaLocalStorage.getFeePaymentCached(widget.branchId, _selectedYear, _selectedMonth, widget.studentId);
-    final status = payment?['status']?.toString().toLowerCase();
-    final amountPaid = (payment?['amountPaid'] as num?)?.toDouble() ?? 0.0;
-    final discount = (payment?['discount'] as num?)?.toDouble() ?? 0.0;
-    final balance = (payment?['balanceDue'] as num?)?.toDouble() ??
-        ((status == 'paid' || due <= 0) ? 0.0 : (due - amountPaid - discount).clamp(0.0, double.infinity));
-    final isPaid = status == 'paid' || (payment != null && balance <= 0) || due <= 0;
-    final isPartial = !isPaid && (status == 'partial' || amountPaid > 0 || discount > 0);
+    final payState = MadrassaFeeLogic.paymentState(due, payment);
+    final amountPaid = payState.amountPaid;
+    final discount = payState.discount;
+    final balance = payState.balanceDue;
+    final isPaid = payState.isPaid || due <= 0;
+    final isPartial = !isPaid && payState.isPartial;
 
     final Color tone = isPaid ? c.success : (isPartial ? c.warning : c.danger);
     final String statusText = due <= 0
@@ -4846,7 +4845,13 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
         }
 
         final replied = sLog?['parentReplied'] == true;
-        if (replied) {
+        if (att == 'leave' && !replied) {
+          // On leave nothing is asked of the student (fee rule 2026-12-03).
+          replyText = urdu ? 'رخصت' : 'Leave';
+          replyColor = c.warning;
+          replyIcon = Icons.offline_pin_rounded;
+          dailyEarned += dailyMsgReward;
+        } else if (replied) {
           replyText = urdu ? 'جواب دیا' : 'Replied';
           replyColor = c.success;
           replyIcon = Icons.chat_bubble_rounded;

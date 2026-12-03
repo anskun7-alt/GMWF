@@ -16,6 +16,7 @@ import 'package:rxdart/rxdart.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import '../services/sync_service.dart';
 import '../services/local_storage_service.dart';
+import '../services/patient_record_rules.dart';
 import '../services/request_cloud_feed.dart';
 import '../services/camp_session_service.dart';
 import '../services/stock/expiry_service.dart';
@@ -172,13 +173,36 @@ class RequestUtils {
         .replaceAll(RegExp(r'\s+'), '-')
         .replaceAll(RegExp(r'[^a-z0-9-]'), '');
     final cleanExpiry = clean(expiry);
-    final activeCamp = (campId != null && campId.isNotEmpty) ? campId : CampSessionService.getActiveCamp();
-    final campPrefix = (activeCamp != null && activeCamp.isNotEmpty && activeCamp != 'all') ? '${clean(activeCamp)}--' : '';
+    // A camp saved as the text "null" (old requests) is no camp: it made ids like
+    // "null--multivitamin--tablet--…" that no screen ever matched (2026-12-03).
+    String? realCamp(String? c) {
+      final s = (c ?? '').trim();
+      final l = s.toLowerCase();
+      return (s.isEmpty || l == 'null' || l == 'undefined' || l == 'all') ? null : s;
+    }
+    final activeCamp = realCamp(campId) ?? realCamp(CampSessionService.getActiveCamp());
+    final campPrefix = activeCamp != null ? '${clean(activeCamp)}--' : '';
     if (type == 'Nebulization' && distilledWater != null && drops != null) {
       return '$campPrefix${clean(name)}--${clean(type)}--water${distilledWater}ml-drops$drops--$cleanExpiry';
     }
     return '$campPrefix${clean(name)}--${clean(type)}--${clean(doseOrVariant)}--$cleanExpiry';
   }
+}
+
+/// Which stored batch an inventory edit request points at, or null when it no longer
+/// exists (the edit must then change nothing). Tries the id as sent, then without a
+/// "null--" camp prefix from old requests. When [poolHasBatches] is false this PC holds
+/// no stock of that pool and cannot tell: the id is returned unchanged.
+String? editBatchStillExists(String oldId, {required bool Function(String id) exists, required bool poolHasBatches}) {
+  final id = oldId.trim();
+  if (id.isEmpty) return null;
+  if (!poolHasBatches) return id;
+  if (exists(id)) return id;
+  if (id.startsWith('null--')) {
+    final bare = id.substring(6);
+    if (bare.isNotEmpty && exists(bare)) return bare;
+  }
+  return null;
 }
 
 List<Map<String, dynamic>> _safeItemList(dynamic raw) {
@@ -2531,7 +2555,9 @@ class _StableRequestTabState extends State<_StableRequestTab>
 
       // On a LAN desk the server applies and uploads it (from the message below).
       if (!LanFirestoreGate.isLanDesk) {
-        final cloudPayload = LocalStorageService.sanitize(appliedPatient);
+        // Local-only flags (pendingSync…) are not uploaded: written into the cloud they made
+        // every PC that downloaded the patient treat its copy as an unsent edit for good.
+        final cloudPayload = PatientRecordRules.forCloud(LocalStorageService.sanitize(appliedPatient));
         await _bestEffort(
           patientsRef.doc(migratedKey).set(cloudPayload, SetOptions(merge: true)),
           'patient update',
@@ -2641,10 +2667,17 @@ class _StableRequestTabState extends State<_StableRequestTab>
           : _safeItemList(data['items']);
       if (itemsToUse.isNotEmpty) {
         final orig = data['originalData'];
-        await _handleEditMedicine(itemsToUse, reviewerUid ?? '', reviewerName,
+        final skipped = await _handleEditMedicine(itemsToUse, reviewerUid ?? '', reviewerName,
             campId: reqCampId,
             requestId: docId,
             originalQty: orig is Map ? orig['quantity'] : null);
+        if (skipped.isNotEmpty && mounted) {
+          AppToast.showSnackBar(context, SnackBar(
+            content: Text('Not changed: ${skipped.join(', ')} — that stock entry no longer exists '
+                '(already edited, removed, or approved on another PC). No new entry was made.'),
+            duration: const Duration(seconds: 8),
+          ));
+        }
       }
     }
     else if (requestType == 'delete_medicine') {
@@ -3154,10 +3187,14 @@ class _StableRequestTabState extends State<_StableRequestTab>
     debugPrint('add_stock applied locally; cloud commit queued');
   }
 
-  Future<void> _handleEditMedicine(
+  /// Returns the names of items NOT applied because the batch they edit no longer exists
+  /// here (already changed, removed, or the edit approved on another PC). Such an edit used
+  /// to open a new EMPTY batch under the new details (e.g. "Multivitamin 300 mg 06-2029 · 0").
+  Future<List<String>> _handleEditMedicine(
       List<Map<String, dynamic>> items, String reviewerUid, String? reviewerName,
       {String? campId, String? requestId, Object? originalQty}) async {
-    if (items.isEmpty) return;
+    final skipped = <String>[];
+    if (items.isEmpty) return skipped;
 
     for (final item in items) {
       final oldId = item['oldId']?.toString();
@@ -3174,7 +3211,12 @@ class _StableRequestTabState extends State<_StableRequestTab>
       final distilledWater = (item['distilledWater'] as num?)?.toInt();
       final drops          = (item['drops']          as num?)?.toInt();
 
-      final effCamp = (campId != null && campId.isNotEmpty) ? campId : (item['campId'] ?? item['dispensaryId'])?.toString();
+      String? realCamp(Object? c) {
+        final s = (c ?? '').toString().trim();
+        final l = s.toLowerCase();
+        return (s.isEmpty || l == 'null' || l == 'undefined') ? null : s;
+      }
+      final effCamp = realCamp(campId) ?? realCamp(item['campId'] ?? item['dispensaryId']);
 
       final barcode = (item['barcode'] ?? item['rollNo'] ?? '').toString().trim();
       final itemCode = (item['code'] ?? item['itemCode'] ?? '').toString().trim();
@@ -3210,7 +3252,7 @@ class _StableRequestTabState extends State<_StableRequestTab>
         final s = (raw ?? '').toString().trim();
         return s.startsWith('stock:') ? s.substring(6) : s;
       }
-      final cleanOldId = cleanDocId(oldId);
+      var cleanOldId = cleanDocId(oldId);
 
       final newId = RequestUtils.generateDocId(
         name, type, type == 'Nebulization' ? '' : dose, expiry,
@@ -3224,6 +3266,25 @@ class _StableRequestTabState extends State<_StableRequestTab>
       final editPool = StockPool.of(widget.branchId, effCamp,
           fallbackCamp: CampSessionService.getActiveCamp(widget.branchId));
       if (editPool == null) continue;
+
+      // The batch being edited must still exist here. Old ids may carry a "null--" camp
+      // prefix that the stored batch does not have. When this PC holds no batches of the
+      // pool at all it cannot tell, and the edit goes ahead as before.
+      if (cleanOldId.isNotEmpty) {
+        final live = editBatchStillExists(
+          cleanOldId,
+          exists: (id) {
+            final it = StockLedger.item(editPool.key, id);
+            return it != null && it['deleted'] != true;
+          },
+          poolHasBatches: StockLedger.items(pool: editPool.key).isNotEmpty,
+        );
+        if (live == null) {
+          skipped.add(name.isEmpty ? cleanOldId : name);
+          continue;
+        }
+        cleanOldId = live;
+      }
       final details = Map<String, dynamic>.from(newData)
         ..remove('quantity')
         ..remove('updatedAt');
@@ -3276,6 +3337,7 @@ class _StableRequestTabState extends State<_StableRequestTab>
         if (campId != null) 'dispensaryId': campId,
       }));
     }
+    return skipped;
   }
 
   Future<void> _handleDeleteMedicine(

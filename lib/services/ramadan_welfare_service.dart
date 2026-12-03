@@ -6,6 +6,7 @@ import 'package:hive_flutter/hive_flutter.dart';
 import 'package:uuid/uuid.dart';
 import '../utils/cnic_parser_util.dart';
 import 'local_storage_service.dart';
+import 'ramadan_year.dart';
 
 class RamadanWelfareService {
   static const String boxName = 'ramadan_registrations';
@@ -19,10 +20,14 @@ class RamadanWelfareService {
 
   /// Check if CNIC or Phone Number is already registered for the target campaign.
   /// (Names can be duplicated, but CNIC or Phone numbers cannot be duplicated).
+  ///
+  /// With [ramadanYear] only entries of that Ramadan count: the same person may
+  /// register again next year (user, 2026-12-03).
   static Map<String, dynamic>? checkBeneficiaryDuplicate({
     String? cnic,
     String? phone,
     required String campaign,
+    int? ramadanYear,
   }) {
     final normCnic = (cnic != null && cnic.trim().isNotEmpty) ? CnicParserUtil.normalizeCnic(cnic) : '';
     final normPhone = (phone != null && phone.trim().isNotEmpty) ? phone.replaceAll(RegExp(r'[^0-9]'), '').trim() : '';
@@ -32,6 +37,7 @@ class RamadanWelfareService {
 
     for (final val in _box.values) {
       if (val is Map) {
+        if (ramadanYear != null && RamadanYear.ofEntry(val) != ramadanYear) continue;
         final Map<String, dynamic> reg = Map<String, dynamic>.from(val);
         final regNormCnic = CnicParserUtil.normalizeCnic((reg['cnic'] ?? '').toString());
         final regNormPhone = (reg['phone'] ?? '').toString().replaceAll(RegExp(r'[^0-9]'), '').trim();
@@ -59,8 +65,9 @@ class RamadanWelfareService {
     required String cnic,
     required String campaign,
     String? phone,
+    int? ramadanYear,
   }) {
-    return checkBeneficiaryDuplicate(cnic: cnic, phone: phone, campaign: campaign);
+    return checkBeneficiaryDuplicate(cnic: cnic, phone: phone, campaign: campaign, ramadanYear: ramadanYear);
   }
 
   /// Save a new beneficiary registration
@@ -74,10 +81,15 @@ class RamadanWelfareService {
     int familyMembers = 1,
     String libaasSize = 'Adult Medium',
     String notes = '',
+    int? ramadanYear, // Hijri year (1448); default = the coming / current Ramadan
+    String fatherName = '', // from the card (scan / photo), confirmed by the user
+    String nameUrdu = '',
+    String dateOfBirth = '', // dd-mm-yyyy
   }) async {
     final normCnic = CnicParserUtil.normalizeCnic(cnic);
     final formattedCnic = CnicParserUtil.formatCnic(normCnic);
     final timestamp = DateTime.now();
+    final year = ramadanYear ?? RamadanYear.current(timestamp);
     final id = 'ram_${const Uuid().v4()}';
     final serialNo = 'RMD-${timestamp.year}-${(_box.length + 1).toString().padLeft(5, '0')}';
 
@@ -87,6 +99,9 @@ class RamadanWelfareService {
       'cnic': formattedCnic,
       'normCnic': normCnic,
       'name': name.trim().toUpperCase(),
+      if (fatherName.trim().isNotEmpty) 'fatherName': fatherName.trim(),
+      if (nameUrdu.trim().isNotEmpty) 'nameUrdu': nameUrdu.trim(),
+      if (dateOfBirth.trim().isNotEmpty) 'dateOfBirth': dateOfBirth.trim(),
       'phone': phone.trim(),
       'campaign': campaign.toLowerCase().trim(),
       'branchId': branchId,
@@ -95,6 +110,7 @@ class RamadanWelfareService {
       'libaasSize': libaasSize,
       'notes': notes.trim(),
       'registeredAt': timestamp.toIso8601String(),
+      RamadanYear.field: year,
       'isWinner': false,
       'winTimestamp': null,
       'winPassNo': null,
@@ -124,9 +140,11 @@ class RamadanWelfareService {
     String? branchId,
     String? searchQuery,
     bool? winnersOnly,
+    int? ramadanYear, // Hijri year; null = every year
   }) {
     var list = _box.values
         .whereType<Map>()
+        .where((v) => ramadanYear == null || RamadanYear.ofEntry(v) == ramadanYear)
         .map((v) => Map<String, dynamic>.from(v))
         .toList();
 
@@ -166,10 +184,12 @@ class RamadanWelfareService {
     required String campaign, // 'rations', 'libaas', 'both'
     required int winnerCount,
     String? branchId,
+    int? ramadanYear, // only entries of this Ramadan take part
   }) async {
     final eligiblePool = getRegistrations(
       campaign: campaign,
       branchId: branchId,
+      ramadanYear: ramadanYear,
     ).where((r) => r['isWinner'] != true).toList();
 
     if (eligiblePool.isEmpty) return [];

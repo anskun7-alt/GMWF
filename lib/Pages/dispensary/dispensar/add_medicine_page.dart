@@ -27,6 +27,7 @@ import 'package:gmwf/services/stock/expiry_rules.dart';
 import 'package:gmwf/services/stock/stock_log.dart';
 import 'package:gmwf/pages/dispensary/dispensar/inventory.dart';
 import 'package:gmwf/pages/dispensary/dispensar/inventory_update.dart';
+import 'package:gmwf/pages/dispensary/dispensar/repeat_add_confirm.dart';
 import 'package:gmwf/pages/home/home_module_host.dart';
 import 'package:gmwf/pages/request.dart';
 import 'package:gmwf/realtime/realtime_events.dart';
@@ -959,7 +960,30 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
   Future<List<_SessionAddedRecord>?> _commitEntries(List<_CommitEntry> entries) async {
     if (entries.isEmpty) return null;
 
+    // The same medicine, quantity and expiry month already added in the last hours: ask
+    // before doubling the stock.
+    final checkBranch = _resolvedBranch();
+    final goAhead = await RepeatAddConfirm.check(
+      context,
+      [
+        for (final e in entries)
+          (
+            name: (e.catalogItem['name'] as String? ?? _itemName(e.catalogItem)),
+            type: (e.catalogItem['type'] as String? ?? 'Tablet'),
+            dose: (e.catalogItem['dose'] as String? ?? ''),
+            qty: e.qty,
+            expiry: e.expiryDate != null ? _formatStorageDate(e.expiryDate!) : '',
+          ),
+      ],
+      branchId: checkBranch,
+      camp: _stockPool(checkBranch)?.camp ?? '',
+    );
+    if (!goAhead || !mounted) return null;
+
     setState(() => _isSaving = true);
+    // Expiry given without a quantity for a medicine that has no batch here: nothing to
+    // update, and an empty batch must not be created.
+    final skippedEmpty = <String>[];
 
     try {
       final String activeBranch = _resolvedBranch();
@@ -1159,6 +1183,11 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
           continue;
         }
 
+        if (qty <= 0) {
+          skippedEmpty.add(name);
+          continue;
+        }
+
         // Brand-new batch in this pool (exact same docId & schema as legacy sheet).
         final docId = RequestUtils.generateDocId(name, type, dose, exp, campId: activeCamp);
         final barcode = (prof['barcode'] ?? prof['rollNo'] ?? '').toString();
@@ -1268,6 +1297,20 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
         _isSaving = false;
         _sessionAdded.insertAll(0, committed);
       });
+      if (skippedEmpty.isNotEmpty) {
+        AppToast.showSnackBar(
+          context,
+          SnackBar(
+            content: Text(
+              'Not added — enter a quantity: ${skippedEmpty.join(', ')}. '
+              '${skippedEmpty.length == 1 ? 'It has' : 'They have'} no stock here yet, so there is no batch to set an expiry on.',
+            ),
+            backgroundColor: context.comfort.warning,
+            duration: const Duration(seconds: 6),
+          ),
+        );
+        if (committed.isEmpty) return null;
+      }
       _loadCatalogAndStock();
       return committed;
     } catch (e) {

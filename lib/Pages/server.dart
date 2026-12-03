@@ -74,6 +74,9 @@ import '../services/system_metrics_service.dart';
 import '../services/network_health_service.dart';
 import '../services/auto_update_service.dart';
 import '../services/finance_local_storage.dart';
+import '../services/deleted_records.dart';
+import '../services/user_record_rules.dart';
+import '../services/patient_record_rules.dart';
 import '../widgets/update_dialog_widget.dart';
 import '../services/donations_local_storage.dart';
 import 'madrassa/utils/madrassa_local_storage.dart';
@@ -3653,6 +3656,20 @@ class ServerSyncManager {
           }
           break;
 
+        case 'delete_patient':
+          // A desk deleted a patient: remembered here (so no later copy brings it back),
+          // removed, and the cloud delete queued by this server (desks never upload it).
+          try {
+            final delId = (data['patientId'] ?? data['id'] ?? '').toString().trim();
+            if (delId.isNotEmpty) {
+              await LocalStorageService.deleteLocalPatient(delId, fromSync: true);
+              _scheduleSyncDebounced();
+            }
+          } catch (e) {
+            debugPrint('[SSM] delete_patient error: $e');
+          }
+          break;
+
         case 'save_patient':
           try {
             // The registration screen sends {branchId, patientId, data: {…patient…}}. Saved
@@ -3685,16 +3702,21 @@ class ServerSyncManager {
             debugPrint('[SSM] ✅ Patient saved locally');
 
             // ── DIRECT CLOUD SYNC & ENQUEUE ON SERVER ──
+            // Deleted patient: nothing stored or uploaded.
+            if (pid.isNotEmpty && PatientRecordRules.isDeleted(pid)) break;
             if (pid.isNotEmpty) {
               final canonicalBranch = msgBranch.toLowerCase().trim();
               final targetKey = 'sync_patient_${canonicalBranch}_$pid';
+              // Upload what this server now holds (the desk's copy merged by date), not the
+              // desk's raw copy: an old copy from a desk used to go straight to the cloud.
+              final held = LocalStorageService.getLocalPatient(pid);
               final sBox = await _syncQueueBox();
               await sBox.put(targetKey, {
                 'type': 'save_patient',
                 'entityId': pid,
                 'branchId': canonicalBranch,
                 'patientId': pid,
-                'data': {...data, 'branchId': canonicalBranch},
+                'data': {...(held ?? data), 'branchId': canonicalBranch},
                 'createdAt': DateTime.now().toIso8601String(),
                 'attempts': 0,
                 'status': 'pending',
@@ -5556,11 +5578,17 @@ class ServerSyncManager {
 
         final localId = (data['localId'] ?? data['id'] ?? key).toString().trim();
         if (localId.isEmpty || alreadyQueued.contains(localId)) continue;
+        if (FinanceLocalStorage.isEmployeeDeleted(localId)) continue;
 
-        final targetKey = 'sync_${branchId}_emp_$localId';
+        // The employee's own branch, not this server's: queuing every employee under the
+        // server's branch put copies of other branches' staff (e.g. a Karachi teacher)
+        // under this branch in the cloud, and those old copies came back later.
+        final empBranch = LocalStorageService.sanitizeBranchId(
+            data['branchId']?.toString(), fallback: branchId);
+        final targetKey = 'sync_${empBranch}_emp_$localId';
         await syncBox.put(targetKey, {
           'type': 'save_employee',
-          'branchId': branchId,
+          'branchId': empBranch,
           'localId': localId,
           'data': data,
           'createdAt': DateTime.now().toIso8601String(),
@@ -6269,22 +6297,15 @@ class ServerSyncManager {
         final pid = (cleanData['patientId'] ?? cleanData['id'] ?? '').toString().trim();
         if (pid.isNotEmpty && !pid.startsWith('unknown_')) {
           try {
-            final patData = {
-              'id': pid,
-              'patientId': pid,
-              'name': cleanData['patientName'] ?? cleanData['name'],
-              'cnic': cleanData['patientCnic'] ?? cleanData['cnic'],
-              if (cleanData['phone'] != null) 'phone': cleanData['phone'],
-              if (cleanData['gender'] != null) 'gender': cleanData['gender'],
-              if (cleanData['age'] != null) 'age': cleanData['age'],
-              'branchId': effectiveBranchId,
-              // No per-visit field: an identical profile is skipped by CloudDb's fingerprint
-              // check, so repeat visits cost no write.
-            };
-            final patRef = db
-                .collection('branches').doc(effectiveBranchId)
-                .collection('patients').doc(pid);
-            await setDoc(patRef, patData);
+            // Not the token's old copy of name / phone / age over a newer patient edit, and
+            // never a deleted patient (PatientRecordRules.profileFromToken).
+            final patData = PatientRecordRules.profileFromToken(pid, cleanData, effectiveBranchId);
+            if (patData != null) {
+              final patRef = db
+                  .collection('branches').doc(effectiveBranchId)
+                  .collection('patients').doc(pid);
+              await setDoc(patRef, patData);
+            }
           } catch (_) {}
         }
 
@@ -6454,10 +6475,15 @@ class ServerSyncManager {
       case 'save_patient':
         final pid = (cleanData['patientId'] as String? ?? cleanData['id'] as String? ?? '').trim();
         if (pid.isEmpty) throw Exception('save_patient: missing patientId');
+        if (PatientRecordRules.isDeleted(pid)) {
+          debugPrint('⚠️ save_patient $pid skipped — patient was deleted');
+          break;
+        }
         final patRef = db
             .collection('branches').doc(effectiveBranchId)
             .collection('patients').doc(pid);
-        await setDoc(patRef, cleanData);
+        await setDoc(patRef, PatientRecordRules.forCloud(cleanData));
+        await PatientRecordRules.markUploaded(pid, PatientRecordRules.updatedAtOf(cleanData));
         debugPrint('✅ save_patient → patients/$pid');
         break;
 
@@ -6575,9 +6601,22 @@ class ServerSyncManager {
       case 'delete_patient':
         final pid = (cleanData['patientId'] as String? ?? cleanData['id'] as String? ?? '').trim();
         if (pid.isEmpty) throw Exception('delete_patient: missing patientId');
-        await deleteDoc(db
+        // Marked deleted (not removed): a removed document was re-created by the next token
+        // upload and the patient came back. Plus the shared deleted list for every PC.
+        await setDoc(
+          db.collection(DeletedRecords.cloudCollection).doc(DeletedRecords.cloudDocId(DeletedRecords.patient)),
+          DeletedRecords.cloudMarkBody(PatientRecordRules.idVariants(pid)),
+        );
+        await setDoc(db
             .collection('branches').doc(effectiveBranchId)
-            .collection('patients').doc(pid));
+            .collection('patients').doc(pid), {
+          'isDeleted': true,
+          'status': 'deleted',
+          'deletedAt': FieldValue.serverTimestamp(),
+          'updatedAt': DateTime.now().toUtc().toIso8601String(),
+          'patientId': pid,
+          'branchId': effectiveBranchId,
+        });
         debugPrint('✅ delete_patient → patients/$pid');
         break;
 
@@ -6814,12 +6853,20 @@ class ServerSyncManager {
       case 'save_user':
         final rawData = cleanData['data'] is Map ? Map<String, dynamic>.from(cleanData['data']) : cleanData;
         final uid = (cleanData['uid'] ?? cleanData['id'] ?? cleanData['userId'] ?? rawData['uid'] ?? rawData['id'])?.toString().trim() ?? '';
-        final bId = (cleanData['branchId'] ?? rawData['branchId'] ?? effectiveBranchId).toString().trim();
+        // The record's own branch first (the queue item's may be the screen's / server's).
+        final bId = (rawData['branchId'] ?? cleanData['branchId'] ?? effectiveBranchId).toString().trim();
         if (uid.isEmpty) {
           debugPrint('⚠️ [SSM] save_user: missing uid — skipping');
           break;
         }
-        final userPayload = Map<String, dynamic>.from(rawData)..remove('syncStatus')..remove('pendingSync');
+        if (UserRecordRules.isDeletedUser(uid: uid, email: rawData['email'], username: rawData['usernameLower'] ?? rawData['username'])) {
+          debugPrint('⚠️ [SSM] save_user $uid skipped — account was deleted');
+          break;
+        }
+        final userPayload = Map<String, dynamic>.from(rawData)
+          ..remove('syncStatus')
+          ..remove('pendingSync')
+          ..remove('cloudPushedAt');
         if (bId.isNotEmpty && bId != 'all' && bId != 'global') {
           userPayload['branchId'] ??= bId;
         }
@@ -6829,16 +6876,12 @@ class ServerSyncManager {
         if (bId.isNotEmpty && bId != 'all' && bId != 'global') {
           await setDoc(db.collection('branches').doc(bId).collection('users').doc(uid), userPayload);
         }
-        try {
-          if (Hive.isBoxOpen('local_users')) {
-            final box = Hive.box('local_users');
-            final email = (userPayload['email'] ?? '').toString().trim().toLowerCase();
-            if (email.isNotEmpty) await box.put('user:$email', userPayload);
-            await box.put('user:$uid', userPayload);
-            await box.put(uid, userPayload);
-            await box.flush();
-          }
-        } catch (_) {}
+        for (final old in UserRecordRules.staleBranchesOf(cleanData, bId)) {
+          await deleteDoc(db.collection('branches').doc(old).collection('users').doc(uid));
+        }
+        // Mark this PC's copies uploaded; the payload (with FieldValue placeholders) is not
+        // written back into Hive any more.
+        await UserRecordRules.markUploaded(uid: uid, uploadedUpdatedAt: UserRecordRules.updatedAtOf(rawData));
         debugPrint('✅ save_user → users/$uid (branch: $bId)');
         break;
 
@@ -6857,7 +6900,12 @@ class ServerSyncManager {
           'status': 'deleted',
           'accountStatus': 'deleted',
           'deletedAt': FieldValue.serverTimestamp(),
+          'updatedAt': DateTime.now().toUtc().toIso8601String(),
         };
+        await setDoc(
+          db.collection(DeletedRecords.cloudCollection).doc(DeletedRecords.cloudDocId(DeletedRecords.user)),
+          DeletedRecords.cloudMarkBody(identifiers),
+        );
         for (final identifier in identifiers) {
           await setDoc(db.collection('users').doc(identifier), deletePayload);
           if (bId.isNotEmpty && bId != 'all') {
@@ -6885,9 +6933,14 @@ class ServerSyncManager {
       case 'save_employee':
         final empData = cleanData['data'] is Map ? Map<String, dynamic>.from(cleanData['data']) : cleanData;
         final localId = (cleanData['localId'] ?? cleanData['id'] ?? cleanData['employeeId'] ?? empData['localId'] ?? empData['id'] ?? empData['employeeId'])?.toString().trim() ?? '';
-        final bId = (cleanData['branchId'] ?? empData['branchId'] ?? effectiveBranchId).toString().trim();
+        // The employee's own branch first (the queue item's may be this server's branch).
+        final bId = (empData['branchId'] ?? cleanData['branchId'] ?? effectiveBranchId).toString().trim();
         if (localId.isEmpty) {
           debugPrint('⚠️ [SSM] save_employee missing localId/id — skipping');
+          break;
+        }
+        if (FinanceLocalStorage.isEmployeeDeleted(localId)) {
+          debugPrint('⚠️ [SSM] save_employee $localId skipped — employee was deleted');
           break;
         }
         final fsEmpData = Map<String, dynamic>.from(empData)..remove('syncStatus');
@@ -6921,6 +6974,12 @@ class ServerSyncManager {
         final localId = (cleanData['localId'] ?? cleanData['id'] ?? cleanData['employeeId'])?.toString().trim() ?? '';
         final bId = (cleanData['branchId'] ?? effectiveBranchId).toString().trim();
         if (localId.isNotEmpty) {
+          if (cleanData['permanent'] == true) {
+            await setDoc(
+              db.collection(DeletedRecords.cloudCollection).doc(DeletedRecords.cloudDocId(DeletedRecords.employee)),
+              DeletedRecords.cloudMarkBody([localId]),
+            );
+          }
           await deleteDoc(db.collection('branches').doc(bId).collection('employees').doc(localId));
           await deleteDoc(db.collection('employees').doc(localId));
           debugPrint('✅ delete_employee → branches/$bId/employees/$localId');

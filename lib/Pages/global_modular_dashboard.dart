@@ -502,32 +502,80 @@ class _GlobalModularDashboardState extends State<GlobalModularDashboard>
     final toastColors = context.comfort;
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Row(
-          children: [
-            Icon(Icons.cloud_upload_rounded, color: ctx.comfort.brand, size: 24),
-            const SizedBox(width: 12),
-            const Expanded(
-              child: Text('Force Global Cloud Sync'),
-            ),
-          ],
-        ),
-        content: const Text(
-          'This will command ALL connected workstations, staff devices, and local servers across the network to immediately upload any local Hive data that has not yet reached Cloud Firestore.\n\nAre you sure you want to trigger this global sync now?',
-          style: TextStyle(fontSize: 14, height: 1.4),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
+      builder: (ctx) {
+        // Same shell as the office dialogs (offboard_dialog.dart): icon tile + title + close,
+        // short body, buttons in a bordered footer. Fixed width: it used to stretch across
+        // the whole window.
+        final c = ctx.comfort;
+        Widget point(IconData icon, String text) => Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Icon(icon, size: 16, color: c.textSecondary),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(text, style: TextStyle(fontSize: 13, height: 1.35, color: c.textSecondary)),
+                ),
+              ]),
+            );
+        return Dialog(
+          insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+          clipBehavior: Clip.antiAlias,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Container(
+                padding: const EdgeInsetsDirectional.fromSTEB(20, 16, 12, 14),
+                decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border))),
+                child: Row(children: [
+                  Container(
+                    width: 32,
+                    height: 32,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(color: c.brandSoft, borderRadius: BorderRadius.circular(8)),
+                    child: Icon(Icons.cloud_upload_rounded, color: c.brand, size: 18),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      'Upload everything now?',
+                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: c.textPrimary),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Close',
+                    onPressed: () => Navigator.pop(ctx, false),
+                    icon: Icon(Icons.close_rounded, color: c.textSecondary, size: 20),
+                  ),
+                ]),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 18),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(
+                    'Every connected PC, phone and branch server sends what it has not uploaded yet.',
+                    style: TextStyle(fontSize: 14, height: 1.4, color: c.textPrimary),
+                  ),
+                  point(Icons.verified_user_outlined, 'Nothing is changed or deleted.'),
+                  point(Icons.schedule_rounded, 'It counts toward today\'s cloud limit. If the limit is used up, uploads wait for the reset.'),
+                ]),
+              ),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                decoration: BoxDecoration(border: Border(top: BorderSide(color: c.border))),
+                child: Wrap(alignment: WrapAlignment.end, spacing: 10, runSpacing: 8, children: [
+                  TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+                  FilledButton.icon(
+                    onPressed: () => Navigator.pop(ctx, true),
+                    icon: const Icon(Icons.cloud_upload_rounded, size: 18),
+                    label: const Text('Upload now'),
+                  ),
+                ]),
+              ),
+            ]),
           ),
-          FilledButton.icon(
-            onPressed: () => Navigator.pop(ctx, true),
-            icon: const Icon(Icons.bolt_rounded, size: 18),
-            label: const Text('Broadcast & Sync Now'),
-          ),
-        ],
-      ),
+        );
+      },
     );
 
     if (confirmed != true) return;
@@ -543,7 +591,7 @@ class _GlobalModularDashboardState extends State<GlobalModularDashboard>
               child: CircularProgressIndicator(strokeWidth: 2),
             ),
             SizedBox(width: 12),
-            Text('📡 Broadcasting global sync to all devices & uploading local queue...'),
+            Text('Telling every device to upload…'),
           ],
         ),
         backgroundColor: toastColors.success,
@@ -564,7 +612,7 @@ class _GlobalModularDashboardState extends State<GlobalModularDashboard>
       if (mounted) {
         AppToast.showSnackBar(context, 
           SnackBar(
-            content: const Text('✅ Global Cloud Sync completed successfully! All nodes notified.'),
+            content: const Text('Every device was told to upload. This PC has sent what it had waiting.'),
             backgroundColor: toastColors.success,
             duration: const Duration(seconds: 4),
           ),
@@ -2958,7 +3006,7 @@ class _MobileLayout extends StatelessWidget {
           ),
         if (state._isFullExecutive || state._isGlobalExecutive)
           IconButton(
-            tooltip: 'Force Global Cloud Sync',
+            tooltip: 'Upload everything now',
             icon: Icon(
               Icons.cloud_upload_rounded,
               color: context.comfort.success,

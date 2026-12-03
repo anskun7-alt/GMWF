@@ -38,6 +38,8 @@ import '../services/pre_login_security_service.dart';
 import '../services/camp_session_service.dart';
 import '../services/sync_service.dart';
 import '../services/finance_local_storage.dart';
+import '../services/deleted_records.dart';
+import '../services/user_record_rules.dart';
 import '../services/donations_local_storage.dart';
 import '../services/donation_box_storage.dart';
 import '../models/donation_box_models.dart';
@@ -365,7 +367,7 @@ Serial: ${data['serial'] ?? 'N/A'}
 
       case RealtimeEvents.deletePatient:
         if (data['patientId'] != null) {
-          await LocalStorageService.deleteLocalPatient(data['patientId']);
+          await LocalStorageService.deleteLocalPatient(data['patientId'].toString(), fromSync: true);
         }
         break;
 
@@ -487,10 +489,17 @@ Serial: ${data['serial'] ?? 'N/A'}
         final userData = Map<String, dynamic>.from(data['data'] as Map? ?? data);
         final uid = (data['uid'] ?? userData['uid'] ?? userData['id'])?.toString() ?? '';
         final bId = (data['branchId'] ?? userData['branchId'] ?? '').toString();
-        if (userData['email'] != null && Hive.isBoxOpen(LocalStorageService.usersBox)) {
-          await Hive.box(LocalStorageService.usersBox).put('user:${userData['email']}', userData);
-          await Hive.box(LocalStorageService.usersBox).flush();
-        }
+        // All keys of the account, refused for a deleted account or an older copy (it used
+        // to write only 'user:<email>', leaving stale copies under the other keys, and never
+        // compared times).
+        if (uid.isEmpty) break;
+        final taken = await LocalStorageService.saveUserOffline(
+          uid: uid,
+          branchId: bId,
+          userData: userData,
+          fromSync: true,
+        );
+        if (!taken) break;
         if (!RealtimeManager().isConnected && message['_serverPush'] != true) {
           await LocalStorageService.enqueueSync({
             'type': 'save_user',
@@ -505,9 +514,10 @@ Serial: ${data['serial'] ?? 'N/A'}
         final email = (data['email'] ?? '').toString();
         final uid = (data['uid'] ?? '').toString();
         final bId = (data['branchId'] ?? '').toString();
-        if (email.isNotEmpty && Hive.isBoxOpen(LocalStorageService.usersBox)) {
-          await Hive.box(LocalStorageService.usersBox).delete('user:$email');
-        }
+        // Remembered as deleted here too, and every key of the account removed.
+        await DeletedRecords.addAll(DeletedRecords.user,
+            UserRecordRules.idsOf(uid: uid, email: email, username: data['username']));
+        await UserRecordRules.removeDeletedLocally();
         if (!RealtimeManager().isConnected && message['_serverPush'] != true) {
           await LocalStorageService.enqueueSync({
             'type': 'delete_user',
@@ -1822,6 +1832,8 @@ Serial: ${data['serial'] ?? 'N/A'}
 
     // Permanently reject placeholder ghost employees received over LAN
     if (FinanceLocalStorage.isPlaceholderEmployee(data)) return;
+    // A deleted employee never comes back through an old LAN message (catch-up / replay).
+    if (FinanceLocalStorage.isEmployeeDeleted(localId)) return;
 
     try {
       if (!Hive.isBoxOpen(LocalStorageService.employeesBox)) {
@@ -1829,6 +1841,12 @@ Serial: ${data['serial'] ?? 'N/A'}
       }
       final empBox = Hive.box(LocalStorageService.employeesBox);
       final existing = empBox.get(localId);
+      // An older copy never overwrites a newer local edit.
+      if (existing is Map) {
+        final mine = FinanceLocalStorage.employeeUpdatedAt(existing);
+        final theirs = FinanceLocalStorage.employeeUpdatedAt(data);
+        if (mine != null && theirs != null && theirs.isBefore(mine)) return;
+      }
 
       final record = existing is Map
           ? (Map<String, dynamic>.from(existing)..addAll(data))
@@ -1868,6 +1886,10 @@ Serial: ${data['serial'] ?? 'N/A'}
     if (localId == null || localId.isEmpty) return;
 
     try {
+      // Only a real delete (not a branch transfer) goes on the deleted list.
+      if (data['permanent'] == true) {
+        await FinanceLocalStorage.addDeletedEmployeeTombstone(localId);
+      }
       if (Hive.isBoxOpen(LocalStorageService.employeesBox)) {
         await Hive.box(LocalStorageService.employeesBox).delete(localId);
       }

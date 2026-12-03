@@ -61,23 +61,101 @@ Widget buildDatePickerField({
 }) {
   return Padding(
     padding: const EdgeInsets.only(bottom: Gsp.sp2 + 2),
-    child: TextField(
-      controller: controller,
-      readOnly: false,
+    child: OfficeDayFirstDateField(controller: controller, label: label, icon: icon, onChanged: onChanged),
+  );
+}
+
+/// Date typed and shown day-first, dd-mm-yyyy (user, 2026-12-03: never month-first).
+/// [controller] still holds what the forms save: yyyy-MM-dd once the date is complete,
+/// empty while it is half typed. Old values that are not a date are shown as they are.
+class OfficeDayFirstDateField extends StatefulWidget {
+  const OfficeDayFirstDateField({super.key, required this.controller, required this.label, required this.icon, this.onChanged});
+
+  final TextEditingController controller;
+  final String label;
+  final IconData icon;
+  final VoidCallback? onChanged;
+
+  /// "2026-12-03" → "03-12-2026"; anything else unchanged.
+  static String shown(String stored) {
+    final s = stored.trim();
+    final m = RegExp(r'^(\d{4})-(\d{2})-(\d{2})').firstMatch(s);
+    return m == null ? s : '${m.group(3)}-${m.group(2)}-${m.group(1)}';
+  }
+
+  /// "03-12-2026" → "2026-12-03"; null when not a whole, real date.
+  static String? stored(String typed) {
+    final m = RegExp(r'^(\d{2})-(\d{2})-(\d{4})$').firstMatch(typed.trim());
+    if (m == null) return null;
+    final d = int.parse(m.group(1)!), mo = int.parse(m.group(2)!), y = int.parse(m.group(3)!);
+    final dt = DateTime(y, mo, d);
+    if (dt.year != y || dt.month != mo || dt.day != d) return null;
+    return '${m.group(3)}-${m.group(2)}-${m.group(1)}';
+  }
+
+  @override
+  State<OfficeDayFirstDateField> createState() => _OfficeDayFirstDateFieldState();
+}
+
+class _OfficeDayFirstDateFieldState extends State<OfficeDayFirstDateField> {
+  late final TextEditingController _shown = TextEditingController(text: OfficeDayFirstDateField.shown(widget.controller.text));
+  bool _writing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_fromForm);
+  }
+
+  @override
+  void didUpdateWidget(covariant OfficeDayFirstDateField old) {
+    super.didUpdateWidget(old);
+    if (old.controller != widget.controller) {
+      old.controller.removeListener(_fromForm);
+      widget.controller.addListener(_fromForm);
+      _fromForm();
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_fromForm);
+    _shown.dispose();
+    super.dispose();
+  }
+
+  // The form set a value itself (prefill, reset, a button): show it day-first.
+  void _fromForm() {
+    if (_writing) return;
+    final form = widget.controller.text.trim();
+    final mine = OfficeDayFirstDateField.stored(_shown.text) ?? '';
+    if (form == mine) return;
+    if (form.isEmpty && OfficeDayFirstDateField.stored(_shown.text) == null) return; // half typed
+    _shown.text = OfficeDayFirstDateField.shown(form);
+  }
+
+  void _toForm(String typed) {
+    _writing = true;
+    widget.controller.text = OfficeDayFirstDateField.stored(typed) ?? '';
+    _writing = false;
+    widget.onChanged?.call();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return TextField(
+      controller: _shown,
       keyboardType: TextInputType.number,
-      inputFormatters: [
-        FilteringTextInputFormatter.digitsOnly,
-        LengthLimitingTextInputFormatter(10),
-        DateInputFormatter(),
-      ],
+      inputFormatters: [DobInputFormatter()],
       style: const TextStyle(fontSize: 13),
       decoration: InputDecoration(
-        labelText: label,
-        prefixIcon: Icon(icon, size: 18),
+        labelText: widget.label,
+        hintText: 'dd-mm-yyyy',
+        prefixIcon: Icon(widget.icon, size: 18),
         suffixIcon: IconButton(
           icon: const Icon(GIcons.calendar, size: 18),
           onPressed: () async {
-            final initial = controller.text.isNotEmpty ? DateTime.tryParse(controller.text) ?? DateTime.now() : DateTime.now();
+            final initial = DateTime.tryParse(widget.controller.text.trim()) ?? DateTime.now();
             final picked = await showDatePicker(
               context: context,
               initialDate: initial,
@@ -85,17 +163,15 @@ Widget buildDatePickerField({
               lastDate: DateTime.now().add(const Duration(days: 3650)),
             );
             if (picked != null) {
-              controller.text = DateFormat('yyyy-MM-dd').format(picked);
-              if (onChanged != null) onChanged();
+              _shown.text = DateFormat('dd-MM-yyyy').format(picked);
+              _toForm(_shown.text);
             }
           },
         ),
       ),
-      onChanged: (_) {
-        if (onChanged != null) onChanged();
-      },
-    ),
-  );
+      onChanged: _toForm,
+    );
+  }
 }
 
 Widget buildResponsiveFieldRow({

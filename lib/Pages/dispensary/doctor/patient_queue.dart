@@ -23,6 +23,7 @@ import 'package:intl/intl.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:gmwf/services/local_storage_service.dart';
 import 'package:gmwf/services/camp_session_service.dart';
+import 'package:gmwf/services/today_tokens_cache.dart';
 import 'package:gmwf/services/stock/stock_pool.dart';
 import 'package:gmwf/services/stock/stock_reader.dart';
 import 'package:gmwf/services/serials_service.dart';
@@ -197,7 +198,9 @@ class _PatientQueueState extends State<PatientQueue> {
     final todayStr = DateFormat('yyyy-MM-dd').format(DateTime.now());
     final currentTodayKey = _todayKey;
 
-    var all = LocalStorageService.getLocalEntries(widget.branchId)
+    // Tokens near today only (shared, rebuilt once per tokens-box change); the exact check
+    // below is unchanged. Was the whole history on every rebuild.
+    var all = TodayTokensCache.forBranch(widget.branchId)
         .where((e) {
           final serial = (e['serial'] ?? e['id'] ?? '').toString().trim();
           if (serial.isEmpty) return false;

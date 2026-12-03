@@ -17,6 +17,7 @@ import 'package:gmwf/utils/token_order.dart';
 import 'package:gmwf/realtime/realtime_manager.dart';
 import 'package:gmwf/services/camp_session_service.dart';
 import 'package:gmwf/services/local_storage_service.dart';
+import 'package:gmwf/services/today_tokens_cache.dart';
 import 'package:gmwf/services/serials_service.dart';
 
 class DispenseQueue {
@@ -106,7 +107,9 @@ class DispenseQueue {
     final seenAt = <String, int>{};
     bool issued(Map m) => m['issuedAtMs'] is num || m['createdBy'] != null;
     for (final b in branchesToQuery) {
-      for (final e in LocalStorageService.getLocalEntries(b)) {
+      // Tokens near today only (shared, rebuilt once per tokens-box change); the exact
+      // "today" check below is unchanged. Was the whole history on every rebuild.
+      for (final e in TodayTokensCache.forBranch(b)) {
         final id = (e['serial'] ?? e['id'] ?? '').toString();
         if (id.isEmpty) {
           allList.add(e);

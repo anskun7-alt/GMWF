@@ -9,6 +9,7 @@ import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
 
 import 'local_storage_service.dart';
+import 'deleted_records.dart';
 import 'finance_loans_storage.dart';
 import 'finance_ledger_storage.dart';
 import 'finance_expenses_storage.dart';
@@ -93,34 +94,13 @@ class FinanceLocalStorage {
   }
 
   // ── Deleted Employee Tombstone Helpers ─────────────────────────────────────
-  static Set<String> _getDeletedEmployeeIds() {
-    try {
-      if (Hive.isBoxOpen('app_settings')) {
-        final box = Hive.box('app_settings');
-        final list = box.get('deleted_employee_ids');
-        if (list is List) {
-          return list.map((e) => e.toString().trim()).where((e) => e.isNotEmpty).toSet();
-        }
-      }
-    } catch (_) {}
-    return <String>{};
-  }
+  // Kept in DeletedRecords (same local key 'deleted_employee_ids'), shared with every PC
+  // through the cloud list app_config/deleted_employees (2026-12-03).
+  static Future<void> addDeletedEmployeeTombstone(String empId) =>
+      DeletedRecords.add(DeletedRecords.employee, empId);
 
-  static Future<void> addDeletedEmployeeTombstone(String empId) async {
-    try {
-      final clean = empId.trim();
-      if (clean.isEmpty) return;
-      final box = await LocalStorageService.ensureBoxOpen('app_settings');
-      final set = _getDeletedEmployeeIds();
-      set.add(clean);
-      await box.put('deleted_employee_ids', set.toList());
-      await box.flush();
-    } catch (_) {}
-  }
-
-  static bool isEmployeeDeleted(String empId) {
-    return _getDeletedEmployeeIds().contains(empId.trim());
-  }
+  static bool isEmployeeDeleted(String empId) =>
+      DeletedRecords.isDeleted(DeletedRecords.employee, empId);
 
   // ── Serialization Helpers ──────────────────────────────────────────────────
   static Map<String, dynamic> _sanitize(Map<String, dynamic> input) {
@@ -1643,6 +1623,63 @@ class FinanceLocalStorage {
     //    This prevents accidental lockouts when offboarding payroll-only records.
   }
 
+  static DateTime? employeeUpdatedAt(Map data) {
+    final v = data['updatedAt'];
+    if (v is Timestamp) return v.toDate().toUtc();
+    if (v is DateTime) return v.toUtc();
+    if (v is String) return DateTime.tryParse(v)?.toUtc();
+    return null;
+  }
+
+  /// One employee can sit under several branch documents (an old copy left after a
+  /// transfer, or written under the uploading PC's branch). The download used to take
+  /// whichever branch answered last, so an old copy (old branch, old details) won at random
+  /// and "came back" after a fix. Keeps one document per employee: the newest `updatedAt`;
+  /// on a tie the one stored under the branch its own `branchId` names.
+  static List<T> pickNewestEmployeeDocs<T extends DocumentSnapshot<Map<String, dynamic>>>(List<T> docs) {
+    final best = <String, T>{};
+    for (final doc in docs) {
+      final data = doc.data();
+      if (data == null) continue;
+      final id = (data['localId'] as String?) ?? doc.id;
+      final cur = best[id];
+      if (cur == null) {
+        best[id] = doc;
+        continue;
+      }
+      final a = employeeUpdatedAt(data);
+      final b = employeeUpdatedAt(cur.data() ?? const {});
+      if (a != null && (b == null || a.isAfter(b))) {
+        best[id] = doc;
+      } else if (a == b || (a == null && b == null)) {
+        String clean(Object? s) => LocalStorageService.sanitizeBranchId(s?.toString(), fallback: '');
+        final docHome = clean(data['branchId']) == clean(doc.reference.parent.parent?.id);
+        final curHome = clean(cur.data()?['branchId']) == clean(cur.reference.parent.parent?.id);
+        if (docHome && !curHome) best[id] = doc;
+      }
+    }
+    return best.values.toList();
+  }
+
+  /// Removes from this PC every employee on the shared deleted list (and their PIN mapping).
+  static Future<int> removeDeletedEmployeesLocally([Set<String>? ids]) async {
+    final deleted = ids ?? DeletedRecords.ids(DeletedRecords.employee);
+    if (deleted.isEmpty || !Hive.isBoxOpen(LocalStorageService.employeesBox)) return 0;
+    final box = employeesBox;
+    final drop = <dynamic>[];
+    for (final key in box.keys) {
+      final v = box.get(key);
+      final id = v is Map ? (v['localId'] ?? v['id'] ?? key).toString().trim() : key.toString();
+      if (deleted.contains(id) || deleted.contains(key.toString())) drop.add(key);
+    }
+    if (drop.isEmpty) return 0;
+    await box.deleteAll(drop);
+    if (Hive.isBoxOpen(LocalStorageService.biometricCredentialsBox)) {
+      await Hive.box(LocalStorageService.biometricCredentialsBox).deleteAll(drop);
+    }
+    return drop.length;
+  }
+
   static Future<void> deleteEmployeePermanently({
     required String branchId,
     required String employeeId,
@@ -1661,17 +1698,31 @@ class FinanceLocalStorage {
     await employeesBox.delete(employeeId);
     await employeesBox.flush();
 
+    // Drop any upload of this employee still waiting in the queue: uploaded after the
+    // delete, it re-created the cloud document and the employee came back on every PC.
+    await LocalStorageService.removeQueuedSyncItems(
+      types: const {'save_employee'},
+      matches: (item) =>
+          (item['localId'] ?? (item['data'] is Map ? (item['data']['localId'] ?? item['data']['id']) : null))
+              ?.toString()
+              .trim() ==
+          employeeId.trim(),
+    );
+
+    // 'permanent' = a real delete (marks the shared deleted list). A delete_employee
+    // without it is a branch transfer removing the old branch's copy only.
     await LocalStorageService.enqueueSync({
       'type': 'delete_employee',
       'branchId': branchId,
       'localId': employeeId,
+      'permanent': true,
     });
 
     try {
       RealtimeManager().sendMessage(RealtimeEvents.payload(
         type: RealtimeEvents.deleteEmployee,
         branchId: branchId,
-        data: {'localId': employeeId},
+        data: {'localId': employeeId, 'permanent': true},
       ));
     } catch (_) {}
 
@@ -1813,11 +1864,13 @@ class FinanceLocalStorage {
       final empId = key.toString();
 
       // Enqueue sync delete for Firestore
+      await addDeletedEmployeeTombstone(empId);
       await LocalStorageService.enqueueSync({
         'type': 'delete_employee',
         'branchId': bId,
         'localId': empId,
         'employeeId': empId,
+        'permanent': true,
       });
 
       await employeesBox.delete(key);
@@ -1898,7 +1951,9 @@ class FinanceLocalStorage {
           'branchId': empBranch,
           'localId': empId,
           'employeeId': empId,
+          'permanent': true,
         });
+        await addDeletedEmployeeTombstone(empId);
 
         // 2. Remove biometric credentials for this entity so the hardware PIN is freed
         if (credBox != null) {
@@ -4237,6 +4292,10 @@ class FinanceLocalStorage {
       return;
     }
     try {
+      // Employees deleted on any PC: removed here too, never taken from a stale copy.
+      final deletedIds = await DeletedRecords.pull(DeletedRecords.employee);
+      await removeDeletedEmployeesLocally(deletedIds);
+
       final branches = _getKnownBranchIds(branchId);
       final List<QueryDocumentSnapshot<Map<String, dynamic>>> docs = [];
       await Future.wait(branches.map((bId) async {
@@ -4252,12 +4311,12 @@ class FinanceLocalStorage {
 
       final box = employeesBox;
       final Map<String, dynamic> updates = {};
-      for (final doc in docs) {
+      for (final doc in pickNewestEmployeeDocs(docs)) {
         final data = doc.data();
         final localId = data['localId'] as String? ?? doc.id;
 
         // Permanently reject placeholder/ghost or tombstoned/deleted employees
-        if (isPlaceholderEmployee(data) || isEmployeeDeleted(localId) || data['isDeleted'] == true || data['status'] == 'deleted') {
+        if (isPlaceholderEmployee(data) || deletedIds.contains(localId) || isEmployeeDeleted(localId) || data['isDeleted'] == true || data['status'] == 'deleted') {
           doc.reference.delete().ignore();
           box.delete(localId).ignore();
           if (Hive.isBoxOpen(LocalStorageService.biometricCredentialsBox)) {
@@ -5385,7 +5444,9 @@ class FinanceLocalStorage {
           'branchId': bId,
           'localId': loserId,
           'employeeId': loserId,
+          'permanent': true,
         });
+        await addDeletedEmployeeTombstone(loserId);
 
         // Remap user in usersBox if pointing to loser
         if (Hive.isBoxOpen(LocalStorageService.usersBox)) {

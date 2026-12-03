@@ -26,6 +26,8 @@ import 'package:gmwf/services/master_proforma_service.dart';
 import 'package:gmwf/services/stock/stock_actions.dart';
 import 'package:gmwf/services/stock/expiry_rules.dart';
 import 'package:gmwf/services/stock/expiry_service.dart';
+import 'package:gmwf/services/stock/inventory_entry_checks.dart';
+import 'package:gmwf/services/stock/stock_month_book.dart';
 import 'expiry_page.dart';
 import 'package:gmwf/services/stock/stock_authority.dart';
 import 'package:gmwf/services/stock/stock_ledger.dart';
@@ -805,6 +807,7 @@ class _InventoryPageState extends State<InventoryPage>
       return;
     }
     final batches = _groupByBatch(_rawItems);
+    InventoryEntryChecks.markRows(batches, merged: _mergeByFormula);
     _groupedBatches = batches;
     final officialBarcodes = _filterMissingBarcodeOnly ? MasterProformaService.getOfficialBarcodes() : const <String>{};
 
@@ -850,27 +853,23 @@ class _InventoryPageState extends State<InventoryPage>
         ? preFiltered
         : preFiltered.where((b) => b['expiryDate'] == _filterBatch).toList();
 
-    filtered.sort((a, b) {
-      int cmp = switch (_sortField) {
-        'name' => a['name']
-            .toString()
-            .toLowerCase()
-            .compareTo(b['name'].toString().toLowerCase()),
-        'formula' => (a['formula'] ?? '')
-            .toString()
-            .toLowerCase()
-            .compareTo((b['formula'] ?? '').toString().toLowerCase()),
-        'dose' => (a['dose'] ?? '')
-            .toString()
-            .compareTo((b['dose'] ?? '').toString()),
-        'quantity' => (a['quantity'] as int).compareTo(b['quantity'] as int),
-        'price' => (a['price'] as double).compareTo(b['price'] as double),
-        'expiry' => _parseExpiry(a['expiryDate'])
-            .compareTo(_parseExpiry(b['expiryDate'])),
-        _ => 0,
-      };
-      return _isAscending ? cmp : -cmp;
-    });
+    if (_filterNeedsLookOnly) {
+      filtered = filtered.where(InventoryEntryChecks.needsLook).toList();
+    }
+
+    // Ties fall back to name → form → strength → expiry: batches of one medicine always sit
+    // together (List.sort alone leaves equal names in any order).
+    filtered.sort((a, b) => InventoryEntryChecks.compareRows(a, b, _sortField, ascending: _isAscending));
+
+    // Nebulization is one item under N (user, 2026-12-03): its products (Ventolin, saline…)
+    // do not sit under their own letters.
+    if (_sortField == 'name' && _showsNebulizationTree) {
+      filtered = InventoryEntryChecks.placeNebulization(
+        filtered,
+        (b) => (b['type'] ?? '').toString() == 'Nebulization',
+        ascending: _isAscending,
+      );
+    }
 
     _filteredBatches = filtered;
     
@@ -885,6 +884,7 @@ class _InventoryPageState extends State<InventoryPage>
       _filterBatch = 'All Batches';
       _mergeByFormula = false;
       _filterMissingBarcodeOnly = false;
+      _filterNeedsLookOnly = false;
       _sortField = 'name';
       _isAscending = true;
       _displayLimit = 50;
@@ -1073,8 +1073,11 @@ class _InventoryPageState extends State<InventoryPage>
         displayFormula = effFormula;
         displayName = effFormula;
       } else {
-        // Normal mode: separated by batch (monthYear) and item name
-        key = '$name|$type|$dose|$monthYear$scopeSuffix';
+        // Normal mode: one row per medicine (name + form + strength) and expiry MONTH.
+        // "500 mg" / "500mg" and "06-2029" / "2029-06-01" are the same row; stock records
+        // entered twice for one month then show as one row marked "Entered 2×".
+        key = '${InventoryEntryChecks.medicineKey({'name': name, 'type': type, 'dose': dose})}'
+            '|${InventoryEntryChecks.expiryMonthKey(expiry)}$scopeSuffix';
       }
 
       if (map.containsKey(key)) {
@@ -2383,21 +2386,275 @@ class _InventoryPageState extends State<InventoryPage>
   /// the indented rows right under it. Tapping it closes / opens them.
   bool _nebOpen = true;
 
-  /// [data] with the Nebulization rows moved together, under one header row.
+  /// Only rows that need a look: entered twice, or an empty batch next to a stocked one.
+  bool _filterNeedsLookOnly = false;
+
+  bool get _showsNebulizationTree => !_isSelectMode && _singleViewPool != null;
+
+  /// [data] with the Nebulization rows moved together, under one header row. The header is
+  /// not a medicine, so it takes no row number (`_no`).
   List<Map<String, dynamic>> _withNebulizationTree(List<Map<String, dynamic>> data) {
-    if (_isSelectMode || _singleViewPool == null) return data;
-    final first = data.indexWhere((b) => (b['type'] ?? '').toString() == 'Nebulization');
+    if (!_showsNebulizationTree) return data;
+    bool isNeb(Map b) => (b['type'] ?? '').toString() == 'Nebulization';
+    final first = data.indexWhere(isNeb);
     if (first < 0) return data;
-    final kids = [
-      for (final b in data)
-        if ((b['type'] ?? '').toString() == 'Nebulization') {...b, '_nebChild': true},
-    ];
+    final kids = data.where(isNeb).toList();
+    var no = 0;
+    Map<String, dynamic> numbered(Map<String, dynamic> b, {bool kid = false}) =>
+        {...b, '_no': ++no, if (kid) '_nebChild': true};
     return [
-      ...data.take(first),
+      for (final b in data.take(first)) numbered(b),
       {'_nebHeader': true, '_nebCount': kids.length},
-      if (_nebOpen) ...kids,
-      ...data.skip(first).where((b) => (b['type'] ?? '').toString() != 'Nebulization'),
+      if (_nebOpen)
+        for (final b in kids) numbered(b, kid: true),
+      for (final b in data.skip(first))
+        if (!isNeb(b)) numbered(b),
     ];
+  }
+
+  // ── Rows that need a look, and the batches + history of one medicine ──────
+
+  Widget _rowTag(String text, Color fg, Color bg, {String? tip, VoidCallback? onTap}) {
+    final tag = Container(
+      margin: const EdgeInsetsDirectional.only(start: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(5),
+        border: Border.all(color: fg.withValues(alpha: 0.35), width: 0.8),
+      ),
+      child: Text(text, style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: fg)),
+    );
+    final tappable = onTap == null ? tag : InkWell(onTap: onTap, borderRadius: BorderRadius.circular(5), child: tag);
+    return tip == null ? tappable : Tooltip(message: tip, child: tappable);
+  }
+
+  /// Tags after a medicine's name: entered twice / empty batch / how many batches.
+  List<Widget> _rowTags(Map<String, dynamic> b) {
+    final c = context.comfort;
+    final count = (b['_batchCount'] as int?) ?? 1;
+    final records = (b['_mergedCount'] as int?) ?? 1;
+    void open() => _showBatchesDialog(_sameMedicineRows(b));
+    return [
+      if (b['_twice'] == true)
+        _rowTag('Entered $records×', c.warning, c.warningBg,
+            tip: '$records stock records of this medicine with the same expiry month are added together in this row. '
+                'Click to see each one and when it was added.',
+            onTap: open),
+      if (b['_emptyBatch'] == true)
+        _rowTag('Empty batch', c.danger, c.dangerBg,
+            tip: 'This batch holds 0, and another batch of the same medicine has stock. '
+                'Click to see all batches.',
+            onTap: open)
+      else if (count > 1 && !_mergeByFormula)
+        _rowTag('$count batches', c.textSecondary, c.surfaceSunken,
+            tip: 'This medicine has $count batches (different expiry months). Click to see them with their history.',
+            onTap: open),
+    ];
+  }
+
+  /// Every row of the same medicine (name + form + strength) in the same place as [b].
+  List<Map<String, dynamic>> _sameMedicineRows(Map<String, dynamic> b) {
+    if (_mergeByFormula) return [b];
+    final key = InventoryEntryChecks.medicineKey(b);
+    return [
+      for (final r in _groupedBatches)
+        if (InventoryEntryChecks.medicineKey(r) == key && (r['pool'] ?? '') == (b['pool'] ?? '')) r,
+    ];
+  }
+
+  Widget _needsLookChip() {
+    final c = context.comfort;
+    final n = _groupedBatches.where(InventoryEntryChecks.needsLook).length;
+    if (n == 0 && !_filterNeedsLookOnly) return const SizedBox.shrink();
+    final on = _filterNeedsLookOnly;
+    return Tooltip(
+      message: 'Show only rows entered twice, or empty batches next to a stocked one',
+      child: InkWell(
+        onTap: () => setState(() {
+          _filterNeedsLookOnly = !_filterNeedsLookOnly;
+          _displayLimit = 50;
+          _processData();
+        }),
+        borderRadius: BorderRadius.circular(9),
+        child: Container(
+          height: 34,
+          padding: const EdgeInsets.symmetric(horizontal: 9),
+          decoration: BoxDecoration(
+            color: on ? c.warningBg : c.surfaceSunken,
+            borderRadius: BorderRadius.circular(9),
+            border: Border.all(color: on ? c.warning : c.border, width: on ? 1.3 : 1.0),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(GIcons.warning, size: 14, color: on ? c.warning : c.textSecondary),
+            const SizedBox(width: 5),
+            Text('To check ($n)',
+                style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: on ? FontWeight.w700 : FontWeight.w600,
+                    color: on ? c.warning : c.textPrimary)),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  /// All batches behind [rows] (one medicine, or one merged formula): what each holds, when
+  /// and by whom it was added, the month-by-month book and the recent activity. Read-only.
+  Future<void> _showBatchesDialog(List<Map<String, dynamic>> rows) async {
+    final refs = <(StockPool, String)>[for (final r in rows) ..._batchRefs(r)];
+    if (refs.isEmpty) return;
+    try {
+      if (!Hive.isBoxOpen(StockMonthBook.boxName)) await Hive.openBox(StockMonthBook.boxName);
+    } catch (_) {
+      // The month table is simply empty.
+    }
+    if (!mounted) return;
+
+    final ids = {for (final r in refs) r.$2};
+    final pools = {for (final r in refs) r.$1.key};
+    final batches = <Map<String, dynamic>>[];
+    for (final (pool, id) in refs) {
+      final it = StockLedger.item(pool.key, id);
+      if (it == null) continue;
+      final m = Map<String, dynamic>.from(it);
+      if (m['isCustomized'] != true && m['userEdited'] != true) {
+        try {
+          MasterProformaService.alignStockItemByCode(m);
+        } catch (_) {}
+      }
+      batches.add({...m, 'id': id, 'medicineId': id, 'pool': pool.key});
+    }
+    StockReader.sortFefo(batches);
+    final months = StockMonthBook.months(pools: pools, onlyMedicineIds: ids, nameOf: (_, _, _) => 'all');
+    final logs = LocalStorageService.getLocalInventoryLogs(branchId: _effectiveBranchId).where((e) {
+      final id = (e['medicineId'] ?? e['docId'] ?? '').toString();
+      return ids.contains(id);
+    }).toList()
+      ..sort((a, b) => (_logTime(b) ?? DateTime(2000)).compareTo(_logTime(a) ?? DateTime(2000)));
+
+    final title = (rows.first['name'] ?? 'Medicine').toString();
+    final total = batches.fold<double>(0, (s, b) => s + (StockReader.qty(b) > 0 ? StockReader.qty(b) : 0));
+    String f(num v) => v == v.roundToDouble() ? NumberFormat('#,###').format(v) : v.toStringAsFixed(1);
+    String when(Object? raw) {
+      final t = DateTime.tryParse((raw ?? '').toString())?.toLocal();
+      return t == null ? '—' : DateFormat('d MMM yyyy').format(t);
+    }
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) {
+        final c = ctx.comfort;
+        final head = TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: c.textMuted, letterSpacing: 0.4);
+        final cell = TextStyle(fontSize: 12.5, color: c.textPrimary, fontFeatures: const [FontFeature.tabularFigures()]);
+        Widget section(String t) => Padding(
+              padding: const EdgeInsets.only(top: 16, bottom: 6),
+              child: Text(t, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: c.textSecondary)),
+            );
+        Widget line(List<(int, String)> cols, TextStyle style, {Color? bg}) => Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              decoration: BoxDecoration(color: bg, border: Border(bottom: BorderSide(color: c.border))),
+              child: Row(children: [
+                for (final (flex, text) in cols)
+                  Expanded(
+                      flex: flex,
+                      child: Text(text, style: style, maxLines: 2, overflow: TextOverflow.ellipsis)),
+              ]),
+            );
+        Widget none(String t) => Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Text(t, style: TextStyle(fontSize: 12, color: c.textMuted)),
+            );
+
+        return _InvDialogShell(
+          icon: GIcons.inventory,
+          title: '$title — ${batches.length} batch${batches.length == 1 ? '' : 'es'}, ${f(total)} in stock',
+          maxWidth: 760,
+          actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close'))],
+          body: SizedBox(
+            width: 720,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+              Text('Earliest expiry first — that batch is dispensed first.',
+                  style: TextStyle(fontSize: 12, color: c.textSecondary)),
+              section('Batches'),
+              line(const [(5, 'MEDICINE'), (3, 'FORM / DOSE'), (2, 'EXPIRY'), (2, 'IN STOCK'), (4, 'FIRST ADDED')], head,
+                  bg: c.surfaceSunken),
+              for (final b in batches)
+                line([
+                  (5, (b['name'] ?? '—').toString()),
+                  (3, [(b['type'] ?? '').toString(), (b['dose'] ?? '').toString()].where((s) => s.trim().isNotEmpty).join(' · ')),
+                  (2, _formatDate(b['expiryDate']?.toString())),
+                  (2, f(StockReader.qty(b) < 0 ? 0 : StockReader.qty(b))),
+                  (
+                    4,
+                    [
+                      when(b['createdAt'] ?? b['addedAt']),
+                      (b['addedBy'] ?? b['performedByName'] ?? b['createdByName'] ?? '').toString(),
+                    ].where((s) => s.trim().isNotEmpty && s != '—').join(' · ')
+                  ),
+                ], cell),
+              section('Month by month'),
+              if (months.isEmpty)
+                none('No month figures on this PC yet for these batches.')
+              else ...[
+                line(const [(4, 'MONTH'), (3, 'ADDED'), (3, 'DISPENSED'), (3, 'CORRECTED')], head, bg: c.surfaceSunken),
+                for (final e in months.entries)
+                  for (final r in e.value)
+                    line([
+                      (4, () {
+                        final p = e.key.split('-');
+                        final y = int.tryParse(p.first), mo = p.length > 1 ? int.tryParse(p[1]) : null;
+                        return y == null || mo == null ? e.key : DateFormat('MMMM yyyy').format(DateTime(y, mo));
+                      }()),
+                      (3, r.added == 0 ? '—' : '+${f(r.added)}'),
+                      (3, r.dispensed == 0 ? '—' : '−${f(r.dispensed)}'),
+                      (3, r.adjusted == 0 ? '—' : '${r.adjusted > 0 ? '+' : '−'}${f(r.adjusted.abs())}'),
+                    ], cell),
+              ],
+              section('Activity (newest first)'),
+              if (logs.isEmpty)
+                none('No activity recorded on this PC for these batches.')
+              else ...[
+                line(const [(3, 'DATE'), (3, 'WHAT'), (2, 'QUANTITY'), (2, 'EXPIRY'), (3, 'BY')], head, bg: c.surfaceSunken),
+                for (final e in logs.take(40))
+                  line([
+                    (3, () {
+                      final t = _logTime(e);
+                      return t == null ? '—' : DateFormat('d MMM yyyy, h:mm a').format(t);
+                    }()),
+                    (3, switch (_logGroup((e['action'] ?? '').toString())) {
+                      'added' => 'Stock added',
+                      'removed' => 'Removed',
+                      'counted' => 'Counted',
+                      'dispensed' => 'Dispensed',
+                      'requests' => 'Request',
+                      _ => 'Edited',
+                    }),
+                    (2, () {
+                      final before = _logNum(e['quantityBefore']), after = _logNum(e['quantityAfter']);
+                      final added = _logNum(e['quantityAdded']), removed = _logNum(e['quantityRemoved']);
+                      if (before != null && after != null && before != after) return '${f(before)} → ${f(after)}';
+                      if (added != null && added > 0) return '+${f(added)}';
+                      if (removed != null && removed > 0) return '−${f(removed)}';
+                      return '—';
+                    }()),
+                    (2, () {
+                      final was = (e['expiryBefore'] ?? '').toString().trim();
+                      final now = (e['expiryDate'] ?? '').toString().trim();
+                      if (was.isNotEmpty && now.isNotEmpty && was != now) return '${_formatDate(was)} → ${_formatDate(now)}';
+                      return now.isEmpty ? '—' : _formatDate(now);
+                    }()),
+                    (3, (e['performedByName'] ?? e['createdByName'] ?? '—').toString()),
+                  ], cell),
+              ],
+              const SizedBox(height: 10),
+              Text('Month figures and activity are what this PC has received; the server PC has the fullest record.',
+                  style: TextStyle(fontSize: 11, color: c.textMuted)),
+            ]),
+          ),
+        );
+      },
+    );
   }
 
   Widget _nebulizationRow(double w, int products) {
@@ -3955,6 +4212,8 @@ class _InventoryPageState extends State<InventoryPage>
                       batchDropdown,
                       const SizedBox(width: 6),
                       _buildMergeFormulaCheckButton(isCompact: true),
+                      const SizedBox(width: 6),
+                      _needsLookChip(),
                       if (_isHigherAuthority) ...[
                         const SizedBox(width: 6),
                         _buildMissingBarcodeFilterChip(isCompact: true),
@@ -3989,6 +4248,8 @@ class _InventoryPageState extends State<InventoryPage>
                       batchDropdown,
                       const SizedBox(width: 6),
                       _buildMergeFormulaCheckButton(isCompact: false),
+                      const SizedBox(width: 6),
+                      _needsLookChip(),
                       if (hasMissingChip) ...[
                         const SizedBox(width: 6),
                         missingChip,
@@ -4025,6 +4286,7 @@ class _InventoryPageState extends State<InventoryPage>
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         _buildMergeFormulaCheckButton(isCompact: false),
+                        _needsLookChip(),
                         if (hasMissingChip) missingChip,
                         if (showInlineCampBar) buildCampBar(),
                         ...actionBtns,
@@ -4653,6 +4915,11 @@ class _InventoryPageState extends State<InventoryPage>
         handleTap = () => _toggleSelectItem(batchKey);
       } else if (_isDoctorUser) {
         handleTap = () => _requestRestock(b);
+      } else if (_mergeByFormula && ((b['_mergedCount'] as int?) ?? 1) > 1) {
+        // A merged row is several batches (often different strengths and expiries): it
+        // opens the list of them. Editing it would write one name, strength and expiry onto
+        // every batch.
+        handleTap = () => _showBatchesDialog([b]);
       } else if (_isDirectEditAllowed) {
         handleTap = () => _showEditSheet(b);
       } else {
@@ -4700,7 +4967,7 @@ class _InventoryPageState extends State<InventoryPage>
                     )
                   : Center(
                       child: Text(
-                        '${i + 1}',
+                        '${b['_no'] ?? i + 1}',
                         style: TextStyle(
                           color: c.textMuted,
                           fontSize: 12,
@@ -4784,6 +5051,7 @@ class _InventoryPageState extends State<InventoryPage>
                             ),
                           ),
                   ),
+                  if (!_isSelectMode) ..._rowTags(b),
                 ],
               ),
             ),

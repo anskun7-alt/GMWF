@@ -2708,21 +2708,11 @@ class ZkTecoNetworkService {
         }
       }
 
-      // Persist to Cloud Firestore employee document
-      try {
-        final targetBranch = LocalStorageService.sanitizeBranchId(branchId, fallback: 'karachi');
-        FirebaseFirestore.instance
-            .collection('branches')
-            .doc(targetBranch)
-            .collection('employees')
-            .doc(entityId)
-            .set({
-              'biometricPin': cleanPin,
-              'pin': cleanPin,
-              'updatedAt': FieldValue.serverTimestamp(),
-            }, SetOptions(merge: true))
-            .catchError((_) {});
-      } catch (_) {}
+      // No direct cloud write here (removed 2026-12-03): the queued save_employee above
+      // uploads the PIN with the whole record. The direct write stamped a NEW updatedAt on
+      // the cloud copy while its other fields were still old (the full upload waits in the
+      // queue, e.g. for the daily quota), so other PCs took the old details as the newest
+      // and an edit "reverted". It could also create a stub under the device's branch.
     }
 
     // 3. Auto-route all unmapped punches for this PIN to this entity
@@ -3265,19 +3255,7 @@ class ZkTecoNetworkService {
           }
         }
 
-        // Direct Cloud Firestore write to branch employee document
-        final targetBranch = LocalStorageService.sanitizeBranchId(branchId, fallback: 'karachi');
-        FirebaseFirestore.instance
-            .collection('branches')
-            .doc(targetBranch)
-            .collection('employees')
-            .doc(entityId.trim())
-            .set({
-              'biometricPin': finalPin,
-              'pin': finalPin,
-              'updatedAt': FieldValue.serverTimestamp(),
-            }, SetOptions(merge: true))
-            .catchError((_) {});
+        // No direct cloud write (see mapPinToEntity): the queued save_employee uploads it.
       } catch (e) {
         debugPrint('[ZkTecoNetworkService] Employee PIN sync notice: $e');
       }

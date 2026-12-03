@@ -10,6 +10,9 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  # Day-first dates (dd/mm/yyyy) in every date picker: Material runs as en_GB (main.dart).
+  flutter_localizations:
+    sdk: flutter
 
   # Core UI & utilitiesre the
   cupertino_icons: ^1.0.8
@@ -94,6 +97,9 @@ dependencies:
     path: ../gmwf_ui
   flutter_animate: ^4.5.2
   animations: ^2.2.0
+  camera: ^0.12.0+2
+  camera_windows: ^0.3.0+1
+  flutter_zxing: ^3.1.1
 dev_dependencies:
   flutter_test:
     sdk: flutter

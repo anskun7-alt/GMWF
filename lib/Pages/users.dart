@@ -41,6 +41,8 @@ import '../utils/branch_labels.dart';
 import '../services/user_module_access_service.dart';
 import '../services/device_info_service.dart';
 import '../services/finance_local_storage.dart';
+import '../services/deleted_records.dart';
+import '../services/user_record_rules.dart';
 import '../services/staff_patient_link_service.dart';
 import '../services/sync_service.dart';
 import '../realtime/realtime_manager.dart';
@@ -255,7 +257,7 @@ class _UsersScreenState extends State<UsersScreen>
       if (widget.isPatientMode) {
         await _syncPatientsForBranch(bId);
       } else {
-        await _syncUsersForBranch(bId);
+        await _syncUsersForBranch(bId, force: true);
         await LocalStorageService.repairAndSanitizeLocalAccounts();
       }
       if (mounted) {
@@ -380,7 +382,14 @@ class _UsersScreenState extends State<UsersScreen>
         sanitized['username'] = username;
         sanitized['usernameLower'] = username.toLowerCase();
       }
-      sanitized['updatedAt'] = DateTime.now().toIso8601String();
+      sanitized['updatedAt'] = DateTime.now().toUtc().toIso8601String();
+      sanitized['pendingSync'] = true;
+
+      // A restore takes the account off the shared deleted list (this PC and the cloud),
+      // otherwise every PC would drop it again on its next download.
+      for (final id in UserRecordRules.idsOf(uid: uid, email: email, username: username)) {
+        await DeletedRecords.remove(DeletedRecords.user, id);
+      }
 
       // Save locally
       await LocalStorageService.saveLocalUser(sanitized);
@@ -664,12 +673,13 @@ class _UsersScreenState extends State<UsersScreen>
     if (restored.isNotEmpty && mounted) setState(() {});
   }
 
-  Future<void> _syncUsersForBranch(String branchId) async {
+  /// [force]: the Refresh button; skips the download's 24-hour pause (it used to do nothing).
+  Future<void> _syncUsersForBranch(String branchId, {bool force = false}) async {
     try {
       if (branchId == 'all' || branchId == 'global') {
-        await LocalStorageService.downloadUsers('all');
+        await LocalStorageService.downloadUsers('all', force);
       } else {
-        await LocalStorageService.downloadUsers(branchId);
+        await LocalStorageService.downloadUsers(branchId, force);
       }
 
       // Explicitly pull any pending access restore requests across the board
@@ -721,6 +731,17 @@ class _UsersScreenState extends State<UsersScreen>
   }
 
   Future<void> _syncPatientsForBranch(String branchId) async {
+    // "All Branches": there is no cloud branch called "all" — fetch each real branch.
+    final key = branchId.toLowerCase().trim();
+    if (key == 'all' || key == 'global') {
+      for (final b in _branches) {
+        final id = (b['id'] ?? '').toString();
+        final k = id.toLowerCase().trim();
+        if (k.isEmpty || k == 'all' || k == 'global') continue;
+        await _syncPatientsForBranch(id);
+      }
+      return;
+    }
     try {
       final localCount = LocalStorageService.getAllLocalPatients(branchId: branchId).length;
       final syncKey = 'patients_sync_$branchId';
@@ -2616,11 +2637,36 @@ class _UsersScreenState extends State<UsersScreen>
     return StaffPatientLinkService.buildStaffBadge(staffInfo, isDark: Theme.of(context).brightness == Brightness.dark);
   }
 
+  /// "Staff: Role · Dept" for a patient who is also staff, else null.
+  String? _patientStaffLabel(Map<String, dynamic> p) {
+    final info = StaffPatientLinkService.getStaffInfoForPatient(
+      cnic: p['cnic']?.toString() ?? p['guardianCnic']?.toString(),
+      name: _patientName(p),
+    );
+    if (info == null) return null;
+    final role = info['role']?.toString() ?? 'Staff';
+    final dept = info['department']?.toString() ?? '';
+    return dept.isNotEmpty && dept != 'General' && dept != 'Office' ? 'Staff: $role · $dept' : 'Staff: $role';
+  }
+
   Widget _buildPatientErp(BuildContext context, RoleThemeData t) {
     final c = context.comfort;
     final branchIdx = _tabController!.index.clamp(0, _branches.length - 1);
     final branchId = _branches[branchIdx]['id'] as String;
+    final isAllBranches = const {'all', 'global'}.contains(branchId.toLowerCase().trim());
     final standalone = !GlobalModuleWrapper.isWrapped(context) && !HomeModuleHost.isModuleRoot(context) && Navigator.canPop(context);
+    // With "All Branches", a patient's own branch is used for labels and opening the file.
+    String branchOf(Map<String, dynamic> p) {
+      final own = (p['branchId'] ?? '').toString().trim();
+      return isAllBranches && own.isNotEmpty ? own : branchId;
+    }
+    String branchName(Map<String, dynamic> p) {
+      final key = LocalStorageService.patientBranchKey(p['branchId']?.toString());
+      for (final b in _branches) {
+        if (LocalStorageService.patientBranchKey(b['id']?.toString()) == key) return (b['name'] ?? b['id']).toString();
+      }
+      return (p['branchId'] ?? '').toString();
+    }
 
     // Sync in background only once per branch per screen lifecycle (as before).
     if (!_syncedBranches.contains(branchId)) {
@@ -2692,7 +2738,7 @@ class _UsersScreenState extends State<UsersScreen>
           if (wide) {
             setState(() => _selectedPatientKey = _patientKey(p) == _selectedPatientKey ? null : _patientKey(p));
           } else {
-            OfficeErp.showDetail(context, (sheetCtx) => _patientPanel(p, branchId, t, onClose: () => Navigator.pop(sheetCtx)));
+            OfficeErp.showDetail(context, (sheetCtx) => _patientPanel(p, branchOf(p), t, onClose: () => Navigator.pop(sheetCtx)));
           }
         }
 
@@ -2774,6 +2820,13 @@ class _UsersScreenState extends State<UsersScreen>
                   return OfficeErpCell.primary(context, _patientName(p), sub: id.isEmpty ? null : id, leading: _patientAvatar(p, 28, t));
                 },
               ),
+              if (isAllBranches)
+                OfficeErpColumn(
+                  label: 'Branch',
+                  width: 120,
+                  sortValue: (p) => branchName(p).toLowerCase(),
+                  cell: (p) => OfficeErpCell.text(context, branchName(p)),
+                ),
               OfficeErpColumn(
                 label: 'Gender',
                 width: 80,
@@ -2818,11 +2871,16 @@ class _UsersScreenState extends State<UsersScreen>
                 sortValue: (p) => _patientStatusKey(p),
                 cell: (p) {
                   final raw = (p['status'] ?? '').toString().trim();
-                  final badge = _patientStaffBadge(p);
+                  // Staff as a chip that shortens with "…" (the wide staff badge
+                  // overflowed this cell by 105 px, 2026-12-03); full text on hover.
+                  final staff = _patientStaffLabel(p);
                   return Row(mainAxisSize: MainAxisSize.min, children: [
                     if (raw.isNotEmpty)
                       Flexible(child: OfficeErpChip(BranchLabels.text(raw, branchId), color: _patientStatusTone(_patientStatusKey(p)))),
-                    if (badge != null) ...[const SizedBox(width: Gsp.sp1), Flexible(child: badge)],
+                    if (staff != null) ...[
+                      const SizedBox(width: Gsp.sp1),
+                      Flexible(child: Tooltip(message: staff, child: OfficeErpChip(staff, color: c.info, icon: GIcons.users))),
+                    ],
                   ]);
                 },
               ),
@@ -2832,7 +2890,7 @@ class _UsersScreenState extends State<UsersScreen>
 
         return OfficeErpPage(
           title: 'Patients',
-          subtitle: 'Registered patients of this branch',
+          subtitle: isAllBranches ? 'Registered patients of all branches' : 'Registered patients of this branch',
           icon: GIcons.patient,
           breadcrumbs: const ['Dispensary'],
           actions: [
@@ -2844,7 +2902,7 @@ class _UsersScreenState extends State<UsersScreen>
           child: OfficeErpMasterDetail(
             master: OfficeErpCard(toolbar: toolbar, child: content),
             detail: (wide && selected != null)
-                ? _patientPanel(selected, branchId, t, onClose: () => setState(() => _selectedPatientKey = null))
+                ? _patientPanel(selected, branchOf(selected), t, onClose: () => setState(() => _selectedPatientKey = null))
                 : null,
           ),
         );
@@ -2935,7 +2993,12 @@ class _UsersScreenState extends State<UsersScreen>
             Text('${data['gender'] ?? 'N/A'} · ${data['age']?.toString() ?? '?'} yrs', style: GText.caption(c.textSecondary)),
             const SizedBox(width: Gsp.sp2),
             TextButton(
-              onPressed: () => _openDetail((data['patientId'] ?? data['id'] ?? '').toString(), branchId),
+              onPressed: () => _openDetail(
+                (data['patientId'] ?? data['id'] ?? '').toString(),
+                const {'all', 'global'}.contains(branchId.toLowerCase().trim()) && (data['branchId'] ?? '').toString().trim().isNotEmpty
+                    ? data['branchId'].toString().trim()
+                    : branchId,
+              ),
               child: const Text('View'),
             ),
           ]),

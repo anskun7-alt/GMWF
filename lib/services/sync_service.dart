@@ -20,6 +20,9 @@ import 'package:gmwf/pages/school/utils/school_local_storage.dart';
 import 'package:gmwf/pages/school/core/school_branch_id.dart';
 import 'package:gmwf/pages/school/core/school_store.dart' show SchoolCollection;
 import 'package:gmwf/services/finance_local_storage.dart';
+import 'package:gmwf/services/deleted_records.dart';
+import 'package:gmwf/services/user_record_rules.dart';
+import 'package:gmwf/services/patient_record_rules.dart';
 import 'package:gmwf/services/finance_loans_storage.dart';
 import 'package:gmwf/services/finance_expenses_storage.dart';
 import 'package:gmwf/services/permission_service.dart';
@@ -1451,8 +1454,13 @@ class SyncService {
         if (raw == null || raw is! Map) continue;
         final data = Map<String, dynamic>.from(raw);
         if (FinanceLocalStorage.isPlaceholderEmployee(data)) continue;
+        if (FinanceLocalStorage.isEmployeeDeleted((data['localId'] ?? data['id'] ?? key).toString())) continue;
 
-        final isSynced = (data['synced'] == true || data['syncStatus'] == 'synced') && data['pendingSync'] != true;
+        // syncStatus decides; a leftover `synced: true` from an earlier upload must not hide
+        // a later local edit (same trap as attendance, 2026-11-30).
+        final status = data['syncStatus'];
+        final isSynced = (status == 'synced' || (status == null && data['synced'] == true)) &&
+            data['pendingSync'] != true;
         if (isSynced) continue;
 
         final localId = (data['localId'] ?? data['id'] ?? key).toString().trim();
@@ -2986,24 +2994,26 @@ class SyncService {
             final patientId = (action['patientId'] ?? data['patientId'])?.toString();
             final bId       = _cleanBranch(action['branchId'] ?? data['branchId'] ?? branchId);
             if (patientId == null || patientId.isEmpty) throw Exception('Missing patientId');
+            if (PatientRecordRules.isDeleted(patientId)) {
+              // Deleted since this save was queued: uploading it would bring the patient back.
+              await queueBox.delete(key);
+              return;
+            }
 
             if (data['dob'] is String) {
               try {
                 data['dob'] = Timestamp.fromDate(DateTime.parse(data['dob'] as String));
               } catch (_) {}
             }
-            final fsData = LocalStorageService.sanitizeForCloudUpload(data);
+            final fsData = PatientRecordRules.forCloud(LocalStorageService.sanitizeForCloudUpload(data));
             await _db.collection('branches').doc(bId).collection('patients').doc(patientId).set(fsData, SetOptions(merge: true));
             if (Hive.isBoxOpen('app_flags')) {
               await Hive.box('app_flags').put('patient_synced_$patientId', true);
             }
-            if (Hive.isBoxOpen(LocalStorageService.patientsBox)) {
-              final pBox = Hive.box(LocalStorageService.patientsBox);
-              final r = pBox.get(patientId);
-              if (r is Map) {
-                await pBox.put(patientId, Map<String, dynamic>.from(r)..['syncStatus'] = 'synced');
-              }
-            }
+            // Uploaded: clear "not uploaded yet" (it was never cleared, so this PC's copy
+            // counted as newer than every later edit from other PCs) — unless a newer edit
+            // was made here after the uploaded one.
+            await PatientRecordRules.markUploaded(patientId, PatientRecordRules.updatedAtOf(action['data'] is Map ? action['data'] as Map : data));
           }
           else if (type == 'delete_patient') {
             final patientId = action['patientId']?.toString();
@@ -3013,9 +3023,12 @@ class SyncService {
                 'isDeleted': true,
                 'status': 'deleted',
                 'deletedAt': FieldValue.serverTimestamp(),
+                'updatedAt': DateTime.now().toUtc().toIso8601String(),
                 'patientId': patientId,
                 'branchId': bId,
               };
+              await DeletedRecords.markInCloud(
+                  DeletedRecords.patient, PatientRecordRules.idVariants(patientId), db: _db);
               await _db.collection('branches').doc(bId).collection('patients').doc(patientId).set(tombstone, SetOptions(merge: true));
               await Hive.box('app_flags').delete('patient_synced_$patientId');
               if (Hive.isBoxOpen(LocalStorageService.patientsBox)) {
@@ -3145,18 +3158,11 @@ class SyncService {
 
               // Direct write patient profile
               final pid = (fsData['patientId'] ?? fsData['id'] ?? '').toString().trim();
-              if (pid.isNotEmpty && !pid.startsWith('unknown_')) {
-                final patData = {
-                  'id': pid,
-                  'patientId': pid,
-                  'name': fsData['patientName'] ?? fsData['name'],
-                  'cnic': fsData['patientCnic'] ?? fsData['cnic'],
-                  if (fsData['phone'] != null) 'phone': fsData['phone'],
-                  if (fsData['gender'] != null) 'gender': fsData['gender'],
-                  if (fsData['age'] != null) 'age': fsData['age'],
-                  'branchId': branchId,
-                  // No per-visit field, so CloudDb skips repeat writes of the same profile.
-                };
+              // The token's copy of name / phone / age is from the visit day. Writing it over
+              // the patient's profile on every token upload undid later edits of the patient
+              // (and re-created deleted patients). See PatientRecordRules.profileFromToken.
+              final patData = PatientRecordRules.profileFromToken(pid, fsData, branchId);
+              if (patData != null) {
                 final patDocRef = _db.collection('branches').doc(branchId).collection('patients').doc(pid);
                 batch.set(patDocRef, patData, SetOptions(merge: true));
               }
@@ -3807,8 +3813,15 @@ class SyncService {
               return;
             }
             final localId = action['localId']?.toString() ?? data['localId']?.toString();
-            final bId = _cleanBranch(action['branchId'] ?? data['branchId'] ?? branchId);
             if (localId == null || localId.isEmpty) throw Exception('Missing localId');
+            if (FinanceLocalStorage.isEmployeeDeleted(localId)) {
+              // Deleted since this save was queued: uploading it would bring the employee back.
+              await queueBox.delete(key);
+              return;
+            }
+            // The employee's own branch decides where the document lives (not the queue
+            // item's, which some sweeps filled with the uploading PC's branch).
+            final bId = _cleanBranch(data['branchId'] ?? action['branchId'] ?? branchId);
 
             for (final f in ['dob', 'cnicExpiry', 'joiningDate', 'exitDate']) {
               if (data[f] is String) {
@@ -3844,6 +3857,10 @@ class SyncService {
             final bId = _cleanBranch(action['branchId'] ?? branchId);
             if (localId == null || localId.isEmpty) throw Exception('Missing localId');
 
+            if (action['permanent'] == true) {
+              // Shared deleted list first: every PC drops its own copy on its next download.
+              await DeletedRecords.markInCloud(DeletedRecords.employee, [localId], db: _db);
+            }
             await _db.collection('branches').doc(bId).collection('employees').doc(localId).delete().catchError((_) {});
             await _db.collection('employees').doc(localId).delete().catchError((_) {});
           }
@@ -3876,8 +3893,15 @@ class SyncService {
                 rawBId = _cleanBranch(null);
               }
             }
-            final bId = _cleanBranch(rawBId);
+            // The record's own branch decides (the queue item's may be the screen's branch).
+            final ownBranch = (data['branchId'] ?? '').toString().trim();
+            final bId = _cleanBranch(LocalStorageService.isValidBranchId(ownBranch.toLowerCase()) ? ownBranch : rawBId);
             if (uid == null || uid.isEmpty) throw Exception('Missing uid');
+            if (UserRecordRules.isDeletedUser(uid: uid, email: data['email'], username: data['usernameLower'] ?? data['username'])) {
+              // Deleted since this save was queued: uploading it would bring the account back.
+              await queueBox.delete(key);
+              return;
+            }
 
             final fsData = LocalStorageService.sanitizeForCloudUpload(data);
             if (bId.isNotEmpty && bId != 'all' && bId != 'global') {
@@ -3885,18 +3909,20 @@ class SyncService {
                 fsData['branchId'] = bId;
               }
             }
-            // Explicitly revive and activate the account so any previous tombstone is completely overwritten
-            fsData['isDeleted'] = false;
-            fsData['status'] = 'active';
-            fsData['accountStatus'] = 'active';
-            fsData['isActive'] = true;
-            fsData['isRevoked'] = false;
-            fsData['accessRevoked'] = false;
-            fsData['isCorruptedOrOrphanAuth'] = false;
-            fsData.remove('deletedAt');
+            // The record's own status is uploaded. This used to force EVERY save to
+            // active / not revoked / not deleted, so a revoke, an "inactive" status or a delete
+            // made in between was undone by the next queued save (2026-12-03). A restore sets
+            // the active fields itself before it saves.
+            UserRecordRules.applyStatusDefaults(fsData);
+            if (fsData['isDeleted'] != true) fsData.remove('deletedAt');
+            fsData.remove('pendingSync');
+            fsData.remove('cloudPushedAt');
             fsData.remove(null);
             fsData.remove('null');
-            fsData['updatedAt'] = FieldValue.serverTimestamp();
+            // Keep the edit's own time (compared by every download); stamp one only if missing.
+            if (UserRecordRules.updatedAtOf(data) == null) {
+              fsData['updatedAt'] = FieldValue.serverTimestamp();
+            }
 
             final email = (fsData['email'] ?? '').toString().trim().toLowerCase();
             final rawUser = (fsData['username'] ?? fsData['usernameLower'] ?? (email.isNotEmpty ? email.split('@').first : '')).toString().trim();
@@ -3908,10 +3934,19 @@ class SyncService {
             // Write user to root collection /users and branch subcollection with timeout.
             // remove('deletedAt') above only leaves the key out of a merge write, so the cloud kept
             // it and HomeRouter showed "Access Revoked" for restored accounts; delete it for real.
-            final cloudUser = {...fsData, 'deletedAt': FieldValue.delete()};
+            final cloudUser = {
+              ...fsData,
+              if (fsData['isDeleted'] != true) 'deletedAt': FieldValue.delete(),
+            };
             await _db.collection('users').doc(uid).set(cloudUser, SetOptions(merge: true));
             if (bId.isNotEmpty && bId != 'all' && bId != 'global') {
               await _db.collection('branches').doc(bId).collection('users').doc(uid).set(cloudUser, SetOptions(merge: true)).catchError((_) {});
+            }
+            // Copies left under the user's OLD branch (branch changed): an old copy there was
+            // downloaded again and put the user back in the old branch (e.g. a Karachi
+            // teacher kept showing in the Gujrat madrassa).
+            for (final old in UserRecordRules.staleBranchesOf(action, bId)) {
+              await _db.collection('branches').doc(old).collection('users').doc(uid).delete().catchError((_) {});
             }
 
             final uLower = (fsData['usernameLower'] ?? fsData['username'] ?? '').toString().trim().toLowerCase();
@@ -3919,18 +3954,9 @@ class SyncService {
               await _db.collection('users').doc(uLower).delete().catchError((_) {});
             }
 
-            try {
-              if (Hive.isBoxOpen('local_users')) {
-                final box = Hive.box('local_users');
-                final email = (fsData['email'] ?? '').toString().trim().toLowerCase();
-                final existing = box.get('user:$uid') ?? box.get(uid) ?? (email.isNotEmpty ? box.get('user:$email') : null);
-                final mergedData = existing is Map ? (Map<String, dynamic>.from(existing)..addAll(fsData)) : fsData;
-                if (email.isNotEmpty) await box.put('user:$email', mergedData);
-                await box.put('user:$uid', mergedData);
-                await box.put(uid, mergedData);
-                await box.flush();
-              }
-            } catch (_) {}
+            // Mark this PC's copies uploaded (only if no newer edit was made meanwhile). The
+            // uploaded map is NOT written back: it held FieldValue placeholders.
+            await UserRecordRules.markUploaded(uid: uid, uploadedUpdatedAt: UserRecordRules.updatedAtOf(data));
           }
           else if (type == 'delete_user') {
             final uid = (action['uid'] ?? action['id'] ?? '').toString().trim();
@@ -3961,7 +3987,11 @@ class SyncService {
               'status': 'deleted',
               'accountStatus': 'deleted',
               'deletedAt': FieldValue.serverTimestamp(),
+              'updatedAt': DateTime.now().toUtc().toIso8601String(),
             };
+
+            // Shared deleted list: every PC drops its copies and stops re-uploading them.
+            await DeletedRecords.markInCloud(DeletedRecords.user, identifiers, db: _db);
 
             // 1. Direct document tombstones and permanent Firebase Auth deletion
             try {
@@ -4822,7 +4852,19 @@ class SyncService {
             data.remove('attempts');
             data.remove('nextRetryAt');
             await _db.collection('branches').doc(bId).collection('madrassa_daily_logs').doc(dateKey).set(data, SetOptions(merge: true));
-            if (Hive.isBoxOpen(LocalStorageService.madrassaLogsBox)) {
+            // A newer edit merged into this queue item while it was uploading is still
+            // waiting: the day must stay "not uploaded", or a download could replace that
+            // edit and the backfill would skip the day (madrassa, 2026-12-03).
+            var newerEditQueued = false;
+            try {
+              final q = Hive.isBoxOpen(LocalStorageService.syncBox)
+                  ? Hive.box(LocalStorageService.syncBox).get('sync_${bId}_save_madrassa_log_$dateKey')
+                  : null;
+              newerEditQueued = q is Map &&
+                  action['enqueuedAt'] != null &&
+                  q['enqueuedAt']?.toString() != action['enqueuedAt']?.toString();
+            } catch (_) {}
+            if (!newerEditQueued && Hive.isBoxOpen(LocalStorageService.madrassaLogsBox)) {
               final mBox = Hive.box(LocalStorageService.madrassaLogsBox);
               final lKey = action['localKey'] ?? '${bId}__log__$dateKey';
               final local = mBox.get(lKey);

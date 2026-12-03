@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:ui';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:gmwf/design/components/app_toast.dart';
 import 'package:gmwf/design/theme/gmwf_theme.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' show GThemeChoice;
@@ -604,6 +605,9 @@ class _MyAppState extends State<MyApp> {
                   title: 'GMWF',
                   debugShowCheckedModeBanner: false,
                   themeAnimationDuration: Duration.zero,
+                  locale: gmwfMaterialLocale,
+                  supportedLocales: const [gmwfMaterialLocale],
+                  localizationsDelegates: GlobalMaterialLocalizations.delegates,
                   theme: _buildThemeData(
                     seedColor: AppColors.primary,
                     cardRadius: 16.0,
@@ -664,7 +668,12 @@ class _MyAppState extends State<MyApp> {
                           debugShowCheckedModeBanner: false,
                           themeAnimationDuration: Duration.zero,
                           themeMode: isDarkMode ? ThemeMode.dark : ThemeMode.light,
-                          locale: Locale(language),
+                          // Material's own texts and date pickers: always British English, so a
+                          // typed date is dd/mm/yyyy (US English read it as mm/dd/yyyy). The app's
+                          // language (en / ur) and its direction are set in builder below.
+                          locale: gmwfMaterialLocale,
+                          supportedLocales: const [gmwfMaterialLocale],
+                          localizationsDelegates: GlobalMaterialLocalizations.delegates,
                           theme: _buildThemeData(
                             seedColor: customColor ?? lightPreset.tokens.primary,
                             cardRadius: cardRadius,
@@ -966,4 +975,8 @@ class _AuthHomeWrapperState extends State<AuthHomeWrapper> {
       },
     );
   }
-}
+}
+
+/// Material's own texts and date pickers run as British English: dates read and typed
+/// day-first (dd/mm/yyyy), never the US mm/dd/yyyy (user, 2026-12-03).
+const gmwfMaterialLocale = Locale('en', 'GB');

@@ -22,6 +22,7 @@ import 'package:gmwf/realtime/connection_manager.dart';
 import 'package:gmwf/realtime/realtime_manager.dart';
 import 'package:gmwf/realtime/realtime_events.dart';
 import 'package:gmwf/services/camp_session_service.dart';
+import 'package:gmwf/services/today_tokens_cache.dart';
 import 'package:gmwf/widgets/clock_skew_warning_banner.dart';
 import 'package:gmwf/widgets/gmwf_app_bar.dart';
 import 'package:gmwf/widgets/update_dialog_widget.dart';
@@ -1051,7 +1052,9 @@ class _ReceptionistScreenState extends State<ReceptionistScreen>
           ? _selectedSessionFilter
           : currentStaffSession;
 
-      final rawEntries = lss.LocalStorageService.getLocalEntries(widget.branchId);
+      // Tokens near today only (shared, rebuilt once per tokens-box change); the exact
+      // "today" check below is unchanged. Was the whole history on every rebuild.
+      final rawEntries = TodayTokensCache.forBranch(widget.branchId);
       final normBranch = widget.branchId.toLowerCase().trim();
       // Once per rebuild, not per token: getActiveCamp reads (and may rewrite) the settings
       // box and logs, and this list is rebuilt after every LAN message.
@@ -1180,7 +1183,7 @@ class _ReceptionistScreenState extends State<ReceptionistScreen>
     try {
       final today = CampSessionService.resolveShiftAndDateKey(DateTime.now(), widget.branchId).dateKey;
       final todayIso = DateFormat('yyyy-MM-dd').format(DateTime.now());
-      final rawEntries = lss.LocalStorageService.getLocalEntries(widget.branchId);
+      final rawEntries = TodayTokensCache.forBranch(widget.branchId);
       final normBranch = widget.branchId.toLowerCase().trim();
 
       int all = 0, morning = 0, evening = 0, night = 0;
