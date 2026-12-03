@@ -18,7 +18,6 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import 'package:flutter/material.dart';
-import 'package:gmwf/design/tokens/soft_palette.dart';
 import '../../theme/role_theme_provider.dart' show RoleThemeScope;
 import '../tokens/spacing.dart';
 import '../tokens/radius.dart';
@@ -159,9 +158,13 @@ class HeroStatCard extends StatelessWidget {
     final isDark = t.isDarkCanvas;
     final resolvedGradient = gradient ?? t.accentGradient;
 
-    // Sits on the accent gradient: green/red would vanish, so use light ink
+    // Ink that reads on the gradient's first colour (light ink on a deep
+    // accent, dark ink on a light one such as the dark-mode brand).
+    final ink = GColor.onAccent(resolvedGradient.colors.first);
+
+    // Sits on the accent gradient: green/red would vanish, so use the ink
     // and let the arrow carry the direction.
-    final trendColor = SoftPalette.gray50.withValues(alpha: 0.9);
+    final trendColor = ink.withValues(alpha: 0.9);
     final trendIcon = trendUp ? Icons.trending_up_rounded : Icons.trending_down_rounded;
 
     return GestureDetector(
@@ -182,10 +185,10 @@ class HeroStatCard extends StatelessWidget {
                 children: [
                   Text(
                     label,
-                    style: GText.label(SoftPalette.gray50.withValues(alpha: 0.75)),
+                    style: GText.label(ink.withValues(alpha: 0.75)),
                   ),
                   const SizedBox(height: Gsp.sp2),
-                  Text(value, style: GText.statXl(SoftPalette.gray50)),
+                  Text(value, style: GText.statXl(ink)),
                   if (trend != null) ...[
                     const SizedBox(height: Gsp.sp2),
                     Row(
@@ -206,10 +209,10 @@ class HeroStatCard extends StatelessWidget {
                 width: 52,
                 height: 52,
                 decoration: BoxDecoration(
-                  color: SoftPalette.gray50.withValues(alpha: 0.15),
+                  color: ink.withValues(alpha: 0.15),
                   borderRadius: Gr.card,
                 ),
-                child: Icon(icon, size: GColor.iconXl, color: SoftPalette.gray50),
+                child: Icon(icon, size: GColor.iconXl, color: ink),
               ),
             ],
           ],

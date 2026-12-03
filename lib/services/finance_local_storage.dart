@@ -17,6 +17,7 @@ import 'camp_session_service.dart';
 import 'package:gmwf/realtime/realtime_manager.dart';
 import 'package:gmwf/realtime/realtime_events.dart';
 import 'package:gmwf/services/sync_service.dart';
+import '../Pages/office/duty/duty_rules.dart';
 
 
 class FinanceLocalStorage {
@@ -2305,6 +2306,24 @@ class FinanceLocalStorage {
     }
     if (data.containsKey('manualOverride')) {
       merged['manualOverride'] = data['manualOverride'];
+    }
+    // Automatic on-time / late detection from first punch vs shiftStartTime + graceMinutes
+    if (merged['manualOverride'] != true) {
+      final firstPunch = (merged['checkInTime'] ?? merged['arrivalTime'])?.toString();
+      final shiftStart = emp?['shiftStartTime']?.toString();
+      final grace = (emp?['graceMinutes'] as num?)?.toInt() ?? DutyRules.defaultGraceMinutes;
+      final onTime = DutyRules.isOnTimeArrival(
+        firstPunchHHmm: firstPunch,
+        shiftStartHHmm: shiftStart,
+        graceMinutes: grace,
+      );
+      if (onTime != null) {
+        merged['isLate'] = !onTime;
+        final currentStatus = (merged['status'] ?? '').toString().toLowerCase();
+        if (!onTime && (currentStatus.isEmpty || currentStatus == 'present')) {
+          merged['status'] = 'late';
+        }
+      }
     }
     merged['remoteId'] = existingRecord?['remoteId'];
     merged['updatedAt'] = now;

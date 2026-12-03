@@ -12,7 +12,7 @@ import 'package:gmwf_ui/gmwf_ui.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 
 import '../../../services/user_theme_service.dart';
-import '../../../design/tokens/comfort_colors.dart' as app show GComfortColors;
+import '../../../design/tokens/comfort_colors.dart' as app show GComfortColors, GmwfThemeChoice;
 
 class MadrassaThemeScope extends StatelessWidget {
   const MadrassaThemeScope({super.key, this.userKey, this.role, required this.child});
@@ -33,6 +33,7 @@ class MadrassaThemeScope extends StatelessWidget {
         ? theme
         : theme.copyWith(extensions: [
             ...theme.extensions.values,
+            app.GmwfThemeChoice(choice, ds),
             app.GComfortColors(
               background: ds.background,
               surface: ds.surface,
@@ -63,9 +64,12 @@ class MadrassaThemeScope extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (!Hive.isBoxOpen('app_settings')) return _themed();
-    return ValueListenableBuilder<Box>(
-      valueListenable: UserThemeService.listenable(userKey),
-      builder: (context, _, _) => _themed(),
+    return ValueListenableBuilder<bool>(
+      valueListenable: UserThemeService.currentThemeNotifier,
+      builder: (context, _, _) => ValueListenableBuilder<Box>(
+        valueListenable: UserThemeService.listenable(userKey),
+        builder: (context, _, _) => _themed(),
+      ),
     );
   }
 }

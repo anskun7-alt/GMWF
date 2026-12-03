@@ -1,10 +1,14 @@
-import 'package:flutter/material.dart';
-import 'package:gmwf/design/tokens/soft_palette.dart';
-import '../../../theme/app_theme.dart';
-import '../../../theme/role_theme_provider.dart';
-import '../../../services/user_theme_service.dart';
+// lib/pages/donations/widgets/dashboard_stat_card.dart
+//
+// One compact figure (label · PKR value · footer). Restyled 2026-12-02 to the
+// Office ERP look: flat bordered cell, theme colours only (context.comfort),
+// no hover lift or shadow. Constructor unchanged ([accentColor] / [barColor]
+// are kept for callers; the tone now comes from the label as before).
 
-class DashboardStatCard extends StatefulWidget {
+import 'package:flutter/material.dart';
+import 'package:gmwf_ui/gmwf_ui.dart';
+
+class DashboardStatCard extends StatelessWidget {
   final String label;
   final String value;
   final IconData icon;
@@ -25,153 +29,65 @@ class DashboardStatCard extends StatefulWidget {
   });
 
   @override
-  State<DashboardStatCard> createState() => _DashboardStatCardState();
-}
-
-class _DashboardStatCardState extends State<DashboardStatCard> {
-  bool _isHovered = false;
-
-  @override
   Widget build(BuildContext context) {
-    final t = RoleThemeScope.dataOf(context);
-    final isDark = t.isDarkCanvas || UserThemeService.isDarkMode();
-    final cleanLabel = widget.label.toUpperCase();
+    final c = context.comfort;
+    final cleanLabel = label.toUpperCase();
 
-    final Color badgeColor;
+    final Color tone;
     final String footerText;
-
     if (cleanLabel.contains('TOTAL')) {
-      badgeColor = SoftPalette.indigo500; // Indigo
-      footerText = widget.trendText ?? 'All-time volume tracked';
+      tone = c.brand;
+      footerText = trendText ?? 'All-time volume tracked';
     } else if (cleanLabel.contains('RECEIVED')) {
-      badgeColor = SoftPalette.emerald350; // Emerald Green
-      footerText = widget.trendText ?? 'Successfully received';
+      tone = c.success;
+      footerText = trendText ?? 'Successfully received';
     } else {
-      badgeColor = SoftPalette.amber300; // Amber / Orange
-      footerText = widget.trendText ?? 'Awaiting verification';
+      tone = c.warning;
+      footerText = trendText ?? 'Awaiting verification';
     }
 
-    return MouseRegion(
-      onEnter: (_) => setState(() => _isHovered = true),
-      onExit: (_) => setState(() => _isHovered = false),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.all(18),
-        decoration: BoxDecoration(
-          color: t.bgCard,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: _isHovered ? badgeColor.withValues(alpha: 0.4) : t.bgRule,
-            width: _isHovered ? 1.5 : 1.0,
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: Gsp.sp2),
+      decoration: BoxDecoration(
+        color: c.surface,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: c.border),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 30,
+            height: 30,
+            decoration: BoxDecoration(color: tone.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(6)),
+            child: Icon(icon, color: tone, size: 16),
           ),
-          boxShadow: [
-            BoxShadow(
-              color: isDark
-                  ? SoftPalette.gray900.withValues(alpha: _isHovered ? 0.4 : 0.25)
-                  : SoftPalette.gray900.withValues(alpha: _isHovered ? 0.06 : 0.02),
-              blurRadius: _isHovered ? 14 : 10,
-              offset: const Offset(0, 4),
-            ),
-          ],
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
+          const SizedBox(width: Gsp.sp3),
+          Expanded(
+            child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
               children: [
-                Container(
-                  width: 42,
-                  height: 42,
-                  decoration: BoxDecoration(
-                    color: badgeColor.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Icon(widget.icon, color: badgeColor, size: 22),
+                Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.caption(c.textMuted)),
+                Text(
+                  'PKR $value',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GText.body1Bold(c.textPrimary).copyWith(fontSize: 17, fontFeatures: const [FontFeature.tabularFigures()]),
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        widget.label,
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w700,
-                          color: t.textSecondary,
-                          letterSpacing: 0.5,
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      const SizedBox(height: 4),
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.baseline,
-                        textBaseline: TextBaseline.alphabetic,
-                        children: [
-                          Text(
-                            'PKR ',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w800,
-                              color: t.textTertiary,
-                            ),
-                          ),
-                          Expanded(
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              alignment: Alignment.centerLeft,
-                              child: Text(
-                                widget.value,
-                                style: TextStyle(
-                                  fontSize: 22,
-                                  fontWeight: FontWeight.w900,
-                                  color: t.textPrimary,
-                                  letterSpacing: -0.5,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(isPositiveTrend ? GIcons.trendUp : GIcons.trendDown, size: 11, color: c.textMuted),
+                    const SizedBox(width: 4),
+                    Flexible(
+                      child: Text(footerText, maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.caption(c.textMuted)),
+                    ),
+                  ],
                 ),
               ],
             ),
-            const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              decoration: BoxDecoration(
-                color: badgeColor.withValues(alpha: 0.08),
-                borderRadius: BorderRadius.circular(6),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    widget.isPositiveTrend ? Icons.arrow_upward_rounded : Icons.arrow_downward_rounded,
-                    size: 11,
-                    color: badgeColor,
-                  ),
-                  const SizedBox(width: 4),
-                  Flexible(
-                    child: Text(
-                      footerText,
-                      style: TextStyle(
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w700,
-                        color: badgeColor,
-                      ),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

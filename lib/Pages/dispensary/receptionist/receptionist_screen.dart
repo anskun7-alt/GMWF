@@ -1,7 +1,6 @@
 // lib/pages/dispensary/receptionist/receptionist_screen.dart
 
 import 'package:gmwf/utils/perf_trace.dart';
-import 'package:gmwf/design/tokens/soft_palette.dart';
 import 'package:gmwf/utils/debounced_box_listenable.dart';
 import 'package:gmwf/pages/dispensary/widgets/tab_visibility.dart';
 import 'package:gmwf/utils/token_order.dart';
@@ -129,15 +128,6 @@ class _ReceptionistScreenState extends State<ReceptionistScreen>
   late TabController _mobileTabController;
 
   bool get _isKarachi => BranchLabels.isKarachiBranch(widget.branchId);
-
-  bool get _isDark {
-    try {
-      if (Hive.isBoxOpen('app_settings')) {
-        return Hive.box('app_settings').get('is_dark_mode', defaultValue: false) == true;
-      }
-    } catch (_) {}
-    return false;
-  }
 
   @override
   void initState() {
@@ -370,29 +360,30 @@ class _ReceptionistScreenState extends State<ReceptionistScreen>
       HapticFeedback.mediumImpact();
     } catch (_) {}
 
+    final c = context.comfort;
     Flushbar(
       titleText: Row(
         children: [
           Container(
             padding: const EdgeInsets.all(5),
             decoration: BoxDecoration(
-              color: SoftPalette.emerald350.withValues(alpha: 0.25),
+              color: c.success.withValues(alpha: 0.18),
               shape: BoxShape.circle,
             ),
-            child: const Icon(
+            child: Icon(
               Icons.notifications_active_rounded,
-              color: SoftPalette.emerald350,
+              color: c.success,
               size: 18,
             ),
           ),
           const SizedBox(width: 10),
-          const Expanded(
+          Expanded(
             child: Text(
               'Doctor Ready – Send Next Patient',
               style: TextStyle(
                 fontWeight: FontWeight.w800,
                 fontSize: 14.5,
-                color: SoftPalette.gray50,
+                color: c.textPrimary,
                 letterSpacing: -0.2,
               ),
             ),
@@ -403,20 +394,20 @@ class _ReceptionistScreenState extends State<ReceptionistScreen>
         padding: const EdgeInsets.only(top: 2),
         child: RichText(
           text: TextSpan(
-            style: const TextStyle(
-                fontSize: 13, color: SoftPalette.slate200, height: 1.3),
+            style: TextStyle(
+                fontSize: 13, color: c.textSecondary, height: 1.3),
             children: [
               TextSpan(
                 text: doctorName.isNotEmpty ? '$doctorName ' : 'Doctor ',
-                style: const TextStyle(
-                    fontWeight: FontWeight.bold, color: SoftPalette.gray50),
+                style: TextStyle(
+                    fontWeight: FontWeight.bold, color: c.textPrimary),
               ),
               const TextSpan(text: 'finished consultation for '),
               TextSpan(
                 text: '$tokenDisplay $patientName',
-                style: const TextStyle(
+                style: TextStyle(
                   fontWeight: FontWeight.w900,
-                  color: SoftPalette.emerald300,
+                  color: c.success,
                 ),
               ),
               const TextSpan(
@@ -425,7 +416,7 @@ class _ReceptionistScreenState extends State<ReceptionistScreen>
           ),
         ),
       ),
-      backgroundColor: SoftPalette.slate900,
+      backgroundColor: c.surfaceRaised,
       borderRadius: BorderRadius.circular(16),
       margin: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
@@ -434,18 +425,18 @@ class _ReceptionistScreenState extends State<ReceptionistScreen>
       animationDuration: const Duration(milliseconds: 350),
       boxShadows: [
         BoxShadow(
-          color: SoftPalette.emerald350.withValues(alpha: 0.35),
+          color: c.success.withValues(alpha: 0.30),
           blurRadius: 18,
           spreadRadius: 1,
           offset: const Offset(0, 4),
         ),
         BoxShadow(
-          color: SoftPalette.gray900.withValues(alpha: 0.5),
+          color: Theme.of(context).shadowColor.withValues(alpha: 0.25),
           blurRadius: 12,
           offset: const Offset(0, 4),
         ),
       ],
-      borderColor: SoftPalette.emerald350.withValues(alpha: 0.6),
+      borderColor: c.success.withValues(alpha: 0.6),
       borderWidth: 1.4,
     ).show(context);
   }
@@ -592,7 +583,7 @@ class _ReceptionistScreenState extends State<ReceptionistScreen>
       if (mounted) {
         Flushbar(
           message: _online ? 'Full sync completed (LAN & Cloud)' : 'LAN Sync completed (Outbox flushed)',
-          backgroundColor: SoftPalette.green500,
+          backgroundColor: context.comfort.success,
           duration: const Duration(seconds: 3),
         ).show(context);
       }
@@ -600,7 +591,7 @@ class _ReceptionistScreenState extends State<ReceptionistScreen>
       if (mounted) {
         Flushbar(
           message: 'Sync failed: $e',
-          backgroundColor: SoftPalette.red500,
+          backgroundColor: context.comfort.danger,
           duration: const Duration(seconds: 4),
         ).show(context);
       }
@@ -700,7 +691,7 @@ class _ReceptionistScreenState extends State<ReceptionistScreen>
       if (mounted) {
         Flushbar(
           message: 'A reversal request for Token #$serial is already pending supervisor review.',
-          backgroundColor: SoftPalette.orange350,
+          backgroundColor: context.comfort.warning,
           duration: const Duration(seconds: 3),
         ).show(context);
       }
@@ -720,7 +711,7 @@ class _ReceptionistScreenState extends State<ReceptionistScreen>
           if (mounted) {
             Flushbar(
               message: 'Token #$serial already has an active reversal request awaiting approval.',
-              backgroundColor: SoftPalette.orange350,
+              backgroundColor: context.comfort.warning,
               duration: const Duration(seconds: 3),
             ).show(context);
           }
@@ -733,39 +724,96 @@ class _ReceptionistScreenState extends State<ReceptionistScreen>
 
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Request Token Reversal',
-            style: TextStyle(color: SoftPalette.amber300)),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Token: #$serial',
-                style: const TextStyle(fontWeight: FontWeight.bold)),
-            Text('Patient: $patientName'),
-            const SizedBox(height: 16),
-            TextField(
-              controller: reasonCtrl,
-              decoration: const InputDecoration(
-                  labelText: 'Reason (optional)',
-                  border: OutlineInputBorder()),
+      builder: (ctx) {
+        final c = ctx.comfort;
+        return Dialog(
+          insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+          clipBehavior: Clip.antiAlias,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 460),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Header
+                Container(
+                  padding: const EdgeInsetsDirectional.fromSTEB(20, 16, 12, 14),
+                  decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border))),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 32,
+                        height: 32,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: c.warning.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Icon(Icons.undo, color: c.warning, size: 18),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          'Request Token Reversal',
+                          style: Theme.of(ctx).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: c.textPrimary),
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: () => Navigator.of(ctx).pop(false),
+                        icon: Icon(Icons.close_rounded, color: c.textSecondary),
+                      ),
+                    ],
+                  ),
+                ),
+                // Body
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Token: #$serial',
+                          style: TextStyle(fontWeight: FontWeight.bold, color: c.textPrimary)),
+                      Text('Patient: $patientName', style: TextStyle(color: c.textSecondary)),
+                      const SizedBox(height: 16),
+                      TextField(
+                        controller: reasonCtrl,
+                        decoration: const InputDecoration(
+                            labelText: 'Reason (optional)',
+                            border: OutlineInputBorder()),
+                      ),
+                    ],
+                  ),
+                ),
+                // Footer
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                  decoration: BoxDecoration(border: Border(top: BorderSide(color: c.border))),
+                  child: Wrap(
+                    alignment: WrapAlignment.end,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      TextButton(
+                        onPressed: () => Navigator.of(ctx).pop(false),
+                        child: const Text('Cancel'),
+                      ),
+                      FilledButton.icon(
+                        icon: const Icon(Icons.undo, size: 18),
+                        label: const Text('Send Request'),
+                        style: FilledButton.styleFrom(
+                            backgroundColor: c.warning, foregroundColor: c.onBrand),
+                        onPressed: () => Navigator.of(ctx).pop(true),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
           ),
-          ElevatedButton.icon(
-            icon: const Icon(Icons.undo),
-            label: const Text('Send Request'),
-            style: ElevatedButton.styleFrom(
-                backgroundColor: SoftPalette.orange400),
-            onPressed: () => Navigator.of(ctx).pop(true),
-          ),
-        ],
-      ),
+        );
+      },
     );
 
     if (confirmed != true) return;
@@ -842,7 +890,7 @@ class _ReceptionistScreenState extends State<ReceptionistScreen>
       if (mounted) {
         Flushbar(
           message: 'Reversal request sent for #$serial',
-          backgroundColor: SoftPalette.orange400,
+          backgroundColor: context.comfort.warning,
           duration: const Duration(seconds: 4),
         ).show(context);
       }
@@ -851,7 +899,7 @@ class _ReceptionistScreenState extends State<ReceptionistScreen>
       if (mounted) {
         Flushbar(
           message: 'Failed to send request: $e',
-          backgroundColor: SoftPalette.red400,
+          backgroundColor: context.comfort.danger,
           duration: const Duration(seconds: 5),
         ).show(context);
       }
@@ -1237,7 +1285,7 @@ class _ReceptionistScreenState extends State<ReceptionistScreen>
           final count = s['count'] as int;
 
           return Padding(
-            padding: const EdgeInsets.only(right: 6),
+            padding: const EdgeInsetsDirectional.only(end: 6),
             child: InkWell(
               onTap: () {
                 setState(() => _selectedSessionFilter = id);
@@ -1301,16 +1349,16 @@ class _ReceptionistScreenState extends State<ReceptionistScreen>
     required String value,
     required List<Map<String, String>> items,
     required ValueChanged<String?> onChanged,
-    required bool isDark,
   }) {
+    final c = context.comfort;
     return Container(
       height: 30,
       padding: const EdgeInsets.symmetric(horizontal: 8),
       decoration: BoxDecoration(
-        color: isDark ? SoftPalette.slate700 : SoftPalette.gray100,
+        color: c.surfaceSunken,
         borderRadius: BorderRadius.circular(8),
         border: Border.all(
-          color: isDark ? SoftPalette.slate600 : SoftPalette.gray150,
+          color: c.border,
         ),
       ),
       child: DropdownButtonHideUnderline(
@@ -1318,12 +1366,12 @@ class _ReceptionistScreenState extends State<ReceptionistScreen>
           value: items.any((i) => i['id'] == value) ? value : items.first['id'],
           isDense: true,
           icon: Icon(Icons.arrow_drop_down,
-              size: 16, color: isDark ? SoftPalette.sky350 : _teal),
-          dropdownColor: isDark ? SoftPalette.slate800 : SoftPalette.gray50,
+              size: 16, color: _teal),
+          dropdownColor: c.surfaceRaised,
           style: TextStyle(
             fontSize: 11,
             fontWeight: FontWeight.w600,
-            color: isDark ? SoftPalette.gray50 : SoftPalette.gray900A87,
+            color: c.textPrimary,
           ),
           items: items.map((i) {
             return DropdownMenuItem<String>(
@@ -1332,7 +1380,7 @@ class _ReceptionistScreenState extends State<ReceptionistScreen>
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w600,
-                    color: isDark ? SoftPalette.gray50 : SoftPalette.gray900A87,
+                    color: c.textPrimary,
                   )),
             );
           }).toList(),
@@ -1451,7 +1499,7 @@ class _ReceptionistScreenState extends State<ReceptionistScreen>
         border: Border.all(
           color: isNeutral
               ? c.borderStrong
-              : accentColor.withValues(alpha: _isDark ? 0.35 : 0.25),
+              : accentColor.withValues(alpha: 0.30),
         ),
       ),
       child: Column(
@@ -1567,7 +1615,7 @@ class _ReceptionistScreenState extends State<ReceptionistScreen>
                 style: TextStyle(
                   fontSize: 13.5,
                   fontWeight: FontWeight.w600,
-                  color: _isDark ? SoftPalette.slate350 : SoftPalette.slate600,
+                  color: context.comfort.textSecondary,
                 ),
               ),
             ],
@@ -1735,7 +1783,7 @@ class _ReceptionistScreenState extends State<ReceptionistScreen>
             badgeColor = context.comfort.brand;
             displayType = BranchLabels.karachiZakatLabel;
           } else if (effectiveQueueType == 'gmwf') {
-            badgeColor = SoftPalette.orange350;
+            badgeColor = context.comfort.warning;
             displayType = 'GMWF';
           } else {
             badgeColor = context.comfort.brand;
@@ -1748,15 +1796,15 @@ class _ReceptionistScreenState extends State<ReceptionistScreen>
               displayType = 'Zakat';
               break;
             case 'non-zakat':
-              badgeColor = SoftPalette.blue500;
+              badgeColor = context.comfort.info;
               displayType = 'Non-Zakat';
               break;
             case 'gmwf':
-              badgeColor = SoftPalette.orange350;
+              badgeColor = context.comfort.warning;
               displayType = 'GMWF';
               break;
             default:
-              badgeColor = SoftPalette.gray500;
+              badgeColor = context.comfort.textMuted;
               displayType = 'Zakat';
           }
         }
@@ -1789,8 +1837,8 @@ class _ReceptionistScreenState extends State<ReceptionistScreen>
           statusIcon = Icons.medication_outlined;
         } else if (s == 'with_doctor' || s == 'with doctor' || s == 'in_consultation') {
           statusLabel = 'With Doctor';
-          statusBg = _isDark ? SoftPalette.violet750 : SoftPalette.purple150m;
-          statusText = _isDark ? SoftPalette.purple300 : SoftPalette.purple600;
+          statusBg = c.brandSoft;
+          statusText = c.brand;
           statusIcon = Icons.medical_services_outlined;
         } else if (s == 'cancelled' || s == 'reversed') {
           statusLabel = 'Cancelled';
@@ -1846,7 +1894,7 @@ class _ReceptionistScreenState extends State<ReceptionistScreen>
               horizontal: isMobile ? 8 : 12, vertical: 6),
           decoration: BoxDecoration(
             color: isDispensingRow
-                ? c.brandSoft.withValues(alpha: _isDark ? 0.22 : 0.45)
+                ? c.brandSoft
                 : c.surface,
             borderRadius: BorderRadius.circular(10),
             border: Border.all(
@@ -1900,14 +1948,14 @@ class _ReceptionistScreenState extends State<ReceptionistScreen>
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 4, vertical: 1),
                             decoration: BoxDecoration(
-                              color: SoftPalette.red400,
+                              color: c.danger,
                               borderRadius:
                                   BorderRadius.circular(6),
                             ),
                             child: Text(
                               '×$days d',
-                              style: const TextStyle(
-                                  color: SoftPalette.gray50,
+                              style: TextStyle(
+                                  color: c.onBrand,
                                   fontSize: 9,
                                   fontWeight: FontWeight.bold),
                             ),
@@ -1935,8 +1983,8 @@ class _ReceptionistScreenState extends State<ReceptionistScreen>
                                         content: Row(
                                           mainAxisSize: MainAxisSize.min,
                                           children: [
-                                            const Icon(Icons.check_circle,
-                                                color: SoftPalette.gray50, size: 16),
+                                            Icon(Icons.check_circle,
+                                                color: c.onBrand, size: 16),
                                             const SizedBox(width: 8),
                                             Text('Copied: $displayCnic',
                                                 style: const TextStyle(fontSize: 12)),
@@ -1988,21 +2036,19 @@ class _ReceptionistScreenState extends State<ReceptionistScreen>
                         Text('•',
                             style: TextStyle(
                                 fontSize: 9,
-                                color: context.adapt(SoftPalette.gray300))),
+                                color: c.borderStrong)),
                         Text(
                           DateFormat('hh:mm a').format(timestamp),
                           style: TextStyle(
                             fontSize: 11,
-                            color: _isDark
-                                ? SoftPalette.slate350
-                                : SoftPalette.gray500,
+                            color: c.textMuted,
                           ),
                         ),
                         if ((e['session'] as String?)?.isNotEmpty == true) ...[
                           Text('•',
                               style: TextStyle(
                                   fontSize: 9,
-                                  color: context.adapt(SoftPalette.gray300))),
+                                  color: c.borderStrong)),
                           Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 1),
                             child: Text(
@@ -2011,8 +2057,8 @@ class _ReceptionistScreenState extends State<ReceptionistScreen>
                                 fontSize: 10,
                                 fontWeight: FontWeight.w600,
                                 color: e['session'].toString().toLowerCase().contains('morn')
-                                    ? SoftPalette.amber300
-                                    : SoftPalette.indigo500,
+                                    ? c.warning
+                                    : c.info,
                               ),
                             ),
                           ),
@@ -2021,7 +2067,7 @@ class _ReceptionistScreenState extends State<ReceptionistScreen>
                           Text('•',
                               style: TextStyle(
                                   fontSize: 9,
-                                  color: context.adapt(SoftPalette.gray300))),
+                                  color: c.borderStrong)),
                           Text(
                             campTag,
                             style: TextStyle(
@@ -2035,13 +2081,13 @@ class _ReceptionistScreenState extends State<ReceptionistScreen>
                           Text('•',
                               style: TextStyle(
                                   fontSize: 9,
-                                  color: context.adapt(SoftPalette.gray300))),
+                                  color: c.borderStrong)),
                           Text(
                             'PKR $tokenAmount',
                             style: TextStyle(
                               fontSize: 10,
                               fontWeight: FontWeight.bold,
-                              color: SoftPalette.orange400,
+                              color: c.warning,
                             ),
                           ),
                         ],
@@ -2104,8 +2150,8 @@ class _ReceptionistScreenState extends State<ReceptionistScreen>
               if (canReverse) ...[
                 const SizedBox(width: 2),
                 IconButton(
-                  icon: const Icon(Icons.undo,
-                      color: SoftPalette.red400, size: 16),
+                  icon: Icon(Icons.undo,
+                      color: c.danger, size: 16),
                   tooltip: 'Cancel / Reverse Token',
                   padding: EdgeInsets.zero,
                   constraints: const BoxConstraints(
@@ -2385,7 +2431,7 @@ class _ReceptionistScreenState extends State<ReceptionistScreen>
                       '${_getFilteredTodayTokens().length} total',
                       style: TextStyle(
                         fontSize: 12,
-                        color: _isDark ? SoftPalette.slate350 : SoftPalette.gray550,
+                        color: context.comfort.textSecondary,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -2721,7 +2767,7 @@ class _ReceptionistScreenState extends State<ReceptionistScreen>
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Padding(
-                        padding: const EdgeInsets.fromLTRB(18, 12, 14, 12),
+                        padding: const EdgeInsetsDirectional.fromSTEB(18, 12, 14, 12),
                         child: Row(
                           children: [
                             Container(
@@ -2779,7 +2825,7 @@ class _ReceptionistScreenState extends State<ReceptionistScreen>
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             Padding(
-                              padding: const EdgeInsets.fromLTRB(16, 12, 10, 10),
+                              padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 10, 10),
                               child: Row(
                                 children: [
                                   Icon(Icons.receipt_long_rounded, color: c.brand, size: 18),
@@ -2895,15 +2941,15 @@ class _ReceptionistScreenState extends State<ReceptionistScreen>
           margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
           padding: const EdgeInsets.all(3),
           decoration: BoxDecoration(
-            color: _isDark ? SoftPalette.slate800 : SoftPalette.gray50,
+            color: context.comfort.surface,
             borderRadius: BorderRadius.circular(24),
             border: Border.all(
-              color: _isDark ? SoftPalette.slate700 : SoftPalette.slate150,
+              color: context.comfort.border,
               width: 1.2,
             ),
             boxShadow: [
               BoxShadow(
-                color: SoftPalette.gray900.withValues(alpha: _isDark ? 0.20 : 0.04),
+                color: Theme.of(context).shadowColor.withValues(alpha: 0.06),
                 blurRadius: 6,
                 offset: const Offset(0, 2),
               )
@@ -2961,15 +3007,15 @@ class _ReceptionistScreenState extends State<ReceptionistScreen>
               gradient: isSelected
                   ? LinearGradient(
                       colors: [context.comfort.brand, context.comfort.brandStrong],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
+                      begin: AlignmentDirectional.topStart,
+                      end: AlignmentDirectional.bottomEnd,
                     )
                   : null,
               borderRadius: BorderRadius.circular(20),
               boxShadow: isSelected
                   ? [
                       BoxShadow(
-                        color: context.comfort.brand.withValues(alpha: _isDark ? 0.4 : 0.25),
+                        color: context.comfort.brand.withValues(alpha: 0.30),
                         blurRadius: 8,
                         offset: const Offset(0, 2),
                       )
@@ -2984,8 +3030,8 @@ class _ReceptionistScreenState extends State<ReceptionistScreen>
                   icon,
                   size: 14,
                   color: isSelected
-                      ? SoftPalette.gray50
-                      : (_isDark ? SoftPalette.slate350 : SoftPalette.slate550),
+                      ? context.comfort.onBrand
+                      : context.comfort.textSecondary,
                 ),
                 const SizedBox(width: 4),
                 Flexible(
@@ -2997,8 +3043,8 @@ class _ReceptionistScreenState extends State<ReceptionistScreen>
                       fontSize: 11,
                       fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
                       color: isSelected
-                          ? SoftPalette.gray50
-                          : (_isDark ? SoftPalette.slate350 : SoftPalette.slate550),
+                          ? context.comfort.onBrand
+                          : context.comfort.textSecondary,
                     ),
                   ),
                 ),

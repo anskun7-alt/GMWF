@@ -102,8 +102,6 @@ class _DoctorScreenState extends State<DoctorScreen>
     });
   }
 
-  Color get _teal => context.comfort.brand;
-
   int _rightPanelKey = 0;
   final GlobalKey _doctorBellKey = GlobalKey();
 
@@ -316,10 +314,11 @@ class _DoctorScreenState extends State<DoctorScreen>
       // and notify the doctor so approved stock is immediately visible.
       if (mounted) {
         _scheduleRefresh();
-        AppToast.showSnackBar(context, 
+        if (!_isFreshRequestDecision(event, data, 'approved')) return;
+        AppToast.showSnackBar(context,
           SnackBar(
             content: Text('✅ Request approved: ${data['title'] ?? data['requestType'] ?? 'Stock Request'}'),
-            backgroundColor: SoftPalette.green500,
+            backgroundColor: context.comfort.success,
             duration: const Duration(seconds: 4),
             behavior: SnackBarBehavior.floating,
           ),
@@ -328,10 +327,11 @@ class _DoctorScreenState extends State<DoctorScreen>
     } else if (type == RealtimeEvents.requestRejected || type == 'request_rejected') {
       if (mounted) {
         _scheduleRefresh();
-        AppToast.showSnackBar(context, 
+        if (!_isFreshRequestDecision(event, data, 'rejected')) return;
+        AppToast.showSnackBar(context,
           SnackBar(
             content: Text('❌ Request rejected: ${data['title'] ?? data['requestType'] ?? 'Stock Request'}'),
-            backgroundColor: SoftPalette.red500,
+            backgroundColor: context.comfort.danger,
             duration: const Duration(seconds: 4),
             behavior: SnackBarBehavior.floating,
           ),
@@ -364,6 +364,25 @@ class _DoctorScreenState extends State<DoctorScreen>
         }
       }
     }
+  }
+
+  /// Decisions already announced on this PC since the app started (request id + outcome).
+  static final Set<String> _announcedRequestDecisions = <String>{};
+
+  /// True only for a decision made just now. On every reconnect the server re-sends all old
+  /// approved / rejected requests as catch-up; those must refresh data but never show a notice
+  /// (the doctor saw "Request approved / rejected" on each reconnect with no request made).
+  bool _isFreshRequestDecision(Map<String, dynamic> event, Map<String, dynamic> data, String outcome) {
+    if (event['isCatchUp'] == true || data['isCatchUp'] == true ||
+        event['_isReplay'] == true || data['_isReplay'] == true) {
+      return false;
+    }
+    final id = (data['requestId'] ?? data['id'] ?? data['docId'] ?? '').toString().trim();
+    if (id.isNotEmpty && !_announcedRequestDecisions.add('$id|$outcome')) return false;
+    final at = DateTime.tryParse(
+        (data['reviewedAt'] ?? data['approvedAt'] ?? data['rejectedAt'] ?? data['decidedAt'] ?? '').toString());
+    if (at != null && DateTime.now().difference(at.toLocal()).inMinutes.abs() > 10) return false;
+    return true;
   }
 
   void _mergeReceptionistFieldsIntoSelectedPatient(Map<String, dynamic> source) {
@@ -482,7 +501,7 @@ class _DoctorScreenState extends State<DoctorScreen>
         AppToast.showSnackBar(context, 
           SnackBar(
             content: Text('🎟️ New token: ${data['patientName'] ?? '#${data['serial']}'}'),
-            backgroundColor: SoftPalette.green500,
+            backgroundColor: context.comfort.success,
             duration: const Duration(seconds: 4),
             behavior: SnackBarBehavior.floating,
           ),
@@ -574,7 +593,7 @@ class _DoctorScreenState extends State<DoctorScreen>
         AppToast.showSnackBar(context, 
           SnackBar(
             content: Text('💊 Patient #$serial has been dispensed'),
-            backgroundColor: SoftPalette.purple600,
+            backgroundColor: context.comfort.info,
             duration: const Duration(seconds: 3),
             behavior: SnackBarBehavior.floating,
           ),
@@ -610,7 +629,7 @@ class _DoctorScreenState extends State<DoctorScreen>
         AppToast.showSnackBar(context, 
           SnackBar(
             content: Text(online ? 'Internet restored' : 'Offline (LAN still works)'),
-            backgroundColor: online ? SoftPalette.green500 : SoftPalette.orange350,
+            backgroundColor: online ? context.comfort.success : context.comfort.warning,
             duration: const Duration(seconds: 3),
             behavior: SnackBarBehavior.floating,
           ),
@@ -638,7 +657,7 @@ class _DoctorScreenState extends State<DoctorScreen>
         AppToast.showSnackBar(context, 
           SnackBar(
             content: Text(_online ? 'Sync completed (LAN & Cloud)' : 'LAN Sync completed (Outbox flushed)'),
-            backgroundColor: SoftPalette.green500,
+            backgroundColor: context.comfort.success,
             duration: const Duration(seconds: 3),
             behavior: SnackBarBehavior.floating,
           ),
@@ -649,7 +668,7 @@ class _DoctorScreenState extends State<DoctorScreen>
         AppToast.showSnackBar(context, 
           SnackBar(
             content: Text('Sync failed: $e'),
-            backgroundColor: SoftPalette.red500,
+            backgroundColor: context.comfort.danger,
             duration: const Duration(seconds: 3),
             behavior: SnackBarBehavior.floating,
           ),
@@ -883,7 +902,7 @@ class _DoctorScreenState extends State<DoctorScreen>
         AppToast.showSnackBar(context, 
           SnackBar(
             content: Text('⏩ Patient #$serial skipped'),
-            backgroundColor: SoftPalette.orange400,
+            backgroundColor: context.comfort.warning,
             duration: const Duration(seconds: 2),
             behavior: SnackBarBehavior.floating,
           ),
@@ -1004,7 +1023,7 @@ class _DoctorScreenState extends State<DoctorScreen>
     AppToast.showSnackBar(context, 
       SnackBar(
         content: Text('🔁 Repeated — ${_prescriptions.length} medicine(s), ${_labResults.length} lab test(s)'),
-        backgroundColor: SoftPalette.teal550,
+        backgroundColor: context.comfort.success,
         duration: const Duration(seconds: 3),
         behavior: SnackBarBehavior.floating,
       ),
@@ -1045,45 +1064,46 @@ class _DoctorScreenState extends State<DoctorScreen>
                 final isLoading = snapshot.connectionState == ConnectionState.waiting;
 
                 return AlertDialog(
-                  backgroundColor: isDark ? SoftPalette.slate800 : SoftPalette.gray50,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                  clipBehavior: Clip.antiAlias,
                   titlePadding: EdgeInsets.zero,
-                  contentPadding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+                  contentPadding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
                   title: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+                    padding: const EdgeInsets.fromLTRB(20, 16, 12, 14),
                     decoration: BoxDecoration(
-                      color: isDark ? SoftPalette.slate900 : SoftPalette.teal700,
-                      borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+                      border: Border(bottom: BorderSide(color: context.comfort.border)),
                     ),
                     child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Container(
-                          padding: const EdgeInsets.all(8),
+                          width: 32,
+                          height: 32,
+                          alignment: Alignment.center,
                           decoration: BoxDecoration(
-                            color: SoftPalette.gray50.withValues(alpha: 0.15),
-                            borderRadius: BorderRadius.circular(10),
+                            color: context.comfort.brand.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(8),
                           ),
-                          child: const Icon(Icons.collections_bookmark_rounded, color: SoftPalette.gray50, size: 20),
+                          child: Icon(Icons.collections_bookmark_rounded, color: context.comfort.brand, size: 18),
                         ),
                         const SizedBox(width: 12),
-                        const Expanded(
+                        Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
                                 'Disease Templates & Presets',
-                                style: TextStyle(color: SoftPalette.gray50, fontSize: 16, fontWeight: FontWeight.bold),
+                                style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: context.comfort.textPrimary),
                               ),
-                              SizedBox(height: 2),
+                              const SizedBox(height: 2),
                               Text(
                                 'Manage re-usable clinical templates for rapid prescribing',
-                                style: TextStyle(color: SoftPalette.gray50A70, fontSize: 11),
+                                style: TextStyle(color: context.comfort.textSecondary, fontSize: 12, fontWeight: FontWeight.w400),
                               ),
                             ],
                           ),
                         ),
                         IconButton(
-                          icon: const Icon(Icons.close_rounded, color: SoftPalette.gray50A70),
+                          icon: Icon(Icons.close_rounded, color: context.comfort.textSecondary),
                           onPressed: () => Navigator.pop(dialogCtx),
                         ),
                       ],
@@ -1096,8 +1116,8 @@ class _DoctorScreenState extends State<DoctorScreen>
                       children: [
                         if (isLoading)
                           Padding(
-                            padding: EdgeInsets.symmetric(vertical: 40),
-                            child: Center(child: CircularProgressIndicator(color: context.adapt(_teal))),
+                            padding: const EdgeInsets.symmetric(vertical: 40),
+                            child: Center(child: CircularProgressIndicator(color: context.comfort.brand)),
                           )
                         else if (templates.isEmpty)
                           Padding(
@@ -1105,14 +1125,14 @@ class _DoctorScreenState extends State<DoctorScreen>
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Icon(Icons.bookmark_border_rounded, size: 48, color: isDark ? SoftPalette.slate600 : SoftPalette.gray300),
+                                Icon(Icons.bookmark_border_rounded, size: 48, color: context.comfort.textMuted),
                                 const SizedBox(height: 12),
                                 Text(
                                   'No Presets Created Yet',
                                   style: TextStyle(
                                     fontWeight: FontWeight.bold,
                                     fontSize: 15,
-                                    color: isDark ? SoftPalette.gray50 : SoftPalette.gray700,
+                                    color: context.comfort.textPrimary,
                                   ),
                                 ),
                                 const SizedBox(height: 6),
@@ -1121,7 +1141,7 @@ class _DoctorScreenState extends State<DoctorScreen>
                                   textAlign: TextAlign.center,
                                   style: TextStyle(
                                     fontSize: 12,
-                                    color: isDark ? SoftPalette.slate350 : SoftPalette.gray500,
+                                    color: context.comfort.textSecondary,
                                   ),
                                 ),
                               ],
@@ -1133,7 +1153,7 @@ class _DoctorScreenState extends State<DoctorScreen>
                             child: ListView.separated(
                               shrinkWrap: true,
                               itemCount: templates.length,
-                              separatorBuilder: (_, __) => const SizedBox(height: 10),
+                              separatorBuilder: (sepCtx, __) => Divider(height: 1, color: sepCtx.comfort.border),
                               itemBuilder: (ctx, i) {
                                 final tpl = templates[i];
                                 final name = tpl['name']?.toString() ?? 'Template';
@@ -1143,16 +1163,9 @@ class _DoctorScreenState extends State<DoctorScreen>
                                 final meds = (tpl['medicines'] as List?) ?? [];
                                 final labs = (tpl['labResults'] as List?) ?? (tpl['tests'] as List?) ?? [];
 
-                                return Container(
-                                  padding: const EdgeInsets.all(12),
-                                  decoration: BoxDecoration(
-                                    color: isDark ? SoftPalette.slate900 : SoftPalette.gray50,
-                                    borderRadius: BorderRadius.circular(14),
-                                    border: Border.all(
-                                      color: isDark ? SoftPalette.slate700 : SoftPalette.slate150,
-                                      width: 1,
-                                    ),
-                                  ),
+                                // Dense row: the list's dividers separate the templates.
+                                return Padding(
+                                  padding: const EdgeInsets.symmetric(vertical: 10),
                                   child: Column(
                                     crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
@@ -1161,10 +1174,10 @@ class _DoctorScreenState extends State<DoctorScreen>
                                           Container(
                                             padding: const EdgeInsets.all(8),
                                             decoration: BoxDecoration(
-                                              color: isDark ? SoftPalette.teal700 : SoftPalette.teal100m,
+                                              color: ctx.comfort.brandSoft,
                                               borderRadius: BorderRadius.circular(10),
                                             ),
-                                            child: FaIcon(iconData, size: 14, color: isDark ? SoftPalette.teal300 : _teal),
+                                            child: FaIcon(iconData, size: 14, color: ctx.comfort.brand),
                                           ),
                                           const SizedBox(width: 10),
                                           Expanded(
@@ -1176,7 +1189,7 @@ class _DoctorScreenState extends State<DoctorScreen>
                                                   style: TextStyle(
                                                     fontWeight: FontWeight.bold,
                                                     fontSize: 14,
-                                                    color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
+                                                    color: ctx.comfort.textPrimary,
                                                   ),
                                                 ),
                                                 if (diagnosis.isNotEmpty)
@@ -1184,7 +1197,7 @@ class _DoctorScreenState extends State<DoctorScreen>
                                                     'Dx: $diagnosis',
                                                     style: TextStyle(
                                                       fontSize: 11.5,
-                                                      color: isDark ? SoftPalette.slate350 : SoftPalette.gray550,
+                                                      color: ctx.comfort.textSecondary,
                                                     ),
                                                     maxLines: 1,
                                                     overflow: TextOverflow.ellipsis,
@@ -1206,8 +1219,8 @@ class _DoctorScreenState extends State<DoctorScreen>
                                               icon: const Icon(Icons.bolt_rounded, size: 14),
                                               label: const Text('Apply', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
                                               style: ElevatedButton.styleFrom(
-                                                backgroundColor: isDark ? SoftPalette.teal500 : _teal,
-                                                foregroundColor: SoftPalette.gray50,
+                                                backgroundColor: ctx.comfort.brand,
+                                                foregroundColor: ctx.comfort.onBrand,
                                                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                                                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                                                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
@@ -1215,7 +1228,7 @@ class _DoctorScreenState extends State<DoctorScreen>
                                             ),
                                           const SizedBox(width: 6),
                                           IconButton(
-                                            icon: Icon(Icons.delete_outline_rounded, size: 18, color: context.adapt(SoftPalette.red400)),
+                                            icon: Icon(Icons.delete_outline_rounded, size: 18, color: ctx.comfort.danger),
                                             tooltip: 'Delete Template',
                                             padding: EdgeInsets.zero,
                                             constraints: const BoxConstraints(),
@@ -1232,8 +1245,8 @@ class _DoctorScreenState extends State<DoctorScreen>
                                                     ),
                                                     ElevatedButton(
                                                       onPressed: () => Navigator.pop(confirmCtx, true),
-                                                      style: ElevatedButton.styleFrom(backgroundColor: SoftPalette.red400),
-                                                      child: const Text('Delete', style: TextStyle(color: SoftPalette.gray50)),
+                                                      style: ElevatedButton.styleFrom(backgroundColor: confirmCtx.comfort.danger),
+                                                      child: Text('Delete', style: TextStyle(color: confirmCtx.comfort.onBrand)),
                                                     ),
                                                   ],
                                                 ),
@@ -1261,14 +1274,14 @@ class _DoctorScreenState extends State<DoctorScreen>
                                             return Container(
                                               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                               decoration: BoxDecoration(
-                                                color: isDark ? SoftPalette.slate800 : SoftPalette.slate150,
+                                                color: ctx.comfort.surfaceSunken,
                                                 borderRadius: BorderRadius.circular(6),
                                               ),
                                               child: Text(
                                                 mTiming.isNotEmpty ? '$mName ($mTiming)' : mName,
                                                 style: TextStyle(
                                                   fontSize: 10,
-                                                  color: isDark ? SoftPalette.slate200 : SoftPalette.slate700,
+                                                  color: ctx.comfort.textPrimary,
                                                 ),
                                               ),
                                             );
@@ -1521,29 +1534,29 @@ class _DoctorScreenState extends State<DoctorScreen>
     return PopupMenuButton<String>(
       tooltip: 'Menu',
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-      color: isDark ? SoftPalette.slate800 : SoftPalette.gray50,
+      color: context.comfort.surfaceRaised,
       offset: const Offset(0, 42),
       onSelected: (id) {
         for (final a in actions) {
           if (a.id == id) a.onTap();
         }
       },
-      itemBuilder: (_) => [
+      itemBuilder: (dctx) => [
         for (final a in actions)
           PopupMenuItem<String>(
             value: a.id,
             child: Row(children: [
-              Icon(a.icon, size: 18, color: isDark ? SoftPalette.sky350 : SoftPalette.emerald600),
+              Icon(a.icon, size: 18, color: dctx.comfort.textSecondary),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(a.label,
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: isDark ? SoftPalette.gray50 : SoftPalette.slate800)),
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: dctx.comfort.textPrimary)),
               ),
               if (a.badge > 0)
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                  decoration: BoxDecoration(color: SoftPalette.orange350, borderRadius: BorderRadius.circular(8)),
-                  child: Text('${a.badge}', style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: SoftPalette.gray50)),
+                  decoration: BoxDecoration(color: dctx.comfort.warning, borderRadius: BorderRadius.circular(8)),
+                  child: Text('${a.badge}', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: dctx.comfort.onBrand)),
                 ),
             ]),
           ),

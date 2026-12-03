@@ -1,6 +1,6 @@
 import 'package:gmwf/utils/debounced_box_listenable.dart';
 import 'package:flutter/material.dart';
-import 'package:gmwf/design/tokens/soft_palette.dart';
+import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:intl/intl.dart';
 import '../services/cloud/cloud_db.dart';
@@ -13,6 +13,7 @@ import '../constants/navigator_key.dart';
 import 'queue_doctor_dialog.dart';
 
 class SyncStatusIndicator extends StatelessWidget {
+  /// Kept for callers; colours now come from the theme (`context.comfort`).
   final bool? isDark;
   const SyncStatusIndicator({super.key, this.isDark});
 
@@ -40,51 +41,14 @@ class SyncStatusIndicator extends StatelessWidget {
           final pausedUntil = QuotaService.dailyResetPauseUntil;
           final isPaused = pausedUntil != null;
 
-          final effectiveDark = isDark ??
-              (Hive.isBoxOpen('app_settings')
-                  ? Hive.box('app_settings').get('is_dark_mode', defaultValue: false) == true
-                  : false);
-
-          final Color bgColor;
-          final Color borderColor;
-          final Color iconColor;
-          final Color textColor;
-
-          if (effectiveDark) {
-            if (isPaused) {
-              bgColor = SoftPalette.red400.withValues(alpha: 0.2);
-              borderColor = SoftPalette.red400.withValues(alpha: 0.5);
-              iconColor = SoftPalette.red350;
-              textColor = SoftPalette.gray50;
-            } else if (!isSynced) {
-              bgColor = SoftPalette.amber400.withValues(alpha: 0.2);
-              borderColor = SoftPalette.amber400.withValues(alpha: 0.5);
-              iconColor = SoftPalette.amber300;
-              textColor = SoftPalette.gray50;
-            } else {
-              bgColor = SoftPalette.gray50.withValues(alpha: 0.1);
-              borderColor = Colors.transparent;
-              iconColor = SoftPalette.emerald200;
-              textColor = SoftPalette.gray50;
-            }
-          } else {
-            if (isPaused) {
-              bgColor = SoftPalette.red100;
-              borderColor = SoftPalette.red300;
-              iconColor = SoftPalette.red600;
-              textColor = SoftPalette.red700;
-            } else if (!isSynced) {
-              bgColor = SoftPalette.amber100;
-              borderColor = SoftPalette.amber300;
-              iconColor = SoftPalette.amber700;
-              textColor = SoftPalette.amber900;
-            } else {
-              bgColor = SoftPalette.emerald100;
-              borderColor = SoftPalette.emerald200;
-              iconColor = SoftPalette.emerald600;
-              textColor = SoftPalette.emerald700;
-            }
-          }
+          // Theme tokens (GMWF / Nexus / Twilight, light + dark): a tinted
+          // status chip reads on both the light page and a dark title bar.
+          final c = context.comfort;
+          final Color tone = isPaused ? c.danger : (!isSynced ? c.warning : c.success);
+          final Color bgColor = isPaused ? c.dangerBg : (!isSynced ? c.warningBg : c.successBg);
+          final Color borderColor = tone.withValues(alpha: 0.45);
+          final Color iconColor = tone;
+          final Color textColor = tone;
 
           // Not a Tooltip: this icon sits in the title bar above the Navigator, where there is
           // no Overlay, and a Tooltip threw "No Overlay widget found" on every rebuild.

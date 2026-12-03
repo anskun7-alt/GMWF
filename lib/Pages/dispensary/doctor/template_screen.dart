@@ -218,10 +218,11 @@ class _TemplateScreenState extends State<TemplateScreen> {
       await LocalStorageService.ensureBoxOpen(LocalStorageService.entriesBox);
       final pool = StockPool.current(widget.branchId);
       if (pool != null) {
-        for (final g in StockReader.groups(pool)) {
+        // Prescribing view: one "Nebulization" item instead of the Ventolin / saline bottles.
+        for (final g in StockReader.groups(pool, forPrescribing: true)) {
           if (g.batches.isEmpty) continue;
           final item = Map<String, dynamic>.from(g.primary);
-          final isCustom = item['isCustomized'] == true || item['userEdited'] == true;
+          final isCustom = item['isCustomized'] == true || item['userEdited'] == true || item['kit'] != null;
           if (!isCustom) {
             final rawName = (item['name'] ?? '').toString();
             item['name'] = MasterProformaService.cleanBrandToFormula(rawName);

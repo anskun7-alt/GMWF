@@ -8,6 +8,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'package:gmwf/design/tokens/soft_palette.dart';
 import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:flutter/material.dart';
@@ -85,7 +86,11 @@ class _MadrassaGuardianScreenState extends State<MadrassaGuardianScreen> {
 
   Future<void> _loadLanguage() async {
     try {
-      await MadrassaLocalStorage.ensureBoxesOpen();
+      if (Hive.isBoxOpen('app_settings')) {
+        final saved = UserLanguageService.getLanguage();
+        if (mounted && _langCode == null) setState(() => _langCode = saved);
+      }
+      await MadrassaLocalStorage.ensureBoxesOpen().timeout(const Duration(seconds: 5), onTimeout: () {});
       FirebaseSessionGuard.start();
       final rawBranch = (widget.userData['branchId'] ?? '').toString().trim();
       final normBranch = MadrassaLocalStorage.normalizeBranch(rawBranch);
@@ -94,7 +99,7 @@ class _MadrassaGuardianScreenState extends State<MadrassaGuardianScreen> {
       final saved = UserLanguageService.getLanguage();
       if (mounted) setState(() => _langCode = saved);
     } catch (_) {
-      if (mounted) setState(() => _langCode = 'en');
+      if (mounted) setState(() => _langCode ??= 'en');
     }
   }
 
@@ -265,15 +270,9 @@ class _MadrassaGuardianScreenState extends State<MadrassaGuardianScreen> {
           if (serverDoc != null) doc = serverDoc;
         }
 
-        return doc ??
-            await FirebaseFirestore.instance
-                .collection('branches')
-                .doc(effectiveBranch)
-                .collection('madrassa_students')
-                .doc(id)
-                .get();
+        return doc;
       }));
-      return snaps;
+      return snaps.whereType<DocumentSnapshot>().toList();
     } catch (e) {
       debugPrint('[MadrassaGuardianScreen] Firestore cache fetch fallback: $e');
       try {
@@ -336,16 +335,17 @@ class _MadrassaGuardianScreenState extends State<MadrassaGuardianScreen> {
       setState(() {
         _studentsFuture = _fetchStudents(branchId, studentIds);
       });
+      final c = context.comfort;
       AppToast.showSnackBar(context, 
         SnackBar(
           content: Row(
             children: [
-              const Icon(Icons.check_circle_rounded, color: SoftPalette.gray50, size: 20),
+              Icon(Icons.check_circle_rounded, color: c.onBrand, size: 20),
               const SizedBox(width: 8),
               Text(context.t('Data updated successfully')),
             ],
           ),
-          backgroundColor: SoftPalette.teal550,
+          backgroundColor: c.brand,
           behavior: SnackBarBehavior.floating,
           duration: const Duration(seconds: 2),
         ),
@@ -396,62 +396,141 @@ class _MadrassaGuardianScreenState extends State<MadrassaGuardianScreen> {
     final searchCtrl = TextEditingController();
     await showDialog(
       context: context,
-      barrierDismissible: false,
+      barrierDismissible: true,
       builder: (ctx) {
         return StatefulBuilder(
           builder: (ctx, setStateDialog) {
+            final c = ctx.comfort;
+            final urdu = ctx.isUrdu;
             final query = searchCtrl.text.toLowerCase().trim();
             final filtered = branches.where((b) {
               final name = (b['name'] ?? '').toLowerCase();
               return name.contains(query);
             }).toList();
             return Dialog(
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-              child: Container(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    TextField(
-                      controller: searchCtrl,
-                      decoration: InputDecoration(
-                        hintText: context.t('Search branches...'),
-                        prefixIcon: const Icon(Icons.search),
+              backgroundColor: c.surface,
+              surfaceTintColor: Colors.transparent,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+                side: BorderSide(color: c.border),
+              ),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 440, maxHeight: 540),
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(color: c.brandSoft, borderRadius: MadrassaErp.radius),
+                            child: Icon(Icons.location_on_outlined, color: c.brand, size: 20),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              context.t('Select Branch'),
+                              style: TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.bold,
+                                color: c.textPrimary,
+                                fontFamily: urdu ? 'Noori' : null,
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            onPressed: () => Navigator.pop(ctx),
+                            icon: Icon(Icons.close_rounded, color: c.textMuted, size: 20),
+                            visualDensity: VisualDensity.compact,
+                          ),
+                        ],
                       ),
-                      onChanged: (_) => setStateDialog(() {}),
-                    ),
-                    const SizedBox(height: 16),
-                    Flexible(
-                      child: ListView.separated(
-                        shrinkWrap: true,
-                        itemCount: filtered.length,
-                        separatorBuilder: (_, __) => const SizedBox(height: 8),
-                        itemBuilder: (_, i) {
-                          final bMap = filtered[i];
-                          final id = bMap['id'] ?? '';
-                          final name = bMap['name'] ?? 'Branch';
-                          return ListTile(
-                            title: Text(name),
-                            onTap: () {
-                              setState(() {
-                                _selectedBranchId = id;
-                                _selectedBranchName = name;
-                                _studentsFuture = null;
-                                _lastBranchId = null;
-                                _autoStudentDialogTriggered = false;
-                              });
-                              Navigator.pop(ctx);
-                            },
-                          );
-                        },
+                      const SizedBox(height: 14),
+                      TextField(
+                        controller: searchCtrl,
+                        style: TextStyle(color: c.textPrimary, fontSize: 13.5),
+                        decoration: InputDecoration(
+                          hintText: context.t('Search branches...'),
+                          hintStyle: TextStyle(color: c.textMuted, fontSize: 13),
+                          prefixIcon: Icon(Icons.search_rounded, color: c.brand, size: 19),
+                          filled: true,
+                          fillColor: c.surfaceSunken,
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                          border: OutlineInputBorder(
+                            borderRadius: MadrassaErp.radius,
+                            borderSide: BorderSide(color: c.border),
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: MadrassaErp.radius,
+                            borderSide: BorderSide(color: c.border),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: MadrassaErp.radius,
+                            borderSide: BorderSide(color: c.brand, width: 1.5),
+                          ),
+                        ),
+                        onChanged: (_) => setStateDialog(() {}),
                       ),
-                    ),
-                    const SizedBox(height: 12),
-                    TextButton(
-                      onPressed: () => Navigator.pop(ctx),
-                      child: Text(context.t('Cancel')),
-                    ),
-                  ],
+                      const SizedBox(height: 12),
+                      Flexible(
+                        child: filtered.isEmpty
+                            ? Padding(
+                                padding: const EdgeInsets.all(24),
+                                child: Center(child: Text(context.t('No branches available.'), style: TextStyle(color: c.textMuted))),
+                              )
+                            : ListView.separated(
+                                shrinkWrap: true,
+                                itemCount: filtered.length,
+                                separatorBuilder: (_, _) => const SizedBox(height: 6),
+                                itemBuilder: (_, i) {
+                                  final bMap = filtered[i];
+                                  final id = bMap['id'] ?? '';
+                                  final name = bMap['name'] ?? 'Branch';
+                                  return InkWell(
+                                    borderRadius: MadrassaErp.radius,
+                                    onTap: () {
+                                      setState(() {
+                                        _selectedBranchId = id;
+                                        _selectedBranchName = name;
+                                        _studentsFuture = null;
+                                        _lastBranchId = null;
+                                        _autoStudentDialogTriggered = false;
+                                      });
+                                      Navigator.pop(ctx);
+                                    },
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                                      decoration: BoxDecoration(
+                                        color: c.surfaceSunken,
+                                        borderRadius: MadrassaErp.radius,
+                                        border: Border.all(color: c.border),
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          Expanded(
+                                            child: Text(name, style: TextStyle(fontWeight: FontWeight.w600, color: c.textPrimary)),
+                                          ),
+                                          Icon(Icons.chevron_right_rounded, color: c.brand, size: 19),
+                                        ],
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
+                      ),
+                      const SizedBox(height: 12),
+                      Align(
+                        alignment: AlignmentDirectional.centerEnd,
+                        child: TextButton(
+                          onPressed: () => Navigator.pop(ctx),
+                          child: Text(context.t('Cancel'), style: TextStyle(color: c.textMuted)),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             );
@@ -487,13 +566,25 @@ class _MadrassaGuardianScreenState extends State<MadrassaGuardianScreen> {
     }
 
     final searchCtrl = TextEditingController();
+    final hosted = HomeModuleHost.isModuleRoot(context);
+    // Pre-decode student photos once so searching and scrolling stay smooth.
+    final decodedPhotos = <String, Uint8List?>{};
+    for (final d in allStudents) {
+      final sId = (d['id'] ?? d['docId'] ?? d['studentId'] ?? '').toString();
+      final photoStr = (d['photoBase64'] ?? d['photoUrl'] ?? d['photo'] ?? d['image'] ?? d['studentPhotoBase64'])?.toString().trim();
+      if (photoStr != null && photoStr.isNotEmpty && !photoStr.startsWith('http')) {
+        decodedPhotos[sId] = ImageUploadService.decodeBase64ToBytes(photoStr);
+      }
+    }
 
     await showDialog(
       context: context,
-      barrierDismissible: false,
+      barrierDismissible: true,
       builder: (ctx) {
         return StatefulBuilder(
           builder: (ctx, setStateDialog) {
+            final c = ctx.comfort;
+            final urdu = ctx.isUrdu;
             final query = searchCtrl.text.toLowerCase().trim();
             final filteredStudents = allStudents.where((d) {
               final name = (d['name'] as String? ?? '').toLowerCase();
@@ -502,54 +593,109 @@ class _MadrassaGuardianScreenState extends State<MadrassaGuardianScreen> {
             }).toList();
 
             return Dialog(
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-              child: Container(
-                padding: const EdgeInsets.all(24),
-                decoration: BoxDecoration(borderRadius: BorderRadius.circular(24), color: ctx.adapt(SoftPalette.gray50)),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      context.t('Select Student'),
-                      style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: ctx.adapt(SoftPalette.teal600)),
-                    ),
-                    const SizedBox(height: 16),
-                    TextField(
-                      controller: searchCtrl,
-                      decoration: InputDecoration(
-                        hintText: context.t('Search by name or roll number...'),
-                        prefixIcon: Icon(Icons.search, color: ctx.adapt(SoftPalette.teal600)),
-                        filled: true,
-                        fillColor: ctx.adapt(SoftPalette.gray50),
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
+              backgroundColor: c.surface,
+              surfaceTintColor: Colors.transparent,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+                side: BorderSide(color: c.border),
+              ),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 500, maxHeight: 620),
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(color: c.brandSoft, borderRadius: MadrassaErp.radius),
+                            child: Icon(Icons.school_rounded, color: c.brand, size: 20),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  context.t('Select Student'),
+                                  style: TextStyle(
+                                    fontSize: 17,
+                                    fontWeight: FontWeight.bold,
+                                    color: c.textPrimary,
+                                    fontFamily: urdu ? 'Noori' : null,
+                                  ),
+                                ),
+                                Text(
+                                  urdu ? '${filteredStudents.length} طلبہ' : '${filteredStudents.length} students',
+                                  style: TextStyle(fontSize: 11.5, color: c.textMuted, fontFamily: urdu ? 'Noori' : null),
+                                ),
+                              ],
+                            ),
+                          ),
+                          IconButton(
+                            onPressed: () => Navigator.pop(ctx),
+                            icon: Icon(Icons.close_rounded, color: c.textMuted, size: 20),
+                            visualDensity: VisualDensity.compact,
+                          ),
+                        ],
                       ),
-                      onChanged: (_) => setStateDialog(() {}),
-                    ),
-                    const SizedBox(height: 16),
-                    Flexible(
-                      child: SizedBox(
-                        width: double.maxFinite,
+                      const SizedBox(height: 14),
+                      TextField(
+                        controller: searchCtrl,
+                        style: TextStyle(color: c.textPrimary, fontSize: 13.5),
+                        decoration: InputDecoration(
+                          hintText: context.t('Search by name or roll number...'),
+                          hintStyle: TextStyle(color: c.textMuted, fontSize: 13),
+                          prefixIcon: Icon(Icons.search_rounded, color: c.brand, size: 19),
+                          filled: true,
+                          fillColor: c.surfaceSunken,
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                          border: OutlineInputBorder(
+                            borderRadius: MadrassaErp.radius,
+                            borderSide: BorderSide(color: c.border),
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: MadrassaErp.radius,
+                            borderSide: BorderSide(color: c.border),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: MadrassaErp.radius,
+                            borderSide: BorderSide(color: c.brand, width: 1.5),
+                          ),
+                        ),
+                        onChanged: (_) => setStateDialog(() {}),
+                      ),
+                      const SizedBox(height: 12),
+                      Flexible(
                         child: filteredStudents.isEmpty
                             ? Padding(
                                 padding: const EdgeInsets.all(24),
-                                child: Center(child: Text(context.t('No matching students found.'))),
+                                child: Center(
+                                  child: Text(
+                                    context.t('No matching students found.'),
+                                    style: TextStyle(color: c.textMuted),
+                                  ),
+                                ),
                               )
                             : ListView.separated(
                                 shrinkWrap: true,
                                 itemCount: filteredStudents.length,
-                                separatorBuilder: (_, _) => const SizedBox(height: 8),
+                                separatorBuilder: (_, _) => const SizedBox(height: 6),
                                 itemBuilder: (_, i) {
                                   final d = filteredStudents[i];
-                                  final sId = d['id'] ?? d['docId'] ?? d['studentId'] ?? '';
-                                  final photoUrl = (d['photoBase64'] ??
+                                  final sId = (d['id'] ?? d['docId'] ?? d['studentId'] ?? '').toString();
+                                  final photoStr = (d['photoBase64'] ??
                                           d['photoUrl'] ??
                                           d['photo'] ??
                                           d['image'] ??
                                           d['studentPhotoBase64'])
-                                      ?.toString();
-                                  final photoStr = photoUrl?.trim();
-                                  final bytes = ImageUploadService.decodeBase64ToBytes(photoStr);
+                                      ?.toString()
+                                      .trim();
+                                  final bytes = decodedPhotos[sId];
+                                  final name = (d['name'] ?? '').toString();
 
                                   return InkWell(
                                     onTap: () {
@@ -559,53 +705,66 @@ class _MadrassaGuardianScreenState extends State<MadrassaGuardianScreen> {
                                       });
                                       Navigator.pop(ctx);
                                     },
-                                    borderRadius: BorderRadius.circular(16),
+                                    borderRadius: MadrassaErp.radius,
                                     child: Container(
-                                      padding: const EdgeInsets.all(16),
+                                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                                       decoration: BoxDecoration(
-                                        color: ctx.adapt(SoftPalette.gray50),
-                                        borderRadius: BorderRadius.circular(16),
-                                        border: Border.all(color: ctx.adapt(SoftPalette.slate150)),
+                                        color: c.surfaceSunken,
+                                        borderRadius: MadrassaErp.radius,
+                                        border: Border.all(color: c.border),
                                       ),
                                       child: Row(
                                         children: [
                                           CircleAvatar(
-                                            radius: 22,
-                                            backgroundColor: SoftPalette.teal600,
+                                            radius: 20,
+                                            backgroundColor: c.brand,
                                             child: ClipOval(
                                               child: () {
                                                 if (bytes != null) {
-                                                  return Image.memory(bytes, fit: BoxFit.cover, width: 44, height: 44);
+                                                  return Image.memory(bytes, fit: BoxFit.cover, width: 40, height: 40);
                                                 } else if (photoStr != null && photoStr.startsWith('http')) {
                                                   return Image.network(
                                                     photoStr,
                                                     fit: BoxFit.cover,
-                                                    width: 44,
-                                                    height: 44,
-                                                    errorBuilder: (_, __, ___) => Text(
-                                                      d['name']?[0] ?? '?',
-                                                      style: const TextStyle(color: SoftPalette.gray50, fontWeight: FontWeight.bold, fontSize: 16),
+                                                    width: 40,
+                                                    height: 40,
+                                                    errorBuilder: (_, _, _) => Text(
+                                                      name.isNotEmpty ? name[0] : '?',
+                                                      style: TextStyle(color: c.onBrand, fontWeight: FontWeight.bold, fontSize: 15),
                                                     ),
                                                   );
                                                 }
                                                 return Text(
-                                                  d['name']?[0] ?? '?',
-                                                  style: const TextStyle(color: SoftPalette.gray50, fontWeight: FontWeight.bold, fontSize: 16),
+                                                  name.isNotEmpty ? name[0] : '?',
+                                                  style: TextStyle(color: c.onBrand, fontWeight: FontWeight.bold, fontSize: 15),
                                                 );
                                               }(),
                                             ),
                                           ),
-                                          const SizedBox(width: 16),
+                                          const SizedBox(width: 12),
                                           Expanded(
                                             child: Column(
                                               crossAxisAlignment: CrossAxisAlignment.start,
                                               children: [
-                                                Text(d['name'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-                                                Text('Roll: ${d['rollNumber'] ?? "?"} • Guardian: ${d['guardianName'] ?? "?"}', style: TextStyle(fontSize: 11, color: ctx.adapt(SoftPalette.gray350))),
+                                                Text(
+                                                  name,
+                                                  style: TextStyle(
+                                                    fontWeight: FontWeight.w700,
+                                                    fontSize: 14,
+                                                    color: c.textPrimary,
+                                                    fontFamily: 'Noori',
+                                                  ),
+                                                ),
+                                                const SizedBox(height: 2),
+                                                Text(
+                                                  'Roll: ${d['rollNumber'] ?? "?"} • Guardian: ${d['guardianName'] ?? "?"}',
+                                                  style: TextStyle(fontSize: 11.5, color: c.textMuted),
+                                                  overflow: TextOverflow.ellipsis,
+                                                ),
                                               ],
                                             ),
                                           ),
-                                          Icon(Icons.chevron_right, color: ctx.adapt(SoftPalette.teal600)),
+                                          Icon(Icons.chevron_right_rounded, color: c.brand, size: 20),
                                         ],
                                       ),
                                     ),
@@ -613,20 +772,34 @@ class _MadrassaGuardianScreenState extends State<MadrassaGuardianScreen> {
                                 },
                               ),
                       ),
-                    ),
-                    const SizedBox(height: 16),
-                    SizedBox(
-                      width: double.infinity,
-                      child: TextButton.icon(
-                        onPressed: () {
-                          Navigator.pop(ctx);
-                          _logout();
-                        },
-                        icon: Icon(Icons.logout, color: ctx.adapt(SoftPalette.red400)),
-                        label: Text(context.t('Logout'), style: TextStyle(color: ctx.adapt(SoftPalette.red400), fontFamily: context.isUrdu ? 'Noori' : null)),
+                      const SizedBox(height: 12),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          if (!hosted)
+                            TextButton.icon(
+                              onPressed: () {
+                                Navigator.pop(ctx);
+                                _logout();
+                              },
+                              icon: Icon(Icons.logout_rounded, size: 17, color: c.danger),
+                              label: Text(
+                                context.t('Logout'),
+                                style: TextStyle(color: c.danger, fontFamily: urdu ? 'Noori' : null),
+                              ),
+                            ),
+                          const Spacer(),
+                          TextButton(
+                            onPressed: () => Navigator.pop(ctx),
+                            child: Text(
+                              context.t('Cancel'),
+                              style: TextStyle(color: c.textMuted, fontFamily: urdu ? 'Noori' : null),
+                            ),
+                          ),
+                        ],
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             );
@@ -654,9 +827,7 @@ class _MadrassaGuardianScreenState extends State<MadrassaGuardianScreen> {
     // ── 3. Language is set → render normal content ──
     // Theme (GMWF by default, the user's Settings choice) above the whole portal,
     // so every page and card reads the same colours.
-    final uKey = (widget.userData['username'] ?? widget.userData['uid'] ?? widget.userData['id'] ?? widget.userData['email'])?.toString();
     return MadrassaThemeScope(
-      userKey: uKey,
       role: widget.userData['role']?.toString(),
       child: ChangeNotifierProvider(
       create: (_) => MadrassaLanguageProvider(),
@@ -694,6 +865,7 @@ class _MadrassaGuardianScreenState extends State<MadrassaGuardianScreen> {
               if (!_autoBranchDialogTriggered) {
                 _autoBranchDialogTriggered = true;
                 WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (!mounted) return;
                   _showBranchPickerDialog(context);
                 });
               }
@@ -710,6 +882,7 @@ class _MadrassaGuardianScreenState extends State<MadrassaGuardianScreen> {
               if (!_autoStudentDialogTriggered) {
                 _autoStudentDialogTriggered = true;
                 WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (!mounted) return;
                   _showStudentPickerDialog(context, effectiveBranchId);
                 });
               }
@@ -732,32 +905,28 @@ class _MadrassaGuardianScreenState extends State<MadrassaGuardianScreen> {
                 changeBranchText: context.t('Change Branch'),
               );
             }
-            return Stack(
-              children: [
-                ParentReportCard(
-                  branchId: effectiveBranchId,
-                  studentId: _adminPreviewStudentId!,
-                  studentData: _adminPreviewStudentData!,
-                  allDocs: const [],
-                  selectedIndex: 0,
-                  onStudentChanged: (_) {},
-                  onBackToSummary: null,
-                  onLogout: null,
-                  isParentView: false,
-                ),
-                Positioned(
-                  top: MediaQuery.of(context).padding.top + 8,
-                  left: 12,
-                  child: _AdminStudentSwitchButton(
-                    onTap: () {
-                      _dialogShown = false;
-                      _autoStudentDialogTriggered = false;
-                      setState(() => _adminPreviewStudentId = null);
-                    },
-                    studentName: _adminPreviewStudentData?['name'] ?? '',
-                  ),
-                ),
-              ],
+            // One bar: "Viewing: <name>", Switch Student and the ⋮ menu together
+            // (there used to be a second, nearly empty bar under this one).
+            final switcher = _AdminStudentSwitchButton(
+              onTap: () {
+                _dialogShown = false;
+                _autoStudentDialogTriggered = false;
+                setState(() => _adminPreviewStudentId = null);
+              },
+              studentName: (_adminPreviewStudentData?['name'] ?? '').toString(),
+            );
+            return ParentReportCard(
+              branchId: effectiveBranchId,
+              studentId: _adminPreviewStudentId!,
+              studentData: _adminPreviewStudentData!,
+              allDocs: const [],
+              selectedIndex: 0,
+              onStudentChanged: (_) {},
+              onBackToSummary: null,
+              onLogout: null,
+              isParentView: false,
+              headerTitle: switcher.title(context),
+              headerActions: [switcher.button(context)],
             );
           }
           // ── Regular guardian path ──
@@ -867,13 +1036,13 @@ class _LanguagePickerScreen extends StatelessWidget {
     return ValueListenableBuilder(
       valueListenable: appSettingsBox.listenable(keys: ['is_dark_mode']),
       builder: (context, Box box, _) {
-        final isDark = box.get('is_dark_mode', defaultValue: false) == true;
-        final brand = Theme.of(context).colorScheme.primary;
-        final bg = Theme.of(context).scaffoldBackgroundColor;
-        final cardBg = Theme.of(context).cardColor;
-        final textPrimary = isDark ? SoftPalette.gray50 : SoftPalette.slate800;
-        final textMuted = isDark ? SoftPalette.slate350 : SoftPalette.slate550;
-        final border = Theme.of(context).dividerColor.withValues(alpha: isDark ? 0.5 : 0.7);
+        final c = context.comfort;
+        final brand = c.brand;
+        final bg = c.background;
+        final cardBg = c.surface;
+        final textPrimary = c.textPrimary;
+        final textMuted = c.textMuted;
+        final border = c.border;
 
         return Scaffold(
           backgroundColor: bg,
@@ -929,7 +1098,7 @@ class _LanguagePickerScreen extends StatelessWidget {
                       onPressed: () => onSelect('en'),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: brand,
-                        foregroundColor: SoftPalette.gray50,
+                        foregroundColor: c.onBrand,
                         padding: const EdgeInsets.symmetric(vertical: 16),
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                         elevation: 0,
@@ -944,7 +1113,7 @@ class _LanguagePickerScreen extends StatelessWidget {
                     child: ElevatedButton(
                       onPressed: () => onSelect('ur'),
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: isDark ? SoftPalette.slate700 : SoftPalette.slate100,
+                        backgroundColor: c.surfaceSunken,
                         foregroundColor: textPrimary,
                         padding: const EdgeInsets.symmetric(vertical: 16),
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
@@ -968,40 +1137,60 @@ class _AdminStudentSwitchButton extends StatelessWidget {
   final String studentName;
   const _AdminStudentSwitchButton({required this.onTap, required this.studentName});
 
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-      decoration: BoxDecoration(
-        color: context.adapt(SoftPalette.teal600).withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: context.adapt(SoftPalette.teal600).withValues(alpha: 0.3)),
+  /// "Viewing: <name>" for the report card's own top bar.
+  Widget title(BuildContext context) {
+    final c = context.comfort;
+    final urdu = context.isUrdu;
+    return Row(children: [
+      Container(
+        padding: const EdgeInsets.all(6),
+        decoration: BoxDecoration(color: c.brandSoft, borderRadius: MadrassaErp.radius),
+        child: Icon(Icons.school_rounded, size: 16, color: c.brand),
       ),
-      child: Row(
-        children: [
-          Icon(Icons.school, size: 20, color: context.adapt(SoftPalette.teal600)),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              'Viewing: $studentName',
-              style: TextStyle(fontWeight: FontWeight.w600, color: context.adapt(SoftPalette.teal600)),
-              overflow: TextOverflow.ellipsis,
-            ),
+      const SizedBox(width: 10),
+      Flexible(
+        child: Text(
+          urdu ? 'طالب علم: $studentName' : 'Viewing: $studentName',
+          style: TextStyle(
+            fontWeight: FontWeight.w600,
+            fontSize: 13.5,
+            color: c.textPrimary,
+            fontFamily: urdu ? 'Noori' : null,
+            fontFamilyFallback: const ['Noori'],
           ),
-          TextButton.icon(
-            onPressed: onTap,
-            icon: const Icon(Icons.swap_horiz, size: 18),
-            label: const Text('Switch'),
-            style: TextButton.styleFrom(
-              foregroundColor: context.adapt(SoftPalette.teal600),
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-            ),
-          ),
-        ],
+          overflow: TextOverflow.ellipsis,
+        ),
+      ),
+    ]);
+  }
+
+  /// Switch Student; on a phone only the icon, so the name keeps its room.
+  Widget button(BuildContext context) {
+    final c = context.comfort;
+    final urdu = context.isUrdu;
+    final narrow = MediaQuery.sizeOf(context).width < 520;
+    final label = urdu ? 'تبدیل کریں' : 'Switch Student';
+    if (narrow) {
+      return IconButton(
+        tooltip: label,
+        onPressed: onTap,
+        icon: Icon(Icons.swap_horiz_rounded, color: c.brand),
+      );
+    }
+    return TextButton.icon(
+      onPressed: onTap,
+      icon: const Icon(Icons.swap_horiz_rounded, size: 17),
+      label: Text(label, style: TextStyle(fontFamily: urdu ? 'Noori' : null)),
+      style: TextButton.styleFrom(
+        foregroundColor: c.brand,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        visualDensity: VisualDensity.compact,
       ),
     );
   }
+
+  @override
+  Widget build(BuildContext context) => Row(children: [Expanded(child: title(context)), button(context)]);
 }
 
 class _LoadingScreen extends StatelessWidget {
@@ -1064,9 +1253,7 @@ class _FamilySummaryViewState extends State<_FamilySummaryView> {
   // flat bordered rows). One row per child with today's status; tap to open.
   @override
   Widget build(BuildContext context) {
-    final uKey = (widget.userData?['username'] ?? widget.userData?['uid'] ?? widget.userData?['id'] ?? widget.userData?['email'])?.toString();
     return MadrassaThemeScope(
-      userKey: uKey,
       role: widget.userData?['role']?.toString(),
       child: Builder(builder: (context) {
         final theme = Theme.of(context);
@@ -1128,7 +1315,6 @@ class _FamilySummaryViewState extends State<_FamilySummaryView> {
     final c = context.comfort;
     final urdu = context.isUrdu;
     final hosted = HomeModuleHost.isModuleRoot(context);
-    final uKey = (widget.userData?['username'] ?? widget.userData?['uid'] ?? widget.userData?['id'] ?? widget.userData?['email'])?.toString();
     final now = DateTime.now();
     final todayKey = DateFormat('yyyy-MM-dd').format(now);
 
@@ -1149,7 +1335,7 @@ class _FamilySummaryViewState extends State<_FamilySummaryView> {
         } else if (v.startsWith('lang:')) {
           widget.onSelectLanguage(v.substring(5));
         } else if (v == 'appearance') {
-          await AppearanceDialog.show(context, userKey: uKey);
+          await AppearanceDialog.show(context);
           if (mounted) setState(() {});
         } else if (v == 'logout') {
           widget.onLogout();
@@ -1363,8 +1549,8 @@ class _EmptyState extends StatelessWidget {
                   child: ElevatedButton(
                     onPressed: onLogout,
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: SoftPalette.teal600,
-                      foregroundColor: SoftPalette.gray50,
+                      backgroundColor: context.comfort.brand,
+                      foregroundColor: context.comfort.onBrand,
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                     ),
                     child: Text(context.t('Back to Login'), style: TextStyle(fontFamily: context.isUrdu ? 'Noori' : null)),
@@ -1379,10 +1565,10 @@ class _EmptyState extends StatelessWidget {
     return ValueListenableBuilder(
       valueListenable: Hive.box('app_settings').listenable(keys: ['is_dark_mode']),
       builder: (context, Box box, _) {
-        final isDark = box.get('is_dark_mode', defaultValue: false) == true;
-        final bg = isDark ? SoftPalette.slate900 : SoftPalette.gray50;
-        final textPrimary = isDark ? SoftPalette.gray50 : SoftPalette.slate800;
-        final textMuted = isDark ? SoftPalette.slate350 : SoftPalette.gray350;
+        final c = context.comfort;
+        final bg = c.background;
+        final textPrimary = c.textPrimary;
+        final textMuted = c.textMuted;
 
         return Scaffold(
           backgroundColor: bg,
@@ -1392,7 +1578,7 @@ class _EmptyState extends StatelessWidget {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(Icons.link_off_rounded, size: 64, color: context.adapt(SoftPalette.teal600)),
+                  Icon(Icons.link_off_rounded, size: 64, color: c.brand),
                   const SizedBox(height: 24),
                   Text(
                     context.t('Account Not Linked'),
@@ -1410,8 +1596,8 @@ class _EmptyState extends StatelessWidget {
                     child: ElevatedButton(
                       onPressed: onLogout,
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: SoftPalette.teal600,
-                        foregroundColor: SoftPalette.gray50,
+                        backgroundColor: c.brand,
+                        foregroundColor: c.onBrand,
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                       ),
                       child: Text(context.t('Back to Login'), style: TextStyle(fontFamily: context.isUrdu ? 'Noori' : null)),

@@ -20,6 +20,7 @@ import 'package:gmwf_ui/gmwf_ui.dart';
 import '../../models/module_registry.dart';
 import '../../services/image_upload_service.dart';
 import '../../services/user_theme_service.dart';
+import '../../widgets/dashboard_widgets.dart' show dashboardController;
 import '../../widgets/notification_bell_popover.dart';
 import '../notification_screen.dart';
 import '../request.dart';
@@ -121,6 +122,23 @@ class _HomeShellState extends State<HomeShell> {
   void initState() {
     super.initState();
     NotificationBellHelper.ensureInitialized(branchId: _effectiveBranchId);
+    _syncDashboardBranch();
+  }
+
+  /// The top-bar branch picker is the ONE branch choice (user, 2026-12-02): the dashboard
+  /// had its own second picker, and the two could disagree ("Jalal Pur Jattan" on top,
+  /// "All branches" below). The dashboard filter now simply follows the top bar.
+  void _syncDashboardBranch() {
+    if (widget.availableBranches == null || widget.availableBranches!.isEmpty) return;
+    final sel = (widget.selectedBranchId ?? 'all').trim().toLowerCase();
+    final want = sel.isEmpty ? 'all' : sel;
+    if (dashboardController.value.branchId != want) {
+      // After this frame: the dashboard listens to the controller and must not be told to
+      // rebuild while the shell itself is building.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (dashboardController.value.branchId != want) dashboardController.setBranch(want);
+      });
+    }
   }
 
   @override
@@ -130,6 +148,7 @@ class _HomeShellState extends State<HomeShell> {
         oldWidget.userData['branchId'] != widget.userData['branchId']) {
       NotificationBellHelper.ensureInitialized(branchId: _effectiveBranchId);
     }
+    if (oldWidget.selectedBranchId != widget.selectedBranchId) _syncDashboardBranch();
   }
 
   @override
@@ -913,8 +932,7 @@ class _ProfileMenu extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.comfort;
-    PopupMenuItem<_ProfileAction> item(_ProfileAction v, IconData icon, String label, {bool danger = false}) => PopupMenuItem(
+    PopupMenuItem<_ProfileAction> item(GComfortColors c, _ProfileAction v, IconData icon, String label, {bool danger = false}) => PopupMenuItem(
           value: v,
           child: Row(children: [
             Icon(icon, size: GIconSize.md, color: danger ? c.danger : c.textSecondary),
@@ -935,7 +953,10 @@ class _ProfileMenu extends StatelessWidget {
         _ProfileAction.support => onSupport(),
         _ProfileAction.logout => onLogout(),
       },
-      itemBuilder: (context) => [
+      itemBuilder: (context) {
+        // The menu's own context, so its colours follow the theme it is shown in.
+        final c = context.comfort;
+        return [
         PopupMenuItem<_ProfileAction>(
           enabled: false,
           child: Row(children: [
@@ -950,14 +971,15 @@ class _ProfileMenu extends StatelessWidget {
           ]),
         ),
         const PopupMenuDivider(),
-        if (onEditPhoto != null) item(_ProfileAction.photo, GIcons.profile, 'Profile photo'),
-        item(_ProfileAction.settings, GIcons.settings, 'Account settings'),
-        if (onRoleSimulator != null) item(_ProfileAction.simulator, GIcons.visibility, 'Role simulator'),
-        if (onDataIntegrity != null) item(_ProfileAction.integrity, GIcons.shield, 'Data integrity'),
-        item(_ProfileAction.support, GIcons.info, 'Support'),
+        if (onEditPhoto != null) item(c, _ProfileAction.photo, GIcons.profile, 'Profile photo'),
+        item(c, _ProfileAction.settings, GIcons.settings, 'Account settings'),
+        if (onRoleSimulator != null) item(c, _ProfileAction.simulator, GIcons.visibility, 'Role simulator'),
+        if (onDataIntegrity != null) item(c, _ProfileAction.integrity, GIcons.shield, 'Data integrity'),
+        item(c, _ProfileAction.support, GIcons.info, 'Support'),
         const PopupMenuDivider(),
-        item(_ProfileAction.logout, GIcons.logout, 'Sign out', danger: true),
-      ],
+        item(c, _ProfileAction.logout, GIcons.logout, 'Sign out', danger: true),
+      ];
+      },
       child: Padding(
         padding: const EdgeInsets.all(Gsp.sp1),
         child: _Avatar(name: name, photoUrl: photoUrl, size: 34),
@@ -994,6 +1016,7 @@ class _BranchSelectorPill extends StatelessWidget {
       offset: const Offset(0, Gsp.sp2),
       onSelected: (id) => onChanged?.call(id),
       itemBuilder: (context) => availableBranches.map((b) {
+        final c = context.comfort; // the menu's own context
         final bId = b['id'] ?? '';
         final bName = b['name'] ?? bId;
         final isSel = bId.toLowerCase() == selectedBranchId.toLowerCase();

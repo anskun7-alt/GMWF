@@ -6,6 +6,7 @@
 // Devices are read only by the Python engine on the branch's reader PC; this page shows
 // what it found, and lets admins add (wizard), edit and retire devices (never delete).
 
+import 'package:gmwf/design/components/app_toast.dart' as toast; // the app's notifications
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -142,7 +143,7 @@ class _BiometricDevicesPageState extends State<BiometricDevicesPage> {
 
   void _toast(String msg, {bool error = false}) {
     final c = context.comfort;
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
+    toast.AppToast.fromSnackBar(SnackBar(
       content: Text(msg),
       backgroundColor: error ? c.danger : null,
     ));

@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:gmwf/design/tokens/soft_palette.dart';
+import 'package:gmwf_ui/gmwf_ui.dart' as gui show GPalette;
 import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:gmwf/design/components/app_toast.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -7,7 +7,6 @@ import 'package:flutter/services.dart';
 import 'package:collection/collection.dart';
 import 'package:gmwf/models/donation_models.dart';
 import 'package:gmwf/services/donations_local_storage.dart';
-import 'package:gmwf/theme/role_theme_provider.dart';
 import 'package:gmwf/theme/app_theme.dart';
 import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
@@ -19,7 +18,6 @@ import 'dart:io';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hive_flutter/hive_flutter.dart';
-import '../../constants/colors.dart';
 import '../../services/local_storage_service.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -46,13 +44,26 @@ extension UserRoleX on UserRole {
   bool get canMarkReceived   => isHqManager || isManager;
   bool get canSeeAllBranches => isChairman || isHqManager;
 
+  /// Legacy fixed tone (kept for older callers). Screens use [toneOf].
   Color get roleColor {
     switch (this) {
-      case UserRole.chairman:  return SoftPalette.amber300;
-      case UserRole.hqManager: return SoftPalette.emerald550;
-      case UserRole.manager:   return SoftPalette.emerald350;
-      case UserRole.officeBoy: return SoftPalette.blue350;
-      case UserRole.staff:     return SoftPalette.slate350;
+      case UserRole.chairman:  return gui.GPalette.gold400;
+      case UserRole.hqManager: return gui.GPalette.emerald600;
+      case UserRole.manager:   return gui.GPalette.emerald400;
+      case UserRole.officeBoy: return gui.GPalette.blue400;
+      case UserRole.staff:     return gui.GPalette.stone400;
+    }
+  }
+
+  /// Theme tone for this role (follows GMWF / Nexus / Twilight, light or dark).
+  Color toneOf(BuildContext context) {
+    final c = context.comfort;
+    switch (this) {
+      case UserRole.chairman:  return c.warning;
+      case UserRole.hqManager: return c.brand;
+      case UserRole.manager:   return c.brand;
+      case UserRole.officeBoy: return c.info;
+      case UserRole.staff:     return c.textSecondary;
     }
   }
 
@@ -112,64 +123,64 @@ extension UserRoleX on UserRole {
 // ─────────────────────────────────────────────────────────────────────────────
 
 class DS {
-  static const navy900 = SoftPalette.slate900;
-  static const navy800 = SoftPalette.blue800;
-  static const navy700 = SoftPalette.blue750;
-  static const navy600 = SoftPalette.blue700;
-  static const navy100 = SoftPalette.slate150;
+  static const navy900 = gui.GPalette.stone900;
+  static const navy800 = gui.GPalette.blue800;
+  static const navy700 = gui.GPalette.blue800;
+  static const navy600 = gui.GPalette.cobalt700;
+  static const navy100 = gui.GPalette.stone150;
 
-  static const emerald700 = SoftPalette.emerald600;
-  static const emerald600 = SoftPalette.emerald550;
-  static const emerald500 = SoftPalette.emerald500;
-  static const emerald100 = SoftPalette.emerald100;
+  static const emerald700 = gui.GPalette.emerald600;
+  static const emerald600 = gui.GPalette.emerald600;
+  static const emerald500 = gui.GPalette.emerald500;
+  static const emerald100 = gui.GPalette.emerald100;
 
-  static const sapphire700 = SoftPalette.blue700;
-  static const sapphire500 = SoftPalette.blue500;
-  static const sapphire100 = SoftPalette.slate150;
+  static const sapphire700 = gui.GPalette.cobalt700;
+  static const sapphire500 = gui.GPalette.cobalt500;
+  static const sapphire100 = gui.GPalette.stone150;
 
-  static const plum700 = SoftPalette.violet600;
-  static const plum500 = SoftPalette.violet400;
-  static const plum100 = SoftPalette.purple150;
+  static const plum700 = gui.GPalette.violet600;
+  static const plum500 = gui.GPalette.violet400;
+  static const plum100 = gui.GPalette.violet100;
 
-  static const gold700 = SoftPalette.orange600;
-  static const gold600 = SoftPalette.orange500;
-  static const gold500 = SoftPalette.orange400;
-  static const gold400 = SoftPalette.amber200;
-  static const gold100 = SoftPalette.yellow100;
+  static const gold700 = gui.GPalette.gold700;
+  static const gold600 = gui.GPalette.gold600;
+  static const gold500 = gui.GPalette.gold500;
+  static const gold400 = gui.GPalette.amber300;
+  static const gold100 = gui.GPalette.gold100;
 
-  static const crimson700 = SoftPalette.red600;
-  static const crimson500 = SoftPalette.red400;
-  static const crimson100 = SoftPalette.red150m;
+  static const crimson700 = gui.GPalette.red600;
+  static const crimson500 = gui.GPalette.red400;
+  static const crimson100 = gui.GPalette.red100;
 
-  static const statusPending       = SoftPalette.slate550;
-  static const statusPendingBg     = SoftPalette.slate100;
-  static const statusPendingBorder = SoftPalette.slate200;
-  static const statusApproved      = SoftPalette.emerald500;
-  static const statusRejected      = SoftPalette.red500;
-  static const statusReceived      = SoftPalette.sky500;
-  static const statusReceivedBg    = SoftPalette.slate100;
-  static const statusReceivedBorder= SoftPalette.sky300;
+  static const statusPending       = gui.GPalette.stone500;
+  static const statusPendingBg     = gui.GPalette.stone100;
+  static const statusPendingBorder = gui.GPalette.stone200;
+  static const statusApproved      = gui.GPalette.emerald500;
+  static const statusRejected      = gui.GPalette.red400;
+  static const statusReceived      = gui.GPalette.cerulean500;
+  static const statusReceivedBg    = gui.GPalette.stone100;
+  static const statusReceivedBorder= gui.GPalette.cerulean300;
 
-  static const amberAccent = SoftPalette.orange400;
+  static const amberAccent = gui.GPalette.gold500;
 
-  static const ink900 = SoftPalette.slate900;
-  static const ink700 = SoftPalette.slate700;
-  static const ink500 = SoftPalette.slate550;
-  static const ink300 = SoftPalette.slate200;
-  static const ink200 = SoftPalette.gray150;
-  static const ink100 = SoftPalette.gray100;
-  static const ink50  = SoftPalette.gray50;
+  static const ink900 = gui.GPalette.stone900;
+  static const ink700 = gui.GPalette.stone700;
+  static const ink500 = gui.GPalette.stone500;
+  static const ink300 = gui.GPalette.stone200;
+  static const ink200 = gui.GPalette.stone150;
+  static const ink100 = gui.GPalette.stone100;
+  static const ink50  = gui.GPalette.stone50;
 
   static List<BoxShadow> get shadowSm => [
-    const BoxShadow(color: SoftPalette.gray900A5, blurRadius: 6, offset: Offset(0, 2)),
+    BoxShadow(color: gui.GPalette.stone900.withValues(alpha: 0.05), blurRadius: 6, offset: Offset(0, 2)),
   ];
   static List<BoxShadow> get shadowMd => [
-    const BoxShadow(color: SoftPalette.gray900A6, blurRadius: 16, offset: Offset(0, 4)),
-    const BoxShadow(color: SoftPalette.gray900A2, blurRadius: 4, offset: Offset(0, 1)),
+    BoxShadow(color: gui.GPalette.stone900.withValues(alpha: 0.06), blurRadius: 16, offset: Offset(0, 4)),
+    BoxShadow(color: gui.GPalette.stone900.withValues(alpha: 0.02), blurRadius: 4, offset: Offset(0, 1)),
   ];
   static List<BoxShadow> get shadowLg => [
-    const BoxShadow(color: SoftPalette.gray900A9, blurRadius: 32, offset: Offset(0, 8)),
-    const BoxShadow(color: SoftPalette.gray900A3, blurRadius: 8, offset: Offset(0, 2)),
+    BoxShadow(color: gui.GPalette.stone900.withValues(alpha: 0.09), blurRadius: 32, offset: Offset(0, 8)),
+    BoxShadow(color: gui.GPalette.stone900.withValues(alpha: 0.03), blurRadius: 8, offset: Offset(0, 2)),
   ];
   static List<BoxShadow> get shadowXl => shadowLg;
 
@@ -384,6 +395,16 @@ extension DonationCategoryX on DonationCategory {
       case DonationCategory.gmwf:  return Icons.volunteer_activism_rounded;
     }
   }
+  /// Theme tone for this category (screens use this; [color] is the legacy
+  /// fixed swatch kept for older callers).
+  Color toneOf(BuildContext context) {
+    final c = context.comfort;
+    switch (this) {
+      case DonationCategory.all:   return c.textSecondary;
+      case DonationCategory.jamia: return c.info;
+      case DonationCategory.gmwf:  return c.brand;
+    }
+  }
   Color get color {
     switch (this) {
       case DonationCategory.all:   return DS.navy700;
@@ -403,9 +424,9 @@ extension DonationCategoryX on DonationCategory {
       case DonationCategory.all:
         return [DS.navy800, DS.navy700, DS.navy600];
       case DonationCategory.jamia: 
-        return [DS.sapphire700, SoftPalette.blue600, DS.sapphire500];
+        return [DS.sapphire700, gui.GPalette.blue600, DS.sapphire500];
       case DonationCategory.gmwf:  
-        return [DS.emerald700, SoftPalette.emerald500, DS.emerald500];
+        return [DS.emerald700, gui.GPalette.emerald500, DS.emerald500];
     }
   }
   PdfColor get pdfPrimary {
@@ -515,14 +536,28 @@ extension GmwfSubCategoryX on GmwfSubCategory {
       case GmwfSubCategory.general:      return Icons.volunteer_activism_rounded;
     }
   }
+  /// Theme tone for this programme (quiet: brand for most, a status tone only
+  /// where it helps tell programmes apart in charts).
+  Color toneOf(BuildContext context) {
+    final c = context.comfort;
+    switch (this) {
+      case GmwfSubCategory.dasterkhwaan: return c.warning;
+      case GmwfSubCategory.dispensary:   return c.danger;
+      case GmwfSubCategory.madrisa:      return c.info;
+      case GmwfSubCategory.school:       return c.info;
+      case GmwfSubCategory.libaas:       return c.textSecondary;
+      case GmwfSubCategory.rashan:       return c.success;
+      case GmwfSubCategory.general:      return c.brand;
+    }
+  }
   Color get color {
     switch (this) {
       case GmwfSubCategory.dasterkhwaan: return DS.gold600;
       case GmwfSubCategory.dispensary:   return DS.crimson500;
       case GmwfSubCategory.madrisa:      return DS.plum700;
-      case GmwfSubCategory.school:       return SoftPalette.blue500;
-      case GmwfSubCategory.libaas:       return SoftPalette.cyan500;
-      case GmwfSubCategory.rashan:       return SoftPalette.lime400;
+      case GmwfSubCategory.school:       return gui.GPalette.cobalt500;
+      case GmwfSubCategory.libaas:       return gui.GPalette.cerulean500;
+      case GmwfSubCategory.rashan:       return gui.GPalette.jade400;
       case GmwfSubCategory.general:      return DS.emerald600;
     }
   }
@@ -531,20 +566,20 @@ extension GmwfSubCategoryX on GmwfSubCategory {
       case GmwfSubCategory.dasterkhwaan: return DS.gold100;
       case GmwfSubCategory.dispensary:   return DS.crimson100;
       case GmwfSubCategory.madrisa:      return DS.plum100;
-      case GmwfSubCategory.school:       return SoftPalette.slate150;
-      case GmwfSubCategory.libaas:       return SoftPalette.slate100;
-      case GmwfSubCategory.rashan:       return SoftPalette.lime100;
+      case GmwfSubCategory.school:       return gui.GPalette.stone150;
+      case GmwfSubCategory.libaas:       return gui.GPalette.stone100;
+      case GmwfSubCategory.rashan:       return gui.GPalette.jade50;
       case GmwfSubCategory.general:      return DS.emerald100;
     }
   }
   List<Color> get gradient {
     switch (this) {
-      case GmwfSubCategory.dasterkhwaan: return [SoftPalette.orange600, DS.gold600, SoftPalette.orange400];
-      case GmwfSubCategory.dispensary:   return [SoftPalette.red600, DS.crimson500, SoftPalette.red400];
-      case GmwfSubCategory.madrisa:      return [SoftPalette.violet700, DS.plum700, SoftPalette.violet500];
-      case GmwfSubCategory.school:       return [SoftPalette.blue700, SoftPalette.blue500, SoftPalette.blue350];
-      case GmwfSubCategory.libaas:       return [SoftPalette.sky600, SoftPalette.cyan500, SoftPalette.cyan350];
-      case GmwfSubCategory.rashan:       return [SoftPalette.lime600, SoftPalette.lime400, SoftPalette.lime300];
+      case GmwfSubCategory.dasterkhwaan: return [gui.GPalette.gold700, DS.gold600, gui.GPalette.gold500];
+      case GmwfSubCategory.dispensary:   return [gui.GPalette.red600, DS.crimson500, gui.GPalette.red400];
+      case GmwfSubCategory.madrisa:      return [gui.GPalette.violet700, DS.plum700, gui.GPalette.violet500];
+      case GmwfSubCategory.school:       return [gui.GPalette.cobalt700, gui.GPalette.cobalt500, gui.GPalette.blue300];
+      case GmwfSubCategory.libaas:       return [gui.GPalette.cerulean600, gui.GPalette.cerulean500, gui.GPalette.cerulean300];
+      case GmwfSubCategory.rashan:       return [gui.GPalette.jade600, gui.GPalette.jade400, gui.GPalette.jade300];
       case GmwfSubCategory.general:      return [DS.emerald700, DS.emerald600, DS.emerald500];
     }
   }
@@ -623,13 +658,28 @@ extension DonationSubtypeX on DonationSubtype {
       case DonationSubtype.fidya:        return Icons.healing_rounded;
     }
   }
+  /// Theme tone for this nature of donation.
+  Color toneOf(BuildContext context) {
+    final c = context.comfort;
+    switch (this) {
+      case DonationSubtype.construction: return c.info;
+      case DonationSubtype.maintenance:  return c.info;
+      case DonationSubtype.iftar:        return c.warning;
+      case DonationSubtype.zakat:        return c.brand;
+      case DonationSubtype.sadqaWajiba:  return c.danger;
+      case DonationSubtype.sadqaAtyaat:  return c.info;
+      case DonationSubtype.general:      return c.textSecondary;
+      case DonationSubtype.fitrana:      return c.success;
+      case DonationSubtype.fidya:        return c.warning;
+    }
+  }
   Color get color {
     switch (this) {
       case DonationSubtype.construction: return DS.sapphire700;
       case DonationSubtype.maintenance:  return DS.sapphire500;
       case DonationSubtype.iftar:        return DS.gold600;
       case DonationSubtype.zakat:        return DS.emerald700;
-      case DonationSubtype.sadqaWajiba:  return SoftPalette.pink500;
+      case DonationSubtype.sadqaWajiba:  return gui.GPalette.rose500;
       case DonationSubtype.sadqaAtyaat:  return DS.plum700;
       case DonationSubtype.general:      return DS.ink500;
       case DonationSubtype.fitrana:      return DS.emerald600;
@@ -638,15 +688,15 @@ extension DonationSubtypeX on DonationSubtype {
   }
   List<Color> get gradient {
     switch (this) {
-      case DonationSubtype.construction: return [DS.sapphire700, SoftPalette.blue550, DS.sapphire500];
-      case DonationSubtype.maintenance:  return [SoftPalette.blue600, DS.sapphire500, SoftPalette.blue500];
-      case DonationSubtype.iftar:        return [SoftPalette.orange600, DS.gold600, SoftPalette.orange400];
-      case DonationSubtype.zakat:        return [SoftPalette.emerald600, DS.emerald700, SoftPalette.emerald500];
-      case DonationSubtype.sadqaWajiba:  return [SoftPalette.pink600, SoftPalette.pink500, SoftPalette.pink400];
-      case DonationSubtype.sadqaAtyaat:  return [SoftPalette.violet600, DS.plum700, SoftPalette.violet400];
-      case DonationSubtype.general:      return [SoftPalette.slate800, DS.ink500, SoftPalette.slate550];
-      case DonationSubtype.fitrana:      return [SoftPalette.emerald500, DS.emerald600, SoftPalette.emerald300];
-      case DonationSubtype.fidya:        return [SoftPalette.orange500, DS.gold600, SoftPalette.amber200];
+      case DonationSubtype.construction: return [DS.sapphire700, gui.GPalette.cobalt500, DS.sapphire500];
+      case DonationSubtype.maintenance:  return [gui.GPalette.blue600, DS.sapphire500, gui.GPalette.cobalt500];
+      case DonationSubtype.iftar:        return [gui.GPalette.gold700, DS.gold600, gui.GPalette.gold500];
+      case DonationSubtype.zakat:        return [gui.GPalette.emerald600, DS.emerald700, gui.GPalette.emerald500];
+      case DonationSubtype.sadqaWajiba:  return [gui.GPalette.rose500, gui.GPalette.rose500, gui.GPalette.rose400];
+      case DonationSubtype.sadqaAtyaat:  return [gui.GPalette.violet600, DS.plum700, gui.GPalette.violet400];
+      case DonationSubtype.general:      return [gui.GPalette.stone800, DS.ink500, gui.GPalette.stone500];
+      case DonationSubtype.fitrana:      return [gui.GPalette.emerald500, DS.emerald600, gui.GPalette.emerald300];
+      case DonationSubtype.fidya:        return [gui.GPalette.gold600, DS.gold600, gui.GPalette.amber300];
     }
   }
 }
@@ -1349,7 +1399,7 @@ Future<void> downloadTransactionsLedgerPdf(List<DonationRecord> donations, Strin
       final file = File(outputFile);
       if (!kIsWeb && !Platform.isAndroid && !Platform.isIOS) await file.writeAsBytes(bytes);
       if (context.mounted) {
-        AppToast.showSnackBar(context, SnackBar(content: Text('Ledger saved to: $outputFile'), backgroundColor: SoftPalette.green400));
+        AppToast.showSnackBar(context, SnackBar(content: Text('Ledger saved to: $outputFile'), backgroundColor: context.comfort.success));
       }
     }
   } catch (e) {
@@ -1551,7 +1601,7 @@ void _showPdfLoadingDialog(BuildContext context, String message) {
 void _showPdfErrorSnackBar(BuildContext context, String error) {
   AppToast.showSnackBar(context, SnackBar(
     content: Text(error, style: const TextStyle(fontWeight: FontWeight.w600)),
-    backgroundColor: DS.statusRejected,
+    backgroundColor: context.comfort.danger,
     behavior: SnackBarBehavior.floating,
     margin: const EdgeInsets.all(16),
     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(DS.rMd)),
@@ -2561,7 +2611,7 @@ Future<void> directWhatsAppPdf(BuildContext context, Map<String, dynamic> donati
   } catch (e) {
     if (context.mounted) {
       Navigator.pop(context);
-      AppToast.showSnackBar(context, SnackBar(content: Text('PDF Error: $e'), backgroundColor: SoftPalette.red400));
+      AppToast.showSnackBar(context, SnackBar(content: Text('PDF Error: $e'), backgroundColor: context.comfort.danger));
     }
   }
 }
@@ -2623,9 +2673,9 @@ void showReceiptShareSheet(
               
               if (context.mounted) {
                 AppToast.showSnackBar(context, 
-                  const SnackBar(
-                    content: Text('PDF Saved & Message copied to clipboard!'),
-                    backgroundColor: AppColors.primary,
+                  SnackBar(
+                    content: const Text('PDF Saved & Message copied to clipboard!'),
+                    backgroundColor: context.comfort.brand,
                   )
                 );
               }
@@ -2788,7 +2838,7 @@ void showReceiptShareSheet(
                         );
                         await Clipboard.setData(ClipboardData(text: msg));
                         if (context.mounted) {
-                          AppToast.showSnackBar(context, const SnackBar(content: Text('Copied to clipboard'), backgroundColor: AppColors.primary));
+                          AppToast.showSnackBar(context, SnackBar(content: const Text('Copied to clipboard'), backgroundColor: context.comfort.brand));
                         }
                       },
                     ),
@@ -2823,7 +2873,7 @@ Future<void> _handlePdfShare(BuildContext context, Map<String, dynamic> donation
   } catch (e) {
     if (context.mounted) {
       Navigator.pop(context);
-      AppToast.showSnackBar(context, SnackBar(content: Text('PDF Error: $e'), backgroundColor: SoftPalette.red400));
+      AppToast.showSnackBar(context, SnackBar(content: Text('PDF Error: $e'), backgroundColor: context.comfort.danger));
     }
   }
 }
@@ -2845,7 +2895,7 @@ Future<void> _handlePrint(BuildContext context, Map<String, dynamic> donationDat
   } catch (e) {
     if (context.mounted) {
       Navigator.pop(context);
-      AppToast.showSnackBar(context, SnackBar(content: Text('Print Error: $e'), backgroundColor: SoftPalette.red400));
+      AppToast.showSnackBar(context, SnackBar(content: Text('Print Error: $e'), backgroundColor: context.comfort.danger));
     }
   }
 }
@@ -2933,29 +2983,29 @@ class _ShareOption extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = RoleThemeScope.dataOf(context);
-    final c = enabled ? color : t.textTertiary;
+    final cc = context.comfort;
+    final c = enabled ? color : cc.textMuted;
     return Expanded(
-      child: GestureDetector(
-        onTap: onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 150),
-          padding: const EdgeInsets.symmetric(vertical: 16),
-          decoration: BoxDecoration(
-            color: enabled ? color.withValues(alpha: 0.12) : t.bgCardAlt,
-            borderRadius: BorderRadius.circular(DS.rLg),
-            border: Border.all(
-                color: enabled ? color.withValues(alpha: 0.4) : t.bgRule,
-                width: 1.5),
+      child: Material(
+        color: enabled ? color.withValues(alpha: 0.10) : cc.surfaceSunken,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(8),
+          side: BorderSide(color: enabled ? color.withValues(alpha: 0.35) : cc.border),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 14),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              if (assetPath != null)
+                Image.asset(assetPath!, width: 24, height: 24, color: c)
+              else if (icon != null)
+                Icon(icon!, color: c, size: 24),
+              const SizedBox(height: 6),
+              Text(label, style: DS.label(color: c).copyWith(fontSize: 11)),
+            ]),
           ),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            if (assetPath != null)
-              Image.asset(assetPath!, width: 24, height: 24, color: c)
-            else if (icon != null)
-              Icon(icon!, color: c, size: 24),
-            const SizedBox(height: 6),
-            Text(label, style: DS.label(color: c).copyWith(fontSize: 11)),
-          ]),
         ),
       ),
     );
@@ -2964,6 +3014,8 @@ class _ShareOption extends StatelessWidget {
 
 // ─────────────────────────────────────────────────────────────────────────────
 // SHARED WIDGETS
+// Restyled 2026-12-02 to the Office ERP look: theme colours only
+// (context.comfort), flat bordered fields and chips, 8 px radius. APIs unchanged.
 // ─────────────────────────────────────────────────────────────────────────────
 
 class DSField extends StatelessWidget {
@@ -2999,10 +3051,10 @@ class DSField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = RoleThemeScope.dataOf(context);
+    final c = context.comfort;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       if (label.isNotEmpty) ...[
-        Text(label.toUpperCase(), style: DS.label(color: t.textTertiary)
+        Text(label.toUpperCase(), style: DS.label(color: c.textMuted)
             .copyWith(fontSize: 10, letterSpacing: 1.0)),
         const SizedBox(height: 6),
       ],
@@ -3019,32 +3071,69 @@ class DSField extends StatelessWidget {
         autocorrect:        false,
         enableSuggestions:
             keyboardType == TextInputType.name || keyboardType == null,
-        style: DS.body(color: t.textPrimary)
-            .copyWith(fontWeight: FontWeight.w500, fontSize: 15),
+        style: DS.body(color: c.textPrimary)
+            .copyWith(fontWeight: FontWeight.w500, fontSize: 14),
         decoration: InputDecoration(
+          isDense:    true,
           hintText:   hint,
-          hintStyle:  DS.body(color: t.textTertiary).copyWith(fontSize: 14),
-          prefixIcon: Icon(icon, color: accentColor, size: 18),
+          hintStyle:  DS.body(color: c.textMuted).copyWith(fontSize: 14),
+          prefixIcon: Icon(icon, color: c.textSecondary, size: 18),
           filled:     true,
-          fillColor:  t.bgCardAlt,
+          fillColor:  c.surfaceSunken,
           border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(DS.rMd),
-              borderSide: BorderSide(color: t.bgRule)),
+              borderRadius: BorderRadius.circular(8),
+              borderSide: BorderSide(color: c.border)),
           enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(DS.rMd),
-              borderSide: BorderSide(color: t.bgRule)),
+              borderRadius: BorderRadius.circular(8),
+              borderSide: BorderSide(color: c.border)),
           focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(DS.rMd),
-              borderSide: BorderSide(color: accentColor, width: 1.5)),
+              borderRadius: BorderRadius.circular(8),
+              borderSide: BorderSide(color: c.brand, width: 1.5)),
           errorBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(DS.rMd),
-              borderSide: BorderSide(color: t.danger)),
-          errorStyle:     DS.caption(color: t.danger),
+              borderRadius: BorderRadius.circular(8),
+              borderSide: BorderSide(color: c.danger)),
+          errorStyle:     DS.caption(color: c.danger),
           contentPadding: const EdgeInsets.symmetric(
-              vertical: 14, horizontal: 16),
+              vertical: 12, horizontal: 14),
         ),
       ),
     ]);
+  }
+}
+
+/// A selectable chip used by the selectors below (brand when selected).
+class _DSChoice extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  const _DSChoice({required this.icon, required this.label, required this.selected, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.comfort;
+    final fg = selected ? c.brand : c.textSecondary;
+    return Material(
+      color: selected ? c.brandSoft : c.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(8),
+        side: BorderSide(color: selected ? c.brand : c.border, width: selected ? 1.5 : 1),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(icon, size: 14, color: fg),
+            const SizedBox(width: 6),
+            Text(label, style: DS.label(color: fg)
+                .copyWith(letterSpacing: 0.3, fontSize: 11,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500)),
+          ]),
+        ),
+      ),
+    );
   }
 }
 
@@ -3061,29 +3150,8 @@ class DSSubtypeSelector extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = RoleThemeScope.dataOf(context);
     return Wrap(spacing: 8, runSpacing: 8, children: subtypes.map((st) {
-      final sel = st == selected;
-      return GestureDetector(
-        onTap: () => onChanged(st),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 150),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          decoration: BoxDecoration(
-            color: sel ? st.color.withValues(alpha: 0.12) : t.bgCardAlt,
-            borderRadius: BorderRadius.circular(DS.rMd),
-            border: Border.all(color: sel ? st.color : t.bgRule,
-                width: sel ? 1.5 : 1),
-          ),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Icon(st.icon, size: 13, color: sel ? st.color : t.textTertiary),
-            const SizedBox(width: 6),
-            Text(st.label, style: DS.label(
-                    color: sel ? st.color : t.textTertiary)
-                .copyWith(letterSpacing: 0.3, fontSize: 11)),
-          ]),
-        ),
-      );
+      return _DSChoice(icon: st.icon, label: st.label, selected: st == selected, onTap: () => onChanged(st));
     }).toList());
   }
 }
@@ -3102,30 +3170,8 @@ class DSPaymentMethodSelector extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = RoleThemeScope.dataOf(context);
     return Wrap(spacing: 8, runSpacing: 8, children: PaymentMethod.values.map((pm) {
-      final sel = pm == selected;
-      return GestureDetector(
-        onTap: () => onChanged(pm),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 150),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-          decoration: BoxDecoration(
-            color: sel ? accentColor.withValues(alpha: 0.10) : t.bgCardAlt,
-            borderRadius: BorderRadius.circular(DS.rMd),
-            border: Border.all(color: sel ? accentColor : t.bgRule,
-                width: sel ? 1.5 : 1),
-          ),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Icon(pm.icon, size: 13, color: sel ? accentColor : t.textTertiary),
-            const SizedBox(width: 6),
-            Text(pm.label, style: DS.label(
-                    color: sel ? accentColor : t.textTertiary)
-                .copyWith(letterSpacing: 0.3, fontSize: 11,
-                    fontWeight: sel ? FontWeight.w700 : FontWeight.w500)),
-          ]),
-        ),
-      );
+      return _DSChoice(icon: pm.icon, label: pm.label, selected: pm == selected, onTap: () => onChanged(pm));
     }).toList());
   }
 }
@@ -3136,30 +3182,27 @@ class DSStatusBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final Color fg; final Color bg; final Color border; final String lbl;
+    final c = context.comfort;
+    final Color tone; final String lbl;
 
     switch (status) {
       case kStatusPending:
-        fg = DS.statusPending; bg = DS.statusPendingBg;
-        border = DS.statusPendingBorder; lbl = 'PENDING';
+        tone = c.warning; lbl = 'PENDING';
         break;
       case kStatusReceived:
-        fg = DS.statusReceived; bg = DS.statusReceivedBg;
-        border = DS.statusReceivedBorder; lbl = 'RECEIVED';
+        tone = c.success; lbl = 'RECEIVED';
         break;
       default:
-        fg = DS.statusPending; bg = DS.statusPendingBg;
-        border = DS.statusPendingBorder; lbl = status.toUpperCase();
+        tone = c.textSecondary; lbl = status.toUpperCase();
     }
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       decoration: BoxDecoration(
-        color: bg,
+        color: tone.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(DS.rSm),
-        border: Border.all(color: border),
       ),
-      child: Text(lbl, style: DS.label(color: fg)
+      child: Text(lbl, style: DS.label(color: tone)
           .copyWith(fontSize: 9, letterSpacing: 0.8)),
     );
   }
@@ -3170,20 +3213,22 @@ class DSSubtypeBadge extends StatelessWidget {
   const DSSubtypeBadge({super.key, required this.subtype});
 
   @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-    decoration: BoxDecoration(
-      color: subtype.color.withValues(alpha: 0.10),
-      borderRadius: BorderRadius.circular(DS.rSm),
-      border: Border.all(color: subtype.color.withValues(alpha: 0.3)),
-    ),
-    child: Row(mainAxisSize: MainAxisSize.min, children: [
-      Icon(subtype.icon, size: 10, color: subtype.color),
-      const SizedBox(width: 4),
-      Text(subtype.label, style: DS.label(color: subtype.color)
-          .copyWith(fontSize: 9, letterSpacing: 0.3)),
-    ]),
-  );
+  Widget build(BuildContext context) {
+    final tone = context.comfort.textSecondary;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(
+        color: tone.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(DS.rSm),
+      ),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(subtype.icon, size: 10, color: tone),
+        const SizedBox(width: 4),
+        Text(subtype.label, style: DS.label(color: tone)
+            .copyWith(fontSize: 9, letterSpacing: 0.3)),
+      ]),
+    );
+  }
 }
 
 class DSActionButton extends StatelessWidget {
@@ -3201,28 +3246,30 @@ class DSActionButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = RoleThemeScope.dataOf(context);
-    final c = disabled ? t.textTertiary : color;
+    final cc = context.comfort;
+    final c = disabled ? cc.textMuted : color;
     final Widget iconW = assetImage != null
         ? ColorFiltered(
             colorFilter: ColorFilter.mode(c, BlendMode.srcIn),
             child: Image.asset(assetImage!, width: 13, height: 13))
         : Icon(icon!, size: 13, color: c);
-    return GestureDetector(
-      onTap: disabled ? null : onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-        decoration: BoxDecoration(
-          color: disabled ? t.bgCardAlt : color.withValues(alpha: 0.07),
-          borderRadius: BorderRadius.circular(DS.rSm),
-          border: Border.all(
-              color: disabled ? t.bgRule : color.withValues(alpha: 0.22)),
+    return Material(
+      color: disabled ? cc.surfaceSunken : cc.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(DS.rSm),
+        side: BorderSide(color: cc.border),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: disabled ? null : onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            iconW, const SizedBox(width: 5),
+            Text(label, style: DS.label(color: disabled ? cc.textMuted : cc.textPrimary)
+                .copyWith(letterSpacing: 0.3, fontSize: 11)),
+          ]),
         ),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          iconW, const SizedBox(width: 5),
-          Text(label, style: DS.label(color: c)
-              .copyWith(letterSpacing: 0.3, fontSize: 11)),
-        ]),
       ),
     );
   }

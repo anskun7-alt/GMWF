@@ -1,17 +1,17 @@
 // lib/pages/office/report_builder_page.dart
+//
+// Report builder on the Office ERP kit (2026-12-02): report types as a dense
+// pick list on the left, the settings and the Generate button on the right
+// (stacked on narrow screens). Colours come only from the user's app theme.
+// What Generate does is unchanged (_generateReport).
 
+import 'package:gmwf/utils/formatters.dart' show YearMonthInputFormatter;
 import 'package:flutter/material.dart';
-import 'package:gmwf/design/design_system.dart';
+import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
+import 'package:gmwf/design/components/app_toast.dart';
 import 'package:intl/intl.dart';
+import '../../widgets/erp/office_erp.dart';
 import 'finance_report_helper.dart';
-
-
-const _kAccent = SoftPalette.emerald350;
-const _kBg = SoftPalette.gray50;
-const _kBgCard = SoftPalette.gray50;
-const _kBorder = SoftPalette.slate150;
-const _kTextPrimary = SoftPalette.slate900;
-const _kTextSecondary = SoftPalette.slate550;
 
 class ReportBuilderPage extends StatefulWidget {
   final String branchId;
@@ -32,8 +32,10 @@ class ReportBuilderPage extends StatefulWidget {
 class _ReportBuilderPageState extends State<ReportBuilderPage> {
   String _selectedReportType = 'trial_balance';
   String _selectedMonth = DateFormat('yyyy-MM').format(DateTime.now());
+  // ignore: unused_field
   String _selectedBranch = 'all';
-  String _selectedDept = 'ALL';
+  // ignore: unused_field
+  final String _selectedDept = 'ALL';
   String _outputFormat = 'pdf'; // 'pdf' or 'excel'
 
   final List<Map<String, String>> _reportTypes = [
@@ -52,7 +54,7 @@ class _ReportBuilderPageState extends State<ReportBuilderPage> {
   }
 
   void _generateReport() async {
-    AppToast.showSnackBar(context, 
+    AppToast.showSnackBar(context,
       SnackBar(content: Text('Generating $_selectedReportType report for period $_selectedMonth...')),
     );
 
@@ -70,144 +72,131 @@ class _ReportBuilderPageState extends State<ReportBuilderPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: context.adapt(_kBg),
-      body: Row(
-        children: [
-          // Left Report Type Picker
-          Expanded(
-            flex: 3,
-            child: Container(
-              color: context.adapt(SoftPalette.gray50),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Padding(
-                    padding: EdgeInsets.all(20),
-                    child: Text(
-                      'ERP Report Builder',
-                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: context.adapt(_kTextPrimary)),
-                    ),
-                  ),
-                  Divider(height: 1, color: context.adapt(_kBorder)),
-                  Expanded(
-                    child: ListView.separated(
-                      padding: const EdgeInsets.all(12),
-                      itemCount: _reportTypes.length,
-                      separatorBuilder: (_, __) => const SizedBox(height: 8),
-                      itemBuilder: (context, idx) {
-                        final rep = _reportTypes[idx];
-                        final isSel = _selectedReportType == rep['id'];
+    final c = context.comfort;
+    final pad = MediaQuery.sizeOf(context).width < 700 ? Gsp.sp4 : OfficeErp.pagePad;
 
-                        return InkWell(
-                          onTap: () => setState(() => _selectedReportType = rep['id']!),
-                          borderRadius: BorderRadius.circular(10),
-                          child: Container(
-                            padding: const EdgeInsets.all(14),
-                            decoration: BoxDecoration(
-                              color: isSel ? context.adapt(SoftPalette.emerald50) : context.adapt(SoftPalette.gray50),
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(color: isSel ? _kAccent : context.adapt(_kBorder), width: isSel ? 1.5 : 1),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  rep['title']!,
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 13,
-                                    color: isSel ? _kAccent : context.adapt(_kTextPrimary),
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  rep['desc']!,
-                                  style: TextStyle(fontSize: 11, color: context.adapt(_kTextSecondary)),
-                                ),
-                              ],
-                            ),
-                          ),
-                        );
-                      },
-                    ),
+    final picker = OfficeErpCard(
+      title: 'ERP Report Builder',
+      subtitle: 'Pick a report',
+      child: ListView.builder(
+        padding: EdgeInsets.zero,
+        itemCount: _reportTypes.length,
+        itemBuilder: (context, idx) {
+          final rep = _reportTypes[idx];
+          final isSel = _selectedReportType == rep['id'];
+          return Material(
+            color: isSel ? c.brandSoft : c.surface,
+            child: InkWell(
+              onTap: () => setState(() => _selectedReportType = rep['id']!),
+              child: Container(
+                padding: const EdgeInsetsDirectional.fromSTEB(Gsp.sp4, Gsp.sp3, Gsp.sp4, Gsp.sp3),
+                decoration: BoxDecoration(
+                  border: BorderDirectional(
+                    bottom: BorderSide(color: c.border),
+                    start: BorderSide(color: isSel ? c.brand : Colors.transparent, width: 3),
                   ),
-                ],
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(rep['title']!, style: GText.body2Bold(isSel ? c.brandStrong : c.textPrimary)),
+                    const SizedBox(height: 2),
+                    Text(rep['desc']!, style: GText.caption(c.textMuted)),
+                  ],
+                ),
               ),
             ),
+          );
+        },
+      ),
+    );
+
+    Widget fieldLabel(String s) => Padding(
+          padding: const EdgeInsets.only(bottom: Gsp.sp2),
+          child: Text(s, style: GText.label(c.textSecondary)),
+        );
+
+    Widget settings({required bool expand}) => OfficeErpCard(
+      expand: expand,
+      title: 'Configure & Export Report',
+      subtitle: 'Reports are generated directly from balanced double-entry journal entries ensuring 100% data integrity.',
+      padding: const EdgeInsets.all(Gsp.sp4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // Month Selector
+          fieldLabel('Select Accounting Month'),
+          SizedBox(
+            width: 220,
+            child: TextFormField(
+              initialValue: _selectedMonth,
+              keyboardType: TextInputType.number,
+              inputFormatters: [YearMonthInputFormatter()], // dash added automatically
+              style: GText.body2(c.textPrimary),
+              decoration: const InputDecoration(
+                hintText: 'YYYY-MM',
+                isDense: true,
+                prefixIcon: Icon(GIcons.calendar, size: 18),
+              ),
+              onChanged: (v) => _selectedMonth = v.trim(),
+            ),
+          ),
+          const SizedBox(height: Gsp.sp4),
+
+          // Format Selector
+          fieldLabel('Output Format'),
+          Wrap(
+            spacing: Gsp.sp2,
+            runSpacing: Gsp.sp2,
+            children: [
+              ChoiceChip(
+                avatar: const Icon(GIcons.report, size: 16),
+                label: const Text('PDF Document'),
+                selected: _outputFormat == 'pdf',
+                onSelected: (sel) { if (sel) setState(() => _outputFormat = 'pdf'); },
+              ),
+              ChoiceChip(
+                avatar: const Icon(GIcons.gridView, size: 16),
+                label: const Text('Excel Spreadsheet'),
+                selected: _outputFormat == 'excel',
+                onSelected: (sel) { if (sel) setState(() => _outputFormat = 'excel'); },
+              ),
+            ],
           ),
 
-          VerticalDivider(width: 1, color: context.adapt(_kBorder)),
+          const SizedBox(height: Gsp.sp5),
 
-          // Right Configuration & Download Panel
-          Expanded(
-            flex: 4,
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Configure & Export Report',
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: context.adapt(_kTextPrimary)),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Reports are generated directly from balanced double-entry journal entries ensuring 100% data integrity.',
-                    style: TextStyle(fontSize: 12, color: context.adapt(_kTextSecondary)),
-                  ),
-                  const SizedBox(height: 24),
-
-                  // Month Selector
-                  Text('Select Accounting Month', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: context.adapt(_kTextPrimary))),
-                  const SizedBox(height: 6),
-                  TextFormField(
-                    initialValue: _selectedMonth,
-                    decoration: const InputDecoration(
-                      hintText: 'YYYY-MM',
-                      border: OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                    onChanged: (v) => _selectedMonth = v.trim(),
-                  ),
-                  const SizedBox(height: 16),
-
-                  // Format Selector
-                  Text('Output Format', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: context.adapt(_kTextPrimary))),
-                  const SizedBox(height: 6),
-                  Row(
-                    children: [
-                      ChoiceChip(
-                        label: const Row(children: [Icon(Icons.picture_as_pdf, size: 14), SizedBox(width: 6), Text('PDF Document')]),
-                        selected: _outputFormat == 'pdf',
-                        onSelected: (sel) { if (sel) setState(() => _outputFormat = 'pdf'); },
-                      ),
-                      const SizedBox(width: 12),
-                      ChoiceChip(
-                        label: const Row(children: [Icon(Icons.table_chart, size: 14), SizedBox(width: 6), Text('Excel Spreadsheet')]),
-                        selected: _outputFormat == 'excel',
-                        onSelected: (sel) { if (sel) setState(() => _outputFormat = 'excel'); },
-                      ),
-                    ],
-                  ),
-
-                  const Spacer(),
-
-                  SizedBox(
-                    width: double.infinity,
-                    height: 48,
-                    child: ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(backgroundColor: _kAccent, foregroundColor: SoftPalette.gray50),
-                      icon: const Icon(Icons.download_rounded),
-                      label: const Text('Generate & Save Report', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-                      onPressed: _generateReport,
-                    ),
-                  ),
-                ],
-              ),
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: FilledButton.icon(
+              icon: const Icon(GIcons.download, size: 18),
+              label: const Text('Generate & Save Report'),
+              onPressed: _generateReport,
             ),
           ),
         ],
+      ),
+    );
+
+    return Scaffold(
+      backgroundColor: c.background,
+      body: Padding(
+        padding: EdgeInsetsDirectional.fromSTEB(pad, Gsp.sp3, pad, Gsp.sp3),
+        child: LayoutBuilder(builder: (context, box) {
+          if (box.maxWidth < 900) {
+            return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Expanded(child: picker),
+              const SizedBox(height: Gsp.sp3),
+              settings(expand: false),
+            ]);
+          }
+          return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Expanded(flex: 3, child: picker),
+            const SizedBox(width: Gsp.sp4),
+            Expanded(flex: 4, child: settings(expand: true)),
+          ]);
+        }),
       ),
     );
   }

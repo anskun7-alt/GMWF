@@ -18,6 +18,7 @@ import '../tokens/spacing.dart';
 import '../tokens/radius.dart';
 import '../tokens/typography.dart';
 import '../tokens/colors.dart';
+import '../tokens/comfort_colors.dart';
 
 enum AppChipState {
   active,
@@ -60,7 +61,7 @@ class AppChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = RoleThemeScope.dataOf(context);
-    final (fg, bg) = _resolveColors(t);
+    final (fg, bg) = _resolveColors(t, context.comfort);
 
     Widget chip = Container(
       padding: const EdgeInsets.symmetric(
@@ -90,16 +91,16 @@ class AppChip extends StatelessWidget {
     return chip;
   }
 
-  (Color fg, Color bg) _resolveColors(RoleThemeData t) {
-    final isDark = t.isDarkCanvas;
+  // Status colours come from the active theme (GMWF / Nexus / Twilight, light or dark).
+  (Color fg, Color bg) _resolveColors(RoleThemeData t, GComfortColors c) {
     return switch (state) {
-      AppChipState.active   => (GColor.successOf(isDark), GColor.successBgOf(isDark)),
-      AppChipState.inactive => (GColor.neutralOf(isDark), GColor.neutralBgOf(isDark)),
-      AppChipState.overdue  => (GColor.warningOf(isDark), GColor.warningBgOf(isDark)),
-      AppChipState.danger   => (GColor.dangerOf(isDark),  GColor.dangerBgOf(isDark)),
-      AppChipState.warning  => (GColor.warningOf(isDark), GColor.warningBgOf(isDark)),
-      AppChipState.info     => (GColor.infoOf(isDark),    GColor.infoBgOf(isDark)),
-      AppChipState.neutral  => (GColor.neutralOf(isDark), GColor.neutralBgOf(isDark)),
+      AppChipState.active   => (c.success, c.successBg),
+      AppChipState.inactive => (c.textSecondary, c.surfaceSunken),
+      AppChipState.overdue  => (c.warning, c.warningBg),
+      AppChipState.danger   => (c.danger,  c.dangerBg),
+      AppChipState.warning  => (c.warning, c.warningBg),
+      AppChipState.info     => (c.info,    c.infoBg),
+      AppChipState.neutral  => (c.textSecondary, c.surfaceSunken),
       AppChipState.custom   => (
           color ?? t.accent,
           (color ?? t.accent).withValues(alpha: 0.15),

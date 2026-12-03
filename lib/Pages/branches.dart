@@ -2,9 +2,7 @@
 
 import 'dart:ui' as ui;
 import 'package:gmwf/design/tokens/colors.dart';
-import 'package:gmwf_ui/gmwf_ui.dart' show GComfortColorsContext, GEmptyIllustration, GEmptyIllustrationKind;
-import 'package:gmwf/design/tokens/soft_palette.dart';
-import 'package:gmwf/design/tokens/shadows.dart';
+import 'package:gmwf_ui/gmwf_ui.dart' show GComfortColors, GComfortColorsContext, GEmptyIllustration, GEmptyIllustrationKind;
 import 'package:flutter/material.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:gmwf/design/components/app_toast.dart';
@@ -147,6 +145,9 @@ class Branches extends ConsumerStatefulWidget {
 }
 
 class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClientMixin {
+  /// Theme colours (GMWF / Nexus / Twilight, light or dark): the only colour source here.
+  GComfortColors get c => context.comfort;
+
   @override
   bool get wantKeepAlive => true;
 
@@ -378,7 +379,6 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
   }
 
   void _showDateRangePicker(BuildContext context, RoleThemeData t) async {
-    final isDark = t.isDarkCanvas;
     final currentRange = ref.read(branchDateRangeProvider);
     final initialDateRange = DateTimeRange(
       start: currentRange.start ?? DateTime.now(),
@@ -391,11 +391,15 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
       lastDate: DateTime.now().add(const Duration(days: 365)),
       initialDateRange: initialDateRange,
       builder: (context, child) {
+        // Follows the app theme (light / dark and family) instead of a seed.
+        final c = context.comfort;
         return Theme(
-          data: ThemeData(
-            colorScheme: ColorScheme.fromSeed(
-              seedColor: t.accent,
-              brightness: isDark ? Brightness.dark : Brightness.light,
+          data: Theme.of(context).copyWith(
+            colorScheme: Theme.of(context).colorScheme.copyWith(
+              primary: c.brand,
+              onPrimary: c.onBrand,
+              surface: c.surface,
+              onSurface: c.textPrimary,
             ),
           ),
           child: child!,
@@ -415,26 +419,46 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
   void _showFilterModal(BuildContext context, RoleThemeData t) {
     showModalBottomSheet(
       context: context,
-      backgroundColor: t.bgCard,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      clipBehavior: Clip.antiAlias,
       builder: (ctx) {
         return StatefulBuilder(
           builder: (context, setModalState) {
+            final c = context.comfort;
+            final sectionLabel = TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c.textSecondary);
             final typeFilter = ref.watch(branchTypeFilterProvider);
             final shiftFilter = ref.watch(branchShiftFilterProvider);
             final mDay = ref.watch(branchMultiDayFilterProvider);
             final mVisit = ref.watch(branchMultiVisitFilterProvider);
 
-            return Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Header
+                Container(
+                  padding: const EdgeInsets.fromLTRB(20, 14, 12, 12),
+                  decoration: BoxDecoration(
+                    border: Border(bottom: BorderSide(color: c.border)),
+                  ),
+                  child: Row(
                     children: [
-                      Text("Filter Records", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: t.textPrimary)),
+                      Container(
+                        width: 32,
+                        height: 32,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: c.brand.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Icon(Icons.filter_list_rounded, color: c.brand, size: 18),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          "Filter Records",
+                          style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: c.textPrimary),
+                        ),
+                      ),
                       TextButton(
                         onPressed: () {
                           ref.read(branchTypeFilterProvider.notifier).state = null;
@@ -448,12 +472,20 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                           });
                           setModalState(() {});
                         },
-                        child: Text("Reset All", style: TextStyle(color: t.accent, fontWeight: FontWeight.w600)),
+                        child: const Text("Reset All"),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 16),
-                  Text("Queue Type", style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: t.textSecondary)),
+                ),
+                // Body
+                Flexible(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text("Queue Type", style: sectionLabel),
                   const SizedBox(height: 8),
                   Wrap(
                     spacing: 8,
@@ -462,41 +494,34 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                         ref.read(branchTypeFilterProvider.notifier).state = null;
                         setModalState(() {});
                         setState(() => _currentPage = 1);
-                      }, t),
+                      }),
                       _buildModalChip(BranchLabels.zakat(_selectedBranchId), typeFilter == 'zakat', () {
                         ref.read(branchTypeFilterProvider.notifier).state = 'zakat';
                         setModalState(() {});
                         setState(() => _currentPage = 1);
-                      }, t),
+                      }),
                       _buildModalChip(BranchLabels.nonZakat(_selectedBranchId), typeFilter == 'non-zakat', () {
                         ref.read(branchTypeFilterProvider.notifier).state = 'non-zakat';
                         setModalState(() {});
                         setState(() => _currentPage = 1);
-                      }, t),
+                      }),
                       _buildModalChip("GMWF", typeFilter == 'gmwf', () {
                         ref.read(branchTypeFilterProvider.notifier).state = 'gmwf';
                         setModalState(() {});
                         setState(() => _currentPage = 1);
-                      }, t),
+                      }),
                     ],
                   ),
                   const SizedBox(height: 16),
-                  Text("Sort Records", style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: t.textSecondary)),
+                  Text("Sort Records", style: sectionLabel),
                   const SizedBox(height: 8),
                   Row(
                     children: [
                       Expanded(
                         child: DropdownButtonFormField<String>(
                           value: _sortField,
-                          dropdownColor: t.bgCard,
-                          style: TextStyle(fontSize: 13, color: t.textPrimary),
-                          decoration: InputDecoration(
-                            isDense: true,
-                            filled: true,
-                            fillColor: t.bgCardAlt,
-                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: t.bgRule)),
-                            enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: t.bgRule)),
-                          ),
+                          style: TextStyle(fontSize: 13, color: c.textPrimary),
+                          decoration: const InputDecoration(isDense: true),
                           items: const [
                             DropdownMenuItem(value: 'token', child: Text('Token number')),
                             DropdownMenuItem(value: 'name', child: Text('Patient name')),
@@ -524,12 +549,12 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                           });
                           setModalState(() {});
                         },
-                        icon: Icon(_sortAscending ? Icons.arrow_upward_rounded : Icons.arrow_downward_rounded, color: t.accent),
+                        icon: Icon(_sortAscending ? Icons.arrow_upward_rounded : Icons.arrow_downward_rounded, color: c.textSecondary),
                       ),
                     ],
                   ),
                   const SizedBox(height: 16),
-                  Text("Shift", style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: t.textSecondary)),
+                  Text("Shift", style: sectionLabel),
                   const SizedBox(height: 8),
                   Wrap(
                     spacing: 8,
@@ -538,17 +563,17 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                         ref.read(branchShiftFilterProvider.notifier).state = null;
                         setModalState(() {});
                         setState(() => _currentPage = 1);
-                      }, t),
+                      }),
                       _buildModalChip("Morning", shiftFilter == 'morning', () {
                         ref.read(branchShiftFilterProvider.notifier).state = 'morning';
                         setModalState(() {});
                         setState(() => _currentPage = 1);
-                      }, t),
+                      }),
                       _buildModalChip("Evening", shiftFilter == 'evening', () {
                         ref.read(branchShiftFilterProvider.notifier).state = 'evening';
                         setModalState(() {});
                         setState(() => _currentPage = 1);
-                      }, t),
+                      }),
                     ],
                   ),
                   const SizedBox(height: 16),
@@ -558,18 +583,6 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                         child: FilterChip(
                           label: const Text("Multi-Day Course"),
                           selected: mDay,
-                          backgroundColor: t.bgCardAlt,
-                          selectedColor: Color.alphaBlend(
-                            t.accent.withValues(alpha: t.isDarkCanvas ? 0.22 : 0.14),
-                            t.bgCard,
-                          ),
-                          checkmarkColor: t.accent,
-                          side: BorderSide(color: mDay ? t.accent : t.bgRule),
-                          labelStyle: TextStyle(
-                            color: mDay ? t.accent : t.textPrimary,
-                            fontSize: 12,
-                            fontWeight: mDay ? FontWeight.w700 : FontWeight.w500,
-                          ),
                           onSelected: (val) {
                             ref.read(branchMultiDayFilterProvider.notifier).state = val;
                             setModalState(() {});
@@ -582,18 +595,6 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                         child: FilterChip(
                           label: const Text("Frequent Visits (2+)"),
                           selected: mVisit,
-                          backgroundColor: t.bgCardAlt,
-                          selectedColor: Color.alphaBlend(
-                            t.accent.withValues(alpha: t.isDarkCanvas ? 0.22 : 0.14),
-                            t.bgCard,
-                          ),
-                          checkmarkColor: t.accent,
-                          side: BorderSide(color: mVisit ? t.accent : t.bgRule),
-                          labelStyle: TextStyle(
-                            color: mVisit ? t.accent : t.textPrimary,
-                            fontSize: 12,
-                            fontWeight: mVisit ? FontWeight.w700 : FontWeight.w500,
-                          ),
                           onSelected: (val) {
                             ref.read(branchMultiVisitFilterProvider.notifier).state = val;
                             setModalState(() {});
@@ -603,22 +604,26 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                       ),
                     ],
                   ),
-                  const SizedBox(height: 24),
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton(
-                      onPressed: () => Navigator.pop(ctx),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: t.accent,
-                        foregroundColor: GColor.onAccent(t.accent),
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                      ),
-                      child: const Text("Apply Filters", style: TextStyle(fontWeight: FontWeight.bold)),
-                    ),
-                  ),
                 ],
               ),
+                  ),
+                ),
+                // Footer
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                  decoration: BoxDecoration(
+                    border: Border(top: BorderSide(color: c.border)),
+                  ),
+                  child: Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: FilledButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      child: const Text("Apply Filters"),
+                    ),
+                  ),
+                ),
+              ],
             );
           },
         );
@@ -626,26 +631,12 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
     );
   }
 
-  Widget _buildModalChip(String label, bool isSelected, VoidCallback onTap, RoleThemeData t) {
-    final isDark = t.isDarkCanvas;
+  // Colours come from the app theme's chip style.
+  Widget _buildModalChip(String label, bool isSelected, VoidCallback onTap) {
     return ChoiceChip(
       label: Text(label),
       selected: isSelected,
       onSelected: (_) => onTap(),
-      selectedColor: Color.alphaBlend(
-        t.accent.withValues(alpha: isDark ? 0.22 : 0.14),
-        t.bgCard,
-      ),
-      labelStyle: TextStyle(
-        color: isSelected ? t.accent : t.textSecondary,
-        fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-        fontSize: 12,
-      ),
-      backgroundColor: t.bgCardAlt,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(8),
-        side: BorderSide(color: isSelected ? t.accent : t.bgRule),
-      ),
     );
   }
 
@@ -664,17 +655,17 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
         final branchesAsync = ref.watch(branchesListProvider);
 
         return Scaffold(
-          backgroundColor: t.bg,
+          backgroundColor: c.background,
           body: branchesAsync.when(
-            loading: () => Center(child: CircularProgressIndicator(color: t.accent)),
-            error: (e, _) => Center(child: Text('Error loading branches: $e', style: TextStyle(color: t.danger))),
+            loading: () => Center(child: CircularProgressIndicator(color: c.brand)),
+            error: (e, _) => Center(child: Text('Error loading branches: $e', style: TextStyle(color: c.danger))),
             data: (branchMaps) {
               if (branchMaps.isEmpty) {
                 return Center(
                   child: Column(mainAxisSize: MainAxisSize.min, children: [
-                    Icon(Icons.store_rounded, size: 48, color: t.bgRule),
+                    Icon(Icons.store_rounded, size: 48, color: c.border),
                     const SizedBox(height: 16),
-                    Text("No branches found", style: TextStyle(color: t.textTertiary, fontSize: 16)),
+                    Text("No branches found", style: TextStyle(color: c.textMuted, fontSize: 16)),
                     // Creating a branch: Chairman, CEO and Admin only (not the HQ Manager).
                     if (widget.showRegisterButton &&
                         const {'chairman', 'ceo', 'admin', 'global admin', 'super admin'}.contains(
@@ -801,7 +792,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                               style: TextStyle(
                                 fontSize: isNarrow ? 20 : 24,
                                 fontWeight: FontWeight.w800,
-                                color: t.textPrimary,
+                                color: c.textPrimary,
                                 letterSpacing: -0.5,
                               ),
                               overflow: TextOverflow.ellipsis,
@@ -810,8 +801,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                           if (branches.length > 1 && canSwitchBranches) ...[
                             const SizedBox(width: 8),
                             PopupMenuButton<String>(
-                              color: t.bgCard,
-                              icon: Icon(Icons.keyboard_arrow_down_rounded, color: t.textSecondary),
+                              icon: Icon(Icons.keyboard_arrow_down_rounded, color: context.comfort.textSecondary),
                               tooltip: 'Switch Branch',
                               onSelected: (bId) {
                                 setState(() {
@@ -827,14 +817,14 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                                     Icon(
                                       Icons.store_rounded,
                                       size: 16,
-                                      color: b['id'] == currentBranchId ? t.accent : t.textSecondary,
+                                      color: b['id'] == currentBranchId ? ctx.comfort.brand : ctx.comfort.textSecondary,
                                     ),
                                     const SizedBox(width: 8),
                                     Text(
                                       b['name'] as String,
                                       style: TextStyle(
                                         fontWeight: b['id'] == currentBranchId ? FontWeight.bold : FontWeight.normal,
-                                        color: b['id'] == currentBranchId ? t.accent : t.textPrimary,
+                                        color: b['id'] == currentBranchId ? ctx.comfort.brand : ctx.comfort.textPrimary,
                                       ),
                                     ),
                                   ],
@@ -847,7 +837,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                       const SizedBox(height: 4),
                       Text(
                         "Monitor performance and operations across all departments.",
-                        style: TextStyle(fontSize: 13, color: t.textSecondary),
+                        style: TextStyle(fontSize: 13, color: c.textSecondary),
                       ),
                     ],
                   ),
@@ -866,10 +856,9 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
   }
 
   Widget _buildDatePresetChip(String label, bool isSelected, VoidCallback onTap, RoleThemeData t) {
-    final isDark = t.isDarkCanvas;
     final fillColor = isSelected
-        ? Color.alphaBlend(t.accent.withValues(alpha: isDark ? 0.22 : 0.12), t.bgCard)
-        : t.bgCard;
+        ? Color.alphaBlend(c.brand.withValues(alpha: 0.17), c.surface)
+        : c.surface;
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(8),
@@ -879,7 +868,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
           color: fillColor,
           borderRadius: BorderRadius.circular(8),
           border: Border.all(
-            color: isSelected ? t.accent : t.bgRule,
+            color: isSelected ? c.brand : c.border,
             width: isSelected ? 1.5 : 1,
           ),
         ),
@@ -888,7 +877,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
           style: TextStyle(
             fontSize: 11.5,
             fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
-            color: isSelected ? t.accent : t.textSecondary,
+            color: isSelected ? c.brand : c.textSecondary,
           ),
         ),
       ),
@@ -961,23 +950,23 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
           // Custom Date Range Selector
           OutlinedButton.icon(
             onPressed: () => _showDateRangePicker(context, t),
-            icon: Icon(Icons.calendar_month_rounded, size: 13, color: isCustom ? t.accent : t.textSecondary),
+            icon: Icon(Icons.calendar_month_rounded, size: 13, color: isCustom ? c.brand : c.textSecondary),
             label: Text(
               isCustom ? dateRangeLabel : "Custom",
               style: TextStyle(
                 fontSize: 11.5,
                 fontWeight: isCustom ? FontWeight.w800 : FontWeight.w600,
-                color: isCustom ? t.accent : t.textPrimary,
+                color: isCustom ? c.brand : c.textPrimary,
               ),
             ),
             style: OutlinedButton.styleFrom(
               backgroundColor: isCustom
                   ? Color.alphaBlend(
-                      t.accent.withValues(alpha: t.isDarkCanvas ? 0.20 : 0.12),
-                      t.bgCard,
+                      c.brand.withValues(alpha: 0.16),
+                      c.surface,
                     )
-                  : t.bgCard,
-              side: BorderSide(color: isCustom ? t.accent : t.bgRule),
+                  : c.surface,
+              side: BorderSide(color: isCustom ? c.brand : c.border),
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
             ),
@@ -993,13 +982,13 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
               AppToast.show(message: 'Refreshing $_selectedBranchName data from Firestore...', kind: GToastKind.success);
               setState(() {});
             },
-            icon: Icon(Icons.sync_rounded, size: 16, color: t.accent),
+            icon: Icon(Icons.sync_rounded, size: 16, color: c.brand),
             tooltip: 'Sync & Refresh from Firestore',
             style: IconButton.styleFrom(
-              backgroundColor: t.accent.withValues(alpha: 0.12),
+              backgroundColor: c.brand.withValues(alpha: 0.12),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(8),
-                side: BorderSide(color: t.accent.withValues(alpha: 0.3)),
+                side: BorderSide(color: c.brand.withValues(alpha: 0.3)),
               ),
               padding: const EdgeInsets.all(8),
             ),
@@ -1184,10 +1173,9 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
     required List<Map<String, String>> subItems,
     required RoleThemeData t,
   }) {
-    final isDark = t.isDarkCanvas;
     final trendColor = isPositiveTrend
-        ? (isDark ? SoftPalette.brightMint : SoftPalette.jadeEmerald)
-        : (isDark ? SoftPalette.brightCoral : SoftPalette.roseCoral);
+        ? c.success
+        : c.danger;
 
     return ClipRRect(
       borderRadius: BorderRadius.circular(16),
@@ -1198,18 +1186,17 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
             end: Alignment.bottomRight,
             colors: [
               Color.alphaBlend(
-                badgeColor.withValues(alpha: isDark ? 0.08 : 0.04),
-                t.bgCard,
+                badgeColor.withValues(alpha: 0.06),
+                c.surface,
               ),
-              t.bgCard,
+              c.surface,
             ],
           ),
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
-            color: badgeColor.withValues(alpha: isDark ? 0.28 : 0.20),
+            color: badgeColor.withValues(alpha: 0.24),
             width: 1,
           ),
-          boxShadow: GShadow.s2(isDark),
         ),
         child: Stack(
           children: [
@@ -1241,10 +1228,10 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                         width: 34,
                         height: 34,
                         decoration: BoxDecoration(
-                          color: badgeColor.withValues(alpha: isDark ? 0.18 : 0.12),
+                          color: badgeColor.withValues(alpha: 0.15),
                           borderRadius: BorderRadius.circular(10),
                           border: Border.all(
-                            color: badgeColor.withValues(alpha: isDark ? 0.36 : 0.28),
+                            color: badgeColor.withValues(alpha: 0.32),
                             width: 1,
                           ),
                         ),
@@ -1257,7 +1244,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                           children: [
                             Text(
                               title,
-                              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: t.textSecondary),
+                              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c.textSecondary),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
@@ -1274,7 +1261,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                                       style: TextStyle(
                                         fontSize: 22,
                                         fontWeight: FontWeight.w900,
-                                        color: t.textPrimary,
+                                        color: c.textPrimary,
                                         letterSpacing: -0.5,
                                       ),
                                     ),
@@ -1285,7 +1272,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                                   Container(
                                     padding: const EdgeInsets.symmetric(horizontal: 5.5, vertical: 2),
                                     decoration: BoxDecoration(
-                                      color: trendColor.withValues(alpha: isDark ? 0.18 : 0.12),
+                                      color: trendColor.withValues(alpha: 0.15),
                                       borderRadius: BorderRadius.circular(6),
                                     ),
                                     child: Row(
@@ -1320,9 +1307,9 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                   Container(
                     padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 8),
                     decoration: BoxDecoration(
-                      color: t.bgCardAlt,
+                      color: c.surfaceSunken,
                       borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: t.bgRule, width: 0.8),
+                      border: Border.all(color: c.border, width: 0.8),
                     ),
                     child: Row(
                       children: subItems.map((item) {
@@ -1336,7 +1323,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                                   fit: BoxFit.scaleDown,
                                   child: Text(
                                     item['label'] ?? '',
-                                    style: TextStyle(fontSize: 10, fontWeight: FontWeight.w500, color: t.textTertiary),
+                                    style: TextStyle(fontSize: 10, fontWeight: FontWeight.w500, color: c.textMuted),
                                     textAlign: TextAlign.center,
                                   ),
                                 ),
@@ -1345,7 +1332,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                                   fit: BoxFit.scaleDown,
                                   child: Text(
                                     item['val'] ?? '0',
-                                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: t.textPrimary),
+                                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: c.textPrimary),
                                     textAlign: TextAlign.center,
                                   ),
                                 ),
@@ -1398,7 +1385,6 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
   }
 
   Widget _buildPerformanceChartCard(BuildContext context, RoleThemeData t, String branchId) {
-    final isDark = t.isDarkCanvas;
     final dispState = ref.watch(dispensaryProvider(branchId));
     final perfData = _computeRealPerformanceData(branchId, _chartRange, extraRecords: dispState.records);
     final tokensData = (perfData['tokens'] as List<double>?) ?? [];
@@ -1424,10 +1410,9 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
     return Container(
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        color: t.bgCard,
+        color: c.surface,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: t.bgRule, width: 1),
-        boxShadow: GShadow.s1(isDark),
+        border: Border.all(color: c.border, width: 1),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1440,14 +1425,14 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                   children: [
                     Text(
                       'Performance Overview',
-                      style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800, color: t.textPrimary),
+                      style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800, color: c.textPrimary),
                     ),
                     const SizedBox(height: 2),
                     Text(
                       _selectedCampFilter == 'haji'
                           ? 'Haji Camp Dispensary Data'
                           : (_selectedCampFilter == 'saddar' ? 'Saddar Dispensary Data' : 'Collective Branch Performance'),
-                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: t.accent),
+                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: c.brand),
                     ),
                   ],
                 ),
@@ -1455,9 +1440,9 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
               Container(
                 padding: const EdgeInsets.all(2),
                 decoration: BoxDecoration(
-                  color: t.bgCardAlt,
+                  color: c.surfaceSunken,
                   borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: t.bgRule),
+                  border: Border.all(color: c.border),
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -1472,9 +1457,9 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                 child: DropdownButton<String>(
                   value: _chartRange,
                   isDense: true,
-                  dropdownColor: t.bgCard,
-                  icon: Icon(Icons.keyboard_arrow_down_rounded, size: 18, color: t.textSecondary),
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: t.textPrimary),
+                  dropdownColor: c.surface,
+                  icon: Icon(Icons.keyboard_arrow_down_rounded, size: 18, color: c.textSecondary),
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: c.textPrimary),
                   items: const [
                     DropdownMenuItem(value: '7d', child: Text('Last 7 Days')),
                     DropdownMenuItem(value: '14d', child: Text('Last 14 Days')),
@@ -1497,7 +1482,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
               _buildTotalMetricBadge(label: 'Tokens', count: tokensTotal, color: tokensColor, icon: Icons.confirmation_number_outlined, t: t),
               _buildTotalMetricBadge(label: 'Prescriptions', count: prescTotal, color: prescColor, icon: Icons.medical_services_outlined, t: t),
               _buildTotalMetricBadge(label: 'Dispensed', count: dispTotal, color: dispColor, icon: Icons.medication_outlined, t: t),
-              _buildTotalMetricBadge(label: 'Total Activity', count: tokensTotal + prescTotal + dispTotal, color: t.accent, icon: Icons.query_stats_rounded, t: t),
+              _buildTotalMetricBadge(label: 'Total Activity', count: tokensTotal + prescTotal + dispTotal, color: c.brand, icon: Icons.query_stats_rounded, t: t),
             ],
           ),
           const SizedBox(height: 12),
@@ -1506,12 +1491,12 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
             width: double.infinity,
             padding: const EdgeInsets.fromLTRB(10, 14, 14, 8),
             decoration: BoxDecoration(
-              color: isDark ? t.bgCard : Colors.white.withValues(alpha: 0.65),
+              color: c.surface,
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: t.bgRule),
+              border: Border.all(color: c.border),
             ),
             child: tokensData.isEmpty
-                ? Center(child: Text('No chart data for this period', style: TextStyle(color: t.textSecondary, fontSize: 12)))
+                ? Center(child: Text('No chart data for this period', style: TextStyle(color: c.textSecondary, fontSize: 12)))
                 : (_showBarChart
                     ? _buildFlBarChart(t, labels, tokensData, prescData, dispData, tokensColor, prescColor, dispColor, maxY)
                     : _buildFlLineChart(t, labels, tokensData, prescData, dispData, tokensColor, prescColor, dispColor, maxY)),
@@ -1528,15 +1513,15 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
         decoration: BoxDecoration(
-          color: active ? t.accent.withValues(alpha: 0.14) : Colors.transparent,
+          color: active ? c.brand.withValues(alpha: 0.14) : Colors.transparent,
           borderRadius: BorderRadius.circular(8),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 14, color: active ? t.accent : t.textSecondary),
+            Icon(icon, size: 14, color: active ? c.brand : c.textSecondary),
             const SizedBox(width: 4),
-            Text(label, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: active ? t.accent : t.textSecondary)),
+            Text(label, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: active ? c.brand : c.textSecondary)),
           ],
         ),
       ),
@@ -1562,7 +1547,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
         gridData: FlGridData(
           show: true,
           drawVerticalLine: false,
-          getDrawingHorizontalLine: (_) => FlLine(color: t.bgRule, strokeWidth: 1, dashArray: [4, 4]),
+          getDrawingHorizontalLine: (_) => FlLine(color: c.border, strokeWidth: 1, dashArray: [4, 4]),
         ),
         borderData: FlBorderData(show: false),
         titlesData: FlTitlesData(
@@ -1576,7 +1561,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                 if (val == meta.max && val % 1 != 0) return const SizedBox.shrink();
                 return Text(
                   val.toInt().toString(),
-                  style: TextStyle(fontSize: 10, color: t.textTertiary, fontWeight: FontWeight.w600),
+                  style: TextStyle(fontSize: 10, color: c.textMuted, fontWeight: FontWeight.w600),
                 );
               },
             ),
@@ -1591,7 +1576,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                 if (i < 0 || i >= labels.length || i % step != 0) return const SizedBox.shrink();
                 return Padding(
                   padding: const EdgeInsets.only(top: 6),
-                  child: Text(labels[i], style: TextStyle(fontSize: 10, color: t.textSecondary, fontWeight: FontWeight.w600)),
+                  child: Text(labels[i], style: TextStyle(fontSize: 10, color: c.textSecondary, fontWeight: FontWeight.w600)),
                 );
               },
             ),
@@ -1599,11 +1584,11 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
         ),
         lineTouchData: LineTouchData(
           touchTooltipData: LineTouchTooltipData(
-            getTooltipColor: (_) => t.bgCard,
-            tooltipBorder: BorderSide(color: t.bgRule),
+            getTooltipColor: (_) => c.surface,
+            tooltipBorder: BorderSide(color: c.border),
             getTooltipItems: (spots) => spots.map((s) {
               final name = s.barIndex == 0 ? 'Tokens' : (s.barIndex == 1 ? 'Prescribed' : 'Dispensed');
-              return LineTooltipItem('$name: ${s.y.toInt()}', TextStyle(color: s.bar.color ?? t.textPrimary, fontWeight: FontWeight.w700, fontSize: 11.5));
+              return LineTooltipItem('$name: ${s.y.toInt()}', TextStyle(color: s.bar.color ?? c.textPrimary, fontWeight: FontWeight.w700, fontSize: 11.5));
             }).toList(),
           ),
         ),
@@ -1666,7 +1651,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
         gridData: FlGridData(
           show: true,
           drawVerticalLine: false,
-          getDrawingHorizontalLine: (_) => FlLine(color: t.bgRule, strokeWidth: 1, dashArray: [4, 4]),
+          getDrawingHorizontalLine: (_) => FlLine(color: c.border, strokeWidth: 1, dashArray: [4, 4]),
         ),
         borderData: FlBorderData(show: false),
         titlesData: FlTitlesData(
@@ -1678,7 +1663,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
               reservedSize: 34,
               getTitlesWidget: (val, meta) {
                 if (val == meta.max && val % 1 != 0) return const SizedBox.shrink();
-                return Text(val.toInt().toString(), style: TextStyle(fontSize: 10, color: t.textTertiary, fontWeight: FontWeight.w600));
+                return Text(val.toInt().toString(), style: TextStyle(fontSize: 10, color: c.textMuted, fontWeight: FontWeight.w600));
               },
             ),
           ),
@@ -1691,7 +1676,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                 if (i < 0 || i >= labels.length || i % step != 0) return const SizedBox.shrink();
                 return Padding(
                   padding: const EdgeInsets.only(top: 6),
-                  child: Text(labels[i], style: TextStyle(fontSize: 10, color: t.textSecondary, fontWeight: FontWeight.w600)),
+                  child: Text(labels[i], style: TextStyle(fontSize: 10, color: c.textSecondary, fontWeight: FontWeight.w600)),
                 );
               },
             ),
@@ -1699,11 +1684,11 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
         ),
         barTouchData: BarTouchData(
           touchTooltipData: BarTouchTooltipData(
-            getTooltipColor: (_) => t.bgCard,
-            tooltipBorder: BorderSide(color: t.bgRule),
+            getTooltipColor: (_) => c.surface,
+            tooltipBorder: BorderSide(color: c.border),
             getTooltipItem: (group, groupIndex, rod, rodIndex) {
               final name = rodIndex == 0 ? 'Tokens' : (rodIndex == 1 ? 'Prescribed' : 'Dispensed');
-              return BarTooltipItem('$name: ${rod.toY.toInt()}', TextStyle(color: rod.color ?? t.textPrimary, fontWeight: FontWeight.w700, fontSize: 11.5));
+              return BarTooltipItem('$name: ${rod.toY.toInt()}', TextStyle(color: rod.color ?? c.textPrimary, fontWeight: FontWeight.w700, fontSize: 11.5));
             },
           ),
         ),
@@ -1724,7 +1709,6 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
   }
 
   Widget _buildTokenMixAndPipelineCard(BuildContext context, RoleThemeData t, String branchId) {
-    final isDark = t.isDarkCanvas;
     final data = ref.watch(serialsSummaryProvider(branchId)).value ?? {};
     final total = data['total'] ?? 0;
     final zakat = data['v1'] ?? 0;
@@ -1751,24 +1735,23 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
     return Container(
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        color: t.bgCard,
+        color: c.surface,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: t.bgRule, width: 1),
-        boxShadow: GShadow.s1(isDark),
+        border: Border.all(color: c.border, width: 1),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('Token Mix & Pipeline', style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800, color: t.textPrimary)),
+          Text('Token Mix & Pipeline', style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800, color: c.textPrimary)),
           const SizedBox(height: 2),
-          Text('Category split & stage completion', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: t.textSecondary)),
+          Text('Category split & stage completion', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: c.textSecondary)),
           const SizedBox(height: 12),
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: isDark ? t.bgCard : Colors.white.withValues(alpha: 0.65),
+              color: c.surface,
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: t.bgRule),
+              border: Border.all(color: c.border),
             ),
             child: Column(
               children: [
@@ -1788,14 +1771,14 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                                   if (nonZakat > 0) PieChartSectionData(value: nonZakat.toDouble(), color: nonZakatColor, radius: 16, showTitle: false),
                                   if (gmwf > 0) PieChartSectionData(value: gmwf.toDouble(), color: gmwfColor, radius: 16, showTitle: false),
                                 ]
-                              : [PieChartSectionData(value: 1, color: t.bgRule, radius: 15, showTitle: false)],
+                              : [PieChartSectionData(value: 1, color: c.border, radius: 15, showTitle: false)],
                         ),
                       ),
                       Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text(NumberFormat('#,###').format(total), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: t.textPrimary)),
-                          Text('tokens', style: TextStyle(fontSize: 10, color: t.textSecondary)),
+                          Text(NumberFormat('#,###').format(total), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: c.textPrimary)),
+                          Text('tokens', style: TextStyle(fontSize: 10, color: c.textSecondary)),
                         ],
                       ),
                     ],
@@ -1830,17 +1813,17 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
-        color: t.bgCardAlt,
+        color: c.surfaceSunken,
         borderRadius: BorderRadius.circular(99),
-        border: Border.all(color: t.bgRule),
+        border: Border.all(color: c.border),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           Container(width: 8, height: 8, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
           const SizedBox(width: 6),
-          Text('$label  ', style: TextStyle(fontSize: 11, color: t.textSecondary, fontWeight: FontWeight.w600)),
-          Text('$count', style: TextStyle(fontSize: 11, color: t.textPrimary, fontWeight: FontWeight.w800)),
+          Text('$label  ', style: TextStyle(fontSize: 11, color: c.textSecondary, fontWeight: FontWeight.w600)),
+          Text('$count', style: TextStyle(fontSize: 11, color: c.textPrimary, fontWeight: FontWeight.w800)),
         ],
       ),
     );
@@ -1853,8 +1836,8 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(label, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: t.textSecondary)),
-            Text('$count / $total (${(pct * 100).round()}%)', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: t.textPrimary)),
+            Text(label, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: c.textSecondary)),
+            Text('$count / $total (${(pct * 100).round()}%)', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: c.textPrimary)),
           ],
         ),
         const SizedBox(height: 5),
@@ -1863,7 +1846,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
           child: LinearProgressIndicator(
             value: pct,
             minHeight: 7,
-            backgroundColor: t.bgCardAlt,
+            backgroundColor: c.surfaceSunken,
             valueColor: AlwaysStoppedAnimation<Color>(color),
           ),
         ),
@@ -1878,13 +1861,12 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
     required IconData icon,
     required RoleThemeData t,
   }) {
-    final isDark = t.isDarkCanvas;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
       decoration: BoxDecoration(
-        color: Color.alphaBlend(color.withValues(alpha: isDark ? 0.18 : 0.10), t.bgCard),
+        color: Color.alphaBlend(color.withValues(alpha: 0.14), c.surface),
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: color.withValues(alpha: isDark ? 0.38 : 0.28), width: 1.2),
+        border: Border.all(color: color.withValues(alpha: 0.33), width: 1.2),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -1893,7 +1875,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
           const SizedBox(width: 7),
           Text(
             "$label: ",
-            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: t.textSecondary),
+            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c.textSecondary),
           ),
           Text(
             NumberFormat('#,###').format(count),
@@ -1910,7 +1892,6 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
   // ───────────────────────────────────────────────────────────────────────────
 
   Widget _buildPatientRecordsSection(BuildContext context, RoleThemeData t, String branchId) {
-    final isDark = t.isDarkCanvas;
     final dispState = ref.watch(dispensaryProvider(branchId));
     final allList = List<Map<String, dynamic>>.from(dispState.records);
 
@@ -2077,10 +2058,9 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
     return Container(
       padding: const EdgeInsets.all(22),
       decoration: BoxDecoration(
-        color: t.bgCard,
+        color: c.surface,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: t.bgRule, width: 1),
-        boxShadow: GShadow.s1(isDark),
+        border: Border.all(color: c.border, width: 1),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -2093,19 +2073,19 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
             children: [
               Text(
                 "All Branch Patient Records",
-                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: t.textPrimary),
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: c.textPrimary),
               ),
               Builder(builder: (context) {
                 final allowsVitals = _isVitalsAllowedForBranchOrCamp(branchId, campId: _selectedCampFilter);
                 final badgeColor = allowsVitals
-                    ? (isDark ? SoftPalette.brightMint : SoftPalette.jadeEmerald)
-                    : (isDark ? SoftPalette.softIndigo : SoftPalette.luminousIndigo);
+                    ? c.success
+                    : c.info;
                 return Container(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                   decoration: BoxDecoration(
-                    color: badgeColor.withValues(alpha: isDark ? 0.16 : 0.10),
+                    color: badgeColor.withValues(alpha: 0.13),
                     borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: badgeColor.withValues(alpha: isDark ? 0.38 : 0.28)),
+                    border: Border.all(color: badgeColor.withValues(alpha: 0.33)),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
@@ -2134,9 +2114,9 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                   decoration: BoxDecoration(
-                    color: t.accent.withValues(alpha: 0.10),
+                    color: c.brand.withValues(alpha: 0.10),
                     borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: t.accent.withValues(alpha: 0.25)),
+                    border: Border.all(color: c.brand.withValues(alpha: 0.25)),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
@@ -2144,12 +2124,12 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                       SizedBox(
                         width: 11,
                         height: 11,
-                        child: CircularProgressIndicator(strokeWidth: 1.8, color: t.accent),
+                        child: CircularProgressIndicator(strokeWidth: 1.8, color: c.brand),
                       ),
                       const SizedBox(width: 6),
                       Text(
                         'Syncing',
-                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: t.accent),
+                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: c.brand),
                       ),
                     ],
                   ),
@@ -2182,11 +2162,11 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                 if (campOptions.isEmpty) return const SizedBox.shrink();
 
                 final colors = [
-                  isDark ? SoftPalette.softLavender : SoftPalette.royalViolet,
-                  isDark ? SoftPalette.brightGold : SoftPalette.warmMarigold,
-                  isDark ? SoftPalette.brightCobalt : SoftPalette.cobaltBlue,
-                  isDark ? SoftPalette.brightCoral : SoftPalette.roseCoral,
-                  isDark ? SoftPalette.brightCyan : SoftPalette.deepCyan,
+                  c.chart1,
+                  c.warning,
+                  c.info,
+                  c.danger,
+                  c.chart2,
                 ];
 
                 final bDisplayName = branchId == 'all' ? 'All' : _selectedBranchName;
@@ -2201,7 +2181,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                         _buildCampFilterChip('All $bDisplayName (Collective)', _selectedCampFilter == 'all', () {
                           setState(() { _selectedCampFilter = 'all'; _currentPage = 1; });
                           ref.read(branchSubDispensaryFilterProvider.notifier).state = null;
-                        }, isDark ? SoftPalette.brightMint : SoftPalette.jadeEmerald, t),
+                        }, c.success, t),
                         for (int i = 0; i < campOptions.length; i++)
                           _buildCampFilterChip(
                             campOptions[i]['name']!,
@@ -2233,12 +2213,12 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
 
               final tokenCat = ref.watch(branchTokenCategoryFilterProvider);
               final allowsVitals = _isVitalsAllowedForBranchOrCamp(branchId, campId: _selectedCampFilter);
-              final allRecCol = isDark ? SoftPalette.softLavender : SoftPalette.royalViolet;
-              final vitalsCol = isDark ? SoftPalette.brightOrchid : SoftPalette.plumOrchid;
-              final normalCol = isDark ? SoftPalette.brightCyan : SoftPalette.deepCyan;
-              final waitDocCol = isDark ? SoftPalette.brightGold : SoftPalette.warmMarigold;
-              final waitDispCol = isDark ? SoftPalette.brightCobalt : SoftPalette.cobaltBlue;
-              final dispensedCol = isDark ? SoftPalette.brightMint : SoftPalette.jadeEmerald;
+              final allRecCol = c.chart1;
+              final vitalsCol = c.chart4;
+              final normalCol = c.chart2;
+              final waitDocCol = c.warning;
+              final waitDispCol = c.info;
+              final dispensedCol = c.success;
 
               final filterPills = isNarrow
                   ? SingleChildScrollView(
@@ -2319,22 +2299,22 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                     child: Container(
                       height: 38,
                       decoration: BoxDecoration(
-                        color: t.bgCardAlt,
+                        color: c.surfaceSunken,
                         borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: t.bgRule),
+                        border: Border.all(color: c.border),
                       ),
                       padding: const EdgeInsets.symmetric(horizontal: 12),
                       child: Row(
                         children: [
-                          Icon(Icons.search_rounded, size: 16, color: t.textTertiary),
+                          Icon(Icons.search_rounded, size: 16, color: c.textMuted),
                           const SizedBox(width: 8),
                           Expanded(
                             child: TextField(
                               controller: _searchController,
-                              style: TextStyle(fontSize: 12, color: t.textPrimary),
+                              style: TextStyle(fontSize: 12, color: c.textPrimary),
                               decoration: InputDecoration(
                                 hintText: "Search by token, patient name, CNIC, or phone...",
-                                hintStyle: TextStyle(fontSize: 12, color: t.textTertiary),
+                                hintStyle: TextStyle(fontSize: 12, color: c.textMuted),
                                 border: InputBorder.none,
                                 isDense: true,
                                 contentPadding: EdgeInsets.zero,
@@ -2356,7 +2336,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                                   _currentPage = 1;
                                 });
                               },
-                              child: Icon(Icons.close_rounded, size: 16, color: t.textSecondary),
+                              child: Icon(Icons.close_rounded, size: 16, color: c.textSecondary),
                             ),
                         ],
                       ),
@@ -2365,11 +2345,11 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                   const SizedBox(width: 10),
                   OutlinedButton.icon(
                     onPressed: () => _showFilterModal(context, t),
-                    icon: Icon(Icons.tune_rounded, size: 14, color: t.textSecondary),
-                    label: Text("Filters", style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: t.textPrimary)),
+                    icon: Icon(Icons.tune_rounded, size: 14, color: c.textSecondary),
+                    label: Text("Filters", style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c.textPrimary)),
                     style: OutlinedButton.styleFrom(
-                      backgroundColor: t.bgCardAlt,
-                      side: BorderSide(color: t.bgRule),
+                      backgroundColor: c.surfaceSunken,
+                      side: BorderSide(color: c.border),
                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                     ),
@@ -2406,9 +2386,9 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: t.accent)),
+                  SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: c.brand)),
                   const SizedBox(width: 10),
-                  Text('Loading branch records…', style: TextStyle(color: t.textSecondary, fontSize: 13, fontWeight: FontWeight.w600)),
+                  Text('Loading branch records…', style: TextStyle(color: c.textSecondary, fontSize: 13, fontWeight: FontWeight.w600)),
                 ],
               ),
             )
@@ -2431,7 +2411,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                       _searchQuery.isNotEmpty
                           ? "No matching records found for '$_searchQuery'"
                           : "No patient records for the selected period",
-                      style: TextStyle(color: t.textPrimary, fontWeight: FontWeight.bold, fontSize: 15),
+                      style: TextStyle(color: c.textPrimary, fontWeight: FontWeight.bold, fontSize: 15),
                       textAlign: TextAlign.center,
                     ),
                     const SizedBox(height: 6),
@@ -2439,7 +2419,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                       _searchQuery.isNotEmpty
                           ? "Check your spelling or reset filters to see all branch records."
                           : "Today may have 0 tokens registered yet. Select a wider time window below to view recent clinic visits:",
-                      style: TextStyle(color: t.textSecondary, fontSize: 12.5),
+                      style: TextStyle(color: c.textSecondary, fontSize: 12.5),
                       textAlign: TextAlign.center,
                     ),
                     if (_searchQuery.isEmpty) ...[
@@ -2462,8 +2442,8 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                             icon: const Icon(Icons.date_range_rounded, size: 14),
                             label: const Text("View Last 7 Days"),
                             style: ElevatedButton.styleFrom(
-                              backgroundColor: t.accent,
-                              foregroundColor: GColor.onAccent(t.accent),
+                              backgroundColor: c.brand,
+                              foregroundColor: GColor.onAccent(c.brand),
                               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
                               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                             ),
@@ -2481,9 +2461,9 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                             icon: const Icon(Icons.calendar_month_rounded, size: 14),
                             label: const Text("View This Month"),
                             style: OutlinedButton.styleFrom(
-                              foregroundColor: t.textPrimary,
-                              backgroundColor: t.bgCardAlt,
-                              side: BorderSide(color: t.bgRule),
+                              foregroundColor: c.textPrimary,
+                              backgroundColor: c.surfaceSunken,
+                              side: BorderSide(color: c.border),
                               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
                               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                             ),
@@ -2501,9 +2481,9 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                             icon: const Icon(Icons.history_rounded, size: 14),
                             label: const Text("View All Time"),
                             style: OutlinedButton.styleFrom(
-                              foregroundColor: t.textPrimary,
-                              backgroundColor: t.bgCardAlt,
-                              side: BorderSide(color: t.bgRule),
+                              foregroundColor: c.textPrimary,
+                              backgroundColor: c.surfaceSunken,
+                              side: BorderSide(color: c.border),
                               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
                               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                             ),
@@ -2536,7 +2516,6 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
   }
 
   Widget _buildStageTabPill(String label, int count, bool isSelected, VoidCallback onTap, Color activeColor, RoleThemeData t) {
-    final isDark = t.isDarkCanvas;
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(10),
@@ -2546,13 +2525,13 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
         decoration: BoxDecoration(
           color: isSelected
               ? Color.alphaBlend(
-                  activeColor.withValues(alpha: isDark ? 0.22 : 0.12),
-                  t.bgCard,
+                  activeColor.withValues(alpha: 0.17),
+                  c.surface,
                 )
-              : t.bgCardAlt,
+              : c.surfaceSunken,
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
-            color: isSelected ? activeColor.withValues(alpha: 0.65) : t.bgRule,
+            color: isSelected ? activeColor.withValues(alpha: 0.65) : c.border,
             width: isSelected ? 1.5 : 1,
           ),
         ),
@@ -2564,7 +2543,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
-                color: isSelected ? activeColor : t.textSecondary,
+                color: isSelected ? activeColor : c.textSecondary,
               ),
             ),
             const SizedBox(width: 6),
@@ -2572,17 +2551,17 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
               decoration: BoxDecoration(
                 color: isSelected
-                    ? activeColor.withValues(alpha: isDark ? 0.28 : 0.18)
-                    : t.bgCard,
+                    ? activeColor.withValues(alpha: 0.23)
+                    : c.surface,
                 borderRadius: BorderRadius.circular(6),
-                border: isSelected ? null : Border.all(color: t.bgRule, width: 0.8),
+                border: isSelected ? null : Border.all(color: c.border, width: 0.8),
               ),
               child: Text(
                 "$count",
                 style: TextStyle(
                   fontSize: 10,
                   fontWeight: FontWeight.bold,
-                  color: isSelected ? activeColor : t.textSecondary,
+                  color: isSelected ? activeColor : c.textSecondary,
                 ),
               ),
             ),
@@ -2618,15 +2597,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
         ? (tokenSerial.contains('-NZ-') || tokenSerial.contains('NZ') ? 'non-zakat' : (tokenSerial.contains('-G-') ? 'gmwf' : 'zakat'))
         : rawType;
 
-    final isDark = t.isDarkCanvas;
     final stage = _recordStage(p);
-    final statusColor = stage == 'dispensed'
-        ? (isDark ? SoftPalette.brightMint : SoftPalette.jadeEmerald)
-        : stage == 'waiting_dispensary'
-            ? (isDark ? SoftPalette.brightCobalt : SoftPalette.cobaltBlue)
-            : (isDark ? SoftPalette.brightGold : SoftPalette.warmMarigold);
-    final vitalsBadgeColor = isDark ? SoftPalette.brightOrchid : SoftPalette.plumOrchid;
-    final regularBannerColor = isDark ? SoftPalette.brightMint : SoftPalette.jadeEmerald;
     final statusLabel = stage == 'dispensed'
         ? 'Dispensed'
         : stage == 'waiting_dispensary'
@@ -2684,42 +2655,107 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
 
     showDialog(
       context: context,
-      builder: (dialogCtx) => Dialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        backgroundColor: t.bgCard,
-        child: Container(
-          width: 540,
-          constraints: const BoxConstraints(maxHeight: 680),
-          padding: const EdgeInsets.all(22),
+      builder: (dialogCtx) {
+        final c = dialogCtx.comfort;
+        final tone = isVitalsOnly ? c.info : c.brand;
+        final statusColor = stage == 'dispensed'
+            ? c.success
+            : stage == 'waiting_dispensary'
+                ? c.info
+                : c.warning;
+
+        Widget sectionTitle(String text) => Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text(text, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: c.textSecondary)),
+            );
+        Widget infoRow(String label, String value) => Padding(
+              padding: const EdgeInsets.symmetric(vertical: 7),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(label, style: TextStyle(fontSize: 12, color: c.textSecondary)),
+                  const SizedBox(width: 16),
+                  Flexible(
+                    child: Text(
+                      value,
+                      textAlign: TextAlign.right,
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c.textPrimary),
+                    ),
+                  ),
+                ],
+              ),
+            );
+        Widget rule() => Divider(height: 1, thickness: 1, color: c.border);
+        Widget vitalPill(String label, String value, IconData icon) => Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: c.surfaceSunken,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: c.border),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(icon, size: 14, color: c.textMuted),
+                  const SizedBox(width: 6),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(label, style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: c.textSecondary)),
+                      Text(value, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: c.textPrimary)),
+                    ],
+                  ),
+                ],
+              ),
+            );
+
+        return Dialog(
+        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+        clipBehavior: Clip.antiAlias,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 540, maxHeight: 680),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               // Header
-              Row(
+              Container(
+                padding: const EdgeInsets.fromLTRB(20, 16, 12, 14),
+                decoration: BoxDecoration(
+                  border: Border(bottom: BorderSide(color: c.border)),
+                ),
+                child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Container(
-                    padding: const EdgeInsets.all(10),
+                    width: 32,
+                    height: 32,
+                    alignment: Alignment.center,
                     decoration: BoxDecoration(
-                      color: (isVitalsOnly ? vitalsBadgeColor : t.accent).withValues(alpha: isDark ? 0.20 : 0.12),
-                      borderRadius: BorderRadius.circular(12),
+                      color: tone.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(8),
                     ),
                     child: Icon(
                       isVitalsOnly ? Icons.monitor_heart_rounded : Icons.medical_services_rounded,
-                      color: isVitalsOnly ? vitalsBadgeColor : t.accent,
-                      size: 24,
+                      color: tone,
+                      size: 18,
                     ),
                   ),
-                  const SizedBox(width: 14),
+                  const SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Row(
                           children: [
-                            Text(
-                              tokenSerial,
-                              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: t.textPrimary),
+                            Flexible(
+                              child: Text(
+                                tokenSerial,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(dialogCtx).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: c.textPrimary),
+                              ),
                             ),
                             const SizedBox(width: 8),
                             InkWell(
@@ -2729,292 +2765,179 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                                   SnackBar(content: Text('Copied $tokenSerial'), duration: const Duration(seconds: 1)),
                                 );
                               },
-                              child: Icon(Icons.copy_rounded, size: 14, color: t.textSecondary),
+                              child: Icon(Icons.copy_rounded, size: 14, color: c.textSecondary),
                             ),
                           ],
                         ),
                         const SizedBox(height: 2),
                         Text(
                           campLabel.isNotEmpty ? campLabel : 'Branch Token',
-                          style: TextStyle(fontSize: 11, color: t.textSecondary),
+                          style: TextStyle(fontSize: 12, color: c.textSecondary),
                         ),
                       ],
                     ),
                   ),
                   IconButton(
                     onPressed: () => Navigator.pop(dialogCtx),
-                    icon: Icon(Icons.close_rounded, size: 20, color: t.textSecondary),
-                    splashRadius: 18,
+                    icon: Icon(Icons.close_rounded, color: c.textSecondary),
                   ),
                 ],
               ),
-              const SizedBox(height: 16),
+              ),
 
               // Scrollable body
               Flexible(
                 child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(20),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      // Token Category Banner
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                        decoration: BoxDecoration(
-                          color: (isVitalsOnly ? vitalsBadgeColor : regularBannerColor).withValues(alpha: isDark ? 0.16 : 0.10),
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                            color: (isVitalsOnly ? vitalsBadgeColor : regularBannerColor).withValues(alpha: isDark ? 0.40 : 0.30),
-                          ),
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(
-                              isVitalsOnly ? Icons.monitor_heart_outlined : Icons.medication_rounded,
-                              size: 18,
-                              color: isVitalsOnly ? vitalsBadgeColor : regularBannerColor,
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    isVitalsOnly ? "Vitals Inspection Token" : "Regular Consultation Token ($days-Day Course)",
-                                    style: TextStyle(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w800,
-                                      color: isVitalsOnly ? vitalsBadgeColor : regularBannerColor,
-                                    ),
-                                  ),
-                                  Text(
-                                    isVitalsOnly
-                                        ? "Registered specifically for vital screening. No medicine course prescribed."
-                                        : "Standard clinical evaluation with prescribed medicine regimen.",
-                                    style: TextStyle(fontSize: 11, color: t.textSecondary),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                              decoration: BoxDecoration(
-                                color: statusColor.withValues(alpha: isDark ? 0.20 : 0.14),
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Text(
-                                statusLabel,
-                                style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: statusColor),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-
-                      // Patient Demographics
-                      Container(
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: t.bgCardAlt,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: t.bgRule),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text("PATIENT INFORMATION", style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: t.textTertiary, letterSpacing: 0.5)),
-                            const SizedBox(height: 8),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      // Token category + status
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text("Full Name", style: TextStyle(fontSize: 12, color: t.textSecondary)),
-                                Text(name, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: t.textPrimary)),
-                              ],
-                            ),
-                            Divider(height: 14, color: t.bgRule),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Text("CNIC", style: TextStyle(fontSize: 12, color: t.textSecondary)),
-                                Text(formattedCnic + (isChild ? ' (Guardian)' : ''), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: t.textPrimary)),
-                              ],
-                            ),
-                            Divider(height: 14, color: t.bgRule),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Text("Age & Gender", style: TextStyle(fontSize: 12, color: t.textSecondary)),
                                 Text(
-                                  [if (age.isNotEmpty && age != 'N/A') '$age yrs', if (gender.isNotEmpty && gender != 'N/A') gender].join(' • '),
-                                  style: TextStyle(fontSize: 12, color: t.textPrimary),
+                                  isVitalsOnly ? "Vitals Inspection Token" : "Regular Consultation Token ($days-Day Course)",
+                                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: c.textPrimary),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  isVitalsOnly
+                                      ? "Registered specifically for vital screening. No medicine course prescribed."
+                                      : "Standard clinical evaluation with prescribed medicine regimen.",
+                                  style: TextStyle(fontSize: 12, color: c.textSecondary),
                                 ),
                               ],
                             ),
-                            if (hasPhone) ...[
-                              Divider(height: 14, color: t.bgRule),
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Text("Phone", style: TextStyle(fontSize: 12, color: t.textSecondary)),
-                                  Text(rawPhone, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: t.textPrimary)),
-                                ],
-                              ),
-                            ],
-                            Divider(height: 14, color: t.bgRule),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Text("Queue Category", style: TextStyle(fontSize: 12, color: t.textSecondary)),
-                                Text(BranchLabels.text(type.toUpperCase(), branchId), style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: t.accent)),
-                              ],
+                          ),
+                          const SizedBox(width: 12),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: statusColor.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(6),
                             ),
-                          ],
-                        ),
+                            child: Text(
+                              statusLabel,
+                              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: statusColor),
+                            ),
+                          ),
+                        ],
                       ),
-                      const SizedBox(height: 14),
+                      const SizedBox(height: 18),
+
+                      // Patient Demographics
+                      sectionTitle("Patient information"),
+                      infoRow("Full Name", name),
+                      rule(),
+                      infoRow("CNIC", formattedCnic + (isChild ? ' (Guardian)' : '')),
+                      rule(),
+                      infoRow(
+                        "Age & Gender",
+                        [if (age.isNotEmpty && age != 'N/A') '$age yrs', if (gender.isNotEmpty && gender != 'N/A') gender].join(' • '),
+                      ),
+                      if (hasPhone) ...[
+                        rule(),
+                        infoRow("Phone", rawPhone),
+                      ],
+                      rule(),
+                      infoRow("Queue Category", BranchLabels.text(type.toUpperCase(), branchId)),
+                      const SizedBox(height: 18),
 
                       // Vitals Section
-                      Container(
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: t.bgCardAlt,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: t.bgRule),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text("RECORDED VITALS", style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: t.textTertiary, letterSpacing: 0.5)),
-                            const SizedBox(height: 10),
-                            Wrap(
-                              spacing: 12,
-                              runSpacing: 10,
-                              children: [
-                                _buildVitalPill("Blood Pressure", bp != null ? "$bp mmHg" : "—", Icons.favorite_rounded, isDark ? SoftPalette.brightCoral : SoftPalette.roseCoral, t),
-                                _buildVitalPill("Blood Sugar", sugar != null ? "$sugar mg/dL" : "—", Icons.bloodtype_rounded, isDark ? SoftPalette.brightGold : SoftPalette.warmMarigold, t),
-                                _buildVitalPill("Temperature", temp != null ? "$temp °C" : "—", Icons.thermostat_rounded, isDark ? SoftPalette.brightCyan : SoftPalette.deepCyan, t),
-                                _buildVitalPill("Weight", weight != null ? "$weight kg" : "—", Icons.scale_rounded, isDark ? SoftPalette.brightCobalt : SoftPalette.cobaltBlue, t),
-                                _buildVitalPill("Pulse", pulse != null ? "$pulse bpm" : "—", Icons.monitor_heart_rounded, isDark ? SoftPalette.softLavender : SoftPalette.royalViolet, t),
-                              ],
-                            ),
-                          ],
-                        ),
+                      sectionTitle("Recorded vitals"),
+                      const SizedBox(height: 4),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          vitalPill("Blood Pressure", bp != null ? "$bp mmHg" : "—", Icons.favorite_rounded),
+                          vitalPill("Blood Sugar", sugar != null ? "$sugar mg/dL" : "—", Icons.bloodtype_rounded),
+                          vitalPill("Temperature", temp != null ? "$temp °C" : "—", Icons.thermostat_rounded),
+                          vitalPill("Weight", weight != null ? "$weight kg" : "—", Icons.scale_rounded),
+                          vitalPill("Pulse", pulse != null ? "$pulse bpm" : "—", Icons.monitor_heart_rounded),
+                        ],
                       ),
-                      const SizedBox(height: 14),
+                      const SizedBox(height: 18),
 
                       // Clinical Consultation & Diagnosis
-                      Container(
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: t.bgCardAlt,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: t.bgRule),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text("DOCTOR CONSULTATION", style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: t.textTertiary, letterSpacing: 0.5)),
-                            const SizedBox(height: 8),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Text("Condition", style: TextStyle(fontSize: 12, color: t.textSecondary)),
-                                Flexible(child: Text(condition, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: t.textPrimary), textAlign: TextAlign.right)),
-                              ],
-                            ),
-                            Divider(height: 14, color: t.bgRule),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Text("Diagnosis", style: TextStyle(fontSize: 12, color: t.textSecondary)),
-                                Flexible(child: Text(diagnosis, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: t.accent), textAlign: TextAlign.right)),
-                              ],
-                            ),
-                            if (doctorName != 'N/A') ...[
-                              Divider(height: 14, color: t.bgRule),
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Text("Consulting Doctor", style: TextStyle(fontSize: 12, color: t.textSecondary)),
-                                  Text(doctorName, style: TextStyle(fontSize: 12, color: t.textPrimary)),
-                                ],
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
+                      sectionTitle("Doctor consultation"),
+                      infoRow("Condition", condition),
+                      rule(),
+                      infoRow("Diagnosis", diagnosis),
+                      if (doctorName != 'N/A') ...[
+                        rule(),
+                        infoRow("Consulting Doctor", doctorName),
+                      ],
 
                       // Medicines Section (if regular)
                       if (!isVitalsOnly) ...[
-                        const SizedBox(height: 14),
-                        Container(
-                          padding: const EdgeInsets.all(14),
-                          decoration: BoxDecoration(
-                            color: t.bgCardAlt,
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: t.bgRule),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text("PRESCRIBED MEDICINES (${medicines.length})", style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: t.textTertiary, letterSpacing: 0.5)),
-                              const SizedBox(height: 8),
-                              if (medicines.isEmpty)
-                                Text("No medicines recorded in this token prescription", style: TextStyle(fontSize: 12, color: t.textSecondary, fontStyle: FontStyle.italic))
-                              else
-                                ...medicines.map((m) {
-                                  final mName = (m['name'] ?? 'Medicine').toString();
-                                  final mDose = (m['dosage'] ?? m['dose'] ?? '').toString();
-                                  final mTiming = (m['timing'] ?? '').toString();
-                                  final mQty = (m['quantity'] ?? '').toString();
-                                  return Padding(
-                                    padding: const EdgeInsets.symmetric(vertical: 4),
-                                    child: Row(
-                                      children: [
-                                        Icon(Icons.medication_outlined, size: 14, color: t.accent),
-                                        const SizedBox(width: 8),
-                                        Expanded(
-                                          child: Text(
-                                            "$mName ${mDose.isNotEmpty ? "($mDose)" : ""}",
-                                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: t.textPrimary),
-                                          ),
-                                        ),
-                                        if (mTiming.isNotEmpty)
-                                          Text(mTiming, style: TextStyle(fontSize: 11, color: t.textSecondary)),
-                                        if (mQty.isNotEmpty)
-                                          Padding(
-                                            padding: const EdgeInsets.only(left: 8),
-                                            child: Text("Qty: $mQty", style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: t.accent)),
-                                          ),
-                                      ],
+                        const SizedBox(height: 18),
+                        sectionTitle("Prescribed medicines (${medicines.length})"),
+                        if (medicines.isEmpty)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 7),
+                            child: Text("No medicines recorded in this token prescription", style: TextStyle(fontSize: 12, color: c.textMuted)),
+                          )
+                        else
+                          ...medicines.map((m) {
+                            final mName = (m['name'] ?? 'Medicine').toString();
+                            final mDose = (m['dosage'] ?? m['dose'] ?? '').toString();
+                            final mTiming = (m['timing'] ?? '').toString();
+                            final mQty = (m['quantity'] ?? '').toString();
+                            return Container(
+                              padding: const EdgeInsets.symmetric(vertical: 7),
+                              decoration: BoxDecoration(
+                                border: Border(bottom: BorderSide(color: c.border)),
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(Icons.medication_outlined, size: 14, color: c.textMuted),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      "$mName ${mDose.isNotEmpty ? "($mDose)" : ""}",
+                                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c.textPrimary),
                                     ),
-                                  );
-                                }),
-                            ],
-                          ),
-                        ),
+                                  ),
+                                  if (mTiming.isNotEmpty)
+                                    Text(mTiming, style: TextStyle(fontSize: 11, color: c.textSecondary)),
+                                  if (mQty.isNotEmpty)
+                                    Padding(
+                                      padding: const EdgeInsets.only(left: 8),
+                                      child: Text("Qty: $mQty", style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: c.textPrimary)),
+                                    ),
+                                ],
+                              ),
+                            );
+                          }),
                       ],
                     ],
                   ),
                 ),
               ),
-              const SizedBox(height: 16),
 
               // Action buttons
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                decoration: BoxDecoration(
+                  border: Border(top: BorderSide(color: c.border)),
+                ),
+                child: Wrap(
+                alignment: WrapAlignment.end,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 12,
+                runSpacing: 8,
                 children: [
                   OutlinedButton(
                     onPressed: () => Navigator.pop(dialogCtx),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: t.textSecondary,
-                      side: BorderSide(color: t.bgRule),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                    ),
                     child: const Text("Close"),
                   ),
-                  const SizedBox(width: 10),
-                  ElevatedButton.icon(
+                  FilledButton.icon(
                     onPressed: () {
                       Navigator.pop(dialogCtx);
                       final pid = p['patientId']?.toString() ?? p['id']?.toString() ?? '';
@@ -3034,69 +2957,38 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                     },
                     icon: const Icon(Icons.person_outline, size: 16),
                     label: const Text("Full Profile"),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: t.accent,
-                      foregroundColor: GColor.onAccent(t.accent),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                    ),
                   ),
                 ],
+              ),
               ),
             ],
           ),
         ),
-      ),
-    );
-  }
-
-  Widget _buildVitalPill(String label, String value, IconData icon, Color color, RoleThemeData t) {
-    final isDark = t.isDarkCanvas;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: isDark ? 0.16 : 0.10),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: color.withValues(alpha: isDark ? 0.34 : 0.24)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 13, color: color),
-          const SizedBox(width: 6),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(label, style: TextStyle(fontSize: 9, fontWeight: FontWeight.w600, color: t.textSecondary)),
-              Text(value, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: t.textPrimary)),
-            ],
-          ),
-        ],
-      ),
+      );
+      },
     );
   }
 
   Widget _buildRecordsTable(BuildContext context, RoleThemeData t, List<Map<String, dynamic>> records, String branchId, {int startIndex = 0}) {
-    final isDark = t.isDarkCanvas;
-    final vitalsBadgeColor = isDark ? SoftPalette.brightOrchid : SoftPalette.plumOrchid;
-    final normalBadgeColor = isDark ? SoftPalette.brightCyan : SoftPalette.deepCyan;
-    final phoneColor = isDark ? SoftPalette.brightMint : SoftPalette.jadeEmerald;
-    final courseColor = isDark ? SoftPalette.brightCoral : SoftPalette.roseCoral;
+    final vitalsBadgeColor = c.chart4;
+    final normalBadgeColor = c.chart2;
+    final phoneColor = c.success;
+    final courseColor = c.danger;
 
     Widget colHead(IconData icon, String label) => Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 13.5, color: t.textTertiary),
+            Icon(icon, size: 13.5, color: c.textMuted),
             const SizedBox(width: 5),
-            Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: t.textSecondary)),
+            Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c.textSecondary)),
           ],
         );
 
     return Container(
       decoration: BoxDecoration(
-        color: t.bgCard,
+        color: c.surface,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: t.bgRule),
+        border: Border.all(color: c.border),
       ),
       clipBehavior: Clip.antiAlias,
       child: SingleChildScrollView(
@@ -3110,7 +3002,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
           columnSpacing: 22,
           horizontalMargin: 16,
           columns: [
-            DataColumn(label: Text('#', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: t.textTertiary))),
+            DataColumn(label: Text('#', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c.textMuted))),
             DataColumn(label: colHead(Icons.confirmation_number_outlined, 'Token')),
             DataColumn(label: colHead(Icons.layers_outlined, 'Mode')),
             DataColumn(label: colHead(Icons.person_outline_rounded, 'Patient')),
@@ -3137,10 +3029,10 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
             final hasPhone = rawPhone.isNotEmpty && rawPhone != 'N/A' && rawPhone != '-';
             final stage = _recordStage(p);
             final statusColor = stage == 'dispensed'
-              ? (isDark ? SoftPalette.brightMint : SoftPalette.jadeEmerald)
+              ? c.success
               : stage == 'waiting_dispensary'
-                ? (isDark ? SoftPalette.brightCobalt : SoftPalette.cobaltBlue)
-                : (isDark ? SoftPalette.brightGold : SoftPalette.warmMarigold);
+                ? c.info
+                : c.warning;
             final statusLabel = stage == 'dispensed'
               ? 'Dispensed'
               : stage == 'waiting_dispensary'
@@ -3162,7 +3054,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                 p['vitalsOnly'] == true ||
                 (p['visitReason']?.toString().toLowerCase().contains('vitals') ?? false);
 
-            final c = context.comfort;
+            // colours: the state getter `c` (context.comfort)
             Color typeColor;
             if (type == 'zakat') {
               typeColor = c.chart1;
@@ -3171,7 +3063,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
             } else if (type == 'gmwf') {
               typeColor = c.chart3;
             } else {
-              typeColor = t.textSecondary;
+              typeColor = c.textSecondary;
             }
 
             final campLabel = _resolvePatientCampLabel(p, branchId);
@@ -3188,7 +3080,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
-                      color: t.textSecondary,
+                      color: c.textSecondary,
                     ),
                   ),
                 ),
@@ -3205,10 +3097,10 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                         children: [
                           Text(
                             tokenSerial,
-                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: t.textPrimary),
+                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: c.textPrimary),
                           ),
                           const SizedBox(width: 4),
-                          Icon(Icons.info_outline_rounded, size: 12, color: t.textTertiary),
+                          Icon(Icons.info_outline_rounded, size: 12, color: c.textMuted),
                         ],
                       ),
                     ),
@@ -3220,10 +3112,10 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                     decoration: BoxDecoration(
-                      color: (isVitalsOnly ? vitalsBadgeColor : normalBadgeColor).withValues(alpha: isDark ? 0.18 : 0.11),
+                      color: (isVitalsOnly ? vitalsBadgeColor : normalBadgeColor).withValues(alpha: 0.15),
                       borderRadius: BorderRadius.circular(6),
                       border: Border.all(
-                        color: (isVitalsOnly ? vitalsBadgeColor : normalBadgeColor).withValues(alpha: isDark ? 0.40 : 0.30),
+                        color: (isVitalsOnly ? vitalsBadgeColor : normalBadgeColor).withValues(alpha: 0.35),
                       ),
                     ),
                     child: Row(
@@ -3262,7 +3154,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                           Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Text(name, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: t.textPrimary)),
+                              Text(name, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: c.textPrimary)),
                               if (isFrequent) const Padding(padding: EdgeInsets.only(left: 4), child: Text('🔥', style: TextStyle(fontSize: 11))),
                             ],
                           ),
@@ -3272,7 +3164,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                                 if (age.isNotEmpty && age != 'N/A') '$age yrs',
                                 if (gender.isNotEmpty && gender != 'N/A') gender,
                               ].join(' • '),
-                              style: TextStyle(fontSize: 10, color: t.textTertiary),
+                              style: TextStyle(fontSize: 10, color: c.textMuted),
                             ),
                         ],
                       ),
@@ -3301,14 +3193,14 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Icon(Icons.badge_outlined, size: 13, color: t.accent),
+                                Icon(Icons.badge_outlined, size: 13, color: c.brand),
                                 const SizedBox(width: 5),
                                 Text(
                                   formattedCnic,
                                   style: TextStyle(
                                     fontSize: 11,
                                     fontWeight: FontWeight.w600,
-                                    color: t.textPrimary,
+                                    color: c.textPrimary,
                                     letterSpacing: 0.2,
                                   ),
                                 ),
@@ -3317,12 +3209,12 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                                   Container(
                                     padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
                                     decoration: BoxDecoration(
-                                      color: t.accent.withValues(alpha: 0.15),
+                                      color: c.brand.withValues(alpha: 0.15),
                                       borderRadius: BorderRadius.circular(4),
                                     ),
                                     child: Text(
                                       'Guardian',
-                                      style: TextStyle(fontSize: 8, fontWeight: FontWeight.w700, color: t.accent),
+                                      style: TextStyle(fontSize: 8, fontWeight: FontWeight.w700, color: c.brand),
                                     ),
                                   ),
                                 ],
@@ -3330,7 +3222,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                             ),
                           ),
                         )
-                      : Text('—', style: TextStyle(fontSize: 12, color: t.textTertiary)),
+                      : Text('—', style: TextStyle(fontSize: 12, color: c.textMuted)),
                 ),
 
                 // 4. Phone Number
@@ -3361,14 +3253,14 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                                   style: TextStyle(
                                     fontSize: 11,
                                     fontWeight: FontWeight.w600,
-                                    color: t.textPrimary,
+                                    color: c.textPrimary,
                                   ),
                                 ),
                               ],
                             ),
                           ),
                         )
-                      : Text('—', style: TextStyle(fontSize: 12, color: t.textTertiary)),
+                      : Text('—', style: TextStyle(fontSize: 12, color: c.textMuted)),
                 ),
 
                 // 5. Type Badge
@@ -3376,9 +3268,9 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                     decoration: BoxDecoration(
-                      color: typeColor.withValues(alpha: isDark ? 0.16 : 0.10),
+                      color: typeColor.withValues(alpha: 0.13),
                       borderRadius: BorderRadius.circular(6),
-                      border: Border.all(color: typeColor.withValues(alpha: isDark ? 0.38 : 0.30)),
+                      border: Border.all(color: typeColor.withValues(alpha: 0.34)),
                     ),
                     child: Text(
                       BranchLabels.text(type.toUpperCase(), branchId),
@@ -3392,9 +3284,9 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                     decoration: BoxDecoration(
-                      color: statusColor.withValues(alpha: isDark ? 0.18 : 0.11),
+                      color: statusColor.withValues(alpha: 0.15),
                       borderRadius: BorderRadius.circular(6),
-                      border: Border.all(color: statusColor.withValues(alpha: isDark ? 0.42 : 0.34)),
+                      border: Border.all(color: statusColor.withValues(alpha: 0.38)),
                     ),
                     child: Text(
                       statusLabel,
@@ -3410,7 +3302,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
 
                 // 7. Facility & Shift
                 DataCell(
-                  Text(campLabel, style: TextStyle(fontSize: 11, color: t.textSecondary)),
+                  Text(campLabel, style: TextStyle(fontSize: 11, color: c.textSecondary)),
                 ),
 
                 // 8. Relations / Course (with Vitals Inspection Token badge)
@@ -3423,9 +3315,9 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                           decoration: BoxDecoration(
-                            color: vitalsBadgeColor.withValues(alpha: isDark ? 0.18 : 0.13),
+                            color: vitalsBadgeColor.withValues(alpha: 0.16),
                             borderRadius: BorderRadius.circular(6),
-                            border: Border.all(color: vitalsBadgeColor.withValues(alpha: isDark ? 0.44 : 0.38)),
+                            border: Border.all(color: vitalsBadgeColor.withValues(alpha: 0.41)),
                           ),
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
@@ -3438,14 +3330,14 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                         )
                       else ...[
                         if (visits > 1)
-                          Text('$visits+ Visits', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: t.textPrimary))
+                          Text('$visits+ Visits', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: c.textPrimary))
                         else
-                          Text('1st Visit', style: TextStyle(fontSize: 11, color: t.textTertiary)),
+                          Text('1st Visit', style: TextStyle(fontSize: 11, color: c.textMuted)),
                         if (days > 1)
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
                             decoration: BoxDecoration(
-                              color: courseColor.withValues(alpha: isDark ? 0.18 : 0.12),
+                              color: courseColor.withValues(alpha: 0.15),
                               borderRadius: BorderRadius.circular(6),
                             ),
                             child: Text('$days d course', style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: courseColor)),
@@ -3458,8 +3350,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                 // 9. Actions
                 DataCell(
                   PopupMenuButton<String>(
-                    color: t.bgCard,
-                    icon: Icon(Icons.more_vert_rounded, size: 18, color: t.textSecondary),
+                    icon: Icon(Icons.more_vert_rounded, size: 18, color: context.comfort.textSecondary),
                     onSelected: (val) {
                       if (val == 'details') {
                         _showVisitDetailsDialog(context, p, t, branchId);
@@ -3550,11 +3441,10 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
   }
 
   Widget _buildMobilePatientCard(BuildContext context, RoleThemeData t, Map<String, dynamic> p, String branchId, {int? index}) {
-    final isDark = t.isDarkCanvas;
-    final vitalsBadgeColor = isDark ? SoftPalette.brightOrchid : SoftPalette.plumOrchid;
-    final normalBadgeColor = isDark ? SoftPalette.brightCyan : SoftPalette.deepCyan;
-    final phoneColor = isDark ? SoftPalette.brightMint : SoftPalette.jadeEmerald;
-    final courseColor = isDark ? SoftPalette.brightCoral : SoftPalette.roseCoral;
+    final vitalsBadgeColor = c.chart4;
+    final normalBadgeColor = c.chart2;
+    final phoneColor = c.success;
+    final courseColor = c.danger;
 
     final pid = p['patientId']?.toString() ?? p['id']?.toString() ?? '';
     final tokenSerial = p['serial']?.toString() ?? p['id']?.toString() ?? 'TK-000';
@@ -3568,10 +3458,10 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
     final hasPhone = rawPhone.isNotEmpty && rawPhone != 'N/A' && rawPhone != '-';
     final stage = _recordStage(p);
     final statusColor = stage == 'dispensed'
-        ? (isDark ? SoftPalette.brightMint : SoftPalette.jadeEmerald)
+        ? c.success
         : stage == 'waiting_dispensary'
-            ? (isDark ? SoftPalette.brightCobalt : SoftPalette.cobaltBlue)
-            : (isDark ? SoftPalette.brightGold : SoftPalette.warmMarigold);
+            ? c.info
+            : c.warning;
     final statusLabel = stage == 'dispensed'
         ? 'Dispensed'
         : stage == 'waiting_dispensary'
@@ -3593,7 +3483,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
         p['vitalsOnly'] == true ||
         (p['visitReason']?.toString().toLowerCase().contains('vitals') ?? false);
 
-    final c = context.comfort;
+    // colours: the state getter `c` (context.comfort)
     Color typeColor;
     if (type == 'zakat') {
       typeColor = c.chart1;
@@ -3602,7 +3492,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
     } else if (type == 'gmwf') {
       typeColor = c.chart3;
     } else {
-      typeColor = t.textSecondary;
+      typeColor = c.textSecondary;
     }
 
     final campLabel = _resolvePatientCampLabel(p, branchId);
@@ -3612,10 +3502,9 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
 
     return Container(
       decoration: BoxDecoration(
-        color: t.bgCardAlt,
+        color: c.surfaceSunken,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: t.bgRule),
-        boxShadow: GShadow.s1(isDark),
+        border: Border.all(color: c.border),
       ),
       child: Padding(
         padding: const EdgeInsets.all(12),
@@ -3637,13 +3526,13 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3.5),
                           decoration: BoxDecoration(
-                            color: t.bgCard,
+                            color: c.surface,
                             borderRadius: BorderRadius.circular(6),
-                            border: Border.all(color: t.bgRule),
+                            border: Border.all(color: c.border),
                           ),
                           child: Text(
                             '#$index',
-                            style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: t.textSecondary),
+                            style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: c.textSecondary),
                           ),
                         ),
                       InkWell(
@@ -3652,19 +3541,19 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                         child: Container(
                           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                           decoration: BoxDecoration(
-                            color: t.accent.withValues(alpha: isDark ? 0.16 : 0.10),
+                            color: c.brand.withValues(alpha: 0.13),
                             borderRadius: BorderRadius.circular(6),
-                            border: Border.all(color: t.accent.withValues(alpha: isDark ? 0.38 : 0.30)),
+                            border: Border.all(color: c.brand.withValues(alpha: 0.34)),
                           ),
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Text(
                                 tokenSerial,
-                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: t.accent),
+                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: c.brand),
                               ),
                               const SizedBox(width: 4),
-                              Icon(Icons.info_outline_rounded, size: 12, color: t.accent),
+                              Icon(Icons.info_outline_rounded, size: 12, color: c.brand),
                             ],
                           ),
                         ),
@@ -3673,10 +3562,10 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3.5),
                         decoration: BoxDecoration(
-                          color: (isVitalsOnly ? vitalsBadgeColor : normalBadgeColor).withValues(alpha: isDark ? 0.18 : 0.11),
+                          color: (isVitalsOnly ? vitalsBadgeColor : normalBadgeColor).withValues(alpha: 0.15),
                           borderRadius: BorderRadius.circular(6),
                           border: Border.all(
-                            color: (isVitalsOnly ? vitalsBadgeColor : normalBadgeColor).withValues(alpha: isDark ? 0.40 : 0.30),
+                            color: (isVitalsOnly ? vitalsBadgeColor : normalBadgeColor).withValues(alpha: 0.35),
                           ),
                         ),
                         child: Row(
@@ -3702,9 +3591,9 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3.5),
                         decoration: BoxDecoration(
-                          color: typeColor.withValues(alpha: isDark ? 0.18 : 0.11),
+                          color: typeColor.withValues(alpha: 0.15),
                           borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: typeColor.withValues(alpha: isDark ? 0.38 : 0.28)),
+                          border: Border.all(color: typeColor.withValues(alpha: 0.33)),
                         ),
                         child: Text(
                           BranchLabels.text(type.toUpperCase(), branchId),
@@ -3720,9 +3609,9 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                     decoration: BoxDecoration(
-                      color: statusColor.withValues(alpha: isDark ? 0.18 : 0.11),
+                      color: statusColor.withValues(alpha: 0.15),
                       borderRadius: BorderRadius.circular(6),
-                      border: Border.all(color: statusColor.withValues(alpha: isDark ? 0.42 : 0.32)),
+                      border: Border.all(color: statusColor.withValues(alpha: 0.37)),
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
@@ -3763,7 +3652,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                             Flexible(
                               child: Text(
                                 name,
-                                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: t.textPrimary),
+                                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: c.textPrimary),
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ),
@@ -3777,7 +3666,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                               if (age.isNotEmpty && age != 'N/A') '$age yrs',
                               if (gender.isNotEmpty && gender != 'N/A') gender,
                             ].join(' • '),
-                            style: TextStyle(fontSize: 11, color: t.textSecondary),
+                            style: TextStyle(fontSize: 11, color: c.textSecondary),
                           ),
                         ],
                       ],
@@ -3802,16 +3691,16 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                     decoration: BoxDecoration(
-                      color: t.accent.withValues(alpha: isDark ? 0.16 : 0.10),
+                      color: c.brand.withValues(alpha: 0.13),
                       borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: t.accent.withValues(alpha: isDark ? 0.34 : 0.24)),
+                      border: Border.all(color: c.brand.withValues(alpha: 0.29)),
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text("Profile", style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: t.accent)),
+                        Text("Profile", style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: c.brand)),
                         const SizedBox(width: 4),
-                        Icon(Icons.arrow_forward_ios_rounded, size: 10, color: t.accent),
+                        Icon(Icons.arrow_forward_ios_rounded, size: 10, color: c.brand),
                       ],
                     ),
                   ),
@@ -3842,22 +3731,22 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                     child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                       decoration: BoxDecoration(
-                        color: t.bgCard,
+                        color: c.surface,
                         borderRadius: BorderRadius.circular(6),
-                        border: Border.all(color: t.bgRule),
+                        border: Border.all(color: c.border),
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(Icons.badge_outlined, size: 11, color: t.accent),
+                          Icon(Icons.badge_outlined, size: 11, color: c.brand),
                           const SizedBox(width: 4),
                           Text(
                             formattedCnic,
-                            style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: t.textPrimary),
+                            style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: c.textPrimary),
                           ),
                           if (isChild) ...[
                             const SizedBox(width: 4),
-                            Text('(Guardian)', style: TextStyle(fontSize: 8, color: t.accent, fontWeight: FontWeight.bold)),
+                            Text('(Guardian)', style: TextStyle(fontSize: 8, color: c.brand, fontWeight: FontWeight.bold)),
                           ],
                         ],
                       ),
@@ -3880,9 +3769,9 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                     child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                       decoration: BoxDecoration(
-                        color: t.bgCard,
+                        color: c.surface,
                         borderRadius: BorderRadius.circular(6),
-                        border: Border.all(color: t.bgRule),
+                        border: Border.all(color: c.border),
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
@@ -3891,7 +3780,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                           const SizedBox(width: 4),
                           Text(
                             rawPhone,
-                            style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: t.textPrimary),
+                            style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: c.textPrimary),
                           ),
                         ],
                       ),
@@ -3906,9 +3795,9 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
                 decoration: BoxDecoration(
-                  color: t.bgCard,
+                  color: c.surface,
                   borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: t.bgRule.withValues(alpha: 0.7)),
+                  border: Border.all(color: c.border.withValues(alpha: 0.7)),
                 ),
                 child: Row(
                   children: [
@@ -3916,7 +3805,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                       Expanded(
                         child: Text(
                           campLabel,
-                          style: TextStyle(fontSize: 10, color: t.textSecondary),
+                          style: TextStyle(fontSize: 10, color: c.textSecondary),
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
@@ -3924,7 +3813,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                         decoration: BoxDecoration(
-                          color: vitalsBadgeColor.withValues(alpha: isDark ? 0.18 : 0.13),
+                          color: vitalsBadgeColor.withValues(alpha: 0.16),
                           borderRadius: BorderRadius.circular(4),
                         ),
                         child: Text('🩺 Vitals Only', style: TextStyle(fontSize: 8.5, fontWeight: FontWeight.bold, color: vitalsBadgeColor)),
@@ -3932,14 +3821,14 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                     else ...[
                       if (visits > 1) ...[
                         if (campLabel.isNotEmpty) const SizedBox(width: 6),
-                        Text('$visits+ Visits', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: t.textPrimary)),
+                        Text('$visits+ Visits', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: c.textPrimary)),
                       ],
                       if (days > 1) ...[
                         const SizedBox(width: 6),
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
                           decoration: BoxDecoration(
-                            color: courseColor.withValues(alpha: isDark ? 0.18 : 0.12),
+                            color: courseColor.withValues(alpha: 0.15),
                             borderRadius: BorderRadius.circular(4),
                           ),
                           child: Text('$days d course', style: TextStyle(fontSize: 8.5, fontWeight: FontWeight.bold, color: courseColor)),
@@ -3970,14 +3859,14 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                 children: [
                   Text(
                     "${startIdx + 1}–$endIdx of $totalRecords records",
-                    style: TextStyle(fontSize: 11, color: t.textTertiary, fontWeight: FontWeight.w600),
+                    style: TextStyle(fontSize: 11, color: c.textMuted, fontWeight: FontWeight.w600),
                   ),
                   DropdownButtonHideUnderline(
                     child: DropdownButton<int>(
                       value: _rowsPerPage,
-                      dropdownColor: t.bgCard,
-                      icon: Icon(Icons.keyboard_arrow_down_rounded, size: 16, color: t.textSecondary),
-                      style: TextStyle(fontSize: 11, color: t.textPrimary),
+                      dropdownColor: c.surface,
+                      icon: Icon(Icons.keyboard_arrow_down_rounded, size: 16, color: c.textSecondary),
+                      style: TextStyle(fontSize: 11, color: c.textPrimary),
                       items: const [
                         DropdownMenuItem(value: 10, child: Text("10 / page")),
                         DropdownMenuItem(value: 25, child: Text("25 / page")),
@@ -4002,20 +3891,20 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                   IconButton(
                     icon: const Icon(Icons.chevron_left_rounded, size: 20),
                     onPressed: currentPage > 1 ? () => setState(() => _currentPage--) : null,
-                    color: t.textSecondary,
+                    color: c.textSecondary,
                     padding: EdgeInsets.zero,
                     constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
                   ),
                   const SizedBox(width: 8),
                   Text(
                     "Page $currentPage of $totalPages",
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: t.textPrimary),
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: c.textPrimary),
                   ),
                   const SizedBox(width: 8),
                   IconButton(
                     icon: const Icon(Icons.chevron_right_rounded, size: 20),
                     onPressed: currentPage < totalPages ? () => setState(() => _currentPage++) : null,
-                    color: t.textSecondary,
+                    color: c.textSecondary,
                     padding: EdgeInsets.zero,
                     constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
                   ),
@@ -4031,7 +3920,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
             // Showing info
             Text(
               "Showing ${startIdx + 1} to $endIdx of $totalRecords records",
-              style: TextStyle(fontSize: 12, color: t.textTertiary),
+              style: TextStyle(fontSize: 12, color: c.textMuted),
             ),
 
             // Page buttons & Page Size selector
@@ -4041,7 +3930,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                 IconButton(
                   icon: const Icon(Icons.chevron_left_rounded, size: 18),
                   onPressed: currentPage > 1 ? () => setState(() => _currentPage--) : null,
-                  color: t.textSecondary,
+                  color: c.textSecondary,
                   padding: EdgeInsets.zero,
                   constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
                 ),
@@ -4054,16 +3943,16 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                       height: 28,
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
-                        color: p == currentPage ? t.accent.withValues(alpha: 0.15) : Colors.transparent,
+                        color: p == currentPage ? c.brand.withValues(alpha: 0.15) : Colors.transparent,
                         borderRadius: BorderRadius.circular(6),
-                        border: Border.all(color: p == currentPage ? t.accent : Colors.transparent),
+                        border: Border.all(color: p == currentPage ? c.brand : Colors.transparent),
                       ),
                       child: Text(
                         "$p",
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: p == currentPage ? FontWeight.bold : FontWeight.normal,
-                          color: p == currentPage ? t.accent : t.textSecondary,
+                          color: p == currentPage ? c.brand : c.textSecondary,
                         ),
                       ),
                     ),
@@ -4073,7 +3962,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                 IconButton(
                   icon: const Icon(Icons.chevron_right_rounded, size: 18),
                   onPressed: currentPage < totalPages ? () => setState(() => _currentPage++) : null,
-                  color: t.textSecondary,
+                  color: c.textSecondary,
                   padding: EdgeInsets.zero,
                   constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
                 ),
@@ -4083,9 +3972,9 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                 DropdownButtonHideUnderline(
                   child: DropdownButton<int>(
                     value: _rowsPerPage,
-                    dropdownColor: t.bgCard,
-                    icon: Icon(Icons.keyboard_arrow_down_rounded, size: 16, color: t.textSecondary),
-                    style: TextStyle(fontSize: 11, color: t.textPrimary),
+                    dropdownColor: c.surface,
+                    icon: Icon(Icons.keyboard_arrow_down_rounded, size: 16, color: c.textSecondary),
+                    style: TextStyle(fontSize: 11, color: c.textPrimary),
                     items: const [
                       DropdownMenuItem(value: 10, child: Text("10 / page")),
                       DropdownMenuItem(value: 25, child: Text("25 / page")),
@@ -4110,7 +3999,6 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
   }
 
   Widget _buildCampFilterChip(String label, bool isSelected, VoidCallback onTap, Color color, RoleThemeData t) {
-    final isDark = t.isDarkCanvas;
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(10),
@@ -4120,13 +4008,13 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
         decoration: BoxDecoration(
           color: isSelected
               ? Color.alphaBlend(
-                  color.withValues(alpha: isDark ? 0.22 : 0.12),
-                  t.bgCard,
+                  color.withValues(alpha: 0.17),
+                  c.surface,
                 )
-              : t.bgCardAlt,
+              : c.surfaceSunken,
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
-            color: isSelected ? color : t.bgRule,
+            color: isSelected ? color : c.border,
             width: isSelected ? 1.5 : 1.0,
           ),
         ),
@@ -4136,7 +4024,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
             Container(
               width: 8,
               height: 8,
-              decoration: BoxDecoration(color: isSelected ? color : t.textTertiary, shape: BoxShape.circle),
+              decoration: BoxDecoration(color: isSelected ? color : c.textMuted, shape: BoxShape.circle),
             ),
             const SizedBox(width: 8),
             Text(
@@ -4144,7 +4032,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
-                color: isSelected ? color : t.textSecondary,
+                color: isSelected ? color : c.textSecondary,
               ),
             ),
           ],
@@ -4162,7 +4050,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
 
 
 class _PerformanceMultiLinePainter extends CustomPainter {
-  final RoleThemeData theme;
+  final GComfortColors theme;
   final Color tokensColor;
   final Color prescriptionsColor;
   final Color dispensaryColor;
@@ -4186,9 +4074,8 @@ class _PerformanceMultiLinePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final isDark = theme.isDarkCanvas;
     final gridPaint = Paint()
-      ..color = theme.bgRule.withValues(alpha: isDark ? 0.45 : 0.65)
+      ..color = theme.border.withValues(alpha: 0.55)
       ..strokeWidth = 1;
 
     // Available chart curve height (leaving 26px for date labels at bottom)
@@ -4285,7 +4172,7 @@ class _PerformanceMultiLinePainter extends CustomPainter {
           x: x,
           y: yT - 8,
           text: '0',
-          textColor: theme.textTertiary.withValues(alpha: 0.55),
+          textColor: theme.textMuted.withValues(alpha: 0.55),
           bgColor: Colors.transparent,
           borderColor: Colors.transparent,
           isZero: true,
@@ -4302,7 +4189,7 @@ class _PerformanceMultiLinePainter extends CustomPainter {
           y: yT - 16,
           text: '$tVal',
           textColor: theme.textPrimary,
-          bgColor: theme.bgCardAlt,
+          bgColor: theme.surfaceSunken,
           borderColor: tokensColor.withValues(alpha: 0.70),
           isBold: true,
         );
@@ -4318,7 +4205,7 @@ class _PerformanceMultiLinePainter extends CustomPainter {
           y: yT - 15,
           text: 'T: $tVal',
           textColor: tokensColor,
-          bgColor: theme.bgCard,
+          bgColor: theme.surface,
           borderColor: tokensColor.withValues(alpha: 0.60),
           isBold: true,
         );
@@ -4332,7 +4219,7 @@ class _PerformanceMultiLinePainter extends CustomPainter {
           y: yP - 15,
           text: 'Rx: $pVal',
           textColor: prescriptionsColor,
-          bgColor: theme.bgCard,
+          bgColor: theme.surface,
           borderColor: prescriptionsColor.withValues(alpha: 0.60),
           isBold: true,
         );
@@ -4346,7 +4233,7 @@ class _PerformanceMultiLinePainter extends CustomPainter {
           y: yD - 15,
           text: 'D: $dVal',
           textColor: dispensaryColor,
-          bgColor: theme.bgCard,
+          bgColor: theme.surface,
           borderColor: dispensaryColor.withValues(alpha: 0.60),
           isBold: true,
         );
@@ -4405,12 +4292,12 @@ class _PerformanceMultiLinePainter extends CustomPainter {
       );
       canvas.drawRRect(
         rrect,
-        Paint()..color = theme.bgCardAlt,
+        Paint()..color = theme.surfaceSunken,
       );
       canvas.drawRRect(
         rrect,
         Paint()
-          ..color = theme.bgRule.withValues(alpha: 0.85)
+          ..color = theme.border.withValues(alpha: 0.85)
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1.0,
       );
@@ -4436,11 +4323,10 @@ class _PerformanceMultiLinePainter extends CustomPainter {
 
     final double xStep = size.width / (tokensData.length - 1).clamp(1, 9999);
     final double x = idx * xStep;
-    final isDark = theme.isDarkCanvas;
 
     // 1. Vertical indicator line
     final linePaint = Paint()
-      ..color = theme.accent.withValues(alpha: isDark ? 0.50 : 0.35)
+      ..color = theme.brand.withValues(alpha: 0.43)
       ..strokeWidth = 1.5
       ..style = PaintingStyle.stroke;
     canvas.drawLine(Offset(x, 0), Offset(x, h), linePaint);
@@ -4526,19 +4412,19 @@ class _PerformanceMultiLinePainter extends CustomPainter {
     canvas.drawRRect(
       rrect.shift(const Offset(0, 3)),
       Paint()
-        ..color = SoftPalette.gray900.withValues(alpha: isDark ? 0.45 : 0.12)
+        ..color = theme.textPrimary.withValues(alpha: 0.20)
         ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5),
     );
 
     canvas.drawRRect(
       rrect,
-      Paint()..color = theme.bgCard,
+      Paint()..color = theme.surface,
     );
 
     canvas.drawRRect(
       rrect,
       Paint()
-        ..color = theme.accent.withValues(alpha: 0.45)
+        ..color = theme.brand.withValues(alpha: 0.45)
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.2,
     );
@@ -4654,7 +4540,7 @@ class _PerformanceMultiLinePainter extends CustomPainter {
 
     // Draw dots
     final dotPaint = Paint()..color = color;
-    final dotRing = Paint()..color = theme.bgCard;
+    final dotRing = Paint()..color = theme.surface;
     for (int i = 0; i < normalizedPoints.length; i++) {
       final x = i * xStep;
       final y = normalizedPoints[i] * h;

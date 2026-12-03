@@ -1,8 +1,8 @@
 // lib/pages/dispensary/dispensar/inventory.dart
 
+import 'package:gmwf/utils/formatters.dart' show ExpiryInputFormatter;
 import 'package:gmwf/utils/debounced_box_listenable.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
-import 'package:gmwf/design/tokens/soft_palette.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -18,6 +18,7 @@ import 'medicine_ledger.dart';
 import 'add_medicine_page.dart';
 import 'stock_check_report.dart';
 import '../widgets/medicine_icon_badge.dart';
+import 'package:gmwf/services/stock/nebulization_kit.dart';
 import 'package:gmwf/pages/request.dart';
 import 'package:gmwf/services/local_storage_service.dart';
 import 'package:gmwf/services/camp_session_service.dart';
@@ -129,27 +130,21 @@ class _InventoryPageState extends State<InventoryPage>
   // ── Palette ───────────────────────────────────────────────────────────────
   Color get _teal => context.comfort.brand;
   Color get _tealDark => context.comfort.brandStrong;
-  static const _white = SoftPalette.gray50;
-  static const _green100 = SoftPalette.green200;
-  static const _green600 = SoftPalette.green550;
-  static const _red = SoftPalette.red500; // More vibrant, premium red
-  static const _amber = SoftPalette.orange350;
-  static const _indigo = SoftPalette.indigo700;
-  static const _brown = SoftPalette.red700m;
-  static const _textDark = SoftPalette.slate800;
-  static const _textMid = SoftPalette.slate600;
-  static const _textLight = SoftPalette.slate500;
+  // All colours come from the active theme (GMWF / Nexus / Twilight, light or dark).
+  Color get _white => context.comfort.surface;
+  Color get _green600 => context.comfort.success;
+  Color get _red => context.comfort.danger;
+  Color get _amber => context.comfort.warning;
+  Color get _indigo => context.comfort.info;
+  Color get _textDark => context.comfort.textPrimary;
+  Color get _textMid => context.comfort.textSecondary;
+  Color get _textLight => context.comfort.textMuted;
   Color get _border => context.comfort.border;
-  static const _shadow = SoftPalette.teal600A9;
+  Color get _shadow => context.comfort.textPrimary;
 
-  bool get _isDark {
-    try {
-      if (Hive.isBoxOpen('app_settings')) {
-        return Hive.box('app_settings').get('is_dark_mode', defaultValue: false) == true;
-      }
-    } catch (_) {}
-    return false;
-  }
+  /// Follows the theme actually shown (not a stored flag), so alpha choices
+  /// match what is on screen.
+  bool get _isDark => Theme.of(context).brightness == Brightness.dark;
 
   bool get _canDeleteInventoryItem {
     if (widget.isAdmin) return true;
@@ -224,23 +219,6 @@ class _InventoryPageState extends State<InventoryPage>
   }
 
   static const _editRequestTypes = {'edit_medicine', 'delete_medicine'};
-
-  static Color _typeColor(String t) => switch (t) {
-        'Tablet' => SoftPalette.blue550,
-        'Capsule' => SoftPalette.purple600,
-        'Syrup' => SoftPalette.orange350,
-        'Injection' => SoftPalette.red550,
-        'Infusion' => SoftPalette.teal600,
-        'Drip' => SoftPalette.teal600,
-        'Drip Set' => SoftPalette.cyan500,
-        'Syringe' => SoftPalette.pink550,
-        'Cannula' => SoftPalette.red500,
-        'Needle' => SoftPalette.purple550,
-        'Nebulization' => SoftPalette.indigo700,
-        'Dressing Item' => SoftPalette.slate600,
-        'Consumables' => SoftPalette.teal550,
-        _ => SoftPalette.slate700,
-      };
 
   late final TabController _tabCtrl;
   final _searchCtrl = TextEditingController();
@@ -391,6 +369,8 @@ class _InventoryPageState extends State<InventoryPage>
         }
       });
     }
+    // A desk compares its list with the server when the screen opens (no Refresh needed).
+    if (_isDeskView) StockSync.autoCheck(widget.branchId);
     // The stock book also needs its movements box; reload once both are open.
     if (!StockLedger.isOpen) {
       StockLedger.ensureOpen().then((_) {
@@ -637,7 +617,7 @@ class _InventoryPageState extends State<InventoryPage>
                     ? 'Inventory refreshed from server (${_groupedBatches.length} items).'
                     : 'Inventory refreshed from cloud (${_groupedBatches.length} items).',
               ),
-              backgroundColor: SoftPalette.teal600,
+              backgroundColor: context.comfort.brand,
               duration: const Duration(seconds: 2),
             ),
           );
@@ -650,7 +630,7 @@ class _InventoryPageState extends State<InventoryPage>
           context,
           SnackBar(
             content: Text('Could not refresh inventory: $e'),
-            backgroundColor: _red,
+            backgroundColor: context.comfort.danger,
             duration: const Duration(seconds: 3),
           ),
         );
@@ -698,10 +678,10 @@ class _InventoryPageState extends State<InventoryPage>
         _loadDataFromHive();
         if (showToast) {
           AppToast.showSnackBar(context, 
-            const SnackBar(
-              content: Text('Inventory cloud sync complete.'),
-              backgroundColor: SoftPalette.teal600,
-              duration: Duration(seconds: 2),
+            SnackBar(
+              content: const Text('Inventory cloud sync complete.'),
+              backgroundColor: context.comfort.brand,
+              duration: const Duration(seconds: 2),
             ),
           );
         }
@@ -841,7 +821,7 @@ class _InventoryPageState extends State<InventoryPage>
       final packBarcode = (b['packBarcode'] ?? '').toString().toLowerCase();
       final type = b['type'];
       final query = _searchCtrl.text.trim().toLowerCase();
-      return (name.contains(query) || formula.contains(query) || barcode.contains(query) || packBarcode.contains(query)) &&
+      return (name.contains(query) || formula.contains(query) || barcode.contains(query) || packBarcode.contains(query) || MasterProformaService.barcodeMatchesQuery(barcode, query)) &&
           (_filterType == 'All' || type == _filterType);
     }).toList();
 
@@ -927,7 +907,7 @@ class _InventoryPageState extends State<InventoryPage>
         AppToast.showSnackBar(context, 
           SnackBar(
             content: Text('PDF export failed: $e'),
-            backgroundColor: _red,
+            backgroundColor: context.comfort.danger,
           ),
         );
       }
@@ -1667,8 +1647,8 @@ class _InventoryPageState extends State<InventoryPage>
   }) {
     return ElevatedButton.icon(
       onPressed: onTap,
-      icon: Icon(icon, size: 12, color: SoftPalette.gray50),
-      label: Text(label, style: const TextStyle(color: SoftPalette.gray50, fontWeight: FontWeight.bold, fontSize: 12)),
+      icon: Icon(icon, size: 12, color: context.comfort.onBrand),
+      label: Text(label, style: TextStyle(color: context.comfort.onBrand, fontWeight: FontWeight.bold, fontSize: 12)),
       style: ElevatedButton.styleFrom(
         backgroundColor: color,
         elevation: 1,
@@ -1685,9 +1665,9 @@ class _InventoryPageState extends State<InventoryPage>
     if (!_isAllBranchesMode) return false;
     AppToast.showSnackBar(
       context,
-      const SnackBar(
-        content: Text('Pick one branch in the top bar before removing medicines.'),
-        backgroundColor: SoftPalette.amber300,
+      SnackBar(
+        content: const Text('Pick one branch in the top bar before removing medicines.'),
+        backgroundColor: context.comfort.warning,
       ),
     );
     return true;
@@ -1710,9 +1690,12 @@ class _InventoryPageState extends State<InventoryPage>
       context: context,
       barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlg) => AlertDialog(
-          title: Text('Remove $count medicine${count == 1 ? '' : 's'}?'),
-          content: SizedBox(
+        builder: (ctx, setDlg) => _InvDialogShell(
+          icon: GIcons.delete,
+          tone: ctx.comfort.danger,
+          title: 'Remove $count medicine${count == 1 ? '' : 's'}?',
+          maxWidth: 500,
+          body: SizedBox(
             width: 460,
             child: SingleChildScrollView(
               child: Column(
@@ -1747,7 +1730,6 @@ class _InventoryPageState extends State<InventoryPage>
                     decoration: const InputDecoration(
                       labelText: 'Note (optional)',
                       isDense: true,
-                      border: OutlineInputBorder(),
                     ),
                   ),
                 ],
@@ -1764,7 +1746,7 @@ class _InventoryPageState extends State<InventoryPage>
                       Navigator.pop(ctx, note.isEmpty ? picked : '$picked: $note');
                     },
               icon: const Icon(GIcons.delete, size: 17),
-              style: FilledButton.styleFrom(backgroundColor: SoftPalette.red400),
+              style: FilledButton.styleFrom(backgroundColor: ctx.comfort.danger, foregroundColor: ctx.comfort.onBrand),
               label: const Text('Remove'),
             ),
           ],
@@ -1778,9 +1760,9 @@ class _InventoryPageState extends State<InventoryPage>
   Future<void> _showDeleteInventoryDialog(Map<String, dynamic> batchData) async {
     if (!_canDeleteInventoryItem) {
       AppToast.showSnackBar(context,
-        const SnackBar(
-          content: Text('Only the Chairman and HQ Manager can delete medicines from inventory.'),
-          backgroundColor: SoftPalette.red400,
+        SnackBar(
+          content: const Text('Only the Chairman and HQ Manager can delete medicines from inventory.'),
+          backgroundColor: context.comfort.danger,
         ),
       );
       return;
@@ -1813,7 +1795,7 @@ class _InventoryPageState extends State<InventoryPage>
                   ? '⚠️ Removed ${res.localRemoved}, error: ${res.errors.first}'
                   : '✅ "${batchData['name']}" removed and logged.',
             ),
-            backgroundColor: res.hasErrors ? SoftPalette.amber300 : SoftPalette.green400,
+            backgroundColor: res.hasErrors ? context.comfort.warning : context.comfort.success,
             duration: const Duration(seconds: 4),
           ),
         );
@@ -1825,7 +1807,7 @@ class _InventoryPageState extends State<InventoryPage>
         AppToast.showSnackBar(context, 
           SnackBar(
             content: Text('Delete notice: $e'),
-            backgroundColor: SoftPalette.amber300,
+            backgroundColor: context.comfort.warning,
             duration: const Duration(seconds: 4),
           ),
         );
@@ -1836,9 +1818,9 @@ class _InventoryPageState extends State<InventoryPage>
   Future<void> _confirmDeleteSelectedMedicines() async {
     if (!_canDeleteInventoryItem) {
       AppToast.showSnackBar(context, 
-        const SnackBar(
-          content: Text('Only the Chairman and HQ Manager can delete medicines from inventory.'),
-          backgroundColor: SoftPalette.red400,
+        SnackBar(
+          content: const Text('Only the Chairman and HQ Manager can delete medicines from inventory.'),
+          backgroundColor: context.comfort.danger,
         ),
       );
       return;
@@ -1856,20 +1838,12 @@ class _InventoryPageState extends State<InventoryPage>
       context: context,
       barrierDismissible: false,
       builder: (ctx) {
-        return AlertDialog(
-          title: Row(
-            children: [
-              const Icon(Icons.warning_amber_rounded, color: SoftPalette.red400, size: 28),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  'Delete ${selectedBatches.length} Medicine(s)?',
-                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                ),
-              ),
-            ],
-          ),
-          content: SizedBox(
+        return _InvDialogShell(
+          icon: Icons.warning_amber_rounded,
+          tone: ctx.comfort.danger,
+          title: 'Delete ${selectedBatches.length} Medicine(s)?',
+          maxWidth: 540,
+          body: SizedBox(
             width: 500,
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -1888,15 +1862,15 @@ class _InventoryPageState extends State<InventoryPage>
                 Container(
                   constraints: const BoxConstraints(maxHeight: 180),
                   decoration: BoxDecoration(
-                    color: _isDark ? SoftPalette.slate800 : SoftPalette.gray100,
+                    color: ctx.comfort.surfaceSunken,
                     borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: ctx.adapt(SoftPalette.gray150)),
+                    border: Border.all(color: ctx.comfort.border),
                   ),
                   child: ListView.separated(
                     shrinkWrap: true,
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                     itemCount: selectedBatches.length,
-                    separatorBuilder: (_, __) => const Divider(height: 1),
+                    separatorBuilder: (_, __) => Divider(height: 1, color: ctx.comfort.border),
                     itemBuilder: (_, idx) {
                       final sb = selectedBatches[idx];
                       return Padding(
@@ -1932,14 +1906,11 @@ class _InventoryPageState extends State<InventoryPage>
               onPressed: () => Navigator.pop(ctx, false),
               child: const Text('Cancel'),
             ),
-            ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(backgroundColor: SoftPalette.red500, foregroundColor: SoftPalette.gray50),
+            FilledButton.icon(
+              style: FilledButton.styleFrom(backgroundColor: ctx.comfort.danger, foregroundColor: ctx.comfort.onBrand),
               onPressed: () => Navigator.pop(ctx, true),
               icon: const Icon(GIcons.delete, size: 17),
-              label: Text(
-                'Remove ${selectedBatches.length}',
-                style: const TextStyle(fontWeight: FontWeight.bold),
-              ),
+              label: Text('Remove ${selectedBatches.length}'),
             ),
           ],
         );
@@ -1976,7 +1947,7 @@ class _InventoryPageState extends State<InventoryPage>
                   ? '⚠️ Removed ${res.localRemoved} (${res.errors.length} error(s): ${res.errors.first})'
                   : '✅ Removed ${res.localRemoved} medicine(s) and logged the reason.',
             ),
-            backgroundColor: res.hasErrors ? SoftPalette.amber300 : SoftPalette.green400,
+            backgroundColor: res.hasErrors ? context.comfort.warning : context.comfort.success,
             duration: const Duration(seconds: 4),
           ),
         );
@@ -1989,7 +1960,7 @@ class _InventoryPageState extends State<InventoryPage>
         AppToast.showSnackBar(context, 
           SnackBar(
             content: Text('Delete notice: $e'),
-            backgroundColor: SoftPalette.amber300,
+            backgroundColor: context.comfort.warning,
             duration: const Duration(seconds: 4),
           ),
         );
@@ -1998,28 +1969,28 @@ class _InventoryPageState extends State<InventoryPage>
   }
 
   PreferredSizeWidget _buildAppBar({bool isMobile = false}) => AppBar(
-        backgroundColor: _isDark ? SoftPalette.slate900 : _teal,
+        backgroundColor: _teal,
         elevation: 1,
         toolbarHeight: 55,
         automaticallyImplyLeading: false,
         leading: (!widget.isEmbedded && Navigator.canPop(context))
-            ? const AppBackButton(color: SoftPalette.gray50)
+            ? AppBackButton(color: context.comfort.onBrand)
             : (isMobile && !widget.isDispenser && !_isDoctorUser && !_isSupervisorUser
                 ? Builder(
                     builder: (context) => IconButton(
-                      icon: const Icon(Icons.menu_rounded, color: SoftPalette.gray50, size: 22),
+                      icon: Icon(Icons.menu_rounded, color: context.comfort.onBrand, size: 22),
                       onPressed: () => Scaffold.of(context).openDrawer(),
                     ),
                   )
                 : null),
-        iconTheme: const IconThemeData(color: SoftPalette.gray50),
+        iconTheme: IconThemeData(color: context.comfort.onBrand),
         title: Row(children: [
-          const Icon(FontAwesomeIcons.pills,
-              color: SoftPalette.gray50A70, size: 14),
+          Icon(FontAwesomeIcons.pills,
+              color: context.comfort.onBrand.withValues(alpha: 0.7), size: 14),
           const SizedBox(width: 8),
-          const Text('Inventory',
+          Text('Inventory',
               style: TextStyle(
-                  color: SoftPalette.gray50,
+                  color: context.comfort.onBrand,
                   fontSize: 16,
                   fontWeight: FontWeight.bold)),
         ]),
@@ -2030,12 +2001,12 @@ class _InventoryPageState extends State<InventoryPage>
               child: IconButton(
                 onPressed: _isRefreshingInventory ? null : () => _refreshInventory(),
                 icon: _isRefreshingInventory
-                    ? const SizedBox(
+                    ? SizedBox(
                         width: 18,
                         height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2, color: SoftPalette.gray50),
+                        child: CircularProgressIndicator(strokeWidth: 2, color: context.comfort.onBrand),
                       )
-                    : const Icon(Icons.refresh_rounded, color: SoftPalette.gray50, size: 20),
+                    : Icon(Icons.refresh_rounded, color: context.comfort.onBrand, size: 20),
               ),
             ),
           if (!_isHigherAuthority)
@@ -2058,21 +2029,21 @@ class _InventoryPageState extends State<InventoryPage>
               return Tooltip(
                 message: '$failuresCount sync operations retrying',
                 child: Padding(
-                  padding: const EdgeInsets.only(right: 8),
+                  padding: const EdgeInsetsDirectional.only(end: 8),
                   child: IconButton(
                     icon: Stack(
                       alignment: Alignment.center,
                       children: [
-                        const Icon(Icons.sync_problem_rounded, color: SoftPalette.amber300),
-                        Positioned(
-                          right: 0,
+                        Icon(Icons.sync_problem_rounded, color: context.comfort.warning),
+                        PositionedDirectional(
+                          end: 0,
                           top: 0,
                           child: CircleAvatar(
                             radius: 6,
-                            backgroundColor: SoftPalette.red400,
+                            backgroundColor: context.comfort.danger,
                             child: Text(
                               '$failuresCount',
-                              style: const TextStyle(color: SoftPalette.gray50, fontSize: 8, fontWeight: FontWeight.bold),
+                              style: TextStyle(color: context.comfort.onBrand, fontSize: 8, fontWeight: FontWeight.bold),
                             ),
                           ),
                         ),
@@ -2120,16 +2091,19 @@ class _InventoryPageState extends State<InventoryPage>
             Future<void> clearAll() async {
               final confirmed = await showDialog<bool>(
                 context: context,
-                builder: (ctx) => AlertDialog(
-                  title: const Text('Clear all failed items?'),
-                  content: Text(
+                builder: (ctx) => _InvDialogShell(
+                  icon: Icons.delete_sweep_rounded,
+                  tone: ctx.comfort.danger,
+                  title: 'Clear all failed items?',
+                  maxWidth: 460,
+                  body: Text(
                       '${failed.length} items that could not be uploaded will stop retrying. '
                       'The data stays saved on this computer and the items are kept in the '
                       'dead-letter queue, but they will not reach the cloud unless re-queued.'),
                   actions: [
                     TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
                     FilledButton(
-                      style: FilledButton.styleFrom(backgroundColor: SoftPalette.red500),
+                      style: FilledButton.styleFrom(backgroundColor: ctx.comfort.danger, foregroundColor: ctx.comfort.onBrand),
                       onPressed: () => Navigator.pop(ctx, true),
                       child: const Text('Clear all'),
                     ),
@@ -2143,21 +2117,21 @@ class _InventoryPageState extends State<InventoryPage>
               if (context.mounted) setDialogState(() {});
             }
 
-            return AlertDialog(
-              title: const Row(
-                children: [
-                  Icon(Icons.sync_problem_rounded, color: SoftPalette.amber300),
-                  SizedBox(width: 8),
-                  Text('Sync Retry Queue'),
-                ],
-              ),
-              content: SizedBox(
+            final c = context.comfort;
+            return _InvDialogShell(
+              icon: Icons.sync_problem_rounded,
+              tone: c.warning,
+              title: 'Sync Retry Queue',
+              maxWidth: 600,
+              body: SizedBox(
                 width: double.maxFinite,
                 child: failed.isEmpty
                     ? const Text('All sync operations are running smoothly.')
-                    : ListView.builder(
+                    : ListView.separated(
                         shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
                         itemCount: failed.length,
+                        separatorBuilder: (_, _) => Divider(height: 1, color: c.border),
                         itemBuilder: (context, index) {
                           final entry = failed[index];
                           final item = entry.value;
@@ -2167,21 +2141,20 @@ class _InventoryPageState extends State<InventoryPage>
                           final data = item['data'] is Map ? item['data'] as Map : {};
                           final name = data['name'] ?? item['medicineName'] ?? 'General Sync Item';
 
-                          return Card(
-                            margin: const EdgeInsets.symmetric(vertical: 4),
-                            child: ListTile(
-                              title: Text('$name ($type)'),
-                              subtitle: Text('Error: $error\nRetries: $attempts'),
-                              isThreeLine: true,
-                              leading: const Icon(Icons.error_outline_rounded, color: SoftPalette.red400),
-                              trailing: IconButton(
-                                tooltip: 'Clear this item (stop retrying)',
-                                icon: const Icon(Icons.delete_outline_rounded),
-                                onPressed: () async {
-                                  await _dismissSyncEntry(entry.key, item);
-                                  if (context.mounted) setDialogState(() {});
-                                },
-                              ),
+                          return ListTile(
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            title: Text('$name ($type)'),
+                            subtitle: Text('Error: $error\nRetries: $attempts'),
+                            isThreeLine: true,
+                            leading: Icon(Icons.error_outline_rounded, color: c.danger),
+                            trailing: IconButton(
+                              tooltip: 'Clear this item (stop retrying)',
+                              icon: const Icon(Icons.delete_outline_rounded),
+                              onPressed: () async {
+                                await _dismissSyncEntry(entry.key, item);
+                                if (context.mounted) setDialogState(() {});
+                              },
                             ),
                           );
                         },
@@ -2191,8 +2164,8 @@ class _InventoryPageState extends State<InventoryPage>
                 if (failed.isNotEmpty) ...[
                   TextButton.icon(
                     onPressed: clearAll,
-                    icon: const Icon(Icons.delete_sweep_rounded, color: SoftPalette.red400),
-                    label: const Text('Clear all', style: TextStyle(color: SoftPalette.red400)),
+                    icon: Icon(Icons.delete_sweep_rounded, color: c.danger),
+                    label: Text('Clear all', style: TextStyle(color: c.danger)),
                   ),
                   TextButton.icon(
                     onPressed: () {
@@ -2226,12 +2199,12 @@ class _InventoryPageState extends State<InventoryPage>
           margin: const EdgeInsets.all(24),
           padding: const EdgeInsets.all(24),
           decoration: BoxDecoration(
-            color: _isDark ? SoftPalette.slate800 : SoftPalette.gray50,
+            color: context.comfort.surface,
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: _isDark ? SoftPalette.slate700 : SoftPalette.gray150),
+            border: Border.all(color: context.comfort.border),
             boxShadow: [
               BoxShadow(
-                color: SoftPalette.gray900.withValues(alpha: 0.05),
+                color: context.comfort.textPrimary.withValues(alpha: 0.05),
                 blurRadius: 10,
                 offset: const Offset(0, 4),
               ),
@@ -2252,7 +2225,7 @@ class _InventoryPageState extends State<InventoryPage>
                 style: TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.bold,
-                  color: _isDark ? SoftPalette.gray50 : _textDark,
+                  color: _textDark,
                 ),
               ),
               const SizedBox(height: 6),
@@ -2261,7 +2234,7 @@ class _InventoryPageState extends State<InventoryPage>
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 13,
-                  color: _isDark ? SoftPalette.slate350 : _textLight,
+                  color: _textLight,
                 ),
               ),
               const SizedBox(height: 20),
@@ -2274,7 +2247,7 @@ class _InventoryPageState extends State<InventoryPage>
                     ElevatedButton.icon(
                       style: ElevatedButton.styleFrom(
                         backgroundColor: _teal,
-                        foregroundColor: SoftPalette.gray50,
+                        foregroundColor: context.comfort.onBrand,
                         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                       ),
@@ -2405,28 +2378,86 @@ class _InventoryPageState extends State<InventoryPage>
     );
   }
 
+  /// Nebulization as ONE item in the list (user, 2026-12-02), drawn as a small tree: this
+  /// row says how many the doctor can prescribe, and the products (Ventolin, saline, …) are
+  /// the indented rows right under it. Tapping it closes / opens them.
+  bool _nebOpen = true;
+
+  /// [data] with the Nebulization rows moved together, under one header row.
+  List<Map<String, dynamic>> _withNebulizationTree(List<Map<String, dynamic>> data) {
+    if (_isSelectMode || _singleViewPool == null) return data;
+    final first = data.indexWhere((b) => (b['type'] ?? '').toString() == 'Nebulization');
+    if (first < 0) return data;
+    final kids = [
+      for (final b in data)
+        if ((b['type'] ?? '').toString() == 'Nebulization') {...b, '_nebChild': true},
+    ];
+    return [
+      ...data.take(first),
+      {'_nebHeader': true, '_nebCount': kids.length},
+      if (_nebOpen) ...kids,
+      ...data.skip(first).where((b) => (b['type'] ?? '').toString() != 'Nebulization'),
+    ];
+  }
+
+  Widget _nebulizationRow(double w, int products) {
+    final c = context.comfort;
+    final s = NebulizationKit.summary(_singleViewPool!);
+    final ok = s.count > 0;
+    final accent = ok ? c.brand : c.warning;
+    final hint = ok
+        ? '1 nebulization = 1 Ventolin dose (0.5 ml) + 1 saline dose (1 ml)'
+        : 'The doctor cannot prescribe it yet: ${NebulizationKit.missing(_singleViewPool!) ?? ''}';
+    return InkWell(
+      onTap: () => setState(() => _nebOpen = !_nebOpen),
+      child: Container(
+        width: w,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+        decoration: BoxDecoration(
+          color: c.surfaceSunken.withValues(alpha: 0.6),
+          border: Border(
+            bottom: BorderSide(color: c.border.withValues(alpha: 0.75)),
+            left: BorderSide(color: accent, width: 3),
+          ),
+        ),
+        child: Row(children: [
+          Icon(_nebOpen ? Icons.expand_more_rounded : Icons.chevron_right_rounded, size: 18, color: c.textSecondary),
+          const SizedBox(width: 6),
+          MedicineTypeIcon(type: 'Nebulization', size: 18, color: accent),
+          const SizedBox(width: 9),
+          Text('Nebulization', style: TextStyle(color: c.textPrimary, fontSize: 13, fontWeight: FontWeight.w700)),
+          const SizedBox(width: 8),
+          Text('$products product${products == 1 ? '' : 's'}',
+              style: TextStyle(color: c.textMuted, fontSize: 11.5, fontWeight: FontWeight.w600)),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(hint,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: c.textSecondary, fontSize: 11.5, fontWeight: FontWeight.w500)),
+          ),
+          const SizedBox(width: 10),
+          Text('${s.count}', style: TextStyle(color: accent, fontSize: 14, fontWeight: FontWeight.w800)),
+          const SizedBox(width: 5),
+          Text('available', style: TextStyle(color: c.textMuted, fontSize: 11, fontWeight: FontWeight.w600)),
+        ]),
+      ),
+    );
+  }
+
   Widget _buildSelectionActionBar() {
     final allSelected = _allFilteredSelected;
     final count = _selectedBatchKeys.length;
     final total = _filteredBatches.length;
 
+    final c = context.comfort;
     return Container(
       margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
       decoration: BoxDecoration(
-        color: _isDark ? SoftPalette.slate800 : SoftPalette.red100t,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-          color: _isDark ? SoftPalette.red600 : SoftPalette.red200,
-          width: 1.2,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: SoftPalette.red400.withValues(alpha: 0.06),
-            blurRadius: 6,
-            offset: const Offset(0, 2),
-          ),
-        ],
+        color: c.dangerBg,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: c.danger.withValues(alpha: 0.45)),
       ),
       child: Row(
         children: [
@@ -2445,7 +2476,7 @@ class _InventoryPageState extends State<InventoryPage>
                     child: Checkbox(
                       value: allSelected,
                       tristate: count > 0 && !allSelected,
-                      activeColor: SoftPalette.red500,
+                      activeColor: c.danger,
                       onChanged: (_) => _toggleSelectAll(),
                     ),
                   ),
@@ -2455,7 +2486,7 @@ class _InventoryPageState extends State<InventoryPage>
                     style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.bold,
-                      color: _isDark ? SoftPalette.gray50 : SoftPalette.red550,
+                      color: c.danger,
                     ),
                   ),
                 ],
@@ -2467,9 +2498,7 @@ class _InventoryPageState extends State<InventoryPage>
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
             decoration: BoxDecoration(
-              color: count > 0
-                  ? SoftPalette.red400.withValues(alpha: 0.15)
-                  : (_isDark ? SoftPalette.gray50A10 : SoftPalette.gray350.withValues(alpha: 0.15)),
+              color: count > 0 ? c.danger.withValues(alpha: 0.15) : c.surfaceSunken,
               borderRadius: BorderRadius.circular(12),
             ),
             child: Text(
@@ -2477,9 +2506,7 @@ class _InventoryPageState extends State<InventoryPage>
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.bold,
-                color: count > 0
-                    ? (_isDark ? SoftPalette.red350 : SoftPalette.red550)
-                    : (_isDark ? SoftPalette.slate350 : SoftPalette.gray550),
+                color: count > 0 ? c.danger : c.textSecondary,
               ),
             ),
           ),
@@ -2487,16 +2514,16 @@ class _InventoryPageState extends State<InventoryPage>
           // Delete selected button
           ElevatedButton.icon(
             onPressed: count > 0 ? _confirmDeleteSelectedMedicines : null,
-            icon: const Icon(GIcons.delete, size: 16, color: SoftPalette.gray50),
+            icon: Icon(GIcons.delete, size: 16, color: count > 0 ? c.onBrand : c.textMuted),
             label: Text(
               'Delete Selected ($count)',
               style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5),
             ),
             style: ElevatedButton.styleFrom(
-              backgroundColor: SoftPalette.red500,
-              foregroundColor: SoftPalette.gray50,
-              disabledBackgroundColor: _isDark ? SoftPalette.gray700 : SoftPalette.gray150,
-              disabledForegroundColor: _isDark ? SoftPalette.gray50A38 : SoftPalette.gray500,
+              backgroundColor: c.danger,
+              foregroundColor: c.onBrand,
+              disabledBackgroundColor: c.surfaceSunken,
+              disabledForegroundColor: c.textMuted,
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
               minimumSize: const Size(0, 36),
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
@@ -2514,8 +2541,8 @@ class _InventoryPageState extends State<InventoryPage>
             icon: const Icon(Icons.close_rounded, size: 16),
             label: const Text('Exit Selection', style: TextStyle(fontSize: 12)),
             style: OutlinedButton.styleFrom(
-              foregroundColor: _isDark ? SoftPalette.gray50A70 : SoftPalette.gray700,
-              side: BorderSide(color: _isDark ? SoftPalette.gray50A24 : SoftPalette.gray300),
+              foregroundColor: c.textSecondary,
+              side: BorderSide(color: c.borderStrong),
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
               minimumSize: const Size(0, 36),
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
@@ -2684,9 +2711,9 @@ class _InventoryPageState extends State<InventoryPage>
     final labelStyle = TextStyle(fontWeight: FontWeight.w700, fontSize: isCompact ? 11 : 11.5);
     const ctrlHeight = 30.0;
 
-    final accentBorder = _isDark ? SoftPalette.amber300.withValues(alpha: 0.30) : SoftPalette.amber300.withValues(alpha: 0.50);
-    final accentBg = _isDark ? SoftPalette.slate800.withValues(alpha: 0.9) : SoftPalette.amber50m;
-    final badgeFg = _isDark ? SoftPalette.amber200 : SoftPalette.amber600;
+    final accentBorder = c.warning.withValues(alpha: 0.40);
+    final accentBg = c.warningBg;
+    final badgeFg = c.warning;
 
     return Container(
       margin: const EdgeInsets.fromLTRB(12, 0, 12, 6),
@@ -2830,8 +2857,8 @@ class _InventoryPageState extends State<InventoryPage>
                             icon: Icon(_isSelectMode ? GIcons.close : GIcons.checklist, size: 14),
                             label: Text(_isSelectMode ? 'Cancel Selection' : 'Select & Delete', style: labelStyle),
                             style: ElevatedButton.styleFrom(
-                              backgroundColor: _isSelectMode ? SoftPalette.slate700 : SoftPalette.red500,
-                              foregroundColor: SoftPalette.gray50,
+                              backgroundColor: _isSelectMode ? c.textSecondary : c.danger,
+                              foregroundColor: _isSelectMode ? c.surface : c.onBrand,
                               elevation: 0,
                               padding: btnPad,
                               shape: shape,
@@ -2846,8 +2873,8 @@ class _InventoryPageState extends State<InventoryPage>
                             label: Text('Remove by Barcodes', style: labelStyle),
                             style: OutlinedButton.styleFrom(
                               backgroundColor: c.surface,
-                              foregroundColor: SoftPalette.red550,
-                              side: BorderSide(color: SoftPalette.red400.withValues(alpha: 0.55)),
+                              foregroundColor: c.danger,
+                              side: BorderSide(color: c.danger.withValues(alpha: 0.55)),
                               padding: btnPad,
                               shape: shape,
                             ),
@@ -2861,8 +2888,8 @@ class _InventoryPageState extends State<InventoryPage>
                             label: Text('Remove Unbarcoded Meds', style: labelStyle),
                             style: OutlinedButton.styleFrom(
                               backgroundColor: c.surface,
-                              foregroundColor: SoftPalette.orange500,
-                              side: BorderSide(color: SoftPalette.orange400.withValues(alpha: 0.60)),
+                              foregroundColor: c.warning,
+                              side: BorderSide(color: c.warning.withValues(alpha: 0.60)),
                               padding: btnPad,
                               shape: shape,
                             ),
@@ -2876,8 +2903,8 @@ class _InventoryPageState extends State<InventoryPage>
                             label: Text('Wipe Selected Pool', style: labelStyle),
                             style: OutlinedButton.styleFrom(
                               backgroundColor: c.surface,
-                              foregroundColor: SoftPalette.red600,
-                              side: BorderSide(color: SoftPalette.red500.withValues(alpha: 0.55)),
+                              foregroundColor: c.danger,
+                              side: BorderSide(color: c.danger.withValues(alpha: 0.55)),
                               padding: btnPad,
                               shape: shape,
                             ),
@@ -2920,7 +2947,7 @@ class _InventoryPageState extends State<InventoryPage>
       }
       final normSet = <String>{};
       for (final t in tokens) {
-        final norm = MasterProformaService.normalizeProformaBarcode(t);
+        final norm = MasterProformaService.parseBarcodeQuery(t);
         if (norm != null) normSet.add(norm);
       }
       parsedCodes = normSet.toList()..sort();
@@ -2941,20 +2968,12 @@ class _InventoryPageState extends State<InventoryPage>
     final action = await showDialog<String>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlgState) => AlertDialog(
-          title: Row(
-            children: [
-              const Icon(Icons.qr_code_scanner_rounded, color: SoftPalette.red500, size: 24),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  'Remove Medicines by Barcodes — $scopeLabel',
-                  style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.bold),
-                ),
-              ),
-            ],
-          ),
-          content: SizedBox(
+        builder: (ctx, setDlgState) => _InvDialogShell(
+          icon: Icons.qr_code_scanner_rounded,
+          tone: ctx.comfort.danger,
+          title: 'Remove Medicines by Barcodes — $scopeLabel',
+          maxWidth: 580,
+          body: SizedBox(
             width: 520,
             child: SingleChildScrollView(
               child: Column(
@@ -2970,10 +2989,9 @@ class _InventoryPageState extends State<InventoryPage>
                   TextField(
                     maxLines: 3,
                     autofocus: true,
-                    decoration: InputDecoration(
+                    decoration: const InputDecoration(
                       hintText: '012, 040, 046, 053, 059, 063, 071',
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                      contentPadding: const EdgeInsets.all(10),
+                      contentPadding: EdgeInsets.all(10),
                     ),
                     onChanged: (v) => setDlgState(() => recompute(v)),
                   ),
@@ -2985,7 +3003,7 @@ class _InventoryPageState extends State<InventoryPage>
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
-                        color: matchedBatches.isNotEmpty ? SoftPalette.red550 : SoftPalette.slate600,
+                        color: matchedBatches.isNotEmpty ? ctx.comfort.danger : ctx.comfort.textSecondary,
                       ),
                     ),
                     if (matchedBatches.isNotEmpty) ...[
@@ -2993,9 +3011,9 @@ class _InventoryPageState extends State<InventoryPage>
                       Container(
                         constraints: const BoxConstraints(maxHeight: 200),
                         decoration: BoxDecoration(
-                          color: _isDark ? SoftPalette.slate800 : SoftPalette.gray100,
+                          color: ctx.comfort.surfaceSunken,
                           borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: ctx.adapt(SoftPalette.gray150)),
+                          border: Border.all(color: ctx.comfort.border),
                         ),
                         child: SingleChildScrollView(
                           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
@@ -3003,7 +3021,7 @@ class _InventoryPageState extends State<InventoryPage>
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               for (var i = 0; i < matchedBatches.length; i++) ...[
-                                if (i > 0) const Divider(height: 1),
+                                if (i > 0) Divider(height: 1, color: ctx.comfort.border),
                                 Padding(
                                   padding: const EdgeInsets.symmetric(vertical: 4),
                                   child: Row(
@@ -3011,11 +3029,11 @@ class _InventoryPageState extends State<InventoryPage>
                                       Container(
                                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                         decoration: BoxDecoration(
-                                          color: SoftPalette.teal500.withValues(alpha: 0.14),
+                                          color: ctx.comfort.brand.withValues(alpha: 0.12),
                                           borderRadius: BorderRadius.circular(5),
                                         ),
                                         child: Text(
-                                          '${matchedBatches[i]['barcode'] ?? '—'}',
+                                          MasterProformaService.displayBarcode((matchedBatches[i]['barcode'] ?? '—').toString(), matchedBatches[i]['type']?.toString()),
                                           style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
                                         ),
                                       ),
@@ -3029,7 +3047,7 @@ class _InventoryPageState extends State<InventoryPage>
                                       ),
                                       Text(
                                         'Qty: ${matchedBatches[i]['quantity'] ?? 0}',
-                                        style: const TextStyle(fontSize: 11.5, color: SoftPalette.slate500),
+                                        style: TextStyle(fontSize: 11.5, color: ctx.comfort.textMuted),
                                       ),
                                     ],
                                   ),
@@ -3056,17 +3074,14 @@ class _InventoryPageState extends State<InventoryPage>
                 icon: const Icon(Icons.checklist_rounded, size: 16),
                 label: Text('Select (${matchedBatches.length})'),
               ),
-            ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: SoftPalette.red500,
-                foregroundColor: SoftPalette.gray50,
+            FilledButton.icon(
+              style: FilledButton.styleFrom(
+                backgroundColor: ctx.comfort.danger,
+                foregroundColor: ctx.comfort.onBrand,
               ),
               onPressed: matchedBatches.isEmpty ? null : () => Navigator.pop(ctx, 'delete'),
               icon: const Icon(GIcons.delete, size: 17),
-              label: Text(
-                'Remove (${matchedBatches.length})',
-                style: const TextStyle(fontWeight: FontWeight.bold),
-              ),
+              label: Text('Remove (${matchedBatches.length})'),
             ),
           ],
         ),
@@ -3110,7 +3125,7 @@ class _InventoryPageState extends State<InventoryPage>
                     ? '⚠️ Removed ${res.localRemoved} (${res.errors.first})'
                     : '✅ Removed ${res.localRemoved} medicine(s) from $scopeLabel and logged the reason.',
               ),
-              backgroundColor: res.hasErrors ? SoftPalette.amber300 : SoftPalette.green400,
+              backgroundColor: res.hasErrors ? context.comfort.warning : context.comfort.success,
               duration: const Duration(seconds: 4),
             ),
           );
@@ -3118,7 +3133,7 @@ class _InventoryPageState extends State<InventoryPage>
       } catch (e) {
         if (mounted) {
           setState(() => _isDeletingBatches = false);
-          AppToast.showSnackBar(context, SnackBar(content: Text('Delete error: $e'), backgroundColor: SoftPalette.red400));
+          AppToast.showSnackBar(context, SnackBar(content: Text('Delete error: $e'), backgroundColor: context.comfort.danger));
         }
       }
     }
@@ -3228,7 +3243,7 @@ class _InventoryPageState extends State<InventoryPage>
                           ? '⚠️ Removed ${res.localRemoved} (${res.errors.length} error(s): ${res.errors.first})'
                           : '✅ Removed ${res.localRemoved} unbarcoded medicine(s) and logged the reason.',
                     ),
-                    backgroundColor: res.hasErrors ? SoftPalette.amber300 : SoftPalette.green400,
+                    backgroundColor: res.hasErrors ? context.comfort.warning : context.comfort.success,
                     duration: const Duration(seconds: 5),
                   ),
                 );
@@ -3243,20 +3258,15 @@ class _InventoryPageState extends State<InventoryPage>
             }
           }
 
-          return AlertDialog(
-            title: const Row(
-              children: [
-                Icon(Icons.cleaning_services_rounded, color: SoftPalette.orange500, size: 24),
-                SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    'Remove Unbarcoded / Non-Catalog Medicines',
-                    style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.bold),
-                  ),
-                ),
-              ],
-            ),
-            content: SizedBox(
+          final c = ctx.comfort;
+          return _InvDialogShell(
+            icon: Icons.cleaning_services_rounded,
+            tone: c.warning,
+            title: 'Remove Unbarcoded / Non-Catalog Medicines',
+            maxWidth: 640,
+            // Close stays disabled while a scan or removal runs (same as the Close button).
+            showClose: !(scanning || deleting),
+            body: SizedBox(
               width: 580,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -3301,8 +3311,9 @@ class _InventoryPageState extends State<InventoryPage>
                     width: double.infinity,
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
-                      color: _isDark ? SoftPalette.slate800 : SoftPalette.gray100,
+                      color: c.surfaceSunken,
                       borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: c.border),
                     ),
                     child: Row(
                       children: [
@@ -3320,7 +3331,7 @@ class _InventoryPageState extends State<InventoryPage>
                     const SizedBox(height: 6),
                     Text(
                       'Notes: ${scanErrors.take(2).join(' | ')}',
-                      style: const TextStyle(fontSize: 11, color: SoftPalette.orange500),
+                      style: TextStyle(fontSize: 11, color: c.warning),
                     ),
                   ],
                   if (matches.isNotEmpty) ...[
@@ -3329,7 +3340,7 @@ class _InventoryPageState extends State<InventoryPage>
                       constraints: const BoxConstraints(maxHeight: 260),
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: ctx.adapt(SoftPalette.gray150)),
+                        border: Border.all(color: c.border),
                       ),
                       child: SingleChildScrollView(
                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
@@ -3337,7 +3348,7 @@ class _InventoryPageState extends State<InventoryPage>
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             for (var i = 0; i < matches.length; i++) ...[
-                              if (i > 0) const Divider(height: 1),
+                              if (i > 0) Divider(height: 1, color: c.border),
                               Padding(
                                 padding: const EdgeInsets.symmetric(vertical: 5),
                                 child: Row(
@@ -3354,7 +3365,7 @@ class _InventoryPageState extends State<InventoryPage>
                                           Text(
                                             '${matches[i].poolLabel} • ${matches[i].type.isEmpty ? 'No Type' : matches[i].type}'
                                             '${matches[i].dose.isNotEmpty ? ' ${matches[i].dose}' : ''} • Qty: ${matches[i].quantity.toInt()}',
-                                            style: const TextStyle(fontSize: 11, color: SoftPalette.slate500),
+                                            style: TextStyle(fontSize: 11, color: c.textMuted),
                                             overflow: TextOverflow.ellipsis,
                                           ),
                                         ],
@@ -3364,15 +3375,15 @@ class _InventoryPageState extends State<InventoryPage>
                                     Container(
                                       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                                       decoration: BoxDecoration(
-                                        color: SoftPalette.red400.withValues(alpha: 0.14),
+                                        color: c.danger.withValues(alpha: 0.12),
                                         borderRadius: BorderRadius.circular(6),
                                       ),
                                       child: Text(
                                         matches[i].rawBarcode.isEmpty ? 'No Barcode' : 'Invalid: ${matches[i].rawBarcode}',
-                                        style: const TextStyle(
+                                        style: TextStyle(
                                           fontSize: 10.5,
                                           fontWeight: FontWeight.w700,
-                                          color: SoftPalette.red550,
+                                          color: c.danger,
                                         ),
                                       ),
                                     ),
@@ -3399,17 +3410,14 @@ class _InventoryPageState extends State<InventoryPage>
                 label: Text(scannedOnce ? 'Re-Scan' : 'Scan Now'),
               ),
               if (matches.isNotEmpty)
-                ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: SoftPalette.red500,
-                    foregroundColor: SoftPalette.gray50,
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: c.danger,
+                    foregroundColor: c.onBrand,
                   ),
                   onPressed: (scanning || deleting) ? null : runDelete,
                   icon: const Icon(GIcons.delete, size: 17),
-                  label: Text(
-                    'Remove All ${matches.length}',
-                    style: const TextStyle(fontWeight: FontWeight.bold),
-                  ),
+                  label: Text('Remove All ${matches.length}'),
                 ),
             ],
           );
@@ -3425,9 +3433,12 @@ class _InventoryPageState extends State<InventoryPage>
     if (pool == null) {
       await showDialog(
         context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Select a Specific Branch / Camp First'),
-          content: const Text(
+        builder: (ctx) => _InvDialogShell(
+          icon: Icons.info_outline_rounded,
+          tone: ctx.comfort.info,
+          title: 'Select a Specific Branch / Camp First',
+          maxWidth: 460,
+          body: const Text(
             'Please pick a specific branch from the top bar above (and a specific camp such as Saddar or Haji Camp if the branch has multiple camps) before wiping.',
           ),
           actions: [
@@ -3443,15 +3454,12 @@ class _InventoryPageState extends State<InventoryPage>
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlgState) => AlertDialog(
-          title: Row(
-            children: [
-              const Icon(Icons.warning_amber_rounded, color: SoftPalette.red500, size: 26),
-              const SizedBox(width: 8),
-              Expanded(child: Text('Wipe All Meds — ${_getBranchName()}')),
-            ],
-          ),
-          content: SizedBox(
+        builder: (ctx, setDlgState) => _InvDialogShell(
+          icon: Icons.warning_amber_rounded,
+          tone: ctx.comfort.danger,
+          title: 'Wipe All Meds — ${_getBranchName()}',
+          maxWidth: 500,
+          body: SizedBox(
             width: 440,
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -3472,7 +3480,6 @@ class _InventoryPageState extends State<InventoryPage>
                   decoration: InputDecoration(
                     labelText: 'Wipe Password',
                     errorText: err,
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
                   ),
                   onChanged: (v) {
                     enteredPw = v;
@@ -3484,10 +3491,10 @@ class _InventoryPageState extends State<InventoryPage>
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-            ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(backgroundColor: SoftPalette.red600, foregroundColor: SoftPalette.gray50),
+            FilledButton.icon(
+              style: FilledButton.styleFrom(backgroundColor: ctx.comfort.danger, foregroundColor: ctx.comfort.onBrand),
               icon: const Icon(GIcons.delete, size: 17),
-              label: const Text('Wipe Permanently', style: TextStyle(fontWeight: FontWeight.bold)),
+              label: const Text('Wipe Permanently'),
               onPressed: () {
                 if (!StockAuthority.verifyWipePassword(enteredPw)) {
                   setDlgState(() => err = 'Incorrect password.');
@@ -3516,7 +3523,7 @@ class _InventoryPageState extends State<InventoryPage>
                   ? '⚠️ Wiped ${result.itemsWiped} local, ${result.cloudDocsDeleted} cloud (${result.errors.first})'
                   : '✅ Wiped ${pool.key} completely (Local: ${result.itemsWiped}, Firestore: ${result.cloudDocsDeleted}).',
             ),
-            backgroundColor: result.hasErrors ? SoftPalette.amber300 : SoftPalette.green400,
+            backgroundColor: result.hasErrors ? context.comfort.warning : context.comfort.success,
             duration: const Duration(seconds: 5),
           ),
         );
@@ -3524,7 +3531,7 @@ class _InventoryPageState extends State<InventoryPage>
     } catch (e) {
       if (mounted) {
         setState(() => _isDeletingBatches = false);
-        AppToast.showSnackBar(context, SnackBar(content: Text('Wipe error: $e'), backgroundColor: SoftPalette.red400));
+        AppToast.showSnackBar(context, SnackBar(content: Text('Wipe error: $e'), backgroundColor: context.comfort.danger));
       }
     }
   }
@@ -3555,11 +3562,11 @@ class _InventoryPageState extends State<InventoryPage>
           padding: EdgeInsets.symmetric(horizontal: isCompact ? 8 : 9),
           decoration: BoxDecoration(
             color: _filterMissingBarcodeOnly
-                ? SoftPalette.orange400.withValues(alpha: 0.16)
+                ? c.warningBg
                 : c.surfaceSunken,
             borderRadius: BorderRadius.circular(9),
             border: Border.all(
-              color: _filterMissingBarcodeOnly ? SoftPalette.orange500 : c.border,
+              color: _filterMissingBarcodeOnly ? c.warning : c.border,
               width: _filterMissingBarcodeOnly ? 1.3 : 1.0,
             ),
           ),
@@ -3569,7 +3576,7 @@ class _InventoryPageState extends State<InventoryPage>
               Icon(
                 _filterMissingBarcodeOnly ? GIcons.warning : GIcons.qr,
                 size: 14,
-                color: _filterMissingBarcodeOnly ? SoftPalette.orange500 : c.textSecondary,
+                color: _filterMissingBarcodeOnly ? c.warning : c.textSecondary,
               ),
               const SizedBox(width: 5),
               Text(
@@ -3577,7 +3584,7 @@ class _InventoryPageState extends State<InventoryPage>
                 style: TextStyle(
                   fontSize: 11.5,
                   fontWeight: _filterMissingBarcodeOnly ? FontWeight.w700 : FontWeight.w600,
-                  color: _filterMissingBarcodeOnly ? SoftPalette.orange500 : c.textPrimary,
+                  color: _filterMissingBarcodeOnly ? c.warning : c.textPrimary,
                 ),
               ),
             ],
@@ -4108,7 +4115,7 @@ class _InventoryPageState extends State<InventoryPage>
           context,
           SnackBar(
             content: Text('✅ ${_getBranchName()} synced! Showing ${_groupedBatches.length} records.'),
-            backgroundColor: SoftPalette.green400,
+            backgroundColor: context.comfort.success,
           ),
         );
       }
@@ -4130,18 +4137,18 @@ class _InventoryPageState extends State<InventoryPage>
           ),
         ),
       ),
-      icon: const Icon(Icons.add_rounded, color: SoftPalette.gray50, size: 18),
-      label: const Text(
+      icon: Icon(Icons.add_rounded, color: context.comfort.onBrand, size: 18),
+      label: Text(
         'Update Stock',
         style: TextStyle(
-          color: SoftPalette.gray50,
+          color: context.comfort.onBrand,
           fontWeight: FontWeight.bold,
           fontSize: 13,
         ),
       ),
       style: ElevatedButton.styleFrom(
         backgroundColor: _teal,
-        foregroundColor: SoftPalette.gray50,
+        foregroundColor: context.comfort.onBrand,
         padding: const EdgeInsets.symmetric(horizontal: 16),
         minimumSize: const Size(0, 48),
         shape: RoundedRectangleBorder(
@@ -4155,7 +4162,7 @@ class _InventoryPageState extends State<InventoryPage>
   Widget _searchField() {
     return Container(
       decoration: BoxDecoration(
-        color: context.adapt(_white),
+        color: _white,
         borderRadius: BorderRadius.circular(14),
         boxShadow: [
           BoxShadow(
@@ -4168,11 +4175,11 @@ class _InventoryPageState extends State<InventoryPage>
       child: TextField(
         controller: _searchCtrl,
         cursorColor: _teal,
-        style: TextStyle(color: context.adapt(_textDark), fontSize: 14),
+        style: TextStyle(color: _textDark, fontSize: 14),
         decoration: InputDecoration(
           prefixIcon: Icon(Icons.search_rounded, color: _teal, size: 20),
           hintText: 'Search formula or name (Tap row to edit)...',
-          hintStyle: TextStyle(color: context.adapt(_textLight), fontSize: 13),
+          hintStyle: TextStyle(color: _textLight, fontSize: 13),
           filled: true,
           fillColor: Colors.transparent,
           border: OutlineInputBorder(
@@ -4181,7 +4188,7 @@ class _InventoryPageState extends State<InventoryPage>
           ),
           enabledBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(14),
-            borderSide: BorderSide(color: context.adapt(SoftPalette.gray100), width: 1),
+            borderSide: BorderSide(color: _border, width: 1),
           ),
           focusedBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(14),
@@ -4354,9 +4361,9 @@ class _InventoryPageState extends State<InventoryPage>
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
       decoration: BoxDecoration(
-        color: context.adapt(_white),
+        color: _white,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: context.adapt(SoftPalette.gray100), width: 1),
+        border: Border.all(color: _border, width: 1),
         boxShadow: [
           BoxShadow(
             color: _shadow.withValues(alpha: 0.03),
@@ -4376,15 +4383,15 @@ class _InventoryPageState extends State<InventoryPage>
               value: value,
               isExpanded: true,
               underline: const SizedBox(),
-              dropdownColor: context.adapt(_white),
-              style: TextStyle(color: context.adapt(_textDark), fontSize: 13.5, fontWeight: FontWeight.w500),
-              icon: Icon(Icons.keyboard_arrow_down_rounded, color: context.adapt(_textMid), size: 20),
+              dropdownColor: _white,
+              style: TextStyle(color: _textDark, fontSize: 13.5, fontWeight: FontWeight.w500),
+              icon: Icon(Icons.keyboard_arrow_down_rounded, color: _textMid, size: 20),
               items: items
                   .map((t) => DropdownMenuItem<String>(
                       value: t,
                       child: Text(display != null ? display(t) : t,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(color: context.adapt(_textDark), fontSize: 13.5))))
+                          style: TextStyle(color: _textDark, fontSize: 13.5))))
                   .toList(),
               onChanged: onChange,
             ),
@@ -4401,16 +4408,12 @@ class _InventoryPageState extends State<InventoryPage>
 
     final confirm = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Row(
-          children: const [
-            Icon(Icons.notification_important_rounded, color: SoftPalette.orange400),
-            SizedBox(width: 8),
-            Text('Request Restock', style: TextStyle(fontWeight: FontWeight.bold)),
-          ],
-        ),
-        content: Column(
+      builder: (ctx) => _InvDialogShell(
+        icon: Icons.notification_important_rounded,
+        tone: ctx.comfort.warning,
+        title: 'Request Restock',
+        maxWidth: 480,
+        body: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -4419,9 +4422,9 @@ class _InventoryPageState extends State<InventoryPage>
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: _isDark ? SoftPalette.slate900 : SoftPalette.slate100,
+                color: ctx.comfort.surfaceSunken,
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: _isDark ? SoftPalette.slate700 : SoftPalette.slate150),
+                border: Border.all(color: ctx.comfort.border),
               ),
               child: Row(
                 children: [
@@ -4434,14 +4437,14 @@ class _InventoryPageState extends State<InventoryPage>
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                     decoration: BoxDecoration(
-                      color: qty < 10 ? SoftPalette.red400.withValues(alpha: 0.15) : SoftPalette.amber200.withValues(alpha: 0.15),
+                      color: (qty < 10 ? ctx.comfort.danger : ctx.comfort.warning).withValues(alpha: 0.12),
                       borderRadius: BorderRadius.circular(6),
                     ),
                     child: Text(
                       'Qty: $qty',
                       style: TextStyle(
                         fontWeight: FontWeight.bold,
-                        color: qty < 10 ? SoftPalette.red400 : SoftPalette.orange350,
+                        color: qty < 10 ? ctx.comfort.danger : ctx.comfort.warning,
                       ),
                     ),
                   ),
@@ -4454,7 +4457,6 @@ class _InventoryPageState extends State<InventoryPage>
               decoration: const InputDecoration(
                 labelText: 'Optional Note / Target Qty',
                 hintText: 'e.g. Need 50 more tablets',
-                border: OutlineInputBorder(),
                 isDense: true,
               ),
             ),
@@ -4465,14 +4467,9 @@ class _InventoryPageState extends State<InventoryPage>
             onPressed: () => Navigator.pop(ctx, false),
             child: const Text('Cancel'),
           ),
-          ElevatedButton.icon(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: SoftPalette.orange400,
-              foregroundColor: SoftPalette.gray50,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-            ),
+          FilledButton.icon(
             icon: const Icon(Icons.send_rounded, size: 16),
-            label: const Text('Send Alert to Dispensary', style: TextStyle(fontWeight: FontWeight.bold)),
+            label: const Text('Send Alert to Dispensary'),
             onPressed: () => Navigator.pop(ctx, true),
           ),
         ],
@@ -4531,12 +4528,12 @@ class _InventoryPageState extends State<InventoryPage>
         SnackBar(
           content: Row(
             children: [
-              const Icon(Icons.check_circle_rounded, color: SoftPalette.gray50, size: 20),
+              Icon(Icons.check_circle_rounded, color: context.comfort.onBrand, size: 20),
               const SizedBox(width: 8),
               Expanded(child: Text('Restock alert sent & persisted for $name!')),
             ],
           ),
-          backgroundColor: SoftPalette.teal600,
+          backgroundColor: context.comfort.brand,
           behavior: SnackBarBehavior.floating,
           duration: const Duration(seconds: 3),
         ),
@@ -4569,6 +4566,7 @@ class _InventoryPageState extends State<InventoryPage>
   Widget _stockTable(
       List<Map<String, dynamic>> data, double screenWidth, int totalCount, [double? availableHeight]) {
     final c = context.comfort;
+    data = _withNebulizationTree(data);
     // In "All Branches" every row needs its branch/camp shown, and removing is blocked
     // (a delete there could land in a pool the user cannot tell apart).
     final showBranchCol = _isAllBranchesMode;
@@ -4619,6 +4617,8 @@ class _InventoryPageState extends State<InventoryPage>
         );
       }
       final b = data[i];
+      if (b['_nebHeader'] == true) return _nebulizationRow(w, b['_nebCount'] as int);
+      final isNebChild = b['_nebChild'] == true;
       final batchKey = (b['batchKey'] ?? b['id'] ?? b['name'] ?? '$i').toString();
       final isSelected = _selectedBatchKeys.contains(batchKey);
       final qty = b['quantity'] as int;
@@ -4640,12 +4640,12 @@ class _InventoryPageState extends State<InventoryPage>
       final baseBg = isSelected
           ? c.dangerBg
           : (isWarning
-              ? c.dangerBg.withValues(alpha: _isDark ? 0.18 : 0.32)
+              ? c.dangerBg.withValues(alpha: 0.32)
               : (i.isEven ? c.surface : c.surfaceSunken.withValues(alpha: 0.35)));
       final hoverBg = isSelected
           ? c.dangerBg
           : (isWarning
-              ? c.dangerBg.withValues(alpha: _isDark ? 0.30 : 0.50)
+              ? c.dangerBg.withValues(alpha: 0.50)
               : c.surfaceSunken.withValues(alpha: 0.72));
 
       void Function()? handleTap;
@@ -4661,9 +4661,9 @@ class _InventoryPageState extends State<InventoryPage>
             AppToast.showSnackBar(
               context,
               SnackBar(
-                content: const Text(
+                content: Text(
                   '💡 Dispensers must use "Update Stock" to submit medicine changes for Supervisor approval.',
-                  style: TextStyle(color: SoftPalette.gray50, fontWeight: FontWeight.bold),
+                  style: TextStyle(color: c.onBrand, fontWeight: FontWeight.bold),
                 ),
                 backgroundColor: c.brand,
                 duration: const Duration(seconds: 3),
@@ -4714,6 +4714,12 @@ class _InventoryPageState extends State<InventoryPage>
               cols[1].w,
               Row(
                 children: [
+                  // A product inside the Nebulization item: indented, with a branch mark.
+                  if (isNebChild)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 14, right: 6),
+                      child: Icon(Icons.subdirectory_arrow_right_rounded, size: 14, color: c.textMuted),
+                    ),
                   Container(
                     width: 6,
                     height: 6,
@@ -4931,13 +4937,6 @@ class _InventoryPageState extends State<InventoryPage>
         color: c.surface,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: c.border),
-        boxShadow: [
-          BoxShadow(
-            color: SoftPalette.gray900.withValues(alpha: _isDark ? 0.16 : 0.03),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
       ),
       clipBehavior: Clip.antiAlias,
       child: LayoutBuilder(
@@ -5197,9 +5196,9 @@ class _InventoryPageState extends State<InventoryPage>
               if (widget.isDispenser && mounted) {
                 AppToast.showSnackBar(context,
                   SnackBar(
-                    content: const Text(
+                    content: Text(
                       '💡 Dispensers must use "Update Stock" to submit medicine changes for Supervisor approval.',
-                      style: TextStyle(color: SoftPalette.gray50, fontWeight: FontWeight.bold),
+                      style: TextStyle(color: c.onBrand, fontWeight: FontWeight.bold),
                     ),
                     backgroundColor: c.brand,
                     duration: const Duration(seconds: 3),
@@ -5292,9 +5291,9 @@ class _InventoryPageState extends State<InventoryPage>
     if (!_isDirectEditAllowed) {
       if (mounted) {
         AppToast.showSnackBar(context, 
-          const SnackBar(
-            content: Text('🔒 Direct editing is restricted for Dispensers. Use "Update Stock" for Supervisor approval.'),
-            backgroundColor: SoftPalette.amber300,
+          SnackBar(
+            content: const Text('🔒 Direct editing is restricted for Dispensers. Use "Update Stock" for Supervisor approval.'),
+            backgroundColor: context.comfort.warning,
           ),
         );
       }
@@ -6136,7 +6135,7 @@ class _InventoryPageState extends State<InventoryPage>
       if (mounted) {
         AppToast.showSnackBar(context, SnackBar(
           content: Text('Request ${newStatus.toUpperCase()}'),
-          backgroundColor: newStatus == 'approved' ? _teal : _red,
+          backgroundColor: newStatus == 'approved' ? context.comfort.brand : context.comfort.danger,
           behavior: SnackBarBehavior.floating,
           shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(10)),
@@ -6146,7 +6145,7 @@ class _InventoryPageState extends State<InventoryPage>
       if (mounted) {
         AppToast.showSnackBar(context, SnackBar(
           content: Text('Error: $e'),
-          backgroundColor: _red,
+          backgroundColor: context.comfort.danger,
         ));
       }
     }
@@ -6502,13 +6501,13 @@ class _InventoryPageState extends State<InventoryPage>
             )),
             DataCell(Text(
                 (m['barcode']?.toString().isNotEmpty ?? false)
-                    ? m['barcode'].toString()
+                    ? MasterProformaService.displayBarcode(m['barcode'].toString(), m['type']?.toString())
                     : '—',
                 style: const TextStyle(fontSize: 12))),
             DataCell(Text('${m['quantity'] ?? 0}',
                 style: const TextStyle(fontSize: 12))),
             DataCell(Text('PKR ${_fmtPrice(p)}',
-                style: const TextStyle(
+                style: TextStyle(
                     fontSize: 12,
                     color: _green600,
                     fontWeight: FontWeight.w600))),
@@ -6542,9 +6541,9 @@ class _InventoryPageState extends State<InventoryPage>
             Container(
               padding: const EdgeInsets.all(7),
               decoration: BoxDecoration(
-                  color: context.adapt(_white),
+                  color: _white,
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: context.adapt(_border))),
+                  border: Border.all(color: _border)),
               child: _typeIconWidget(type, size: 13),
             ),
             const SizedBox(width: 10),
@@ -6556,17 +6555,17 @@ class _InventoryPageState extends State<InventoryPage>
                   style: TextStyle(
                       fontWeight: FontWeight.w600,
                       fontSize: 13,
-                      color: context.adapt(_textDark))),
+                      color: _textDark)),
               const SizedBox(height: 2),
               Row(children: [
                 _miniChip('PKR ${_fmtPrice(price)}', _green600),
                 const SizedBox(width: 6),
-                _miniChip(expiry, context.adapt(_textMid)),
+                _miniChip(expiry, _textMid),
                 const SizedBox(width: 6),
                 _miniChip('Camp: $campLabel', _teal),
                 if (barcode.isNotEmpty) ...[
                   const SizedBox(width: 6),
-                  _miniChip(barcode, context.adapt(_indigo)),
+                  _miniChip(barcode, _indigo),
                 ],
               ]),
             ])),
@@ -6616,31 +6615,15 @@ class _InventoryPageState extends State<InventoryPage>
     );
   }
 
-  static Color _darkTypeColor(String type) => switch (type) {
-        'Tablet' => SoftPalette.blue350,
-        'Capsule' => SoftPalette.purple350,
-        'Syrup' => SoftPalette.amber200,
-        'Injection' => SoftPalette.red300,
-        'Infusion' => SoftPalette.teal200,
-        'Drip' => SoftPalette.teal200,
-        'Drip Set' => SoftPalette.cyan200,
-        'Syringe' => SoftPalette.pink350,
-        'Cannula' => SoftPalette.red350,
-        'Needle' => SoftPalette.purple350,
-        'Nebulization' => SoftPalette.indigo400,
-        'Dressing Item' => SoftPalette.slate200,
-        'Consumables' => SoftPalette.teal300,
-        _ => SoftPalette.slate150,
-      };
-
   Widget _typePill(String type) {
     final clean = type.trim();
     if (clean.isEmpty) {
       return Text('—', style: TextStyle(color: context.comfort.textMuted, fontSize: 12.5));
     }
-    final color = _isDark ? _darkTypeColor(clean) : _typeColor(clean);
-    final bg = _isDark ? color.withValues(alpha: 0.16) : color.withValues(alpha: 0.10);
-    final border = _isDark ? color.withValues(alpha: 0.36) : color.withValues(alpha: 0.28);
+    // One shared per-form colour table (same as the doctor / dispense screens).
+    final color = MedicineIconBadge.typeColor(clean, dark: _isDark);
+    final bg = color.withValues(alpha: 0.12);
+    final border = color.withValues(alpha: 0.32);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
@@ -6666,14 +6649,13 @@ class _InventoryPageState extends State<InventoryPage>
         padding:
             const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
         decoration: BoxDecoration(
-          color: _isDark ? SoftPalette.green700.withValues(alpha: 0.35) : SoftPalette.green50t,
+          color: context.comfort.successBg,
           borderRadius: BorderRadius.circular(6),
-          border: Border.all(
-              color: _isDark ? SoftPalette.green350.withValues(alpha: 0.5) : SoftPalette.green300.withValues(alpha: 0.6)),
+          border: Border.all(color: context.comfort.success.withValues(alpha: 0.45)),
         ),
         child: Text('PKR ${_fmtPrice(price)}',
             style: TextStyle(
-                color: _isDark ? SoftPalette.green300 : SoftPalette.green550,
+                color: context.comfort.success,
                 fontWeight: FontWeight.w800,
                 fontSize: 11.5)),
       );
@@ -6694,7 +6676,7 @@ class _InventoryPageState extends State<InventoryPage>
         ),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
           if (low) ...[
-            const Icon(Icons.warning_rounded, size: 11, color: _red),
+            Icon(Icons.warning_rounded, size: 11, color: _red),
             const SizedBox(width: 3)
           ],
           Text(qty.toString(),
@@ -6708,18 +6690,18 @@ class _InventoryPageState extends State<InventoryPage>
   Widget _expBadge(String text, bool soon) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
         decoration: BoxDecoration(
-          color: (soon ? _red : (_isDark ? SoftPalette.slate700 : SoftPalette.gray100)).withValues(alpha: 0.18),
+          color: soon ? _red.withValues(alpha: 0.18) : context.comfort.surfaceSunken,
           borderRadius: BorderRadius.circular(6),
           border: Border.all(
-              color: (soon ? _red : (_isDark ? SoftPalette.slate600 : SoftPalette.gray150)).withValues(alpha: 0.5),
+              color: soon ? _red.withValues(alpha: 0.5) : context.comfort.border,
               width: 0.8),
         ),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Icon(Icons.calendar_today_rounded, size: 10, color: soon ? _red : (_isDark ? SoftPalette.slate350 : _textMid)),
+          Icon(Icons.calendar_today_rounded, size: 10, color: soon ? _red : _textMid),
           const SizedBox(width: 4),
           Text(text,
               style: TextStyle(
-                  color: soon ? _red : (_isDark ? SoftPalette.slate200 : _textMid),
+                  color: soon ? _red : _textMid,
                   fontWeight: soon ? FontWeight.bold : FontWeight.normal,
                   fontSize: 11)),
         ]),
@@ -6728,7 +6710,7 @@ class _InventoryPageState extends State<InventoryPage>
   Widget _statusDot({required bool lowStock, required bool expSoon}) {
     final Color dotColor = lowStock
         ? _red
-        : (expSoon ? _amber : SoftPalette.green550);
+        : (expSoon ? _amber : _green600);
     
     return Container(
       width: 8,
@@ -6766,27 +6748,21 @@ class _InventoryPageState extends State<InventoryPage>
       padding: EdgeInsets.symmetric(
           horizontal: isTable ? 8 : 12, vertical: isTable ? 3 : 5),
       decoration: BoxDecoration(
-        color: badgeColor,
+        color: badgeColor.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(4),
-        boxShadow: [
-          BoxShadow(
-            color: badgeColor.withValues(alpha: 0.35),
-            blurRadius: 5,
-            offset: const Offset(0, 2),
-          )
-        ],
+        border: Border.all(color: badgeColor.withValues(alpha: 0.45)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, color: SoftPalette.gray50, size: isTable ? 10 : 12),
+          Icon(icon, color: badgeColor, size: isTable ? 10 : 12),
           const SizedBox(width: 5),
           Flexible(
             child: Text(
               label,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                color: SoftPalette.gray50,
+                color: badgeColor,
                 fontSize: isTable ? 8 : 10,
                 fontWeight: FontWeight.w900,
                 letterSpacing: 0.5,
@@ -7257,6 +7233,8 @@ class _EditMedicineSheetState extends State<_EditMedicineSheet> {
                 controller: _expiryCtrl,
                 label: 'Expiry (MM-YYYY or DD-MM-YYYY)',
                 icon: Icons.calendar_today_rounded,
+                // Type digits only; the dashes are added automatically.
+                inputFormatters: const [ExpiryInputFormatter()],
                 // Only a CHANGED expiry is checked, so fixing the price of a batch that
                 // already expires soon is still possible.
                 validator: (v) => (v ?? '').trim() == (widget.initial['expiryDate'] ?? '').toString().trim()
@@ -7481,6 +7459,116 @@ class _InventoryRowDeleteButtonState extends State<_InventoryRowDeleteButton> {
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+
+/// Dialog shell of `lib/pages/office/offboard_dialog.dart`: icon tile + title +
+/// subtitle + close in a bordered header, scrolling body, bordered footer with
+/// the buttons at the end. Colours come from the active theme only.
+class _InvDialogShell extends StatelessWidget {
+  final IconData icon;
+  final Color? tone;
+  final String title;
+  final String? subtitle;
+  final Widget body;
+  final List<Widget> actions;
+  final double maxWidth;
+  final bool showClose;
+
+  const _InvDialogShell({
+    required this.icon,
+    required this.title,
+    required this.body,
+    required this.actions,
+    this.tone,
+    this.subtitle,
+    this.maxWidth = 520,
+    this.showClose = true,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.comfort;
+    final t = tone ?? c.brand;
+    return Dialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      clipBehavior: Clip.antiAlias,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: maxWidth),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              padding: const EdgeInsetsDirectional.fromSTEB(20, 16, 12, 14),
+              decoration: BoxDecoration(
+                border: Border(bottom: BorderSide(color: c.border)),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 32,
+                    height: 32,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: t.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Icon(icon, color: t, size: 18),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title,
+                          style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: c.textPrimary),
+                        ),
+                        if (subtitle != null) ...[
+                          const SizedBox(height: 2),
+                          Text(subtitle!, style: TextStyle(fontSize: 12, color: c.textSecondary)),
+                        ],
+                      ],
+                    ),
+                  ),
+                  if (showClose)
+                    IconButton(
+                      onPressed: () => Navigator.pop(context),
+                      icon: Icon(GIcons.close, color: c.textSecondary),
+                    ),
+                ],
+              ),
+            ),
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(20),
+                child: DefaultTextStyle.merge(
+                  style: TextStyle(color: c.textPrimary),
+                  child: body,
+                ),
+              ),
+            ),
+            if (actions.isNotEmpty)
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                decoration: BoxDecoration(
+                  border: Border(top: BorderSide(color: c.border)),
+                ),
+                child: Wrap(
+                  alignment: WrapAlignment.end,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 12,
+                  runSpacing: 8,
+                  children: actions,
+                ),
+              ),
+          ],
         ),
       ),
     );

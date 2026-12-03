@@ -11,6 +11,7 @@ import '../pages/dispensary/dispensar/dispensar_screen.dart';
 import '../pages/dispensary/dispensar/inventory.dart';
 import '../pages/dispensary/dispensar/add_medicine_page.dart';
 import '../pages/dispensary/dispensar/stock_check_report.dart';
+import '../pages/dispensary/proforma_access/proforma_access_page.dart';
 import '../pages/donations/donations_screen.dart';
 import '../pages/donations/donations_shared.dart';
 import '../pages/branches.dart';
@@ -19,6 +20,8 @@ import '../pages/server.dart';
 import '../pages/download_screen.dart';
 import '../pages/office/finance_page.dart';
 import '../pages/office/branches_management.dart';
+import '../pages/office/duty/my_duties_page.dart';
+import '../pages/office/duty/duty_management_hub.dart';
 import '../pages/dasterkhwaan/office_boy.dart';
 import '../pages/dasterkhwaan/kitchen.dart';
 import '../pages/dasterkhwaan/stock.dart';
@@ -360,6 +363,36 @@ class ModuleRegistry {
       category: ModuleCategory.office,
     ),
 
+    // 18. My Duties (Available to all logged-in staff)
+    AppModule(
+      id: 'my_duties',
+      title: 'My Duties',
+      description: 'Daily duty checklist, on-time status, and yearly increment progress',
+      icon: Icons.fact_check_outlined,
+      requiredPermission: null,
+      isBranchDependent: false,
+      supportsGlobalWrapper: true,
+      builder: (context, data) => MyDutiesPage(userData: data),
+      category: ModuleCategory.office,
+    ),
+
+    // 19. Duties & Increments Management (Supervisors, Principals, Branch/HQ Manager, Chairman)
+    AppModule(
+      id: 'duty_management',
+      title: 'Duties & Increments',
+      description: 'Approve daily duties, assign tasks, and manage yearly increments',
+      icon: Icons.workspace_premium_outlined,
+      requiredPermission: null,
+      isBranchDependent: true,
+      supportsGlobalWrapper: true,
+      builder: (context, data) => DutyManagementHub(
+        branchId: (data['branchId'] ?? 'all').toString(),
+        userRole: (data['role'] ?? 'staff').toString(),
+        userId: (data['uid'] ?? data['id'] ?? 'system').toString(),
+      ),
+      category: ModuleCategory.office,
+    ),
+
     // ── DISPENSARY / MEDICAL MODULES ──
     AppModule(
       id: 'branches',
@@ -471,6 +504,22 @@ class ModuleRegistry {
           isEmbedded: true,
         );
       },
+      category: ModuleCategory.dispensary,
+    ),
+    AppModule(
+      // HQ decides which proforma medicines each branch sees; branch managers and
+      // supervisors change their own branch (user, 2026-12-02). The page checks the role too.
+      id: 'proforma_access',
+      title: 'Proforma per branch',
+      description: 'Which medicines each branch sees in its proforma; add new medicines',
+      icon: Icons.fact_check_rounded,
+      requiredPermission: AppPermission.manageInventory,
+      isBranchDependent: false,
+      supportsGlobalWrapper: true,
+      builder: (context, data) => ProformaAccessPage(
+        branchId: data['branchId']?.toString(),
+        role: data['role']?.toString(),
+      ),
       category: ModuleCategory.dispensary,
     ),
     AppModule(
@@ -823,6 +872,23 @@ class ModuleRegistry {
       modules.removeWhere((m) => m.id == 'register_branch');
     }
 
+    // 2b. Duties & Increments Management: only Supervisors, Principals, Branch/HQ Managers, and Chairman
+    final canManageDuties = normalizedRole == 'chairman' ||
+        normalizedRole == 'ceo' ||
+        normalizedRole == 'admin' ||
+        normalizedRole == 'hq manager' ||
+        normalizedRole == 'hq_manager' ||
+        normalizedRole == 'hqmanager' ||
+        normalizedRole == 'hq' ||
+        normalizedRole == 'manager' ||
+        normalizedRole == 'branch manager' ||
+        normalizedRole == 'branch_manager' ||
+        normalizedRole.contains('principal') ||
+        normalizedRole.contains('supervisor');
+    if (!canManageDuties) {
+      modules.removeWhere((m) => m.id == 'duty_management');
+    }
+
     // 3. HQ Manager specific exclusions: Remove 'server_sync' (Server Control) and 'office_boy' (Office Boy)
     final isHqManager = normalizedRole == 'hq manager' ||
         normalizedRole == 'hq_manager' ||
@@ -843,6 +909,8 @@ class ModuleRegistry {
         'inventory',
         'pending_requests',
         'inventory_ledger',
+        'my_duties',
+        'duty_management',
       ];
       
       if (isBM) {
@@ -889,6 +957,8 @@ class ModuleRegistry {
         'loans': 'Loans & Advances',
         'expenses': 'Expenses',
         'finance_reports': 'Finance Reports',
+        'my_duties': 'My Duties',
+        'duty_management': 'Duties & Increments',
       };
 
       return modules

@@ -60,255 +60,209 @@ class _PharmacyPaneLayoutDialogState extends State<PharmacyPaneLayoutDialog> {
   }
 
   List<_PaneInfo> _resolvePanes(String id) {
+    const tokens = _PaneInfo('Tokens List', Icons.receipt_long_rounded, _PaneTone.tokens);
+    const dispense = _PaneInfo('Dispense Form', Icons.medication_outlined, _PaneTone.dispense);
+    const register = _PaneInfo('Register / Vitals', Icons.person_outline_rounded, _PaneTone.register);
     switch (id) {
       case DispensaryPreferencesService.paneLayoutTokensDispenseReception:
-        return const [
-          _PaneInfo('Tokens List', Icons.receipt_long_rounded, SoftPalette.emerald500),
-          _PaneInfo('Dispense Form', Icons.medication_outlined, SoftPalette.teal600),
-          _PaneInfo('Register / Vitals', Icons.person_outline_rounded, SoftPalette.sky500),
-        ];
+        return const [tokens, dispense, register];
       case DispensaryPreferencesService.paneLayoutReceptionTokensDispense:
-        return const [
-          _PaneInfo('Register / Vitals', Icons.person_outline_rounded, SoftPalette.sky500),
-          _PaneInfo('Tokens List', Icons.receipt_long_rounded, SoftPalette.emerald500),
-          _PaneInfo('Dispense Form', Icons.medication_outlined, SoftPalette.teal600),
-        ];
+        return const [register, tokens, dispense];
       case DispensaryPreferencesService.paneLayoutReceptionDispenseTokens:
-        return const [
-          _PaneInfo('Register / Vitals', Icons.person_outline_rounded, SoftPalette.sky500),
-          _PaneInfo('Dispense Form', Icons.medication_outlined, SoftPalette.teal600),
-          _PaneInfo('Tokens List', Icons.receipt_long_rounded, SoftPalette.emerald500),
-        ];
+        return const [register, dispense, tokens];
       case DispensaryPreferencesService.paneLayoutDispenseTokensReception:
-        return const [
-          _PaneInfo('Dispense Form', Icons.medication_outlined, SoftPalette.teal600),
-          _PaneInfo('Tokens List', Icons.receipt_long_rounded, SoftPalette.emerald500),
-          _PaneInfo('Register / Vitals', Icons.person_outline_rounded, SoftPalette.sky500),
-        ];
+        return const [dispense, tokens, register];
       case DispensaryPreferencesService.paneLayoutDispenseReceptionTokens:
-        return const [
-          _PaneInfo('Dispense Form', Icons.medication_outlined, SoftPalette.teal600),
-          _PaneInfo('Register / Vitals', Icons.person_outline_rounded, SoftPalette.sky500),
-          _PaneInfo('Tokens List', Icons.receipt_long_rounded, SoftPalette.emerald500),
-        ];
+        return const [dispense, register, tokens];
       case DispensaryPreferencesService.paneLayoutTokensReceptionDispense:
       default:
-        return const [
-          _PaneInfo('Tokens List', Icons.receipt_long_rounded, SoftPalette.emerald500),
-          _PaneInfo('Register / Vitals', Icons.person_outline_rounded, SoftPalette.sky500),
-          _PaneInfo('Dispense Form', Icons.medication_outlined, SoftPalette.teal600),
-        ];
+        return const [tokens, register, dispense];
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final c = context.comfort;
     final layouts = DispensaryPreferencesService.availablePaneLayouts;
 
+    // Dialog shell as in office/offboard_dialog.dart: header with a bottom
+    // rule, scrolling body, footer with a top rule.
     return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      backgroundColor: isDark ? SoftPalette.slate900 : SoftPalette.gray50,
-      elevation: 16,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 580, maxHeight: 720),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // Header
-              Row(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // Header
+            Container(
+              padding: const EdgeInsetsDirectional.fromSTEB(20, 16, 12, 14),
+              decoration: BoxDecoration(
+                border: Border(bottom: BorderSide(color: c.border)),
+              ),
+              child: Row(
                 children: [
                   Container(
-                    width: 44,
-                    height: 44,
+                    width: 32,
+                    height: 32,
+                    alignment: Alignment.center,
                     decoration: BoxDecoration(
-                      color: (isDark ? SoftPalette.teal550 : SoftPalette.emerald600).withValues(alpha: 0.15),
-                      shape: BoxShape.circle,
+                      color: c.brand.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(8),
                     ),
-                    child: Icon(
-                      Icons.view_column_rounded,
-                      size: 24,
-                      color: isDark ? SoftPalette.emerald300 : SoftPalette.emerald600,
-                    ),
+                    child: Icon(Icons.view_column_rounded, size: 18, color: c.brand),
                   ),
-                  const SizedBox(width: 14),
+                  const SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
                           'Pharmacy Column Layout',
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.bold,
-                            color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
-                          ),
+                          style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.w700,
+                                color: c.textPrimary,
+                              ),
                         ),
-                        const SizedBox(height: 3),
+                        const SizedBox(height: 2),
                         Text(
                           'Select your preferred panel arrangement for the single-screen desk',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: isDark ? SoftPalette.slate350 : SoftPalette.slate550,
-                          ),
+                          style: TextStyle(fontSize: 12, color: c.textSecondary),
                         ),
                       ],
                     ),
                   ),
                   IconButton(
                     onPressed: () => Navigator.of(context).pop(),
-                    icon: const Icon(Icons.close_rounded),
+                    icon: Icon(Icons.close_rounded, color: c.textSecondary),
                     tooltip: 'Close',
-                    color: isDark ? SoftPalette.slate400 : SoftPalette.slate500,
                   ),
                 ],
               ),
-              const SizedBox(height: 16),
-              const Divider(height: 1),
-              const SizedBox(height: 12),
+            ),
 
-              // Available options list
-              Flexible(
-                child: SingleChildScrollView(
-                  child: Column(
-                    children: layouts.map((layout) {
-                      final id = layout['id']!;
-                      final title = layout['title']!;
-                      final subtitle = layout['subtitle']!;
-                      final isSelected = _selectedOrder == id;
-                      final isDefault = id == DispensaryPreferencesService.paneLayoutTokensReceptionDispense;
-                      final panes = _resolvePanes(id);
+            // Available options list
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 6),
+                child: Column(
+                  children: layouts.map((layout) {
+                    final id = layout['id']!;
+                    final title = layout['title']!;
+                    final subtitle = layout['subtitle']!;
+                    final isSelected = _selectedOrder == id;
+                    final isDefault = id == DispensaryPreferencesService.paneLayoutTokensReceptionDispense;
+                    final panes = _resolvePanes(id);
 
-                      return Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
-                        child: InkWell(
-                          onTap: () => _selectLayout(id, title),
-                          borderRadius: BorderRadius.circular(14),
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 180),
-                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                            decoration: BoxDecoration(
-                              color: isSelected
-                                  ? (isDark
-                                      ? SoftPalette.teal550.withValues(alpha: 0.2)
-                                      : SoftPalette.green100m.withValues(alpha: 0.7))
-                                  : (isDark ? SoftPalette.slate800 : SoftPalette.gray100),
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(
-                                color: isSelected
-                                    ? (isDark ? SoftPalette.emerald350 : SoftPalette.emerald550)
-                                    : (isDark ? SoftPalette.slate700 : SoftPalette.slate200),
-                                width: isSelected ? 1.8 : 1.0,
-                              ),
-                              boxShadow: isSelected
-                                  ? [
-                                      BoxShadow(
-                                        color: SoftPalette.emerald550.withValues(alpha: isDark ? 0.25 : 0.12),
-                                        blurRadius: 8,
-                                        offset: const Offset(0, 2),
-                                      ),
-                                    ]
-                                  : null,
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  children: [
-                                    Icon(
-                                      isSelected ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
-                                      size: 20,
-                                      color: isSelected
-                                          ? (isDark ? SoftPalette.emerald300 : SoftPalette.emerald600)
-                                          : (isDark ? SoftPalette.slate500 : SoftPalette.slate400),
-                                    ),
-                                    const SizedBox(width: 10),
-                                    Expanded(
-                                      child: Row(
-                                        children: [
-                                          Text(
-                                            title,
-                                            style: TextStyle(
-                                              fontSize: 14,
-                                              fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
-                                              color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
-                                            ),
-                                          ),
-                                          if (isDefault) ...[
-                                            const SizedBox(width: 8),
-                                            Container(
-                                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
-                                              decoration: BoxDecoration(
-                                                color: isDark ? SoftPalette.slate700 : SoftPalette.slate200,
-                                                borderRadius: BorderRadius.circular(6),
-                                              ),
-                                              child: Text(
-                                                'Default',
-                                                style: TextStyle(
-                                                  fontSize: 10,
-                                                  fontWeight: FontWeight.w600,
-                                                  color: isDark ? SoftPalette.slate300 : SoftPalette.slate600,
-                                                ),
-                                              ),
-                                            ),
-                                          ],
-                                        ],
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 6),
-                                Padding(
-                                  padding: const EdgeInsets.only(left: 30),
-                                  child: Text(
-                                    subtitle,
-                                    style: TextStyle(
-                                      fontSize: 11.5,
-                                      color: isDark ? SoftPalette.slate350 : SoftPalette.slate600,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(height: 8),
-                                // Visual preview sequence badges
-                                Padding(
-                                  padding: const EdgeInsets.only(left: 30),
-                                  child: Row(
-                                    children: [
-                                      for (var i = 0; i < panes.length; i++) ...[
-                                        _buildPaneBadge(panes[i], isDark),
-                                        if (i < panes.length - 1)
-                                          Padding(
-                                            padding: const EdgeInsets.symmetric(horizontal: 4),
-                                            child: Icon(
-                                              Icons.arrow_forward_rounded,
-                                              size: 11,
-                                              color: isDark ? SoftPalette.slate500 : SoftPalette.slate400,
-                                            ),
-                                          ),
-                                      ],
-                                    ],
-                                  ),
-                                ),
-                              ],
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: InkWell(
+                        onTap: () => _selectLayout(id, title),
+                        borderRadius: BorderRadius.circular(14),
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 180),
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                          decoration: BoxDecoration(
+                            color: isSelected ? c.brandSoft : c.surfaceSunken,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: isSelected ? c.brand : c.border,
+                              width: isSelected ? 1.8 : 1.0,
                             ),
                           ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Icon(
+                                    isSelected ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+                                    size: 20,
+                                    color: isSelected ? c.brand : c.textMuted,
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Row(
+                                      children: [
+                                        Text(
+                                          title,
+                                          style: TextStyle(
+                                            fontSize: 14,
+                                            fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
+                                            color: c.textPrimary,
+                                          ),
+                                        ),
+                                        if (isDefault) ...[
+                                          const SizedBox(width: 8),
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                                            decoration: BoxDecoration(
+                                              color: c.textMuted.withValues(alpha: 0.12),
+                                              borderRadius: BorderRadius.circular(6),
+                                            ),
+                                            child: Text(
+                                              'Default',
+                                              style: TextStyle(
+                                                fontSize: 10,
+                                                fontWeight: FontWeight.w600,
+                                                color: c.textSecondary,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              Padding(
+                                padding: const EdgeInsetsDirectional.only(start: 30),
+                                child: Text(
+                                  subtitle,
+                                  style: TextStyle(fontSize: 11.5, color: c.textSecondary),
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              // Visual preview sequence badges
+                              Padding(
+                                padding: const EdgeInsetsDirectional.only(start: 30),
+                                child: Row(
+                                  children: [
+                                    for (var i = 0; i < panes.length; i++) ...[
+                                      _buildPaneBadge(panes[i], c),
+                                      if (i < panes.length - 1)
+                                        Padding(
+                                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                                          child: Icon(
+                                            Icons.arrow_forward_rounded,
+                                            size: 11,
+                                            color: c.textMuted,
+                                          ),
+                                        ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                      );
-                    }).toList(),
-                  ),
+                      ),
+                    );
+                  }).toList(),
                 ),
               ),
+            ),
 
-              const SizedBox(height: 12),
-              const Divider(height: 1),
-              const SizedBox(height: 12),
-
-              // Bottom Actions
-              Row(
+            // Footer
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+              decoration: BoxDecoration(
+                border: Border(top: BorderSide(color: c.border)),
+              ),
+              child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   TextButton.icon(
@@ -318,52 +272,46 @@ class _PharmacyPaneLayoutDialogState extends State<PharmacyPaneLayoutDialog> {
                     ),
                     icon: const Icon(Icons.restore_rounded, size: 16),
                     label: const Text('Reset to Default'),
-                    style: TextButton.styleFrom(
-                      foregroundColor: isDark ? SoftPalette.slate400 : SoftPalette.slate600,
-                    ),
+                    style: TextButton.styleFrom(foregroundColor: c.textSecondary),
                   ),
-                  ElevatedButton(
+                  FilledButton(
                     onPressed: () => Navigator.of(context).pop(_selectedOrder),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: isDark ? SoftPalette.teal550 : SoftPalette.emerald600,
-                      foregroundColor: SoftPalette.gray50,
-                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: c.brand,
+                      foregroundColor: c.onBrand,
                     ),
                     child: const Text('Close'),
                   ),
                 ],
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
   }
 
-  Widget _buildPaneBadge(_PaneInfo pane, bool isDark) {
+  Widget _buildPaneBadge(_PaneInfo pane, GComfortColors c) {
+    final color = switch (pane.tone) {
+      _PaneTone.tokens => c.success,
+      _PaneTone.dispense => c.brand,
+      _PaneTone.register => c.info,
+    };
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
       decoration: BoxDecoration(
-        color: pane.color.withValues(alpha: isDark ? 0.2 : 0.1),
+        color: color.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(6),
-        border: Border.all(
-          color: pane.color.withValues(alpha: isDark ? 0.35 : 0.25),
-          width: 0.8,
-        ),
+        border: Border.all(color: color.withValues(alpha: 0.30), width: 0.8),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(pane.icon, size: 11, color: pane.color),
+          Icon(pane.icon, size: 11, color: color),
           const SizedBox(width: 4),
           Text(
             pane.name,
-            style: TextStyle(
-              fontSize: 10,
-              fontWeight: FontWeight.w600,
-              color: pane.color,
-            ),
+            style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: color),
           ),
         ],
       ),
@@ -371,10 +319,12 @@ class _PharmacyPaneLayoutDialogState extends State<PharmacyPaneLayoutDialog> {
   }
 }
 
+enum _PaneTone { tokens, dispense, register }
+
 class _PaneInfo {
   final String name;
   final IconData icon;
-  final Color color;
+  final _PaneTone tone;
 
-  const _PaneInfo(this.name, this.icon, this.color);
+  const _PaneInfo(this.name, this.icon, this.tone);
 }

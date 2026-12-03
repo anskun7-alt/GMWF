@@ -1,6 +1,5 @@
 import 'package:gmwf/utils/debounced_box_listenable.dart';
 import 'dart:async';
-import 'package:gmwf/design/tokens/soft_palette.dart';
 import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf/design/components/app_toast.dart';
@@ -93,7 +92,7 @@ class _QueueDoctorDialogState extends State<QueueDoctorDialog> {
             content: Text(uploadedCount > 0
                 ? '✅ Successfully uploaded $uploadedCount records to Cloud Firestore! ($finalCount remaining)'
                 : 'Self-healing finished. $finalCount items in queue.'),
-            backgroundColor: SoftPalette.teal600,
+            backgroundColor: context.comfort.success,
           ),
         );
       }
@@ -103,8 +102,8 @@ class _QueueDoctorDialogState extends State<QueueDoctorDialog> {
           _isHealing = false;
           _healingProgressMessage = '';
         });
-        AppToast.showSnackBar(context, 
-          SnackBar(content: Text('Healing error: $e'), backgroundColor: SoftPalette.red400),
+        AppToast.showSnackBar(context,
+          SnackBar(content: Text('Healing error: $e'), backgroundColor: context.comfort.danger),
         );
       }
     }
@@ -120,16 +119,16 @@ class _QueueDoctorDialogState extends State<QueueDoctorDialog> {
       await SyncService().triggerUpload(force: true);
       if (mounted) {
         AppToast.showSnackBar(context, 
-          const SnackBar(
-            content: Text('📡 Universal Force Upload broadcasted to all connected stations and Cloud!'),
-            backgroundColor: SoftPalette.teal600,
+          SnackBar(
+            content: const Text('📡 Universal Force Upload broadcasted to all connected stations and Cloud!'),
+            backgroundColor: context.comfort.success,
           ),
         );
       }
     } catch (e) {
       if (mounted) {
-        AppToast.showSnackBar(context, 
-          SnackBar(content: Text('Broadcast notice: $e'), backgroundColor: SoftPalette.amber300),
+        AppToast.showSnackBar(context,
+          SnackBar(content: Text('Broadcast notice: $e'), backgroundColor: context.comfort.warning),
         );
       }
     } finally {
@@ -157,7 +156,7 @@ class _QueueDoctorDialogState extends State<QueueDoctorDialog> {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('Purge ${type.replaceAll('_', ' ').toUpperCase()}?'),
+        title: Text('Purge ${type.replaceAll('_', ' ')}?'),
         content: Text(
           'Are you sure you want to remove all ${keysToDelete.length} queued ${type.replaceAll('_', ' ')} records from this station? This cannot be undone.',
         ),
@@ -180,11 +179,19 @@ class _QueueDoctorDialogState extends State<QueueDoctorDialog> {
       AppToast.showSnackBar(context, 
         SnackBar(
           content: Text('Successfully removed ${keysToDelete.length} ${type.replaceAll('_', ' ')} records.'),
-          backgroundColor: SoftPalette.teal600,
+          backgroundColor: context.comfort.success,
         ),
       );
       setState(() {});
     }
+  }
+
+  /// Readable name for an internal queue action type:
+  /// `save_madrassa_student` → "Save madrassa student".
+  String _typeLabel(String type) {
+    final words = type.replaceAll('_', ' ').trim();
+    if (words.isEmpty) return 'Unknown';
+    return words[0].toUpperCase() + words.substring(1);
   }
 
   @override
@@ -193,15 +200,20 @@ class _QueueDoctorDialogState extends State<QueueDoctorDialog> {
 
     return Dialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 580, maxHeight: 680),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Header
-              Row(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // Header
+            Container(
+              padding: const EdgeInsets.fromLTRB(20, 16, 12, 14),
+              decoration: BoxDecoration(
+                border: Border(bottom: BorderSide(color: c.border)),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Container(
                     width: 32,
@@ -220,8 +232,9 @@ class _QueueDoctorDialogState extends State<QueueDoctorDialog> {
                       children: [
                         Text(
                           'Queue Doctor & Self-Healing',
-                          style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: c.textPrimary),
+                          style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: c.textPrimary),
                         ),
+                        const SizedBox(height: 2),
                         Text(
                           'Diagnose, auto-repair corrupted records, and flush backlogs to Cloud Firestore',
                           style: TextStyle(fontSize: 12, color: c.textSecondary),
@@ -231,58 +244,74 @@ class _QueueDoctorDialogState extends State<QueueDoctorDialog> {
                   ),
                   IconButton(
                     tooltip: 'Close',
-                    visualDensity: VisualDensity.compact,
-                    icon: Icon(Icons.close_rounded, size: 20, color: c.textMuted),
+                    icon: Icon(Icons.close_rounded, color: c.textSecondary),
                     onPressed: () => Navigator.of(context).pop(),
                   ),
                 ],
               ),
-              const Divider(height: 28),
+            ),
 
-              // Live Queue Counts
-              ValueListenableBuilder(
+            // Body: live queue counts
+            Flexible(
+              child: ValueListenableBuilder(
                 valueListenable: DebouncedBoxListenable.shared(Hive.box(LocalStorageService.syncBox)),
                 builder: (context, Box box, _) {
+                  final c = context.comfort;
                   final totalPending = box.length;
                   final typeCounts = _getTypeCounts();
                   final deadLetters = Hive.isBoxOpen(LocalStorageService.deadLetterQueueBox)
                       ? Hive.box(LocalStorageService.deadLetterQueueBox).length
                       : 0;
+                  final entries = typeCounts.entries.toList();
 
-                  return Expanded(
-                    child: ListView(
+                  return SingleChildScrollView(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        // Summary Cards
-                        Row(
-                          children: [
-                            Expanded(
-                              child: _statCard(
-                                title: 'Pending Upload',
-                                count: totalPending,
-                                color: totalPending > 0 ? c.warning : c.success,
-                                icon: Icons.cloud_upload_outlined,
-                              ),
+                        // Summary strip (two cells)
+                        Container(
+                          decoration: BoxDecoration(
+                            color: c.surfaceSunken,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: c.border),
+                          ),
+                          child: IntrinsicHeight(
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: _summaryCell(
+                                    context,
+                                    title: 'Pending upload',
+                                    count: totalPending,
+                                    color: totalPending > 0 ? c.warning : c.success,
+                                    icon: Icons.cloud_upload_outlined,
+                                  ),
+                                ),
+                                VerticalDivider(width: 1, thickness: 1, color: c.border),
+                                Expanded(
+                                  child: _summaryCell(
+                                    context,
+                                    title: 'Dead letter / stalled',
+                                    count: deadLetters,
+                                    color: deadLetters > 0 ? c.danger : c.textMuted,
+                                    icon: Icons.warning_amber_rounded,
+                                  ),
+                                ),
+                              ],
                             ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: _statCard(
-                                title: 'Dead Letter / Stalled',
-                                count: deadLetters,
-                                color: deadLetters > 0 ? c.danger : c.textMuted,
-                                icon: Icons.warning_amber_rounded,
-                              ),
-                            ),
-                          ],
+                          ),
                         ),
-                        const SizedBox(height: 18),
+                        const SizedBox(height: 16),
 
                         // Healing report if just run
                         if (_lastReport != null) ...[
                           Container(
+                            width: double.infinity,
                             padding: const EdgeInsets.all(12),
                             decoration: BoxDecoration(
-                              color: c.success.withValues(alpha: 0.10),
-                              borderRadius: BorderRadius.circular(10),
+                              color: c.successBg,
+                              borderRadius: BorderRadius.circular(8),
                               border: Border.all(color: c.success.withValues(alpha: 0.35)),
                             ),
                             child: Column(
@@ -290,11 +319,13 @@ class _QueueDoctorDialogState extends State<QueueDoctorDialog> {
                               children: [
                                 Row(
                                   children: [
-                                    Icon(Icons.check_circle_rounded, color: c.success, size: 18),
+                                    Icon(Icons.check_circle_rounded, color: c.success, size: 16),
                                     const SizedBox(width: 8),
-                                    Text(
-                                      'Self-Healing Sweep Completed',
-                                      style: TextStyle(color: c.textPrimary, fontWeight: FontWeight.w700, fontSize: 13),
+                                    Expanded(
+                                      child: Text(
+                                        'Self-Healing Sweep Completed',
+                                        style: TextStyle(color: c.textPrimary, fontWeight: FontWeight.w700, fontSize: 13),
+                                      ),
                                     ),
                                   ],
                                 ),
@@ -303,7 +334,7 @@ class _QueueDoctorDialogState extends State<QueueDoctorDialog> {
                                   '• ${_lastReport!.healedCount} malformed actions repaired (camps/branches resolved)\n'
                                   '• ${_lastReport!.deadLettersRevived} dead-letter items revived back into active queue\n'
                                   '• ${_lastReport!.duplicatesPurged} obsolete duplicates cleaned',
-                                  style: TextStyle(fontSize: 12, color: c.textSecondary),
+                                  style: TextStyle(fontSize: 12, height: 1.45, color: c.textSecondary),
                                 ),
                               ],
                             ),
@@ -313,17 +344,17 @@ class _QueueDoctorDialogState extends State<QueueDoctorDialog> {
 
                         // Breakdown by entity type
                         Text(
-                          'Queued Backlog Breakdown',
+                          'Queued backlog breakdown',
                           style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: c.textPrimary),
                         ),
                         const SizedBox(height: 8),
-                        if (typeCounts.isEmpty)
+                        if (entries.isEmpty)
                           Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 24),
+                            padding: const EdgeInsets.symmetric(vertical: 20),
                             child: Center(
                               child: Column(
                                 children: [
-                                  Icon(Icons.cloud_done_rounded, color: c.success, size: 36),
+                                  Icon(Icons.cloud_done_rounded, color: c.success, size: 28),
                                   const SizedBox(height: 8),
                                   Text(
                                     'All queues are completely clear!',
@@ -334,138 +365,146 @@ class _QueueDoctorDialogState extends State<QueueDoctorDialog> {
                             ),
                           )
                         else
-                          ...typeCounts.entries.map((entry) {
-                            return Container(
-                              margin: const EdgeInsets.only(bottom: 6),
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                              decoration: BoxDecoration(
-                                color: c.surfaceSunken,
-                                borderRadius: BorderRadius.circular(8),
-                                border: Border.all(color: c.border),
-                              ),
-                              child: Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Flexible(
-                                    child: Text(
-                                      entry.key.replaceAll('_', ' ').toUpperCase(),
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c.textPrimary),
+                          Container(
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: c.border),
+                            ),
+                            child: Column(
+                              children: [
+                                for (var i = 0; i < entries.length; i++) ...[
+                                  if (i > 0) Divider(height: 1, thickness: 1, color: c.border),
+                                  SizedBox(
+                                    height: 42,
+                                    child: Padding(
+                                      padding: const EdgeInsets.only(left: 12, right: 6),
+                                      child: Row(
+                                        children: [
+                                          Expanded(
+                                            child: Text(
+                                              _typeLabel(entries[i].key),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(fontSize: 13, color: c.textPrimary),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 12),
+                                          Text(
+                                            '${entries[i].value}',
+                                            style: TextStyle(
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w600,
+                                              color: c.textSecondary,
+                                              fontFeatures: const [FontFeature.tabularFigures()],
+                                            ),
+                                          ),
+                                          const SizedBox(width: 6),
+                                          IconButton(
+                                            icon: Icon(Icons.delete_outline_rounded, size: 18, color: c.textMuted),
+                                            tooltip: 'Purge all ${entries[i].value} ${entries[i].key.replaceAll('_', ' ')} records from queue',
+                                            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                                            padding: EdgeInsets.zero,
+                                            onPressed: () => _purgeCategory(entries[i].key),
+                                          ),
+                                        ],
+                                      ),
                                     ),
                                   ),
-                                  Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                        decoration: BoxDecoration(
-                                          color: c.brand.withValues(alpha: 0.12),
-                                          borderRadius: BorderRadius.circular(10),
-                                        ),
-                                        child: Text(
-                                          '${entry.value}',
-                                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: c.brand),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 6),
-                                      IconButton(
-                                        icon: Icon(Icons.delete_outline_rounded, size: 18, color: c.danger),
-                                        tooltip: 'Purge all ${entry.value} ${entry.key.replaceAll('_', ' ')} records from queue',
-                                        constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-                                        padding: EdgeInsets.zero,
-                                        onPressed: () => _purgeCategory(entry.key),
-                                      ),
-                                    ],
-                                  ),
                                 ],
-                              ),
-                            );
-                          }),
+                              ],
+                            ),
+                          ),
                       ],
                     ),
                   );
                 },
               ),
+            ),
 
-              const SizedBox(height: 16),
-              if (_isHealing && _healingProgressMessage.isNotEmpty) ...[
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: Row(
+            // Footer: progress + actions
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+              decoration: BoxDecoration(
+                border: Border(top: BorderSide(color: c.border)),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (_isHealing && _healingProgressMessage.isNotEmpty) ...[
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: Row(
+                        children: [
+                          SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: c.brand)),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              _healingProgressMessage,
+                              style: TextStyle(fontSize: 12, color: c.textSecondary),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  Wrap(
+                    alignment: WrapAlignment.end,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 12,
+                    runSpacing: 8,
                     children: [
-                      SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: c.brand)),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          _healingProgressMessage,
-                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c.brand),
-                        ),
+                      OutlinedButton.icon(
+                        onPressed: _isHealing ? null : _runBroadcast,
+                        icon: const Icon(Icons.broadcast_on_personal_rounded, size: 18),
+                        label: const Text('Universal Force Broadcast'),
+                      ),
+                      FilledButton.icon(
+                        onPressed: _isHealing ? null : _runHealing,
+                        icon: _isHealing
+                            ? SizedBox(width: 14, height: 14, child: CircularProgressIndicator(color: c.onBrand, strokeWidth: 2))
+                            : const Icon(Icons.auto_fix_high_rounded, size: 18),
+                        label: Text(_isHealing ? 'Healing & Syncing...' : 'Auto-Heal & Flush Now'),
                       ),
                     ],
                   ),
-                ),
-              ],
-
-              // Action Buttons
-              Wrap(
-                alignment: WrapAlignment.end,
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  OutlinedButton.icon(
-                    onPressed: _isHealing ? null : _runBroadcast,
-                    icon: const Icon(Icons.broadcast_on_personal_rounded, size: 18),
-                    label: const Text('Universal Force Broadcast'),
-                  ),
-                  FilledButton.icon(
-                    onPressed: _isHealing ? null : _runHealing,
-                    icon: _isHealing
-                        ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(color: c.onBrand, strokeWidth: 2))
-                        : const Icon(Icons.auto_fix_high_rounded, size: 18),
-                    label: Text(_isHealing ? 'Healing & Syncing...' : 'Auto-Heal & Flush Now'),
-                  ),
                 ],
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
   }
 
-  Widget _statCard({
+  /// One cell of the slim summary strip: icon, label, and a small plain number.
+  Widget _summaryCell(
+    BuildContext context, {
     required String title,
     required int count,
     required Color color,
     required IconData icon,
   }) {
     final c = context.comfort;
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.10),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: color.withValues(alpha: 0.35)),
-      ),
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       child: Row(
         children: [
-          Icon(icon, color: color, size: 22),
-          const SizedBox(width: 10),
+          Icon(icon, color: color, size: 16),
+          const SizedBox(width: 8),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '$count',
-                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: color),
-                ),
-                Text(
-                  title,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 11, color: c.textSecondary),
-                ),
-              ],
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 12, color: c.textSecondary),
             ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            '$count',
+            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: count > 0 ? color : c.textPrimary),
           ),
         ],
       ),

@@ -1,13 +1,25 @@
 // lib/pages/office/payroll_tab.dart
+//
+// Monthly payroll. Rebuilt 2026-12-02 on the Office ERP kit
+// (lib/widgets/erp/office_erp.dart): slim control row (month, Board / Ledger
+// tabs) · lock banner · stat strip (paid count, disbursed, pending) · toolbar
+// (search, department and status show/hide) · dense sortable table · employee
+// pay panel on the right (bottom sheet on narrow screens) with Process Salary,
+// Issue Loan, Log Repayment and Reverse Payout.
+// Hosted by finance_page.dart, which draws the title, so this tab never draws
+// its own title bar. Every figure comes from the payroll calculator rows and
+// the same expressions as before (the per-row values were moved unchanged into
+// _payRowsFor; the totals loop is unchanged). Colours come from context.comfort.
 
 import 'package:gmwf/utils/debounced_box_listenable.dart';
 import 'package:flutter/material.dart';
-import 'package:gmwf/design/design_system.dart';
+import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
+import 'package:gmwf/design/components/app_toast.dart';
+import 'package:gmwf/widgets/erp/office_erp.dart';
 import 'package:flutter/services.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:intl/intl.dart';
 import '../../theme/role_theme_provider.dart';
-import '../../theme/app_theme.dart';
 import '../../services/finance_local_storage.dart';
 import '../../services/finance_loans_storage.dart';
 import '../../services/finance_ledger_storage.dart';
@@ -38,6 +50,68 @@ class PayrollTab extends StatefulWidget {
   State<PayrollTab> createState() => _PayrollTabState();
 }
 
+/// One employee's payroll row with every displayed value computed once (same
+/// expressions as the old card).
+class _PayRow {
+  _PayRow({
+    required this.order,
+    required this.item,
+    required this.empId,
+    required this.emp,
+    required this.branchName,
+    required this.dept,
+    required this.payouts,
+    required this.isPaid,
+    required this.netPayDisplay,
+    required this.baseSalary,
+    required this.baseSalaryEarned,
+    required this.absenceDeductions,
+    required this.overtimeBonusTotal,
+    required this.totalDays,
+    required this.totalEmployedDays,
+    required this.workingDays,
+    required this.absentDays,
+    required this.unpaidLeaves,
+    required this.paidDaysStr,
+    required this.sundayOvertimeDays,
+    required this.advance,
+    required this.presentDates,
+    required this.absentDates,
+    required this.paidLeaveDates,
+  });
+
+  /// Position in the old grouped order (branch, then department).
+  final int order;
+  final Map<String, dynamic> item;
+  final String empId;
+  final Map<String, dynamic> emp;
+  final String branchName;
+  final String dept;
+  final List<Map<String, dynamic>> payouts;
+  final bool isPaid;
+  final double netPayDisplay;
+  final double baseSalary;
+  final double baseSalaryEarned;
+  final double absenceDeductions;
+  final double overtimeBonusTotal;
+  final int totalDays;
+  final int totalEmployedDays;
+  final double workingDays;
+  final double absentDays;
+  final double unpaidLeaves;
+  final String paidDaysStr;
+  final double sundayOvertimeDays;
+  final double advance;
+  final List presentDates;
+  final List absentDates;
+  final List paidLeaveDates;
+
+  String get name => emp['name']?.toString() ?? '';
+  String get role => emp['role']?.toString() ?? '';
+  String get department => emp['department']?.toString() ?? '';
+  String get camp => emp['camp']?.toString() ?? '';
+}
+
 class _PayrollTabState extends State<PayrollTab> {
   final TextEditingController _ledgerSearchCtrl = TextEditingController();
   final TextEditingController _payrollSearchCtrl = TextEditingController();
@@ -48,9 +122,13 @@ class _PayrollTabState extends State<PayrollTab> {
   List<Map<String, dynamic>>? _calculatedPayroll;
   bool _isCalculating = false;
 
-  // Tracks which payroll rows have their secondary breakdown expanded.
-  // Progressive disclosure: collapsed by default, one tap away.
-  final Set<String> _expandedRows = {};
+  // ERP view state (display only).
+  String? _selectedEmpId;
+  String? _selectedLedgerId;
+  Set<String> _hiddenDepts = OfficeErpPickFilter.loadHidden('payroll_department');
+  Set<String> _hiddenPayStatus = OfficeErpPickFilter.loadHidden('payroll_status');
+  Set<String> _hiddenLedgerTypes = OfficeErpPickFilter.loadHidden('payroll_ledger_type');
+  Set<String> _hiddenLedgerStatus = OfficeErpPickFilter.loadHidden('payroll_ledger_status');
 
   @override
   void initState() {
@@ -65,6 +143,7 @@ class _PayrollTabState extends State<PayrollTab> {
     if (oldWidget.monthKey != widget.monthKey || oldWidget.branchId != widget.branchId) {
       _selectedBranchFilter = 'all';
       _selectedDeptFilter = widget.departmentFilter;
+      _selectedEmpId = null;
       _runPayrollCalculation();
     } else if (oldWidget.departmentFilter != widget.departmentFilter) {
       _selectedDeptFilter = widget.departmentFilter;
@@ -132,202 +211,122 @@ class _PayrollTabState extends State<PayrollTab> {
     return fallback;
   }
 
-  Color _mutedColorForKey(String key) {
-    const palette = [
-      SoftPalette.slate900, // Deep Slate
-      SoftPalette.emerald550, // Deep Emerald
-      SoftPalette.blue600, // Deep Royal Blue
-      SoftPalette.violet600, // Deep Purple
-      SoftPalette.orange500, // Amber Bronze
-      SoftPalette.sky550, // Cyan Teal
-    ];
-    final idx = key.hashCode.abs() % palette.length;
-    return palette[idx];
-  }
+  bool get _isLocked => Hive.box(LocalStorageService.financeSettingsBox).get('month_lock_${widget.monthKey}') == true;
 
   @override
   Widget build(BuildContext context) {
-    final tOriginal = RoleThemeScope.dataOf(context);
-    final t = RoleThemeData(
-      roleLabel: tOriginal.roleLabel,
-      isDarkCanvas: false,
-      bg: SoftPalette.gray50,
-      bgCard: SoftPalette.gray50,
-      bgCardAlt: SoftPalette.slate100,
-      bgRule: SoftPalette.slate150,
-      accent: SoftPalette.emerald350,
-      accentLight: SoftPalette.emerald300,
-      accentMuted: SoftPalette.emerald100,
-      accentGradient: const LinearGradient(colors: [SoftPalette.emerald350, SoftPalette.emerald500]),
-      glassTint: SoftPalette.emerald350A10,
-      textPrimary: SoftPalette.slate900,
-      textSecondary: SoftPalette.slate550,
-      textTertiary: SoftPalette.slate350,
-      danger: SoftPalette.red400,
-      zakat: tOriginal.zakat,
-      nonZakat: tOriginal.nonZakat,
-      gmwf: tOriginal.gmwf,
-      cardFillTokens: tOriginal.cardFillTokens,
-      cardFillPrescriptions: tOriginal.cardFillPrescriptions,
-      cardFillDispensary: tOriginal.cardFillDispensary,
-      chartBar1: tOriginal.chartBar1,
-      chartBar2: tOriginal.chartBar2,
-      chartBar3: tOriginal.chartBar3,
-      chartGrid: tOriginal.chartGrid,
-    );
-
+    final c = context.comfort;
     return Scaffold(
-      backgroundColor: context.adapt(SoftPalette.gray50),
-      body: Column(
-        children: [
-          _buildMonthPickerBar(t),
-          Expanded(
-            child: _showLedger ? _buildLedgerTimelineView(t) : _buildPayrollBoard(t),
-          ),
-        ],
+      backgroundColor: c.background,
+      body: OfficeErpOuterHeader(
+        child: _showLedger ? _buildLedgerTimelineView() : _buildPayrollBoard(),
       ),
     );
   }
 
-  Widget _buildMonthPickerBar(RoleThemeData t) {
+  // ── Shared header controls (month + Board / Ledger tabs) ──────────────────
+
+  List<Widget> _monthActions() {
+    final c = context.comfort;
     final displayDate = DateFormat('yyyy-MM').parse(widget.monthKey);
-
-    return Container(
-      decoration: BoxDecoration(
-        color: t.bgCard,
-        border: Border(bottom: BorderSide(color: t.bgRule, width: 0.5)),
+    return [
+      IconButton(
+        tooltip: 'Previous month',
+        icon: const Icon(GIcons.back, size: 18),
+        onPressed: () {
+          final prev = DateTime(displayDate.year, displayDate.month - 1);
+          widget.onMonthChanged(DateFormat('yyyy-MM').format(prev));
+        },
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      Container(
+        height: 34,
+        padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3),
+        decoration: BoxDecoration(color: c.surface, borderRadius: OfficeErp.radius, border: Border.all(color: c.border)),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(GIcons.calendar, color: c.brand, size: 16),
+          const SizedBox(width: Gsp.sp2),
+          Text(DateFormat('MMMM yyyy').format(displayDate), style: GText.label(c.textPrimary)),
+        ]),
+      ),
+      IconButton(
+        tooltip: 'Next month',
+        icon: const Icon(GIcons.forward, size: 18),
+        onPressed: widget.monthKey == DateFormat('yyyy-MM').format(DateTime.now())
+            ? null
+            : () {
+                final next = DateTime(displayDate.year, displayDate.month + 1);
+                widget.onMonthChanged(DateFormat('yyyy-MM').format(next));
+              },
+      ),
+    ];
+  }
+
+  Widget _viewTabs() => OfficeErpTabs(
+        labels: const ['Board View', 'Ledger Logs'],
+        icons: const [GIcons.salary, GIcons.ledger],
+        selected: _showLedger ? 1 : 0,
+        onChanged: (i) => setState(() => _showLedger = i == 1),
+      );
+
+  Widget _lockBanner() {
+    final c = context.comfort;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: Gsp.sp2),
+      decoration: BoxDecoration(
+        color: c.warning.withValues(alpha: 0.10),
+        borderRadius: OfficeErp.radius,
+        border: Border.all(color: c.warning.withValues(alpha: 0.35)),
+      ),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Row(
-            children: [
-              Container(
-                decoration: BoxDecoration(
-                  color: t.bgCardAlt,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: t.bgRule),
-                ),
-                child: Row(
-                  children: [
-                    IconButton(
-                      icon: Icon(Icons.chevron_left_rounded, size: 20, color: t.textPrimary),
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-                      onPressed: () {
-                        final prev = DateTime(displayDate.year, displayDate.month - 1);
-                        widget.onMonthChanged(DateFormat('yyyy-MM').format(prev));
-                      },
-                    ),
-                    Container(width: 0.5, height: 20, color: t.bgRule),
-                    IconButton(
-                      icon: Icon(Icons.chevron_right_rounded, size: 20, color: t.textPrimary),
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-                      onPressed: widget.monthKey == DateFormat('yyyy-MM').format(DateTime.now())
-                          ? null
-                          : () {
-                              final next = DateTime(displayDate.year, displayDate.month + 1);
-                              widget.onMonthChanged(DateFormat('yyyy-MM').format(next));
-                            },
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 12),
-              Row(
-                children: [
-                  Icon(Icons.calendar_month_outlined, color: t.accent, size: 18),
-                  const SizedBox(width: 8),
-                  Text(
-                    DateFormat('MMMM yyyy').format(displayDate),
-                    style: TextStyle(color: t.textPrimary, fontWeight: FontWeight.bold, fontSize: 15),
-                  ),
-                ],
-              ),
-            ],
+          Icon(GIcons.lock, color: c.warning, size: 16),
+          const SizedBox(width: Gsp.sp2),
+          Expanded(
+            child: Text(
+              'This period is locked and closed. All calculations and payouts are strictly read-only.',
+              style: GText.caption(c.textPrimary).copyWith(fontWeight: FontWeight.w600),
+            ),
           ),
-          Container(
-            height: 34,
-            padding: const EdgeInsets.all(3),
-            decoration: BoxDecoration(
-              color: t.bgCardAlt,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: t.bgRule),
-            ),
-            child: Row(
-              children: [
-                _buildToggleButton('Board View', !_showLedger, t),
-                _buildToggleButton('Ledger Logs', _showLedger, t),
-              ],
-            ),
-          )
         ],
       ),
     );
   }
-
-  Widget _buildToggleButton(String label, bool active, RoleThemeData t) {
-    return InkWell(
-      onTap: () => setState(() => _showLedger = label == 'Ledger Logs'),
-      borderRadius: BorderRadius.circular(8),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        decoration: BoxDecoration(
-          color: active ? t.accent : Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
-          boxShadow: active ? [
-            BoxShadow(
-              color: t.accent.withOpacity(0.2),
-              blurRadius: 4,
-              offset: const Offset(0, 2),
-            )
-          ] : null,
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            color: active ? SoftPalette.gray50 : t.textSecondary,
-            fontSize: 11,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-      ),
-    );
-  }
-
-
 
   String _formatDayCount(double value) => value.toStringAsFixed(value % 1 == 0 ? 0 : 1);
 
-  Widget _buildPayrollBoard(RoleThemeData t) {
+  // ── Board ─────────────────────────────────────────────────────────────────
+
+  Widget _buildPayrollBoard() {
+    final c = context.comfort;
     if (_isCalculating) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            CircularProgressIndicator(color: t.accent),
-            const SizedBox(height: 12),
-            Text('Calculating payroll details...', style: TextStyle(color: t.textSecondary, fontSize: 13)),
-          ],
+      return OfficeErpPage(
+        title: 'Payroll',
+        tabs: _viewTabs(),
+        actions: _monthActions(),
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              CircularProgressIndicator(color: c.brand),
+              const SizedBox(height: 12),
+              Text('Calculating payroll details...', style: GText.body2(c.textSecondary)),
+            ],
+          ),
         ),
       );
     }
 
     if (_calculatedPayroll == null) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ElevatedButton.icon(
-              onPressed: _runPayrollCalculation,
-              icon: const Icon(Icons.refresh_rounded),
-              label: const Text('Calculate Payroll'),
-              style: ElevatedButton.styleFrom(backgroundColor: t.accent),
-            ),
-          ],
+      return OfficeErpPage(
+        title: 'Payroll',
+        tabs: _viewTabs(),
+        actions: _monthActions(),
+        child: Center(
+          child: FilledButton.icon(
+            onPressed: _runPayrollCalculation,
+            icon: const Icon(GIcons.refresh),
+            label: const Text('Calculate Payroll'),
+          ),
         ),
       );
     }
@@ -363,7 +362,7 @@ class _PayrollTabState extends State<PayrollTab> {
 
     return ValueListenableBuilder(
       valueListenable: DebouncedBoxListenable.shared(FinanceLocalStorage.salaryLedgerBox),
-      builder: (c, Box ledgerBox, _) {
+      builder: (ctx, Box ledgerBox, _) {
         int paidCount = 0;
         double disbursedTotal = 0.0;
         double pendingTotal = 0.0;
@@ -395,8 +394,8 @@ class _PayrollTabState extends State<PayrollTab> {
 
           if (isPaid) {
             paidCount++;
-            final double amt = payouts.isNotEmpty 
-                ? _asNumDouble(payouts.first['amount'], netSalary) 
+            final double amt = payouts.isNotEmpty
+                ? _asNumDouble(payouts.first['amount'], netSalary)
                 : netSalary;
             disbursedTotal += amt;
           } else {
@@ -406,114 +405,49 @@ class _PayrollTabState extends State<PayrollTab> {
 
         int unpaidCount = list.length - paidCount;
 
-        return Column(
-
-          children: [
-            _buildMonthLockWarningIfNeeded(t),
-
-            Container(
-              color: t.bgCard,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              child: Container(
-                height: 40,
-                decoration: BoxDecoration(
-                  color: t.bgCardAlt,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: t.bgRule),
-                ),
-                child: TextField(
-                  controller: _payrollSearchCtrl,
-                  style: TextStyle(color: t.textPrimary, fontSize: 13),
-                  decoration: InputDecoration(
-                    hintText: 'Search payroll by employee name...',
-                    hintStyle: TextStyle(color: t.textTertiary, fontSize: 12),
-                    prefixIcon: Icon(Icons.search, color: t.textTertiary, size: 18),
-                    border: InputBorder.none,
-                    contentPadding: const EdgeInsets.symmetric(vertical: 10),
+        final isLocked = _isLocked;
+        final rows = _payRowsFor(list, payoutsByEmp, isPreviousMonth);
+        return OfficeErpPage(
+          title: 'Payroll',
+          tabs: _viewTabs(),
+          actions: _monthActions(),
+          banner: isLocked ? _lockBanner() : null,
+          stats: list.isEmpty
+              ? null
+              : OfficeErpStatStrip([
+                  OfficeErpStat(
+                    label: 'Disbursement',
+                    value: '$paidCount / ${list.length} paid',
+                    caption: '($unpaidCount pending)',
+                    icon: GIcons.checkCircle,
+                    color: c.success,
                   ),
-                  onChanged: (_) => setState(() {}),
-                ),
-              ),
-            ),
-
-            if (list.isEmpty)
-              Expanded(
-                child: Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      GEmptyIllustration(
-                        query.isNotEmpty
-                            ? GEmptyIllustrationKind.search
-                            : GEmptyIllustrationKind.people,
-                        size: 140,
-                        fallbackIcon: Icons.people_outline_rounded,
-                      ),
-                      const SizedBox(height: 12),
-                      Text(
-                        query.isNotEmpty ? 'No matching employees found.' : 'No active employees registered for this month.',
-                        style: TextStyle(color: t.textTertiary, fontSize: 13),
-                      ),
-                    ],
+                  OfficeErpStat(
+                    label: 'Disbursed',
+                    value: 'PKR ${_fmtCurrency(disbursedTotal)}',
+                    icon: GIcons.salary,
+                    color: c.success,
                   ),
-                ),
-              )
-            else ...[
-              Container(
-                margin: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                decoration: BoxDecoration(
-                  color: context.adapt(SoftPalette.gray50),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: context.adapt(SoftPalette.slate150)),
-                  boxShadow: const [
-                    BoxShadow(color: SoftPalette.gray900A3, blurRadius: 4, offset: Offset(0, 2)),
-                  ],
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceAround,
-                  children: [
-                    Row(
-                      children: [
-                        const Icon(Icons.check_circle_outline_rounded, color: SoftPalette.emerald500, size: 16),
-                        const SizedBox(width: 6),
-                        Text('DISBURSEMENT: ', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: context.adapt(SoftPalette.slate550))),
-                        Text('$paidCount / ${list.length} PAID', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: SoftPalette.emerald500)),
-                        Text(' ($unpaidCount pending)', style: TextStyle(fontSize: 11, color: context.adapt(SoftPalette.slate350))),
-                      ],
-                    ),
-                    Container(width: 1, height: 18, color: context.adapt(SoftPalette.slate150)),
-                    Row(
-                      children: [
-                        const Icon(Icons.account_balance_wallet_outlined, color: SoftPalette.emerald500, size: 16),
-                        const SizedBox(width: 6),
-                        Text('DISBURSED: ', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: context.adapt(SoftPalette.slate550))),
-                        Text('PKR ${_fmtCurrency(disbursedTotal)}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: SoftPalette.emerald500)),
-                      ],
-                    ),
-                    Container(width: 1, height: 18, color: context.adapt(SoftPalette.slate150)),
-                    Row(
-                      children: [
-                        const Icon(Icons.hourglass_empty_rounded, color: SoftPalette.orange400, size: 16),
-                        const SizedBox(width: 6),
-                        Text('PENDING REQUIRED: ', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: context.adapt(SoftPalette.slate550))),
-                        Text('PKR ${_fmtCurrency(pendingTotal)}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: SoftPalette.orange400)),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              Expanded(
-                child: _buildPayrollGroupedListWidget(t, list, payoutsByEmp),
-              ),
-            ],
-          ],
+                  OfficeErpStat(
+                    label: 'Pending required',
+                    value: 'PKR ${_fmtCurrency(pendingTotal)}',
+                    icon: GIcons.time,
+                    color: c.warning,
+                  ),
+                ]),
+          child: _boardBody(rows, query, isLocked),
         );
       },
     );
   }
 
-  Widget _buildPayrollGroupedListWidget(RoleThemeData t, List<Map<String, dynamic>> list, Map<String, List<Map<String, dynamic>>> payoutsByEmp) {
+  /// The table rows, in the old grouped order (branch, then department), with
+  /// each value computed by the same expressions as the old payroll card.
+  List<_PayRow> _payRowsFor(
+    List<Map<String, dynamic>> list,
+    Map<String, List<Map<String, dynamic>>> payoutsByEmp,
+    bool isPreviousMonth,
+  ) {
     final grouped = <String, Map<String, List<Map<String, dynamic>>>>{};
     for (final item in list) {
       final branchId = item['empBranchId']?.toString() ?? 'unknown';
@@ -531,746 +465,685 @@ class _PayrollTabState extends State<PayrollTab> {
       return a.compareTo(b);
     });
 
-    return ListView.builder(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-      itemCount: sortedBranches.length,
-      itemBuilder: (ctx, bIdx) {
-        final branchId = sortedBranches[bIdx];
-        final depts = grouped[branchId]!;
-        final sortedDepts = FinanceLedgerStorage.sortDepartmentsCanonical(depts.keys);
+    final rows = <_PayRow>[];
+    for (final branchId in sortedBranches) {
+      final depts = grouped[branchId]!;
+      final sortedDepts = FinanceLedgerStorage.sortDepartmentsCanonical(depts.keys);
+      final branchName = (Hive.box(LocalStorageService.branchesBox).get(branchId)?['name'] ?? branchId).toString();
 
-        final branchName = Hive.box(LocalStorageService.branchesBox).get(branchId)?['name'] ?? branchId;
-        final branchCol = context.adapt(_mutedColorForKey(branchName.toString()));
+      for (final deptName in sortedDepts) {
+        final deptItems = depts[deptName]!;
+        for (final item in deptItems) {
+          try {
+            final empId = item['employeeId']?.toString() ?? '';
+            if (empId.isEmpty) continue;
 
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
-              margin: const EdgeInsets.only(top: 14, bottom: 8),
-              width: double.infinity,
-              decoration: BoxDecoration(
-                color: context.adapt(SoftPalette.slate100),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: context.adapt(SoftPalette.slate200), width: 1.0),
-              ),
-              child: Center(
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.business_rounded, color: context.adapt(SoftPalette.slate900), size: 18),
-                    const SizedBox(width: 8),
-                    Text(
-                      branchName.toString().toUpperCase(),
-                      style: TextStyle(
-                        color: context.adapt(SoftPalette.slate900),
-                        fontSize: 15,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: 1.5,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+            // Use pre-computed employee metadata from payroll calculator
+            final emp = <String, dynamic>{
+              'name': item['empName'] ?? item['employeeName'] ?? 'Staff',
+              'role': item['empRole'] ?? 'Employee',
+              'department': item['empDepartment'] ?? deptName,
+              'camp': item['empCamp'] ?? '',
+              'localId': empId,
+              'isActive': item['empIsActive'] ?? true,
+              'branchId': item['empBranchId'] ?? branchId,
+            };
+
+            final payouts = payoutsByEmp[empId] ?? [];
+            // Use pre-computed hasAttendanceData flag
+            final hasAttData = item['hasAttendanceData'] == true;
+            final isPaid = payouts.isNotEmpty || (isPreviousMonth && hasAttData);
+
+            // Use pre-computed values from payroll calculator (no re-fetching)
+            final double baseSalary = _asNumDouble(item['fullMonthWeightedSalary']);
+            final double baseSalaryEarned = _asNumDouble(item['baseSalaryEarned']);
+            final double absenceDeductions = _asNumDouble(item['absenceDeductions']);
+            final double overtimeBonusTotal = _asNumDouble(item['holidayBonus']) + _asNumDouble(item['sundayOvertimeBonus']);
+            final double netFromItem = _asNumDouble(item['netSalary']);
+            final double netPayDisplay = isPaid
+                ? (payouts.isNotEmpty ? _asNumDouble(payouts.first['amount'], netFromItem) : netFromItem)
+                : netFromItem;
+
+            final totalEmployed = _asNumDouble(item['totalEmployedDays'], 30);
+            final absent = _asNumDouble(item['absentDays']);
+            final unpaid = _asNumDouble(item['unpaidLeaves']);
+            final paidDaysCalc = totalEmployed - absent - unpaid;
+
+            final branchLabel = (Hive.box(LocalStorageService.branchesBox).get(emp['branchId']?.toString() ?? '')?['name'] ??
+                    emp['branchId']?.toString() ??
+                    '')
+                .toString();
+
+            rows.add(_PayRow(
+              order: rows.length,
+              item: item,
+              empId: empId,
+              emp: emp,
+              branchName: branchLabel.isEmpty ? branchName : branchLabel,
+              dept: deptName,
+              payouts: payouts,
+              isPaid: isPaid,
+              netPayDisplay: netPayDisplay,
+              baseSalary: baseSalary,
+              baseSalaryEarned: baseSalaryEarned,
+              absenceDeductions: absenceDeductions,
+              overtimeBonusTotal: overtimeBonusTotal,
+              totalDays: _asNumInt(item['totalDays'], 30),
+              totalEmployedDays: _asNumInt(item['totalEmployedDays'], 30),
+              workingDays: _asNumDouble(item['workingDays']),
+              absentDays: absent,
+              unpaidLeaves: unpaid,
+              paidDaysStr: paidDaysCalc.toStringAsFixed(1).replaceAll('.0', ''),
+              sundayOvertimeDays: _asNumDouble(item['sundayOvertimeDays']),
+              advance: _asNumDouble(item['advanceInstallment']),
+              presentDates: (item['presentDates'] as List?) ?? const [],
+              absentDates: (item['absentDates'] as List?) ?? const [],
+              paidLeaveDates: (item['paidLeaveDates'] as List?) ?? const [],
+            ));
+          } catch (e, stack) {
+            debugPrint('[PayrollTab] Error rendering employee row: $e\n$stack');
+          }
+        }
+      }
+    }
+    return rows;
+  }
+
+  Widget _boardBody(List<_PayRow> rows, String query, bool isLocked) {
+    final wide = OfficeErp.wide(context);
+
+    // Show / hide filters (display only; the totals above are not affected).
+    final deptCounts = <String, int>{};
+    var paid = 0;
+    for (final r in rows) {
+      deptCounts[r.dept] = (deptCounts[r.dept] ?? 0) + 1;
+      if (r.isPaid) paid++;
+    }
+    final deptOptions = {for (final d in FinanceLedgerStorage.sortDepartmentsCanonical(deptCounts.keys)) d: d};
+    final shown = [
+      for (final r in rows)
+        if (!_hiddenDepts.contains(r.dept) && !_hiddenPayStatus.contains(r.isPaid ? 'paid' : 'unpaid')) r,
+    ];
+
+    _PayRow? selected;
+    if (_selectedEmpId != null) {
+      for (final r in shown) {
+        if (r.empId == _selectedEmpId) {
+          selected = r;
+          break;
+        }
+      }
+    }
+
+    return OfficeErpMasterDetail(
+      master: OfficeErpCard(
+        toolbar: OfficeErpToolbar(
+          search: _payrollSearchCtrl,
+          searchHint: 'Search payroll by employee name...',
+          onSearch: (_) => setState(() {}),
+          filters: [
+            OfficeErpPickFilter(
+              label: 'Department',
+              options: deptOptions,
+              counts: deptCounts,
+              hidden: _hiddenDepts,
+              storageKey: 'payroll_department',
+              onChanged: (v) => setState(() => _hiddenDepts = v),
             ),
-            ...sortedDepts.map((deptName) {
-              final deptItems = depts[deptName]!;
-
-              return Card(
-                margin: const EdgeInsets.symmetric(vertical: 8),
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  side: BorderSide(color: t.bgRule),
-                ),
-                color: t.bgCard,
-                clipBehavior: Clip.antiAlias,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                      decoration: BoxDecoration(
-                        color: t.bgCardAlt,
-                        border: Border(bottom: BorderSide(color: t.bgRule)),
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(Icons.label_outline_rounded, color: branchCol.withOpacity(0.95), size: 16),
-                          const SizedBox(width: 8),
-                          Text(
-                            deptName.toUpperCase(),
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.bold,
-                              color: t.textPrimary,
-                            ),
-                          ),
-                          const Spacer(),
-                          Text(
-                            '${deptItems.length} Employee${deptItems.length == 1 ? '' : 's'}',
-                            style: TextStyle(fontSize: 11, color: t.textTertiary),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Column(
-                      children: () {
-                        final isLocked = Hive.box(LocalStorageService.financeSettingsBox).get('month_lock_${widget.monthKey}') == true;
-                        final curMonthStr = DateFormat('yyyy-MM').format(DateTime.now());
-                        final isPreviousMonth = widget.monthKey.compareTo(curMonthStr) < 0;
-                        final ps = PermissionService();
-
-                        final List<Widget> rows = [];
-                        for (final item in deptItems) {
-                          try {
-                            final empId = item['employeeId']?.toString() ?? '';
-                            if (empId.isEmpty) continue;
-
-                            // Use pre-computed employee metadata from payroll calculator
-                            final emp = <String, dynamic>{
-                              'name': item['empName'] ?? item['employeeName'] ?? 'Staff',
-                              'role': item['empRole'] ?? 'Employee',
-                              'department': item['empDepartment'] ?? deptName,
-                              'camp': item['empCamp'] ?? '',
-                              'localId': empId,
-                              'isActive': item['empIsActive'] ?? true,
-                              'branchId': item['empBranchId'] ?? branchId,
-                            };
-
-                            final payouts = payoutsByEmp[empId] ?? [];
-                            // Use pre-computed hasAttendanceData flag
-                            final hasAttData = item['hasAttendanceData'] == true;
-                            final isPaid = payouts.isNotEmpty || (isPreviousMonth && hasAttData);
-                            final isExpanded = _expandedRows.contains(empId);
-
-                            // Use pre-computed values from payroll calculator (no re-fetching)
-                            final double baseSalary = _asNumDouble(item['fullMonthWeightedSalary']);
-                            final double baseSalaryEarned = _asNumDouble(item['baseSalaryEarned']);
-                            final double absenceDeductions = _asNumDouble(item['absenceDeductions']);
-                            final double overtimeBonusTotal = _asNumDouble(item['holidayBonus']) + _asNumDouble(item['sundayOvertimeBonus']);
-                            final double netFromItem = _asNumDouble(item['netSalary']);
-                            final double netPayDisplay = isPaid
-                                ? (payouts.isNotEmpty ? _asNumDouble(payouts.first['amount'], netFromItem) : netFromItem)
-                                : netFromItem;
-
-                            final totalEmployed = _asNumDouble(item['totalEmployedDays'], 30);
-                            final absent = _asNumDouble(item['absentDays']);
-                            final unpaid = _asNumDouble(item['unpaidLeaves']);
-                            final paidDaysCalc = totalEmployed - absent - unpaid;
-
-                            rows.add(_buildPayrollRow(
-                              t: t,
-                              ps: ps,
-                              emp: emp,
-                              empId: empId,
-                              isPaid: isPaid,
-                              isLocked: isLocked,
-                              netPayDisplay: netPayDisplay,
-                              baseSalary: baseSalary,
-                              baseSalaryEarned: baseSalaryEarned,
-                              absenceDeductions: absenceDeductions,
-                              overtimeBonusTotal: overtimeBonusTotal,
-                              totalDays: _asNumInt(item['totalDays'], 30),
-                              totalEmployedDays: _asNumInt(item['totalEmployedDays'], 30),
-                              workingDays: _asNumDouble(item['workingDays']),
-                              absentDays: absent,
-                              unpaidLeaves: unpaid,
-                              paidDaysStr: paidDaysCalc.toStringAsFixed(1).replaceAll('.0', ''),
-                              sundayOvertimeDays: _asNumDouble(item['sundayOvertimeDays']),
-                              advance: _asNumDouble(item['advanceInstallment']),
-                              isExpanded: isExpanded,
-                              payouts: payouts,
-                              presentDates: (item['presentDates'] as List?) ?? const [],
-                              absentDates: (item['absentDates'] as List?) ?? const [],
-                              paidLeaveDates: (item['paidLeaveDates'] as List?) ?? const [],
-                            ));
-                          } catch (e, stack) {
-                            debugPrint('[PayrollTab] Error rendering employee row: $e\n$stack');
-                          }
-                        }
-                        return rows;
-                      }(),
-                    ),
-
-                  ],
-                ),
-              );
-            }),
+            OfficeErpPickFilter(
+              label: 'Status',
+              width: 150,
+              options: const {'paid': 'Paid', 'unpaid': 'Unpaid'},
+              counts: {'paid': paid, 'unpaid': rows.length - paid},
+              hidden: _hiddenPayStatus,
+              storageKey: 'payroll_status',
+              onChanged: (v) => setState(() => _hiddenPayStatus = v),
+            ),
           ],
-        );
-      },
+        ),
+        child: _payrollTable(shown, selected, wide, isLocked, query),
+      ),
+      detail: (wide && selected != null)
+          ? _payPanel(selected, isLocked, onClose: () => setState(() => _selectedEmpId = null))
+          : null,
     );
   }
 
-  Widget _buildMonthLockWarningIfNeeded(RoleThemeData t) {
-    final isLocked = Hive.box(LocalStorageService.financeSettingsBox).get('month_lock_${widget.monthKey}') == true;
-    if (!isLocked) return const SizedBox.shrink();
+  Widget _payStatusChip(_PayRow r) {
+    final c = context.comfort;
+    return r.isPaid
+        ? OfficeErpChip('PAID', color: c.success, icon: Icons.check_circle_rounded)
+        : OfficeErpChip('UNPAID', color: c.warning, icon: Icons.pending_actions_rounded);
+  }
 
-    return Container(
-      width: double.infinity,
-      margin: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-      decoration: BoxDecoration(
-        color: context.adapt(SoftPalette.amber200).withOpacity(0.08),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: context.adapt(SoftPalette.amber200).withOpacity(0.35)),
-      ),
-      child: Row(
-        children: [
-          const Icon(Icons.lock_outline, color: SoftPalette.amber200, size: 18),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              'This period is locked and closed. All calculations and payouts are strictly read-only.',
-              style: TextStyle(color: SoftPalette.orange350, fontSize: 11, fontWeight: FontWeight.bold),
-            ),
-          ),
-        ],
-      ),
+  Widget _money(String text, {Color? color, bool bold = false}) {
+    final c = context.comfort;
+    final style = bold ? GText.body2Bold(color ?? c.textPrimary) : GText.label(color ?? c.textPrimary);
+    return Text(
+      text,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: style.copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
     );
   }
 
-  // ── Redesigned payroll row ────────────────────────────────────────────────
-  // Two-tier layout: name/role + one primary number (Net Pay) up top;
-  // everything else collapses behind a "Details" toggle. One primary action
-  // ("Process Salary", gold); "Issue Loan"/"Log Repayment" live in a kebab
-  // overflow menu since they're occasional, not the main task of this screen.
-  Widget _buildPayrollRow({
-    required RoleThemeData t,
-    required PermissionService ps,
-    required Map<String, dynamic> emp,
-    required String empId,
-    required bool isPaid,
-    required bool isLocked,
-    required double netPayDisplay,
-    required double baseSalary,
-    required double baseSalaryEarned,
-    required double absenceDeductions,
-    required double overtimeBonusTotal,
-    required int totalDays,
-    required int totalEmployedDays,
-    required double workingDays,
-    required double absentDays,
-    required double unpaidLeaves,
-    required String paidDaysStr,
-    required double sundayOvertimeDays,
-    required double advance,
-    required bool isExpanded,
-    required List payouts,
-    required List presentDates,
-    required List absentDates,
-    required List paidLeaveDates,
-  }) {
-    final name = emp['name']?.toString() ?? '';
-    final role = emp['role']?.toString() ?? '';
-    final dept = emp['department']?.toString() ?? '';
-
-    final branchLabel = Hive.box(LocalStorageService.branchesBox).get(emp['branchId']?.toString() ?? '')?['name'] ?? emp['branchId']?.toString() ?? '';
-    final branchCol = context.adapt(_mutedColorForKey(branchLabel));
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      decoration: BoxDecoration(
-        color: t.bgCard,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: t.bgRule, width: 1.0),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-                  // ── Top line: identity + status pill ──
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        child: Row(
-                          children: [
-                            Container(
-                              width: 4,
-                              height: 36,
-                              margin: const EdgeInsets.only(right: 8),
-                              decoration: BoxDecoration(
-                                color: branchCol,
-                                borderRadius: BorderRadius.circular(2),
-                              ),
-                            ),
-                            buildInitialsAvatar(context: context, name: name, theme: t, radius: 18),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(name, style: TextStyle(color: t.textPrimary, fontWeight: FontWeight.bold, fontSize: 14), overflow: TextOverflow.ellipsis),
-                                  Row(
-                                    children: [
-                                      Flexible(
-                                        child: Text('$role • $dept', style: TextStyle(color: t.textSecondary, fontSize: 11), overflow: TextOverflow.ellipsis),
-                                      ),
-                                      if (emp['camp'] != null && emp['camp'].toString().isNotEmpty) ...[
-                                        const SizedBox(width: 6),
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
-                                          decoration: BoxDecoration(
-                                            color: emp['camp'].toString().contains('Haji')
-                                                ? SoftPalette.sky500.withOpacity(0.12)
-                                                : SoftPalette.emerald500.withOpacity(0.12),
-                                            borderRadius: BorderRadius.circular(4),
-                                            border: Border.all(
-                                              color: emp['camp'].toString().contains('Haji')
-                                                  ? SoftPalette.sky500
-                                                  : SoftPalette.emerald500,
-                                              width: 0.8,
-                                            ),
-                                          ),
-                                          child: Text(
-                                            emp['camp'].toString(),
-                                            style: TextStyle(
-                                              fontSize: 9.5,
-                                              fontWeight: FontWeight.bold,
-                                              color: emp['camp'].toString().contains('Haji')
-                                                  ? SoftPalette.sky550
-                                                  : SoftPalette.emerald550,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ],
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      buildStatusPill(
-                        theme: t,
-                        label: isPaid ? 'PAID' : 'UNPAID',
-                        variant: isPaid ? StatusPillVariant.success : StatusPillVariant.warning,
-                        icon: isPaid ? Icons.check_circle_rounded : Icons.pending_actions_rounded,
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-
-                  // ── The one number that matters: Net Pay ──
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(isPaid ? 'NET PAID' : 'NET ESTIMATE', style: TextStyle(color: t.textTertiary, fontSize: 9, fontWeight: FontWeight.bold, letterSpacing: 0.6)),
-                          const SizedBox(height: 3),
-                          Text(
-                            'PKR ${_fmtCurrency(netPayDisplay)}',
-                            style: TextStyle(color: isPaid ? SoftPalette.green400 : t.textPrimary, fontSize: 22, fontWeight: FontWeight.w500),
-                          ),
-                        ],
-                      ),
-                      InkWell(
-                        onTap: () => setState(() {
-                          if (isExpanded) {
-                            _expandedRows.remove(empId);
-                          } else {
-                            _expandedRows.add(empId);
-                          }
-                        }),
-                        borderRadius: BorderRadius.circular(8),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(isExpanded ? 'Hide details' : 'Details', style: TextStyle(color: t.accent, fontSize: 11, fontWeight: FontWeight.bold)),
-                              Icon(isExpanded ? Icons.expand_less_rounded : Icons.expand_more_rounded, color: t.accent, size: 16),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-
-                  // ── Secondary breakdown, one tap away (progressive disclosure) ──
-                  if (isExpanded) ...[
-                    const SizedBox(height: 10),
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: t.bgCardAlt,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: t.bgRule),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              _buildBreakdownColumn('Base Salary', baseSalaryEarned, false, t),
-                              _buildBreakdownColumn('Deductions', absenceDeductions, true, t),
-                              _buildBreakdownColumn('Bonuses/OT', overtimeBonusTotal, false, t),
-                            ],
-                          ),
-                          const SizedBox(height: 10),
-                          Divider(color: t.bgRule, height: 1),
-                          const SizedBox(height: 10),
-                          Text(
-                            '${totalEmployedDays < totalDays ? "Contract: $totalEmployedDays/$totalDays days" : "Full Month ($totalDays days)"} • Pay for $paidDaysStr days • worked ${_formatDayCount(workingDays)} d • ${_formatDayCount(absentDays)} abs • ${_formatDayCount(unpaidLeaves)} unpaid lv${sundayOvertimeDays > 0 ? " • sun OT: ${_formatDayCount(sundayOvertimeDays)}" : ""}',
-                            style: TextStyle(color: t.textTertiary, fontSize: 11),
-                          ),
-                          if (absentDates.isNotEmpty) ...[
-                            const SizedBox(height: 6),
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Icon(Icons.cancel_outlined, size: 13, color: SoftPalette.red400),
-                                const SizedBox(width: 4),
-                                Expanded(
-                                  child: Text(
-                                    'Absent on: ${FinanceLocalStorage.formatDayRanges(absentDates)}',
-                                    style: const TextStyle(color: SoftPalette.red400, fontSize: 11, fontWeight: FontWeight.w600),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                          if (paidLeaveDates.isNotEmpty) ...[
-                            const SizedBox(height: 4),
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Icon(Icons.event_busy_outlined, size: 13, color: SoftPalette.amber300),
-                                const SizedBox(width: 4),
-                                Expanded(
-                                  child: Text(
-                                    'Leave on: ${FinanceLocalStorage.formatDayRanges(paidLeaveDates)}',
-                                    style: const TextStyle(color: SoftPalette.amber300, fontSize: 11, fontWeight: FontWeight.w600),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                          if (presentDates.isNotEmpty) ...[
-                            const SizedBox(height: 4),
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Icon(Icons.check_circle_outline, size: 13, color: SoftPalette.green400),
-                                const SizedBox(width: 4),
-                                Expanded(
-                                  child: Text(
-                                    'Present on: ${FinanceLocalStorage.formatDayRanges(presentDates)}',
-                                    style: TextStyle(color: t.textSecondary, fontSize: 11),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                          if (!isPaid && totalEmployedDays < totalDays) ...[
-                            const SizedBox(height: 4),
-                            Text('Salary Rate: PKR ${_fmtCurrency((emp['currentSalary'] as num?)?.toDouble() ?? 0.0)}', style: TextStyle(color: t.textTertiary, fontSize: 11)),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ],
-
-                  // ── Advance pill, only when non-zero ──
-                  if (advance > 0) ...[
-                    const SizedBox(height: 10),
-                    buildStatusPill(
-                      theme: t,
-                      label: 'Advance: PKR ${_fmtCurrency(advance)}',
-                      variant: StatusPillVariant.warning,
-                      icon: Icons.money_off_rounded,
-                    ),
-                  ],
-
-                  const SizedBox(height: 12),
-
-                  // ── One primary action + overflow for occasional actions ──
-                  if (!isPaid) ...[
-                    Row(
-                      children: [
-                        Expanded(
-                          child: ElevatedButton.icon(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: isLocked ? SoftPalette.gray350 : t.accent,
-                              foregroundColor: SoftPalette.gray50,
-                              padding: const EdgeInsets.symmetric(vertical: 10),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                            ),
-                            icon: const Icon(Icons.payment, size: 14),
-                            label: const Text('Process Salary', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-                            onPressed: isLocked ? null : () => _openPayoutDialog(context, empId, name, baseSalary, advance),
-                          ),
-                        ),
-                        if (!isLocked) ...[
-                          const SizedBox(width: 8),
-                          Container(
-                            decoration: BoxDecoration(
-                              border: Border.all(color: t.bgRule),
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: PopupMenuButton<String>(
-                              icon: Icon(Icons.more_vert, color: t.textSecondary, size: 18),
-                              color: t.bgCardAlt,
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                              onSelected: (val) {
-                                if (val == 'loan') _openIssueLoanDialog(context, empId, name);
-                                if (val == 'repay') _openLogRepaymentDialog(context, empId, name);
-                              },
-                              itemBuilder: (menuCtx) => [
-                                PopupMenuItem(
-                                  value: 'loan',
-                                  child: Row(
-                                    children: [
-                                      Icon(Icons.add_card, size: 16, color: t.textSecondary),
-                                      const SizedBox(width: 8),
-                                      Text('Issue Loan', style: TextStyle(color: t.textPrimary, fontSize: 12)),
-                                    ],
-                                  ),
-                                ),
-                                if (advance > 0)
-                                  PopupMenuItem(
-                                    value: 'repay',
-                                    child: Row(
-                                      children: [
-                                        Icon(Icons.payments_outlined, size: 16, color: t.textSecondary),
-                                        const SizedBox(width: 8),
-                                        Text('Log Repayment', style: TextStyle(color: t.textPrimary, fontSize: 12)),
-                                      ],
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ] else if (ps.hasPermission(widget.userRole, AppPermission.voidFinanceRecord)) ...[
-                    SizedBox(
-                      width: double.infinity,
-                      child: OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: isLocked ? context.adapt(SoftPalette.gray350) : t.danger,
-                          side: BorderSide(color: isLocked ? context.adapt(SoftPalette.gray350) : t.danger, width: 0.5),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                          padding: const EdgeInsets.symmetric(vertical: 8),
-                        ),
-                        icon: const Icon(Icons.undo, size: 14),
-                        label: const Text('Reverse Payout (Mark Unpaid)', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                        onPressed: isLocked ? null : () => _showVoidDialog(context, payouts.first['localId']),
-                      ),
-                    ),
-                  ],
-                ],
+  Widget _payrollTable(List<_PayRow> rows, _PayRow? selected, bool wide, bool isLocked, String query) {
+    final c = context.comfort;
+    return OfficeErpTable<_PayRow>(
+      rows: rows,
+      rowKey: (r) => r.empId,
+      selectedKey: selected?.empId,
+      minWidth: 900,
+      pageSizes: const [50, 100, 200],
+      empty: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(Gsp.sp5),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              GEmptyIllustration(
+                query.isNotEmpty ? GEmptyIllustrationKind.search : GEmptyIllustrationKind.people,
+                size: 140,
+                fallbackIcon: Icons.people_outline_rounded,
               ),
+              const SizedBox(height: 12),
+              Text(
+                query.isNotEmpty ? 'No matching employees found.' : 'No active employees registered for this month.',
+                style: GText.body2(c.textMuted),
+              ),
+            ],
+          ),
+        ),
+      ),
+      onRowTap: (r) {
+        if (wide) {
+          setState(() => _selectedEmpId = r.empId == _selectedEmpId ? null : r.empId);
+        } else {
+          OfficeErp.showDetail(context, (sheetCtx) => _payPanel(r, isLocked, onClose: () => Navigator.pop(sheetCtx)));
+        }
+      },
+      columns: [
+        OfficeErpColumn(
+          label: 'Employee',
+          flex: 5,
+          sortValue: (r) => r.order,
+          cell: (r) => OfficeErpCell.primary(context, r.name, sub: '${r.role} • ${r.department}'),
+        ),
+        OfficeErpColumn(
+          label: 'Branch',
+          flex: 2,
+          hideBelow: 1100,
+          sortValue: (r) => r.branchName.toLowerCase(),
+          cell: (r) => OfficeErpCell.text(context, r.branchName),
+        ),
+        OfficeErpColumn(
+          label: 'Paid days',
+          flex: 1,
+          numeric: true,
+          hideBelow: 980,
+          sortValue: (r) => double.tryParse(r.paidDaysStr) ?? 0,
+          cell: (r) => OfficeErpCell.mono(context, r.paidDaysStr),
+        ),
+        OfficeErpColumn(
+          label: 'Base salary',
+          flex: 2,
+          numeric: true,
+          hideBelow: 860,
+          sortValue: (r) => r.baseSalaryEarned,
+          cell: (r) => _money('PKR ${_fmtCurrency(r.baseSalaryEarned)}', color: c.textSecondary),
+        ),
+        OfficeErpColumn(
+          label: 'Deductions',
+          flex: 2,
+          numeric: true,
+          hideBelow: 860,
+          sortValue: (r) => r.absenceDeductions,
+          cell: (r) => _money('-PKR ${_fmtCurrency(r.absenceDeductions)}', color: r.absenceDeductions > 0 ? c.danger : c.textMuted),
+        ),
+        OfficeErpColumn(
+          label: 'Bonuses/OT',
+          flex: 2,
+          numeric: true,
+          hideBelow: 1040,
+          sortValue: (r) => r.overtimeBonusTotal,
+          cell: (r) => _money('PKR ${_fmtCurrency(r.overtimeBonusTotal)}', color: c.textSecondary),
+        ),
+        OfficeErpColumn(
+          label: 'Advance',
+          flex: 2,
+          numeric: true,
+          hideBelow: 1040,
+          sortValue: (r) => r.advance,
+          cell: (r) => r.advance > 0 ? _money('PKR ${_fmtCurrency(r.advance)}', color: c.warning) : OfficeErpCell.text(context, '', muted: true),
+        ),
+        OfficeErpColumn(
+          label: 'Net pay',
+          flex: 2,
+          numeric: true,
+          sortValue: (r) => r.netPayDisplay,
+          cell: (r) => _money('PKR ${_fmtCurrency(r.netPayDisplay)}', color: r.isPaid ? c.success : c.textPrimary, bold: true),
+        ),
+        OfficeErpColumn(
+          label: 'Status',
+          flex: 2,
+          sortValue: (r) => r.isPaid ? 1 : 0,
+          cell: _payStatusChip,
+        ),
+        OfficeErpColumn(
+          label: '',
+          width: 40,
+          cell: (r) => r.isPaid
+              ? const SizedBox.shrink()
+              : IconButton(
+                  visualDensity: VisualDensity.compact,
+                  tooltip: isLocked ? 'Period is locked' : 'Process Salary',
+                  icon: Icon(Icons.payment, size: 18, color: isLocked ? c.textMuted : c.brand),
+                  onPressed: isLocked ? null : () => _openPayoutDialog(context, r.empId, r.name, r.baseSalary, r.advance),
+                ),
+        ),
+      ],
+    );
+  }
+
+  /// The employee pay panel: every figure and action of the old payroll card.
+  Widget _payPanel(_PayRow r, bool isLocked, {VoidCallback? onClose}) {
+    final c = context.comfort;
+    final t = RoleThemeScope.dataOf(context);
+    final ps = PermissionService();
+    final emp = r.emp;
+    final totalDays = r.totalDays;
+    final totalEmployedDays = r.totalEmployedDays;
+
+    return OfficeErpDetailPanel(
+      title: r.name,
+      subtitle: '${r.role} • ${r.department}',
+      onClose: onClose,
+      leading: buildInitialsAvatar(context: context, name: r.name, theme: t, radius: 18),
+      chips: [
+        _payStatusChip(r),
+        if (r.camp.isNotEmpty) OfficeErpChip(r.camp, color: c.info),
+        if (r.branchName.isNotEmpty) OfficeErpChip(r.branchName, icon: GIcons.branch),
+      ],
+      actions: [
+        // One primary action + the occasional ones (same rules as before).
+        if (!r.isPaid) ...[
+          FilledButton.icon(
+            icon: const Icon(Icons.payment, size: 16),
+            label: const Text('Process Salary'),
+            onPressed: isLocked ? null : () => _openPayoutDialog(context, r.empId, r.name, r.baseSalary, r.advance),
+          ),
+          if (!isLocked) ...[
+            OutlinedButton.icon(
+              icon: const Icon(Icons.add_card, size: 16),
+              label: const Text('Issue Loan'),
+              onPressed: () => _openIssueLoanDialog(context, r.empId, r.name),
             ),
-          );
+            if (r.advance > 0)
+              OutlinedButton.icon(
+                icon: const Icon(Icons.payments_outlined, size: 16),
+                label: const Text('Log Repayment'),
+                onPressed: () => _openLogRepaymentDialog(context, r.empId, r.name),
+              ),
+          ],
+        ] else if (ps.hasPermission(widget.userRole, AppPermission.voidFinanceRecord))
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(foregroundColor: c.danger),
+            icon: const Icon(Icons.undo, size: 16),
+            label: const Text('Reverse Payout (Mark Unpaid)'),
+            onPressed: isLocked ? null : () => _showVoidDialog(context, r.payouts.first['localId']),
+          ),
+      ],
+      children: [
+        OfficeErpFacts(title: 'Pay', facts: [
+          (r.isPaid ? 'Net paid' : 'Net estimate', 'PKR ${_fmtCurrency(r.netPayDisplay)}'),
+          ('Base Salary', 'PKR ${NumberFormat('#,###').format(r.baseSalaryEarned)}'),
+          ('Deductions', '-PKR ${NumberFormat('#,###').format(r.absenceDeductions)}'),
+          ('Bonuses/OT', 'PKR ${NumberFormat('#,###').format(r.overtimeBonusTotal)}'),
+          if (r.advance > 0) ('Advance', 'PKR ${_fmtCurrency(r.advance)}'),
+          if (!r.isPaid && totalEmployedDays < totalDays)
+            ('Salary Rate', 'PKR ${_fmtCurrency((emp['currentSalary'] as num?)?.toDouble() ?? 0.0)}'),
+        ]),
+        OfficeErpFacts(title: 'Days', facts: [
+          ('Period', totalEmployedDays < totalDays ? 'Contract: $totalEmployedDays/$totalDays days' : 'Full Month ($totalDays days)'),
+          ('Pay for', '${r.paidDaysStr} days'),
+          ('Worked', '${_formatDayCount(r.workingDays)} d'),
+          ('Absent', '${_formatDayCount(r.absentDays)} abs'),
+          ('Unpaid leave', '${_formatDayCount(r.unpaidLeaves)} unpaid lv'),
+          if (r.sundayOvertimeDays > 0) ('Sunday OT', _formatDayCount(r.sundayOvertimeDays)),
+        ]),
+        if (r.absentDates.isNotEmpty || r.paidLeaveDates.isNotEmpty || r.presentDates.isNotEmpty)
+          OfficeErpFacts(title: 'Dates', facts: [
+            if (r.absentDates.isNotEmpty) ('Absent on', FinanceLocalStorage.formatDayRanges(r.absentDates)),
+            if (r.paidLeaveDates.isNotEmpty) ('Leave on', FinanceLocalStorage.formatDayRanges(r.paidLeaveDates)),
+            if (r.presentDates.isNotEmpty) ('Present on', FinanceLocalStorage.formatDayRanges(r.presentDates)),
+          ]),
+      ],
+    );
   }
 
   static String _fmtCurrency(double amt) {
     return NumberFormat('#,###').format(amt);
   }
 
-  Widget _buildLedgerTimelineView(RoleThemeData t) {
+  // ── Ledger logs ───────────────────────────────────────────────────────────
+
+  static String _ledgerTypeKey(Map<String, dynamic> e) {
+    final type = e['type']?.toString();
+    if (type == 'advance_payment') return 'advance';
+    if (type == 'arrears_payment') return 'arrears';
+    return 'payout';
+  }
+
+  static const Map<String, String> _ledgerTypeLabels = {
+    'payout': 'Salary Payout',
+    'advance': 'Advance Issue',
+    'arrears': 'Arrears Paid',
+  };
+
+  Color _ledgerTone(String typeKey) {
+    final c = context.comfort;
+    switch (typeKey) {
+      case 'advance':
+        return c.warning;
+      case 'arrears':
+        return c.info;
+      default:
+        return c.success;
+    }
+  }
+
+  IconData _ledgerIcon(String typeKey) {
+    switch (typeKey) {
+      case 'advance':
+        return Icons.add_card;
+      case 'arrears':
+        return Icons.redo_outlined;
+      default:
+        return Icons.payments_outlined;
+    }
+  }
+
+  static String _ledgerDate(Map<String, dynamic> e) {
+    final d = DateTime.tryParse(e['date']?.toString() ?? '');
+    return d == null ? '' : DateFormat('EEE, dd MMM yyyy').format(d);
+  }
+
+  Widget _buildLedgerTimelineView() {
     final employees = FinanceLocalStorage.getEmployees(widget.branchId);
-    final dropdownItems = <DropdownMenuItem<String>>[
-      const DropdownMenuItem(value: 'all', child: Text('All Employees')),
-    ];
+    final employeeOptions = <String, String>{'all': 'All Employees'};
     for (final emp in employees) {
       final id = emp['localId']?.toString() ?? '';
       final name = emp['name']?.toString() ?? 'Unknown';
       final role = emp['role']?.toString() ?? 'Staff';
-      dropdownItems.add(DropdownMenuItem(
-        value: id,
-        child: Text('$name ($role)'),
-      ));
+      employeeOptions[id] = '$name ($role)';
     }
 
-    return Column(
-      children: [
-        Container(
-          color: t.bgCard,
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-          child: Column(
-            children: [
-              Container(
-                height: 38,
-                decoration: BoxDecoration(color: t.bgCardAlt, borderRadius: BorderRadius.circular(10), border: Border.all(color: t.bgRule)),
-                child: TextField(
-                  controller: _ledgerSearchCtrl,
-                  style: TextStyle(color: t.textPrimary, fontSize: 13),
-                  decoration: InputDecoration(
-                    hintText: 'Search ledger logs...',
-                    hintStyle: TextStyle(color: t.textTertiary, fontSize: 12),
-                    prefixIcon: Icon(Icons.search, color: t.textTertiary, size: 18),
-                    border: InputBorder.none,
-                    contentPadding: const EdgeInsets.symmetric(vertical: 8),
-                  ),
-                  onChanged: (_) => setState(() {}),
-                ),
-              ),
-              const SizedBox(height: 8),
-              Container(
-                height: 38,
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                decoration: BoxDecoration(color: t.bgCardAlt, borderRadius: BorderRadius.circular(10), border: Border.all(color: t.bgRule)),
-                child: DropdownButtonHideUnderline(
-                  child: DropdownButton<String>(
+    return ValueListenableBuilder(
+      valueListenable: DebouncedBoxListenable.shared(FinanceLocalStorage.salaryLedgerBox),
+      builder: (ctx, Box box, _) {
+        final c = context.comfort;
+        final query = _ledgerSearchCtrl.text.trim().toLowerCase();
+        final entries = FinanceLocalStorage.getLedgerEntries(widget.branchId).where((e) {
+          if (_selectedLedgerEmployeeId != 'all' && e['employeeId'] != _selectedLedgerEmployeeId) {
+            return false;
+          }
+          if (query.isNotEmpty) {
+            final name = e['employeeName']?.toString().toLowerCase() ?? '';
+            final note = e['note']?.toString().toLowerCase() ?? '';
+            final type = e['type']?.toString().toLowerCase() ?? '';
+            return name.contains(query) || note.contains(query) || type.contains(query);
+          }
+          return true;
+        }).toList();
+
+        final typeCounts = <String, int>{};
+        var voided = 0;
+        for (final e in entries) {
+          final k = _ledgerTypeKey(e);
+          typeCounts[k] = (typeCounts[k] ?? 0) + 1;
+          if (e['isVoided'] == true) voided++;
+        }
+        final shown = [
+          for (final e in entries)
+            if (!_hiddenLedgerTypes.contains(_ledgerTypeKey(e)) &&
+                !_hiddenLedgerStatus.contains(e['isVoided'] == true ? 'voided' : 'active'))
+              e,
+        ];
+
+        final wide = OfficeErp.wide(context);
+        Map<String, dynamic>? selected;
+        if (_selectedLedgerId != null) {
+          selected = shown.firstWhereOrNull((e) => e['localId']?.toString() == _selectedLedgerId);
+        }
+
+        return OfficeErpPage(
+          title: 'Payroll',
+          tabs: _viewTabs(),
+          actions: _monthActions(),
+          stats: OfficeErpStatStrip([
+            OfficeErpStat(label: 'Ledger entries', value: '${entries.length}', icon: GIcons.ledger),
+            OfficeErpStat(label: 'Salary payouts', value: '${typeCounts['payout'] ?? 0}', icon: Icons.payments_outlined, color: c.success),
+            OfficeErpStat(label: 'Advances', value: '${typeCounts['advance'] ?? 0}', icon: Icons.add_card, color: c.warning),
+            OfficeErpStat(label: 'Voided', value: '$voided', icon: GIcons.block, color: c.danger),
+          ]),
+          child: OfficeErpMasterDetail(
+            master: OfficeErpCard(
+              toolbar: OfficeErpToolbar(
+                search: _ledgerSearchCtrl,
+                searchHint: 'Search ledger logs...',
+                onSearch: (_) => setState(() {}),
+                filters: [
+                  OfficeErpFilter<String>(
+                    label: 'Employee',
+                    width: 220,
                     value: _selectedLedgerEmployeeId,
-                    dropdownColor: t.bgCard,
-                    isExpanded: true,
-                    style: TextStyle(color: t.textPrimary, fontSize: 13),
-                    items: dropdownItems,
-                    onChanged: (val) {
-                      if (val != null) {
-                        setState(() => _selectedLedgerEmployeeId = val);
-                      }
-                    },
+                    options: employeeOptions,
+                    onChanged: (val) => setState(() => _selectedLedgerEmployeeId = val),
                   ),
-                ),
+                  OfficeErpPickFilter(
+                    label: 'Type',
+                    width: 170,
+                    options: _ledgerTypeLabels,
+                    counts: typeCounts,
+                    hidden: _hiddenLedgerTypes,
+                    storageKey: 'payroll_ledger_type',
+                    onChanged: (v) => setState(() => _hiddenLedgerTypes = v),
+                  ),
+                  OfficeErpPickFilter(
+                    label: 'Status',
+                    width: 150,
+                    options: const {'active': 'Active', 'voided': 'Voided'},
+                    counts: {'active': entries.length - voided, 'voided': voided},
+                    hidden: _hiddenLedgerStatus,
+                    storageKey: 'payroll_ledger_status',
+                    onChanged: (v) => setState(() => _hiddenLedgerStatus = v),
+                  ),
+                ],
               ),
-            ],
+              child: _ledgerTable(shown, selected, wide),
+            ),
+            detail: (wide && selected != null)
+                ? _ledgerPanel(selected, onClose: () => setState(() => _selectedLedgerId = null))
+                : null,
+          ),
+        );
+      },
+    );
+  }
+
+  bool get _canVoidLedger => PermissionService().hasPermission(widget.userRole, AppPermission.voidFinanceRecord);
+
+  Widget _ledgerTypeChip(Map<String, dynamic> e) {
+    final c = context.comfort;
+    final k = _ledgerTypeKey(e);
+    final isVoid = e['isVoided'] == true;
+    return OfficeErpChip(_ledgerTypeLabels[k]!, color: isVoid ? c.textMuted : _ledgerTone(k), icon: _ledgerIcon(k));
+  }
+
+  Widget _ledgerAmount(Map<String, dynamic> e) {
+    final c = context.comfort;
+    final isVoid = e['isVoided'] == true;
+    final amount = (e['amount'] as num?)?.toDouble() ?? 0.0;
+    return Text(
+      'PKR ${NumberFormat('#,###').format(amount)}',
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: GText.body2Bold(isVoid ? c.textMuted : _ledgerTone(_ledgerTypeKey(e))).copyWith(
+        fontFeatures: const [FontFeature.tabularFigures()],
+        decoration: isVoid ? TextDecoration.lineThrough : null,
+      ),
+    );
+  }
+
+  Widget _ledgerTable(List<Map<String, dynamic>> rows, Map<String, dynamic>? selected, bool wide) {
+    final c = context.comfort;
+    final canVoid = _canVoidLedger;
+    return OfficeErpTable<Map<String, dynamic>>(
+      rows: rows,
+      rowKey: (e) => e['localId']?.toString() ?? '${identityHashCode(e)}',
+      selectedKey: selected?['localId']?.toString(),
+      minWidth: 760,
+      pageSizes: const [50, 100, 200],
+      empty: Center(child: Text('No payroll records logged.', style: GText.body2(c.textMuted))),
+      onRowTap: (e) {
+        final id = e['localId']?.toString();
+        if (wide) {
+          setState(() => _selectedLedgerId = id == _selectedLedgerId ? null : id);
+        } else {
+          OfficeErp.showDetail(context, (sheetCtx) => _ledgerPanel(e, onClose: () => Navigator.pop(sheetCtx)));
+        }
+      },
+      columns: [
+        OfficeErpColumn(
+          label: 'Date',
+          flex: 2,
+          sortValue: (e) => e['date']?.toString() ?? '',
+          cell: (e) => OfficeErpCell.mono(context, _ledgerDate(e), color: e['isVoided'] == true ? c.textMuted : null),
+        ),
+        OfficeErpColumn(
+          label: 'Employee',
+          flex: 3,
+          sortValue: (e) => (e['employeeName'] ?? '').toString().toLowerCase(),
+          cell: (e) {
+            final isVoid = e['isVoided'] == true;
+            return Text(
+              (e['employeeName'] ?? '').toString(),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: GText.body2Bold(isVoid ? c.textMuted : c.textPrimary).copyWith(decoration: isVoid ? TextDecoration.lineThrough : null),
+            );
+          },
+        ),
+        OfficeErpColumn(label: 'Type', flex: 2, sortValue: (e) => _ledgerTypeKey(e), cell: _ledgerTypeChip),
+        OfficeErpColumn(
+          label: 'Period',
+          flex: 1,
+          sortValue: (e) => (e['monthKey'] ?? '').toString(),
+          cell: (e) => OfficeErpCell.mono(context, (e['monthKey'] ?? '').toString()),
+        ),
+        OfficeErpColumn(
+          label: 'Note',
+          flex: 3,
+          hideBelow: 960,
+          cell: (e) => Tooltip(
+            message: e['isVoided'] == true ? 'Voided by ${e['voidedBy']}: ${e['voidReason']}' : '',
+            child: OfficeErpCell.text(context, (e['note'] ?? '').toString(), muted: true),
           ),
         ),
-        Expanded(
-          child: ValueListenableBuilder(
-            valueListenable: DebouncedBoxListenable.shared(FinanceLocalStorage.salaryLedgerBox),
-            builder: (ctx, Box box, _) {
-              final query = _ledgerSearchCtrl.text.trim().toLowerCase();
-              final entries = FinanceLocalStorage.getLedgerEntries(widget.branchId).where((e) {
-                if (_selectedLedgerEmployeeId != 'all' && e['employeeId'] != _selectedLedgerEmployeeId) {
-                  return false;
-                }
-                if (query.isNotEmpty) {
-                  final name = e['employeeName']?.toString().toLowerCase() ?? '';
-                  final note = e['note']?.toString().toLowerCase() ?? '';
-                  final type = e['type']?.toString().toLowerCase() ?? '';
-                  return name.contains(query) || note.contains(query) || type.contains(query);
-                }
-                return true;
-              }).toList();
-
-              if (entries.isEmpty) {
-                return Center(child: Text('No payroll records logged.', style: TextStyle(color: t.textTertiary, fontSize: 12)));
-              }
-
-              final ps = PermissionService();
-
-              return ListView.builder(
-                padding: const EdgeInsets.all(14),
-                itemCount: entries.length,
-                itemBuilder: (c, idx) {
-                  final e = entries[idx];
-                  final isVoid = e['isVoided'] == true;
-                  final type = e['type']?.toString();
-                  final amount = (e['amount'] as num?)?.toDouble() ?? 0.0;
-                  final date = DateFormat('EEE, dd MMM yyyy').format(DateTime.parse(e['date']));
-
-                  Color amountColor = SoftPalette.green400;
-                  String typeLabel = 'Salary Payout';
-                  IconData icon = Icons.payments_outlined;
-                  StatusPillVariant typeVariant = StatusPillVariant.success;
-
-                  if (type == 'advance_payment') {
-                    amountColor = SoftPalette.amber300;
-                    typeLabel = 'Advance Issue';
-                    icon = Icons.add_card;
-                    typeVariant = StatusPillVariant.warning;
-                  } else if (type == 'arrears_payment') {
-                    amountColor = SoftPalette.purple550;
-                    typeLabel = 'Arrears Paid';
-                    icon = Icons.redo_outlined;
-                    typeVariant = StatusPillVariant.pro;
-                  }
-
-                  return Card(
-                    color: t.bgCard,
-                    elevation: 0,
-                    margin: const EdgeInsets.only(bottom: 10),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: BorderSide(color: t.bgRule)),
-                    child: Opacity(
-                      opacity: isVoid ? 0.45 : 1.0,
-                      child: Tooltip(
-                        message: isVoid ? 'Voided by ${e['voidedBy']}: ${e['voidReason']}' : '',
-                        child: ListTile(
-                          dense: true,
-                          leading: CircleAvatar(
-                            backgroundColor: isVoid ? t.bgRule : amountColor.withOpacity(0.12),
-                            child: Icon(icon, color: isVoid ? t.textTertiary : amountColor, size: 18),
-                          ),
-                          title: Row(
-                            children: [
-                              Text(e['employeeName'] ?? '', style: TextStyle(color: t.textPrimary, fontWeight: FontWeight.bold, decoration: isVoid ? TextDecoration.lineThrough : null)),
-                              const SizedBox(width: 8),
-                              buildStatusPill(theme: t, label: typeLabel, variant: isVoid ? StatusPillVariant.accent : typeVariant),
-                            ],
-                          ),
-                          subtitle: Text(
-                            'Period: ${e['monthKey']} • Date: $date\n${e['note'] ?? ""}',
-                            style: TextStyle(color: t.textTertiary, fontSize: 11),
-                          ),
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                'PKR ${NumberFormat('#,###').format(amount)}',
-                                style: TextStyle(color: isVoid ? t.textTertiary : amountColor, fontWeight: FontWeight.bold, fontSize: 13, decoration: isVoid ? TextDecoration.lineThrough : null),
-                              ),
-                              if (!isVoid && ps.hasPermission(widget.userRole, AppPermission.voidFinanceRecord)) ...[
-                                const SizedBox(width: 8),
-                                InkWell(
-                                  onTap: () => _showVoidDialog(context, e['localId']),
-                                  child: const Icon(Icons.delete_forever_outlined, color: SoftPalette.red400, size: 18),
-                                )
-                              ]
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  );
-                },
-              );
-            },
-          ),
+        OfficeErpColumn(
+          label: 'Amount',
+          flex: 2,
+          numeric: true,
+          sortValue: (e) => (e['amount'] as num?)?.toDouble() ?? 0.0,
+          cell: _ledgerAmount,
+        ),
+        OfficeErpColumn(
+          label: '',
+          width: 40,
+          cell: (e) => (e['isVoided'] != true && canVoid)
+              ? IconButton(
+                  visualDensity: VisualDensity.compact,
+                  tooltip: 'Void',
+                  icon: Icon(Icons.delete_forever_outlined, color: c.danger, size: 18),
+                  onPressed: () => _showVoidDialog(context, e['localId']),
+                )
+              : const SizedBox.shrink(),
         ),
       ],
     );
   }
 
+  Widget _ledgerPanel(Map<String, dynamic> e, {VoidCallback? onClose}) {
+    final c = context.comfort;
+    final k = _ledgerTypeKey(e);
+    final isVoid = e['isVoided'] == true;
+    final amount = (e['amount'] as num?)?.toDouble() ?? 0.0;
+    final tone = isVoid ? c.textMuted : _ledgerTone(k);
+    return OfficeErpDetailPanel(
+      title: (e['employeeName'] ?? '').toString(),
+      subtitle: '${_ledgerTypeLabels[k]} · PKR ${NumberFormat('#,###').format(amount)}',
+      onClose: onClose,
+      leading: Container(
+        width: 36,
+        height: 36,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(color: tone.withValues(alpha: 0.12), borderRadius: OfficeErp.radius),
+        child: Icon(_ledgerIcon(k), size: 18, color: tone),
+      ),
+      chips: [
+        _ledgerTypeChip(e),
+        if (isVoid) OfficeErpChip('Voided', color: c.danger, icon: GIcons.block),
+      ],
+      actions: [
+        if (!isVoid && _canVoidLedger)
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(foregroundColor: c.danger),
+            icon: const Icon(Icons.delete_forever_outlined, size: 16),
+            label: const Text('Void'),
+            onPressed: () => _showVoidDialog(context, e['localId']),
+          ),
+      ],
+      children: [
+        OfficeErpFacts(title: 'Entry', facts: [
+          ('Amount', 'PKR ${NumberFormat('#,###').format(amount)}'),
+          ('Type', _ledgerTypeLabels[k]!),
+          ('Period', (e['monthKey'] ?? '').toString()),
+          ('Date', _ledgerDate(e)),
+          ('Note', (e['note'] ?? '').toString()),
+        ]),
+        if (isVoid)
+          OfficeErpFacts(title: 'Voided', facts: [
+            ('Voided by', '${e['voidedBy']}'),
+            ('Reason', '${e['voidReason']}'),
+          ]),
+      ],
+    );
+  }
+
   void _showVoidDialog(BuildContext context, String recordId) {
-    final t = RoleThemeScope.dataOf(context);
     final reasonController = TextEditingController();
 
     showDialog(
       context: context,
       builder: (ctx) {
+        final c = ctx.comfort;
         return AlertDialog(
-          backgroundColor: t.bgCard,
-          title: Text('Void Financial Record', style: TextStyle(color: t.textPrimary, fontWeight: FontWeight.bold)),
+          title: Text('Void Financial Record', style: TextStyle(color: c.textPrimary, fontWeight: FontWeight.bold)),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
                 'WARNING: Voiding a financial ledger record will immediately adjust the employee\'s advance balance. This action is audited and cannot be undone.',
-                style: TextStyle(color: t.textSecondary, fontSize: 13),
+                style: TextStyle(color: c.textSecondary, fontSize: 13),
               ),
               const SizedBox(height: 12),
               TextField(
                 controller: reasonController,
-                style: TextStyle(color: t.textPrimary, fontSize: 13),
+                style: TextStyle(color: c.textPrimary, fontSize: 13),
                 decoration: InputDecoration(
                   labelText: 'Reason for Voiding *',
-                  labelStyle: TextStyle(color: t.textTertiary, fontSize: 12),
-                  enabledBorder: UnderlineInputBorder(borderSide: BorderSide(color: t.bgRule)),
+                  labelStyle: TextStyle(color: c.textMuted, fontSize: 12),
+                  enabledBorder: UnderlineInputBorder(borderSide: BorderSide(color: c.border)),
                 ),
               ),
             ],
@@ -1278,15 +1151,15 @@ class _PayrollTabState extends State<PayrollTab> {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx),
-              child: Text('Cancel', style: TextStyle(color: t.textSecondary)),
+              child: const Text('Cancel'),
             ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: SoftPalette.red400),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: c.danger, foregroundColor: c.onBrand),
               onPressed: () async {
                 if (reasonController.text.trim().isEmpty) {
-                  AppToast.showSnackBar(ctx, const SnackBar(
-                    content: Text('Please enter a reason for voiding this transaction.'),
-                    backgroundColor: SoftPalette.red400,
+                  AppToast.showSnackBar(ctx, SnackBar(
+                    content: const Text('Please enter a reason for voiding this transaction.'),
+                    backgroundColor: c.danger,
                     behavior: SnackBarBehavior.floating,
                   ));
                   return;
@@ -1306,19 +1179,19 @@ class _PayrollTabState extends State<PayrollTab> {
                     Navigator.pop(ctx);
                     AppToast.showSnackBar(context, SnackBar(
                       content: const Text('Transaction voided and ledger recalculated.'),
-                      backgroundColor: t.accent,
+                      backgroundColor: c.success,
                       behavior: SnackBarBehavior.floating,
                     ));
                   }
                 } catch (e) {
                   AppToast.showSnackBar(ctx, SnackBar(
                     content: Text('Failed: $e'),
-                    backgroundColor: SoftPalette.red400,
+                    backgroundColor: c.danger,
                     behavior: SnackBarBehavior.floating,
                   ));
                 }
               },
-              child: const Text('Void Transaction', style: TextStyle(color: SoftPalette.gray50, fontWeight: FontWeight.bold)),
+              child: const Text('Void Transaction', style: TextStyle(fontWeight: FontWeight.bold)),
             ),
           ],
         );
@@ -1338,9 +1211,9 @@ class _PayrollTabState extends State<PayrollTab> {
       builder: (ctx) {
         return StatefulBuilder(
           builder: (sheetCtx, setSheetState) {
+            final c = sheetCtx.comfort;
             return AlertDialog(
-              backgroundColor: t.bgCard,
-              title: Text('Issue Loan - $employeeName', style: TextStyle(color: t.textPrimary, fontWeight: FontWeight.bold, fontSize: 16)),
+              title: Text('Issue Loan - $employeeName', style: TextStyle(color: c.textPrimary, fontWeight: FontWeight.bold, fontSize: 16)),
               content: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -1383,10 +1256,10 @@ class _PayrollTabState extends State<PayrollTab> {
                   ),
                   const SizedBox(height: 6),
                   Align(
-                    alignment: Alignment.centerLeft,
+                    alignment: AlignmentDirectional.centerStart,
                     child: Text(
                       'This loan is tracked separately and never reduces salary payouts.\nRepayments are logged on their own via "Log Repayment".',
-                      style: TextStyle(color: t.textTertiary, fontSize: 11, fontStyle: FontStyle.italic),
+                      style: TextStyle(color: c.textMuted, fontSize: 11, fontStyle: FontStyle.italic),
                     ),
                   ),
                 ],
@@ -1394,10 +1267,9 @@ class _PayrollTabState extends State<PayrollTab> {
               actions: [
                 TextButton(
                   onPressed: () => Navigator.pop(ctx),
-                  child: Text('Cancel', style: TextStyle(color: t.textSecondary)),
+                  child: const Text('Cancel'),
                 ),
-                ElevatedButton(
-                  style: ElevatedButton.styleFrom(backgroundColor: t.accent),
+                FilledButton(
                   onPressed: () async {
                     final amt = double.tryParse(amountController.text.trim());
                     if (amt == null || amt <= 0) {
@@ -1429,7 +1301,7 @@ class _PayrollTabState extends State<PayrollTab> {
                       showCustomSnackBar(sheetCtx, 'Failed: $e', error: true);
                     }
                   },
-                  child: const Text('Issue Loan', style: TextStyle(color: SoftPalette.gray50, fontWeight: FontWeight.bold)),
+                  child: const Text('Issue Loan', style: TextStyle(fontWeight: FontWeight.bold)),
                 ),
               ],
             );
@@ -1460,9 +1332,9 @@ class _PayrollTabState extends State<PayrollTab> {
             final selectedLoan = loans.firstWhere((l) => l['localId'] == selectedLoanId);
             final balance = FinanceLoansStorage.getLoanBalance(selectedLoan);
 
+            final c = sheetCtx.comfort;
             return AlertDialog(
-              backgroundColor: t.bgCard,
-              title: Text('Log Repayment - $employeeName', style: TextStyle(color: t.textPrimary, fontWeight: FontWeight.bold, fontSize: 16)),
+              title: Text('Log Repayment - $employeeName', style: TextStyle(color: c.textPrimary, fontWeight: FontWeight.bold, fontSize: 16)),
               content: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -1487,13 +1359,13 @@ class _PayrollTabState extends State<PayrollTab> {
                   Container(
                     margin: const EdgeInsets.symmetric(vertical: 8),
                     padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(color: t.bgCardAlt, borderRadius: BorderRadius.circular(8)),
+                    decoration: BoxDecoration(color: c.surfaceSunken, borderRadius: BorderRadius.circular(8), border: Border.all(color: c.border)),
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text('Outstanding Balance', style: TextStyle(color: t.textSecondary, fontSize: 12)),
+                        Text('Outstanding Balance', style: TextStyle(color: c.textSecondary, fontSize: 12)),
                         Text('PKR ${NumberFormat('#,###').format(balance)}',
-                            style: TextStyle(color: t.textPrimary, fontWeight: FontWeight.bold, fontSize: 13)),
+                            style: TextStyle(color: c.textPrimary, fontWeight: FontWeight.bold, fontSize: 13)),
                       ],
                     ),
                   ),
@@ -1502,7 +1374,7 @@ class _PayrollTabState extends State<PayrollTab> {
                       padding: const EdgeInsets.only(bottom: 8),
                       child: Text(
                         'Usual installment: PKR ${NumberFormat('#,###').format((selectedLoan['usualInstallment'] as num?)?.toDouble() ?? 0.0)}/month',
-                        style: TextStyle(color: t.textTertiary, fontSize: 11),
+                        style: TextStyle(color: c.textMuted, fontSize: 11),
                       ),
                     ),
                   buildFormField(
@@ -1525,10 +1397,9 @@ class _PayrollTabState extends State<PayrollTab> {
               actions: [
                 TextButton(
                   onPressed: () => Navigator.pop(ctx),
-                  child: Text('Cancel', style: TextStyle(color: t.textSecondary)),
+                  child: const Text('Cancel'),
                 ),
-                ElevatedButton(
-                  style: ElevatedButton.styleFrom(backgroundColor: t.accent),
+                FilledButton(
                   onPressed: () async {
                     final amt = double.tryParse(amountController.text.trim());
                     if (amt == null || amt <= 0) {
@@ -1551,7 +1422,7 @@ class _PayrollTabState extends State<PayrollTab> {
                       showCustomSnackBar(sheetCtx, 'Failed: $e', error: true);
                     }
                   },
-                  child: const Text('Log Repayment', style: TextStyle(color: SoftPalette.gray50, fontWeight: FontWeight.bold)),
+                  child: const Text('Log Repayment', style: TextStyle(fontWeight: FontWeight.bold)),
                 ),
               ],
             );
@@ -1622,7 +1493,8 @@ class _PayrollTabState extends State<PayrollTab> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor: t.bgCard,
+      backgroundColor: context.comfort.surface,
+      clipBehavior: Clip.antiAlias,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (ctx) {
         return StatefulBuilder(
@@ -1637,49 +1509,77 @@ class _PayrollTabState extends State<PayrollTab> {
               });
             }
 
-            return Container(
-              padding: EdgeInsets.only(top: 20, left: 16, right: 16, bottom: MediaQuery.of(sheetCtx).viewInsets.bottom + 20),
-              child: SingleChildScrollView(
-                child: Column(
+            final c = sheetCtx.comfort;
+
+            return Padding(
+              padding: EdgeInsets.only(bottom: MediaQuery.of(sheetCtx).viewInsets.bottom),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // Header
+                  Container(
+                    padding: const EdgeInsets.fromLTRB(20, 16, 12, 14),
+                    decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border))),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 32,
+                          height: 32,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: c.brand.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Icon(Icons.payment, color: c.brand, size: 18),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            'Process Payroll Payout',
+                            style: Theme.of(sheetCtx).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: c.textPrimary),
+                          ),
+                        ),
+                        IconButton(icon: Icon(Icons.close, color: c.textSecondary), onPressed: () => Navigator.pop(sheetCtx)),
+                      ],
+                    ),
+                  ),
+                  // Body
+                  Flexible(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.all(20),
+                      child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text('Process Payroll Payout', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: t.textPrimary)),
-                        IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.pop(sheetCtx)),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    Text('Employee: $employeeName', style: TextStyle(color: t.textPrimary, fontWeight: FontWeight.bold, fontSize: 14)),
-                    Text('Payroll Period: ${widget.monthKey}', style: TextStyle(color: t.textSecondary, fontSize: 12)),
+                    Text('Employee: $employeeName', style: TextStyle(color: c.textPrimary, fontWeight: FontWeight.bold, fontSize: 14)),
+                    Text('Payroll Period: ${widget.monthKey}', style: TextStyle(color: c.textSecondary, fontSize: 12)),
                     const SizedBox(height: 14),
                     if (totalEmployedDays < totalDays) ...[
-                      _buildCalculationRow('Contract Base Salary', contractSalary, false, t),
-                      _buildCalculationRow('Prorated Base Salary (Employed $totalEmployedDays/$totalDays days)', baseSalaryEarned, false, t),
+                      _buildCalculationRow('Contract Base Salary', contractSalary, false, c),
+                      _buildCalculationRow('Prorated Base Salary (Employed $totalEmployedDays/$totalDays days)', baseSalaryEarned, false, c),
                     ] else ...[
-                      _buildCalculationRow('Base Salary', contractSalary, false, t),
+                      _buildCalculationRow('Base Salary', contractSalary, false, c),
                     ],
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 4.0),
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Text('Automatically Detected Days', style: TextStyle(color: t.textSecondary, fontSize: 12)),
-                          Text('${totalEmployedDays < totalDays ? "Employed: $totalEmployedDays" : "Total: $totalDays"} | Worked: ${_formatDayCount(workingDays)} | Paid Leaves: ${_formatDayCount(paidLeaves)}', style: TextStyle(color: t.textPrimary, fontSize: 12, fontWeight: FontWeight.bold)),
+                          Text('Automatically Detected Days', style: TextStyle(color: c.textSecondary, fontSize: 12)),
+                          Text('${totalEmployedDays < totalDays ? "Employed: $totalEmployedDays" : "Total: $totalDays"} | Worked: ${_formatDayCount(workingDays)} | Paid Leaves: ${_formatDayCount(paidLeaves)}', style: TextStyle(color: c.textPrimary, fontSize: 12, fontWeight: FontWeight.bold)),
                         ],
                       ),
                     ),
-                    _buildCalculationRow('Reference Salary Rate Per Day', dailyRate, false, t),
-                    _buildCalculationRow('Absence Deductions (${absentDays + unpaidLeaves} days absent/unpaid)', absenceDeductions, true, t),
+                    _buildCalculationRow('Reference Salary Rate Per Day', dailyRate, false, c),
+                    _buildCalculationRow('Absence Deductions (${absentDays + unpaidLeaves} days absent/unpaid)', absenceDeductions, true, c),
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 4.0),
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Text('Overtime & Holiday details', style: TextStyle(color: t.textSecondary, fontSize: 12)),
-                          Text('Holidays: $holidayCount | Worked: ${_formatDayCount(holidayWorkedDays)} | Sun OT: ${_formatDayCount(sundayOvertimeDays)}', style: TextStyle(color: t.textPrimary, fontSize: 11, fontWeight: FontWeight.bold)),
+                          Text('Overtime & Holiday details', style: TextStyle(color: c.textSecondary, fontSize: 12)),
+                          Text('Holidays: $holidayCount | Worked: ${_formatDayCount(holidayWorkedDays)} | Sun OT: ${_formatDayCount(sundayOvertimeDays)}', style: TextStyle(color: c.textPrimary, fontSize: 11, fontWeight: FontWeight.bold)),
                         ],
                       ),
                     ),
@@ -1694,7 +1594,7 @@ class _PayrollTabState extends State<PayrollTab> {
                       onChanged: (_) => updateCalculations(),
                     ),
                      const SizedBox(height: 10),
-                     Divider(color: t.bgRule, height: 1),
+                     Divider(color: c.border, height: 1),
                      const SizedBox(height: 14),
 
                      if (activeLoans.isNotEmpty) ...[
@@ -1702,18 +1602,18 @@ class _PayrollTabState extends State<PayrollTab> {
                          padding: const EdgeInsets.all(12),
                          margin: const EdgeInsets.only(bottom: 14),
                          decoration: BoxDecoration(
-                           color: t.accent.withOpacity(0.06),
+                           color: c.brand.withValues(alpha: 0.06),
                            borderRadius: BorderRadius.circular(10),
-                           border: Border.all(color: t.accent.withOpacity(0.2)),
+                           border: Border.all(color: c.brand.withValues(alpha: 0.2)),
                          ),
                          child: Column(
                            crossAxisAlignment: CrossAxisAlignment.start,
                            children: [
                              Row(
                                children: [
-                                 Icon(Icons.credit_card, size: 16, color: t.accent),
+                                 Icon(Icons.credit_card, size: 16, color: c.brand),
                                  const SizedBox(width: 6),
-                                 Text('Active Loan/Advance detected', style: TextStyle(color: t.textPrimary, fontWeight: FontWeight.bold, fontSize: 13)),
+                                 Text('Active Loan/Advance detected', style: TextStyle(color: c.textPrimary, fontWeight: FontWeight.bold, fontSize: 13)),
                                ],
                              ),
                              const SizedBox(height: 6),
@@ -1725,7 +1625,7 @@ class _PayrollTabState extends State<PayrollTab> {
                                  padding: const EdgeInsets.only(bottom: 4),
                                  child: Text(
                                    '• ${loan['reason']}: PKR ${NumberFormat('#,###').format(balance)} outstanding (${isFixed ? "Fixed Installment: PKR ${NumberFormat('#,###').format(usual)}/mo" : "Flexible repayment"})',
-                                   style: TextStyle(color: t.textSecondary, fontSize: 11),
+                                   style: TextStyle(color: c.textSecondary, fontSize: 11),
                                  ),
                                );
                              }),
@@ -1733,14 +1633,14 @@ class _PayrollTabState extends State<PayrollTab> {
                                const SizedBox(height: 8),
                                Text(
                                  'Fixed installment of PKR ${NumberFormat('#,###').format(defaultDeduction)} is automatically pre-filled below.',
-                                 style: TextStyle(color: t.accent, fontSize: 11, fontWeight: FontWeight.bold),
+                                 style: TextStyle(color: c.brand, fontSize: 11, fontWeight: FontWeight.bold),
                                ),
                              ],
                              if (fixedLoan == null && flexibleLoan != null) ...[
                                const SizedBox(height: 8),
                                Text(
                                  'This employee has a Flexible Loan. Would you like to deduct any amount towards this loan?',
-                                 style: TextStyle(color: t.textSecondary, fontSize: 11, fontStyle: FontStyle.italic),
+                                 style: TextStyle(color: c.textSecondary, fontSize: 11, fontStyle: FontStyle.italic),
                                ),
                                const SizedBox(height: 6),
                                Row(
@@ -1749,8 +1649,8 @@ class _PayrollTabState extends State<PayrollTab> {
                                      style: ElevatedButton.styleFrom(
                                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                                        minimumSize: Size.zero,
-                                       backgroundColor: t.accent.withOpacity(0.1),
-                                       foregroundColor: t.accent,
+                                       backgroundColor: c.brand.withValues(alpha: 0.1),
+                                       foregroundColor: c.brand,
                                        elevation: 0,
                                      ),
                                      onPressed: () {
@@ -1767,8 +1667,8 @@ class _PayrollTabState extends State<PayrollTab> {
                                      style: ElevatedButton.styleFrom(
                                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                                        minimumSize: Size.zero,
-                                       backgroundColor: t.accent.withOpacity(0.1),
-                                       foregroundColor: t.accent,
+                                       backgroundColor: c.brand.withValues(alpha: 0.1),
+                                       foregroundColor: c.brand,
                                        elevation: 0,
                                      ),
                                      onPressed: () {
@@ -1785,8 +1685,8 @@ class _PayrollTabState extends State<PayrollTab> {
                                      style: ElevatedButton.styleFrom(
                                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                                        minimumSize: Size.zero,
-                                       backgroundColor: SoftPalette.gray350.withOpacity(0.1),
-                                       foregroundColor: context.adapt(SoftPalette.gray550),
+                                       backgroundColor: c.textMuted.withValues(alpha: 0.1),
+                                       foregroundColor: c.textSecondary,
                                        elevation: 0,
                                      ),
                                      onPressed: () {
@@ -1877,25 +1777,29 @@ class _PayrollTabState extends State<PayrollTab> {
                     const SizedBox(height: 16),
                     Container(
                       padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(color: t.bgCardAlt, borderRadius: BorderRadius.circular(10), border: Border.all(color: t.bgRule)),
+                      decoration: BoxDecoration(color: c.surfaceSunken, borderRadius: BorderRadius.circular(10), border: Border.all(color: c.border)),
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Text('NET PAID SALARY', style: TextStyle(color: t.textPrimary, fontWeight: FontWeight.bold, fontSize: 13)),
+                          Text('NET PAID SALARY', style: TextStyle(color: c.textPrimary, fontWeight: FontWeight.bold, fontSize: 13)),
                           Text(
                             'PKR ${NumberFormat('#,###').format(netPaid)}',
-                            style: const TextStyle(color: SoftPalette.green400, fontWeight: FontWeight.bold, fontSize: 16),
+                            style: TextStyle(color: c.success, fontWeight: FontWeight.bold, fontSize: 16),
                           ),
                         ],
                       ),
                     ),
-                    const SizedBox(height: 20),
-                    ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: t.accent,
-                        foregroundColor: SoftPalette.gray50,
+                  ],
+                      ),
+                    ),
+                  ),
+                  // Footer
+                  Container(
+                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+                    decoration: BoxDecoration(border: Border(top: BorderSide(color: c.border))),
+                    child: FilledButton(
+                      style: FilledButton.styleFrom(
                         padding: const EdgeInsets.symmetric(vertical: 14),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                       ),
                       onPressed: () async {
                         final otherDed = double.tryParse(otherDeductionsCtrl.text.trim()) ?? 0.0;
@@ -1921,26 +1825,25 @@ class _PayrollTabState extends State<PayrollTab> {
                         final confirm = await showDialog<bool>(
                           context: sheetCtx,
                           builder: (confirmCtx) {
+                            final cc = confirmCtx.comfort;
                             return AlertDialog(
-                              backgroundColor: t.bgCard,
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                              title: Text('Confirm Salary Payout', style: TextStyle(color: t.textPrimary, fontWeight: FontWeight.bold, fontSize: 16)),
+                              title: Text('Confirm Salary Payout', style: TextStyle(color: cc.textPrimary, fontWeight: FontWeight.bold, fontSize: 16)),
                               content: Column(
                                 mainAxisSize: MainAxisSize.min,
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text('Are you sure you want to disburse salary for $employeeName?', style: TextStyle(color: t.textSecondary, fontSize: 13)),
+                                  Text('Are you sure you want to disburse salary for $employeeName?', style: TextStyle(color: cc.textSecondary, fontSize: 13)),
                                   const SizedBox(height: 12),
                                   Container(
                                     padding: const EdgeInsets.all(12),
-                                    decoration: BoxDecoration(color: t.bgCardAlt, borderRadius: BorderRadius.circular(12), border: Border.all(color: t.bgRule)),
+                                    decoration: BoxDecoration(color: cc.surfaceSunken, borderRadius: BorderRadius.circular(12), border: Border.all(color: cc.border)),
                                     child: Column(
                                       children: [
                                         Row(
                                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                           children: [
-                                            Text('Base Salary Earned:', style: TextStyle(color: t.textTertiary, fontSize: 11)),
-                                            Text('PKR ${NumberFormat('#,###').format(baseSalaryEarned)}', style: TextStyle(color: t.textPrimary, fontSize: 11, fontWeight: FontWeight.bold)),
+                                            Text('Base Salary Earned:', style: TextStyle(color: cc.textMuted, fontSize: 11)),
+                                            Text('PKR ${NumberFormat('#,###').format(baseSalaryEarned)}', style: TextStyle(color: cc.textPrimary, fontSize: 11, fontWeight: FontWeight.bold)),
                                           ],
                                         ),
                                         if (absenceDeductions > 0) ...[
@@ -1948,8 +1851,8 @@ class _PayrollTabState extends State<PayrollTab> {
                                           Row(
                                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                             children: [
-                                              Text('Absence Deductions:', style: TextStyle(color: t.textTertiary, fontSize: 11)),
-                                              Text('- PKR ${NumberFormat('#,###').format(absenceDeductions)}', style: const TextStyle(color: SoftPalette.red400, fontSize: 11, fontWeight: FontWeight.bold)),
+                                              Text('Absence Deductions:', style: TextStyle(color: cc.textMuted, fontSize: 11)),
+                                              Text('- PKR ${NumberFormat('#,###').format(absenceDeductions)}', style: TextStyle(color: cc.danger, fontSize: 11, fontWeight: FontWeight.bold)),
                                             ],
                                           ),
                                         ],
@@ -1958,8 +1861,8 @@ class _PayrollTabState extends State<PayrollTab> {
                                           Row(
                                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                             children: [
-                                              Text(otherDeductionsType == 'loan' ? 'Loan Deduction:' : (otherDeductionsType == 'security' ? 'Security Deduction:' : 'Other Deductions:'), style: TextStyle(color: t.textTertiary, fontSize: 11)),
-                                              Text('- PKR ${NumberFormat('#,###').format(otherDed)}', style: const TextStyle(color: SoftPalette.red400, fontSize: 11, fontWeight: FontWeight.bold)),
+                                              Text(otherDeductionsType == 'loan' ? 'Loan Deduction:' : (otherDeductionsType == 'security' ? 'Security Deduction:' : 'Other Deductions:'), style: TextStyle(color: cc.textMuted, fontSize: 11)),
+                                              Text('- PKR ${NumberFormat('#,###').format(otherDed)}', style: TextStyle(color: cc.danger, fontSize: 11, fontWeight: FontWeight.bold)),
                                             ],
                                           ),
                                         ],
@@ -1968,8 +1871,8 @@ class _PayrollTabState extends State<PayrollTab> {
                                           Row(
                                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                             children: [
-                                              Text('Arrears / Adjustment:', style: TextStyle(color: t.textTertiary, fontSize: 11)),
-                                              Text('+ PKR ${NumberFormat('#,###').format(arrs)}', style: const TextStyle(color: SoftPalette.green400, fontSize: 11, fontWeight: FontWeight.bold)),
+                                              Text('Arrears / Adjustment:', style: TextStyle(color: cc.textMuted, fontSize: 11)),
+                                              Text('+ PKR ${NumberFormat('#,###').format(arrs)}', style: TextStyle(color: cc.success, fontSize: 11, fontWeight: FontWeight.bold)),
                                             ],
                                           ),
                                         ],
@@ -1978,19 +1881,19 @@ class _PayrollTabState extends State<PayrollTab> {
                                           Row(
                                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                             children: [
-                                              Text('OT & Holiday Bonus:', style: TextStyle(color: t.textTertiary, fontSize: 11)),
-                                              Text('+ PKR ${NumberFormat('#,###').format(otBonus)}', style: const TextStyle(color: SoftPalette.green400, fontSize: 11, fontWeight: FontWeight.bold)),
+                                              Text('OT & Holiday Bonus:', style: TextStyle(color: cc.textMuted, fontSize: 11)),
+                                              Text('+ PKR ${NumberFormat('#,###').format(otBonus)}', style: TextStyle(color: cc.success, fontSize: 11, fontWeight: FontWeight.bold)),
                                             ],
                                           ),
                                         ],
                                         const SizedBox(height: 8),
-                                        Divider(color: t.bgRule, height: 1),
+                                        Divider(color: cc.border, height: 1),
                                         const SizedBox(height: 8),
                                         Row(
                                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                           children: [
-                                            Text('Net Disbursed Amount:', style: TextStyle(color: t.textPrimary, fontSize: 12, fontWeight: FontWeight.bold)),
-                                            Text('PKR ${NumberFormat('#,###').format(netPaid)}', style: const TextStyle(color: SoftPalette.green400, fontSize: 14, fontWeight: FontWeight.bold)),
+                                            Text('Net Disbursed Amount:', style: TextStyle(color: cc.textPrimary, fontSize: 12, fontWeight: FontWeight.bold)),
+                                            Text('PKR ${NumberFormat('#,###').format(netPaid)}', style: TextStyle(color: cc.success, fontSize: 14, fontWeight: FontWeight.bold)),
                                           ],
                                         ),
                                       ],
@@ -2001,15 +1904,12 @@ class _PayrollTabState extends State<PayrollTab> {
                               actions: [
                                 TextButton(
                                   onPressed: () => Navigator.pop(confirmCtx, false),
-                                  child: Text('Cancel', style: TextStyle(color: t.textSecondary)),
+                                  child: const Text('Cancel'),
                                 ),
-                                ElevatedButton(
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: SoftPalette.green400,
-                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                                  ),
+                                FilledButton(
+                                  style: FilledButton.styleFrom(backgroundColor: cc.success, foregroundColor: cc.onBrand),
                                   onPressed: () => Navigator.pop(confirmCtx, true),
-                                  child: const Text('Confirm & Disburse', style: TextStyle(color: SoftPalette.gray50, fontWeight: FontWeight.bold)),
+                                  child: const Text('Confirm & Disburse', style: TextStyle(fontWeight: FontWeight.bold)),
                                 ),
                               ],
                             );
@@ -2080,8 +1980,8 @@ class _PayrollTabState extends State<PayrollTab> {
 
                       child: const Text('Disburse Payout', style: TextStyle(fontWeight: FontWeight.bold)),
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             );
           },
@@ -2090,43 +1990,19 @@ class _PayrollTabState extends State<PayrollTab> {
     );
   }
 
-  Widget _buildCalculationRow(String label, double amount, bool isDeduction, RoleThemeData t) {
+  Widget _buildCalculationRow(String label, double amount, bool isDeduction, GComfortColors c) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4.0),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(label, style: TextStyle(color: t.textSecondary, fontSize: 12)),
+          Text(label, style: TextStyle(color: c.textSecondary, fontSize: 12)),
           Text(
             '${isDeduction ? "-" : ""} PKR ${NumberFormat('#,###').format(amount)}',
-            style: TextStyle(color: isDeduction ? SoftPalette.red400 : t.textPrimary, fontSize: 13, fontWeight: FontWeight.bold),
+            style: TextStyle(color: isDeduction ? c.danger : c.textPrimary, fontSize: 13, fontWeight: FontWeight.bold),
           ),
         ],
       ),
-    );
-  }
-
-  Widget _buildBreakdownColumn(
-    String label,
-    double amount,
-    bool isDeduction,
-    RoleThemeData t, {
-    Color? highlightColor,
-  }) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(label, style: TextStyle(color: t.textTertiary, fontSize: 10)),
-        const SizedBox(height: 2),
-        Text(
-          '${isDeduction ? "-" : ""}PKR ${NumberFormat('#,###').format(amount)}',
-          style: TextStyle(
-            color: highlightColor ?? (isDeduction ? SoftPalette.red400 : t.textPrimary),
-            fontSize: 12,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-      ],
     );
   }
 }

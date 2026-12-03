@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'package:gmwf/design/tokens/soft_palette.dart';
+import 'package:gmwf_ui/gmwf_ui.dart' show GIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
@@ -40,6 +40,10 @@ class AddDonationWizard extends StatefulWidget {
 }
 
 class _AddDonationWizardState extends State<AddDonationWizard> {
+  /// Theme tokens (GMWF / Nexus / Twilight, light or dark). Builders that still
+  /// receive the role theme use these for every colour.
+  GComfortColors get c => context.comfort;
+
   final _formKey = GlobalKey<FormState>();
 
   // Wizard step: 0 = Donor, 1 = Cause, 2 = Amount & Review
@@ -734,7 +738,7 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
                 if (idx < steps.length - 1)
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 6),
-                    child: Icon(Icons.chevron_right_rounded, size: 16, color: c.textMuted),
+                    child: Icon(GIcons.chevronRight, size: 16, color: c.textMuted),
                   ),
               ],
             ),
@@ -787,7 +791,7 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
           children: [
             Text(
               'Step 1: Who is making this donation?',
-              style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: t.textPrimary),
+              style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: c.textPrimary),
             ),
             InkWell(
               onTap: () async {
@@ -803,10 +807,10 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
-                  color: isBackdated ? SoftPalette.amber300.withValues(alpha: 0.12) : t.accent.withValues(alpha: 0.08),
+                  color: isBackdated ? c.warning.withValues(alpha: 0.12) : c.brand.withValues(alpha: 0.08),
                   borderRadius: BorderRadius.circular(8),
                   border: Border.all(
-                    color: isBackdated ? SoftPalette.amber300 : t.accent.withValues(alpha: 0.25),
+                    color: isBackdated ? c.warning : c.brand.withValues(alpha: 0.25),
                   ),
                 ),
                 child: Row(
@@ -814,7 +818,7 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
                     Icon(
                       Icons.calendar_today_rounded,
                       size: 13,
-                      color: isBackdated ? SoftPalette.orange400 : t.accent,
+                      color: isBackdated ? c.warning : c.brand,
                     ),
                     const SizedBox(width: 5),
                     Text(
@@ -822,7 +826,7 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
                       style: TextStyle(
                         fontSize: 11.5,
                         fontWeight: FontWeight.bold,
-                        color: isBackdated ? SoftPalette.orange400 : t.textPrimary,
+                        color: isBackdated ? c.warning : c.textPrimary,
                       ),
                     ),
                   ],
@@ -868,9 +872,9 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: t.isDarkCanvas ? SoftPalette.slate800.withValues(alpha: 0.5) : SoftPalette.gray50,
+              color: c.surfaceSunken,
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: t.bgRule),
+              border: Border.all(color: c.border),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -878,13 +882,13 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
                 Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: t.accent.withValues(alpha: 0.08),
+                    color: c.brand.withValues(alpha: 0.08),
                     borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: t.accent.withValues(alpha: 0.2)),
+                    border: Border.all(color: c.brand.withValues(alpha: 0.2)),
                   ),
                   child: Row(
                     children: [
-                      Icon(Icons.verified_user_rounded, size: 20, color: t.accent),
+                      Icon(Icons.verified_user_rounded, size: 20, color: c.brand),
                       const SizedBox(width: 10),
                       Expanded(
                         child: Column(
@@ -892,12 +896,12 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
                           children: [
                             Text(
                               'Anonymous Walk-in Donor',
-                              style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: t.textPrimary),
+                              style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: c.textPrimary),
                             ),
                             const SizedBox(height: 2),
                             Text(
                               'Standard walk-in record. Fast & minimal.',
-                              style: TextStyle(fontSize: 11.5, color: t.textSecondary),
+                              style: TextStyle(fontSize: 11.5, color: c.textSecondary),
                             ),
                           ],
                         ),
@@ -917,14 +921,14 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
                     FilteringTextInputFormatter.digitsOnly,
                     LengthLimitingTextInputFormatter(11),
                   ],
-                  style: TextStyle(color: t.textPrimary, fontSize: 13.5),
+                  style: TextStyle(color: c.textPrimary, fontSize: 13.5),
                   decoration: InputDecoration(
                     labelText: 'Phone Number (Optional for WhatsApp Receipt)',
                     hintText: '03001234567 (11 digits)',
-                    labelStyle: TextStyle(color: t.textSecondary, fontSize: 12),
-                    prefixIcon: Icon(Icons.phone_outlined, color: t.accent, size: 20),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: t.bgRule)),
-                    enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: t.bgRule)),
+                    labelStyle: TextStyle(color: c.textSecondary, fontSize: 12),
+                    prefixIcon: Icon(Icons.phone_outlined, color: c.brand, size: 20),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: c.border)),
+                    enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: c.border)),
                     contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                   ),
                 ),
@@ -935,9 +939,9 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: t.isDarkCanvas ? SoftPalette.slate800.withValues(alpha: 0.5) : SoftPalette.gray50,
+              color: c.surfaceSunken,
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: t.bgRule),
+              border: Border.all(color: c.border),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -948,19 +952,19 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
                     margin: const EdgeInsets.only(bottom: 14),
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                     decoration: BoxDecoration(
-                      color: SoftPalette.emerald350.withValues(alpha: 0.1),
+                      color: c.success.withValues(alpha: 0.1),
                       borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: SoftPalette.emerald350.withValues(alpha: 0.3)),
+                      border: Border.all(color: c.success.withValues(alpha: 0.3)),
                     ),
                     child: Row(
                       children: [
                         Container(
                           padding: const EdgeInsets.all(6),
-                          decoration: const BoxDecoration(
-                            color: SoftPalette.emerald350,
+                          decoration: BoxDecoration(
+                            color: c.success,
                             shape: BoxShape.circle,
                           ),
-                          child: const Icon(Icons.check_rounded, color: SoftPalette.gray50, size: 14),
+                          child: Icon(Icons.check_rounded, color: c.onBrand, size: 14),
                         ),
                         const SizedBox(width: 10),
                         Expanded(
@@ -975,7 +979,7 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
                                       style: TextStyle(
                                         fontSize: 13,
                                         fontWeight: FontWeight.bold,
-                                        color: t.textPrimary,
+                                        color: c.textPrimary,
                                       ),
                                       overflow: TextOverflow.ellipsis,
                                     ),
@@ -984,7 +988,7 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
                                   Container(
                                     padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
                                     decoration: BoxDecoration(
-                                      color: SoftPalette.emerald350.withValues(alpha: 0.15),
+                                      color: c.success.withValues(alpha: 0.15),
                                       borderRadius: BorderRadius.circular(4),
                                     ),
                                     child: Text(
@@ -992,7 +996,7 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
                                       style: TextStyle(
                                         fontSize: 9,
                                         fontWeight: FontWeight.w800,
-                                        color: context.adapt(SoftPalette.emerald550),
+                                        color: c.success,
                                       ),
                                     ),
                                   ),
@@ -1001,7 +1005,7 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
                               if (_selectedDonor!.phones.isNotEmpty)
                                 Text(
                                   _selectedDonor!.phones.join(', '),
-                                  style: TextStyle(fontSize: 11, color: t.textSecondary),
+                                  style: TextStyle(fontSize: 11, color: c.textSecondary),
                                 ),
                             ],
                           ),
@@ -1011,14 +1015,14 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
                           icon: const Icon(Icons.search_rounded, size: 14),
                           label: const Text('Change', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
                           style: TextButton.styleFrom(
-                            foregroundColor: t.accent,
+                            foregroundColor: c.brand,
                             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                           ),
                         ),
                         IconButton(
                           onPressed: _unlinkDonor,
                           icon: const Icon(Icons.close_rounded, size: 16),
-                          color: t.textTertiary,
+                          color: c.textMuted,
                           tooltip: 'Unlink',
                           splashRadius: 16,
                           padding: EdgeInsets.zero,
@@ -1035,13 +1039,13 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
                       margin: const EdgeInsets.only(bottom: 14),
                       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                       decoration: BoxDecoration(
-                        color: t.accent.withValues(alpha: 0.06),
+                        color: c.brand.withValues(alpha: 0.06),
                         borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: t.accent.withValues(alpha: 0.25), width: 1.2),
+                        border: Border.all(color: c.brand.withValues(alpha: 0.25), width: 1.2),
                       ),
                       child: Row(
                         children: [
-                          Icon(Icons.search_rounded, color: t.accent, size: 20),
+                          Icon(Icons.search_rounded, color: c.brand, size: 20),
                           const SizedBox(width: 10),
                           Expanded(
                             child: Column(
@@ -1052,13 +1056,13 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
                                   style: TextStyle(
                                     fontSize: 13,
                                     fontWeight: FontWeight.w700,
-                                    color: t.textPrimary,
+                                    color: c.textPrimary,
                                   ),
                                 ),
                                 const SizedBox(height: 2),
                                 Text(
                                   '${_registeredDonors.length} registered donors available • Tap to open search dialog',
-                                  style: TextStyle(fontSize: 11, color: t.textSecondary),
+                                  style: TextStyle(fontSize: 11, color: c.textSecondary),
                                 ),
                               ],
                             ),
@@ -1066,12 +1070,12 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                             decoration: BoxDecoration(
-                              color: t.accent,
+                              color: c.brand,
                               borderRadius: BorderRadius.circular(8),
                             ),
-                            child: const Text(
+                            child: Text(
                               'Search',
-                              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: SoftPalette.gray50),
+                              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: c.onBrand),
                             ),
                           ),
                         ],
@@ -1085,20 +1089,20 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
                   focusNode: _nameFocus,
                   textInputAction: TextInputAction.next,
                   onFieldSubmitted: (_) => FocusScope.of(context).requestFocus(_phoneFocus),
-                  style: TextStyle(color: t.textPrimary, fontSize: 13.5, fontWeight: FontWeight.bold),
+                  style: TextStyle(color: c.textPrimary, fontSize: 13.5, fontWeight: FontWeight.bold),
                   decoration: InputDecoration(
                     labelText: 'Donor Full Name *',
                     hintText: 'Type name or select from search...',
-                    labelStyle: TextStyle(color: t.textSecondary, fontSize: 12),
-                    prefixIcon: Icon(Icons.person_outline_rounded, color: t.accent, size: 20),
+                    labelStyle: TextStyle(color: c.textSecondary, fontSize: 12),
+                    prefixIcon: Icon(Icons.person_outline_rounded, color: c.brand, size: 20),
                     suffixIcon: _selectedDonor != null
-                        ? const Padding(
-                            padding: EdgeInsets.only(right: 10),
-                            child: Icon(Icons.verified_rounded, color: SoftPalette.emerald350, size: 18),
+                        ? Padding(
+                            padding: const EdgeInsetsDirectional.only(end: 10),
+                            child: Icon(Icons.verified_rounded, color: c.success, size: 18),
                           )
                         : null,
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: t.bgRule)),
-                    enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: t.bgRule)),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: c.border)),
+                    enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: c.border)),
                     contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                   ),
                   validator: (v) => (v == null || v.trim().isEmpty) ? 'Donor Name is required' : null,
@@ -1116,14 +1120,14 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
                     FilteringTextInputFormatter.digitsOnly,
                     LengthLimitingTextInputFormatter(11),
                   ],
-                  style: TextStyle(color: t.textPrimary, fontSize: 13.5),
+                  style: TextStyle(color: c.textPrimary, fontSize: 13.5),
                   decoration: InputDecoration(
                     labelText: 'Phone Number (11 digits)',
                     hintText: '03001234567',
-                    labelStyle: TextStyle(color: t.textSecondary, fontSize: 12),
-                    prefixIcon: Icon(Icons.phone_outlined, color: t.accent, size: 20),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: t.bgRule)),
-                    enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: t.bgRule)),
+                    labelStyle: TextStyle(color: c.textSecondary, fontSize: 12),
+                    prefixIcon: Icon(Icons.phone_outlined, color: c.brand, size: 20),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: c.border)),
+                    enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: c.border)),
                     contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                   ),
                 ),
@@ -1134,12 +1138,12 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
                   Container(
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
-                      color: t.bgCard,
+                      color: c.surface,
                       borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: t.accent.withValues(alpha: 0.3)),
+                      border: Border.all(color: c.brand.withValues(alpha: 0.3)),
                       boxShadow: [
                         BoxShadow(
-                          color: SoftPalette.gray900.withValues(alpha: 0.04),
+                          color: c.textPrimary.withValues(alpha: 0.04),
                           blurRadius: 8,
                           offset: const Offset(0, 2),
                         ),
@@ -1150,20 +1154,20 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
                       children: [
                         Row(
                           children: [
-                            Icon(Icons.lightbulb_outline_rounded, size: 14, color: t.accent),
+                            Icon(Icons.lightbulb_outline_rounded, size: 14, color: c.brand),
                             const SizedBox(width: 6),
                             Text(
                               'Matching Registered Donors (${_matchingSuggestions.length}):',
                               style: TextStyle(
                                 fontSize: 11,
                                 fontWeight: FontWeight.bold,
-                                color: t.accent,
+                                color: c.brand,
                               ),
                             ),
                             const Spacer(),
                             InkWell(
                               onTap: () => setState(() => _showSuggestions = false),
-                              child: Icon(Icons.close_rounded, size: 14, color: t.textTertiary),
+                              child: Icon(Icons.close_rounded, size: 14, color: c.textMuted),
                             ),
                           ],
                         ),
@@ -1177,17 +1181,17 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
                               margin: const EdgeInsets.only(bottom: 4),
                               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                               decoration: BoxDecoration(
-                                color: t.isDarkCanvas ? SoftPalette.slate800 : SoftPalette.slate100,
+                                color: c.surfaceSunken,
                                 borderRadius: BorderRadius.circular(8),
                               ),
                               child: Row(
                                 children: [
                                   CircleAvatar(
                                     radius: 12,
-                                    backgroundColor: t.accent.withValues(alpha: 0.2),
+                                    backgroundColor: c.brand.withValues(alpha: 0.2),
                                     child: Text(
                                       donor.name.isNotEmpty ? donor.name[0].toUpperCase() : 'D',
-                                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: t.accent),
+                                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: c.brand),
                                     ),
                                   ),
                                   const SizedBox(width: 8),
@@ -1200,14 +1204,14 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
                                           style: TextStyle(
                                             fontSize: 12,
                                             fontWeight: FontWeight.bold,
-                                            color: t.textPrimary,
+                                            color: c.textPrimary,
                                           ),
                                           overflow: TextOverflow.ellipsis,
                                         ),
                                         if (phoneStr.isNotEmpty)
                                           Text(
                                             phoneStr,
-                                            style: TextStyle(fontSize: 10.5, color: t.textSecondary),
+                                            style: TextStyle(fontSize: 10.5, color: c.textSecondary),
                                           ),
                                       ],
                                     ),
@@ -1215,12 +1219,12 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
                                   Container(
                                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                                     decoration: BoxDecoration(
-                                      color: t.accent,
+                                      color: c.brand,
                                       borderRadius: BorderRadius.circular(6),
                                     ),
-                                    child: const Text(
+                                    child: Text(
                                       'Select',
-                                      style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: SoftPalette.gray50),
+                                      style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: c.onBrand),
                                     ),
                                   ),
                                 ],
@@ -1239,9 +1243,9 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: t.isDarkCanvas ? SoftPalette.slate800.withValues(alpha: 0.5) : SoftPalette.gray50,
+              color: c.surfaceSunken,
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: t.bgRule),
+              border: Border.all(color: c.border),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1250,18 +1254,18 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
                   Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: SoftPalette.amber200.withValues(alpha: 0.1),
+                      color: c.warning.withValues(alpha: 0.1),
                       borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: SoftPalette.amber200.withValues(alpha: 0.3)),
+                      border: Border.all(color: c.warning.withValues(alpha: 0.3)),
                     ),
                     child: Row(
                       children: [
-                        const Icon(Icons.info_outline_rounded, color: SoftPalette.amber200, size: 18),
+                        Icon(Icons.info_outline_rounded, color: c.warning, size: 18),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
                             'No active donation boxes found for this branch. Enter box details manually:',
-                            style: TextStyle(color: t.textPrimary, fontSize: 12),
+                            style: TextStyle(color: c.textPrimary, fontSize: 12),
                           ),
                         ),
                       ],
@@ -1270,14 +1274,14 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
                 else
                   DropdownButtonFormField<DonationBox>(
                     value: _selectedBox,
-                    dropdownColor: t.bgCard,
+                    dropdownColor: c.surface,
                     isExpanded: true,
                     decoration: InputDecoration(
                       labelText: 'Select Donation Box *',
-                      labelStyle: TextStyle(color: t.textSecondary, fontSize: 12),
-                      prefixIcon: Icon(Icons.inventory_2_rounded, color: t.accent, size: 20),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: t.bgRule)),
-                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: t.bgRule)),
+                      labelStyle: TextStyle(color: c.textSecondary, fontSize: 12),
+                      prefixIcon: Icon(Icons.inventory_2_rounded, color: c.brand, size: 20),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: c.border)),
+                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: c.border)),
                       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                     ),
                     items: _availableBoxes.map((box) {
@@ -1286,7 +1290,7 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
                         value: box,
                         child: Text(
                           '${box.boxNumber} — ${box.holderName}$areaStr',
-                          style: TextStyle(color: t.textPrimary, fontSize: 13, fontWeight: FontWeight.w600),
+                          style: TextStyle(color: c.textPrimary, fontSize: 13, fontWeight: FontWeight.w600),
                           overflow: TextOverflow.ellipsis,
                         ),
                       );
@@ -1327,10 +1331,10 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
           constraints: const BoxConstraints(minHeight: 78),
           decoration: BoxDecoration(
-            color: isSelected ? t.accent.withValues(alpha: 0.12) : (t.isDarkCanvas ? SoftPalette.slate800 : SoftPalette.slate100),
+            color: isSelected ? c.brand.withValues(alpha: 0.12) : c.surfaceSunken,
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
-              color: isSelected ? t.accent : t.bgRule,
+              color: isSelected ? c.brand : c.border,
               width: isSelected ? 2 : 1,
             ),
           ),
@@ -1338,14 +1342,14 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
             mainAxisSize: MainAxisSize.min,
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(icon, size: 22, color: isSelected ? t.accent : t.textSecondary),
+              Icon(icon, size: 22, color: isSelected ? c.brand : c.textSecondary),
               const SizedBox(height: 4),
               Text(
                 title,
                 style: TextStyle(
                   fontSize: 11.5,
                   fontWeight: FontWeight.bold,
-                  color: isSelected ? t.accent : t.textPrimary,
+                  color: isSelected ? c.brand : c.textPrimary,
                 ),
                 textAlign: TextAlign.center,
                 maxLines: 1,
@@ -1354,7 +1358,7 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
               const SizedBox(height: 2),
               Text(
                 subtitle,
-                style: TextStyle(fontSize: 9.5, color: t.textSecondary),
+                style: TextStyle(fontSize: 9.5, color: c.textSecondary),
                 textAlign: TextAlign.center,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -1377,7 +1381,7 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
       children: [
         Text(
           'Step 2: Select Project & Fund Category',
-          style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: t.textPrimary),
+          style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: c.textPrimary),
         ),
         const SizedBox(height: 12),
 
@@ -1421,14 +1425,14 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
         if (_category == DonationCategory.gmwf) ...[
           DropdownButtonFormField<GmwfSubCategory>(
             value: _gmwfSub,
-            dropdownColor: t.bgCard,
+            dropdownColor: c.surface,
             isExpanded: true,
             decoration: InputDecoration(
               labelText: 'Department / Project *',
-              labelStyle: TextStyle(color: t.textSecondary, fontSize: 12),
-              prefixIcon: Icon(Icons.apartment_rounded, color: t.accent, size: 20),
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: t.bgRule)),
-              enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: t.bgRule)),
+              labelStyle: TextStyle(color: c.textSecondary, fontSize: 12),
+              prefixIcon: Icon(Icons.apartment_rounded, color: c.brand, size: 20),
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: c.border)),
+              enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: c.border)),
               contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             ),
             items: const [
@@ -1448,14 +1452,14 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
         // Sub-Type / Purpose Dropdown
         DropdownButtonFormField<DonationSubtype>(
           value: _subtype,
-          dropdownColor: t.bgCard,
+          dropdownColor: c.surface,
           isExpanded: true,
           decoration: InputDecoration(
             labelText: 'Purpose / Fund Type *',
-            labelStyle: TextStyle(color: t.textSecondary, fontSize: 12),
-            prefixIcon: Icon(Icons.label_outline_rounded, color: t.accent, size: 20),
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: t.bgRule)),
-            enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: t.bgRule)),
+            labelStyle: TextStyle(color: c.textSecondary, fontSize: 12),
+            prefixIcon: Icon(Icons.label_outline_rounded, color: c.brand, size: 20),
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: c.border)),
+            enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: c.border)),
             contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
           ),
           items: const [
@@ -1488,18 +1492,18 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 12),
         decoration: BoxDecoration(
-          color: isSelected ? t.accent.withValues(alpha: 0.12) : (t.isDarkCanvas ? SoftPalette.slate800 : SoftPalette.slate100),
+          color: isSelected ? c.brand.withValues(alpha: 0.12) : c.surfaceSunken,
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: isSelected ? t.accent : t.bgRule, width: isSelected ? 2 : 1),
+          border: Border.all(color: isSelected ? c.brand : c.border, width: isSelected ? 2 : 1),
         ),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(icon, size: 20, color: isSelected ? t.accent : t.textSecondary),
+            Icon(icon, size: 20, color: isSelected ? c.brand : c.textSecondary),
             const SizedBox(width: 8),
             Text(
               title,
-              style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: isSelected ? t.accent : t.textPrimary),
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: isSelected ? c.brand : c.textPrimary),
             ),
           ],
         ),
@@ -1517,7 +1521,7 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
       children: [
         Text(
           'Step 3: Enter Amount & Complete',
-          style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: t.textPrimary),
+          style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: c.textPrimary),
         ),
         const SizedBox(height: 12),
 
@@ -1531,18 +1535,18 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
           inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'^\d+\.?\d{0,2}'))],
           autofocus: true,
           style: TextStyle(
-            color: t.textPrimary,
+            color: c.textPrimary,
             fontSize: 22,
             fontWeight: FontWeight.w900,
           ),
           decoration: InputDecoration(
             labelText: 'Donation Amount (PKR) *',
-            labelStyle: TextStyle(color: t.textSecondary, fontSize: 13),
+            labelStyle: TextStyle(color: c.textSecondary, fontSize: 13),
             prefixText: 'PKR  ',
-            prefixStyle: TextStyle(color: t.accent, fontWeight: FontWeight.bold, fontSize: 18),
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: t.bgRule)),
-            enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: t.bgRule)),
-            focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: t.accent, width: 2)),
+            prefixStyle: TextStyle(color: c.brand, fontWeight: FontWeight.bold, fontSize: 18),
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: c.border)),
+            enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: c.border)),
+            focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: c.brand, width: 2)),
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
           ),
           onChanged: (_) => setState(() {}),
@@ -1566,16 +1570,16 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                 decoration: BoxDecoration(
-                  color: isSelected ? t.accent : (t.isDarkCanvas ? SoftPalette.slate800 : SoftPalette.slate100),
+                  color: isSelected ? c.brand : c.surfaceSunken,
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: isSelected ? t.accent : t.bgRule),
+                  border: Border.all(color: isSelected ? c.brand : c.border),
                 ),
                 child: Text(
                   'PKR $fmt',
                   style: TextStyle(
                     fontSize: 11.5,
                     fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
-                    color: isSelected ? SoftPalette.gray50 : t.textPrimary,
+                    color: isSelected ? c.onBrand : c.textPrimary,
                   ),
                 ),
               ),
@@ -1590,14 +1594,14 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
             Expanded(
               child: DropdownButtonFormField<String>(
                 value: _paymentMethod,
-                dropdownColor: t.bgCard,
+                dropdownColor: c.surface,
                 isExpanded: true,
                 decoration: InputDecoration(
                   labelText: 'Payment Method',
-                  labelStyle: TextStyle(color: t.textSecondary, fontSize: 11.5),
-                  prefixIcon: Icon(Icons.payment_rounded, color: t.accent, size: 18),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: t.bgRule)),
-                  enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: t.bgRule)),
+                  labelStyle: TextStyle(color: c.textSecondary, fontSize: 11.5),
+                  prefixIcon: Icon(Icons.payment_rounded, color: c.brand, size: 18),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: c.border)),
+                  enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: c.border)),
                   contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
                 ),
                 items: const [
@@ -1627,21 +1631,21 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
                   decoration: BoxDecoration(
-                    border: Border.all(color: t.bgRule),
+                    border: Border.all(color: c.border),
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: Row(
                     children: [
-                      Icon(Icons.calendar_today_rounded, size: 16, color: t.accent),
+                      Icon(Icons.calendar_today_rounded, size: 16, color: c.brand),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text('Date', style: TextStyle(fontSize: 9.5, color: t.textSecondary)),
+                            Text('Date', style: TextStyle(fontSize: 9.5, color: c.textSecondary)),
                             Text(
                               DateFormat('dd MMM yyyy').format(_selectedDate),
-                              style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: t.textPrimary),
+                              style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: c.textPrimary),
                               overflow: TextOverflow.ellipsis,
                             ),
                           ],
@@ -1665,15 +1669,15 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
                 focusNode: _bookReceiptNoFocus,
                 textInputAction: TextInputAction.next,
                 onFieldSubmitted: (_) => FocusScope.of(context).requestFocus(_notesFocus),
-                style: TextStyle(color: t.textPrimary, fontSize: 12.5),
+                style: TextStyle(color: c.textPrimary, fontSize: 12.5),
                 decoration: InputDecoration(
                   labelText: 'Physical / Paper Receipt # (Optional)',
                   hintText: 'e.g. R-4820 (Paper receipt book #)',
-                  hintStyle: TextStyle(color: t.textTertiary, fontSize: 11),
-                  labelStyle: TextStyle(color: t.textSecondary, fontSize: 11),
-                  prefixIcon: Icon(Icons.receipt_long_rounded, color: t.accent, size: 16),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: t.bgRule)),
-                  enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: t.bgRule)),
+                  hintStyle: TextStyle(color: c.textMuted, fontSize: 11),
+                  labelStyle: TextStyle(color: c.textSecondary, fontSize: 11),
+                  prefixIcon: Icon(Icons.receipt_long_rounded, color: c.brand, size: 16),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: c.border)),
+                  enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: c.border)),
                   contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
                 ),
               ),
@@ -1685,13 +1689,13 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
                 focusNode: _notesFocus,
                 textInputAction: TextInputAction.done,
                 onFieldSubmitted: (_) => _submit(),
-                style: TextStyle(color: t.textPrimary, fontSize: 12.5),
+                style: TextStyle(color: c.textPrimary, fontSize: 12.5),
                 decoration: InputDecoration(
                   labelText: 'Remarks / Notes (Optional)',
-                  labelStyle: TextStyle(color: t.textSecondary, fontSize: 11),
-                  prefixIcon: Icon(Icons.notes_rounded, color: t.accent, size: 16),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: t.bgRule)),
-                  enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: t.bgRule)),
+                  labelStyle: TextStyle(color: c.textSecondary, fontSize: 11),
+                  prefixIcon: Icon(Icons.notes_rounded, color: c.brand, size: 16),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: c.border)),
+                  enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: c.border)),
                   contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
                 ),
               ),
@@ -1723,34 +1727,34 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: SoftPalette.emerald350.withValues(alpha: 0.08),
+        color: c.success.withValues(alpha: 0.08),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: SoftPalette.emerald350.withValues(alpha: 0.3)),
+        border: Border.all(color: c.success.withValues(alpha: 0.3)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const Icon(Icons.verified_rounded, size: 16, color: SoftPalette.emerald350),
+              Icon(Icons.verified_rounded, size: 16, color: c.success),
               const SizedBox(width: 6),
-              const Text('Receipt Summary Preview', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: SoftPalette.emerald350)),
+              Text('Receipt Summary Preview', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: c.success)),
             ],
           ),
           const SizedBox(height: 8),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text('Donor: $donorDisplay', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: t.textPrimary)),
-              Text(_paymentMethod, style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: t.textSecondary)),
+              Text('Donor: $donorDisplay', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c.textPrimary)),
+              Text(_paymentMethod, style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: c.textSecondary)),
             ],
           ),
           const SizedBox(height: 3),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Expanded(child: Text('Cause: $causeDisplay', style: TextStyle(fontSize: 11.5, color: t.textSecondary), overflow: TextOverflow.ellipsis)),
-              Text(amountDisplay, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: SoftPalette.emerald350)),
+              Expanded(child: Text('Cause: $causeDisplay', style: TextStyle(fontSize: 11.5, color: c.textSecondary), overflow: TextOverflow.ellipsis)),
+              Text(amountDisplay, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: c.success)),
             ],
           ),
         ],
@@ -1777,7 +1781,7 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
           if (_currentStep > 0)
             TextButton.icon(
               onPressed: _saving ? null : _goBack,
-              icon: const Icon(Icons.arrow_back_rounded, size: 16),
+              icon: const Icon(GIcons.back, size: 16),
               label: const Text('Back'),
             )
           else
@@ -1796,7 +1800,7 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
                       child: CircularProgressIndicator(strokeWidth: 2, color: c.onBrand),
                     )
                   : Icon(
-                      isLastStep ? Icons.check_circle_rounded : Icons.arrow_forward_rounded,
+                      isLastStep ? Icons.check_circle_rounded : GIcons.forward,
                       size: 18,
                     ),
               label: Text(
@@ -1837,11 +1841,11 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
             height: 64,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              color: SoftPalette.emerald350.withValues(alpha: 0.14),
-              border: Border.all(color: SoftPalette.emerald350, width: 2),
+              color: c.success.withValues(alpha: 0.14),
+              border: Border.all(color: c.success, width: 2),
             ),
-            child: const Center(
-              child: Icon(Icons.check_rounded, color: SoftPalette.emerald350, size: 36),
+            child: Center(
+              child: Icon(Icons.check_rounded, color: c.success, size: 36),
             ),
           ),
           const SizedBox(height: 14),
@@ -1852,7 +1856,7 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
             style: TextStyle(
               fontSize: 18,
               fontWeight: FontWeight.w900,
-              color: t.textPrimary,
+              color: c.textPrimary,
               letterSpacing: -0.3,
             ),
             textAlign: TextAlign.center,
@@ -1860,7 +1864,7 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
           const SizedBox(height: 4),
           Text(
             'The donation has been recorded securely to the database.',
-            style: TextStyle(fontSize: 12, color: t.textSecondary),
+            style: TextStyle(fontSize: 12, color: c.textSecondary),
             textAlign: TextAlign.center,
           ),
           const SizedBox(height: 16),
@@ -1869,9 +1873,9 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: t.isDarkCanvas ? SoftPalette.slate900 : SoftPalette.gray50,
+              color: c.surfaceSunken,
               borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: t.bgRule, width: 1.2),
+              border: Border.all(color: c.border, width: 1.2),
             ),
             child: Column(
               children: [
@@ -1882,7 +1886,7 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('RECEIPT NUMBER', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: t.textTertiary, letterSpacing: 0.5)),
+                        Text('RECEIPT NUMBER', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: c.textMuted, letterSpacing: 0.5)),
                         const SizedBox(height: 2),
                         Text(
                           receiptNumberDisplay,
@@ -1890,14 +1894,14 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
                             fontFamily: 'monospace',
                             fontSize: 15,
                             fontWeight: FontWeight.w900,
-                            color: t.accent,
+                            color: c.brand,
                           ),
                         ),
                       ],
                     ),
                     IconButton(
                       icon: const Icon(Icons.copy_rounded, size: 18),
-                      color: t.accent,
+                      color: c.brand,
                       tooltip: 'Copy Receipt Number',
                       onPressed: () {
                         Clipboard.setData(ClipboardData(text: receiptNumberDisplay));
@@ -1912,19 +1916,19 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
                     ),
                   ],
                 ),
-                Divider(color: t.bgRule, height: 20),
+                Divider(color: c.border, height: 20),
 
                 // Amount
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text('Donation Amount', style: TextStyle(fontSize: 12.5, color: t.textSecondary)),
+                    Text('Donation Amount', style: TextStyle(fontSize: 12.5, color: c.textSecondary)),
                     Text(
                       'PKR $amountFormatted',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 18,
                         fontWeight: FontWeight.w900,
-                        color: SoftPalette.emerald350,
+                        color: c.success,
                       ),
                     ),
                   ],
@@ -1935,11 +1939,11 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text('Donor', style: TextStyle(fontSize: 12.5, color: t.textSecondary)),
+                    Text('Donor', style: TextStyle(fontSize: 12.5, color: c.textSecondary)),
                     Flexible(
                       child: Text(
                         r.donorName,
-                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: t.textPrimary),
+                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: c.textPrimary),
                         textAlign: TextAlign.end,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -1952,11 +1956,11 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text('Fund Category', style: TextStyle(fontSize: 12.5, color: t.textSecondary)),
+                    Text('Fund Category', style: TextStyle(fontSize: 12.5, color: c.textSecondary)),
                     Flexible(
                       child: Text(
                         '$categoryText${subtypeText.isNotEmpty ? " ($subtypeText)" : ""}',
-                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: t.textSecondary),
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c.textSecondary),
                         textAlign: TextAlign.end,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -1969,10 +1973,10 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text('Payment & Date', style: TextStyle(fontSize: 12.5, color: t.textSecondary)),
+                    Text('Payment & Date', style: TextStyle(fontSize: 12.5, color: c.textSecondary)),
                     Text(
                       '${r.paymentMethod} • ${r.date}',
-                      style: TextStyle(fontSize: 12, color: t.textTertiary),
+                      style: TextStyle(fontSize: 12, color: c.textMuted),
                     ),
                   ],
                 ),
@@ -1988,7 +1992,7 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
                 child: _buildSuccessActionBtn(
                   icon: Icons.print_rounded,
                   label: 'Print',
-                  color: t.accent,
+                  color: c.brand,
                   onTap: () => printReceiptPdf(r, context),
                 ),
               ),
@@ -1997,7 +2001,7 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
                 child: _buildSuccessActionBtn(
                   icon: Icons.share_rounded,
                   label: 'Share / WhatsApp',
-                  color: SoftPalette.emerald350,
+                  color: c.success,
                   onTap: () => showReceiptShareSheet(context, r.toMap()),
                 ),
               ),
@@ -2006,7 +2010,7 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
                 child: _buildSuccessActionBtn(
                   icon: Icons.picture_as_pdf_rounded,
                   label: 'PDF',
-                  color: SoftPalette.red400,
+                  color: c.danger,
                   onTap: () => downloadReceiptPdf(r, context),
                 ),
               ),
@@ -2023,8 +2027,8 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
                   icon: const Icon(Icons.add_circle_outline_rounded, size: 18),
                   label: const Text('Issue Another Receipt', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5)),
                   style: OutlinedButton.styleFrom(
-                    foregroundColor: t.textPrimary,
-                    side: BorderSide(color: t.bgRule, width: 1.2),
+                    foregroundColor: c.textPrimary,
+                    side: BorderSide(color: c.border, width: 1.2),
                     padding: const EdgeInsets.symmetric(vertical: 12),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                   ),
@@ -2034,10 +2038,10 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
               Expanded(
                 child: ElevatedButton.icon(
                   onPressed: () => Navigator.pop(context, r),
-                  icon: const Icon(Icons.done_all_rounded, size: 18, color: SoftPalette.gray50),
-                  label: const Text('Done', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: SoftPalette.gray50)),
+                  icon: Icon(Icons.done_all_rounded, size: 18, color: c.onBrand),
+                  label: Text('Done', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: c.onBrand)),
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: SoftPalette.emerald350,
+                    backgroundColor: c.success,
                     padding: const EdgeInsets.symmetric(vertical: 12),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                     elevation: 0,
@@ -2162,7 +2166,7 @@ class _DonorPickerDialogState extends State<_DonorPickerDialog> {
           children: [
             // ── Dialog Header ──
             Container(
-              padding: const EdgeInsets.fromLTRB(20, 16, 12, 14),
+              padding: const EdgeInsetsDirectional.fromSTEB(20, 16, 12, 14),
               decoration: BoxDecoration(
                 border: Border(bottom: BorderSide(color: c.border)),
               ),

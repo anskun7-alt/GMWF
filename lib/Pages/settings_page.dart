@@ -10,7 +10,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../theme/app_theme.dart';
 import '../theme/role_theme_provider.dart';
-import '../design/tokens/soft_palette.dart';
+import '../widgets/erp/office_erp.dart';
 import '../utils/localization_helper.dart';
 import '../services/local_storage_service.dart';
 import '../utils/formatters.dart';
@@ -49,7 +49,9 @@ class SettingsPage extends StatefulWidget {
 class _SettingsPageState extends State<SettingsPage> {
   late Box _settingsBox;
   late TextEditingController _terminalIdController;
-  int _mobileTab = 0; // 0: All, 1: Appearance, 2: Account, 3: Sync & Tools
+  /// Section shown on the right (wide) or opened from the list (phones).
+  String _section = 'account';
+  bool _narrowOpen = false;
 
   @override
   void initState() {
@@ -164,322 +166,125 @@ class _SettingsPageState extends State<SettingsPage> {
 
     if (context.mounted) {
       AppToast.showSnackBar(context, 
-        const SnackBar(
-          content: Text('✅ Profile picture updated successfully!'),
-          backgroundColor: SoftPalette.green400,
+        SnackBar(
+          content: const Text('✅ Profile picture updated successfully!'),
+          backgroundColor: context.comfort.success,
         ),
       );
     }
   }
 
-  TextStyle _getStyle(RoleThemeData t, {double size = 14, FontWeight weight = FontWeight.normal, double height = 1.2}) {
-    return TextStyle(
-      color: t.textPrimary,
-      fontSize: size,
-      fontWeight: weight,
-      height: height,
-    );
-  }
+  // ── Dense settings layout (user, 2026-12-02: "remove the white spaces by changing
+  // the layout"): a section list on the left, the chosen section's groups on the right,
+  // each setting one bordered row (label + short help on the left, control on the right).
 
-  Widget _sectionLabel(RoleThemeData t, String labelKey) {
-    return Padding(
-      padding: const EdgeInsets.only(left: 4, right: 4, bottom: 12, top: 16),
-      child: Text(
-        context.tr(labelKey).toUpperCase(),
-        style: TextStyle(
-          color: t.textTertiary,
-          fontSize: 10,
-          fontWeight: FontWeight.w900,
-          letterSpacing: 1.5,
-        ),
-      ),
-    );
-  }
+  /// Plain field decoration for the dialogs (theme input style).
+  InputDecoration _fieldDecoration(BuildContext context, String label, IconData icon) => InputDecoration(
+        labelText: label,
+        prefixIcon: Icon(icon, size: 18, color: context.comfort.textMuted),
+      );
 
-  Widget _profileItem(RoleThemeData t, IconData icon, String labelKey, String value) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: t.bg,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: t.bgRule),
-            ),
-            child: Icon(icon, color: t.textSecondary, size: 20),
-          ),
-          const SizedBox(width: 16),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  context.tr(labelKey),
-                  style: TextStyle(color: t.textTertiary, fontSize: 11, fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  value,
-                  style: TextStyle(color: t.textPrimary, fontSize: 14, fontWeight: FontWeight.w700),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _divider(RoleThemeData t) {
-    return Divider(color: t.bgRule, height: 24);
-  }
-
-  Widget _buildColorPill(RoleThemeData t, String label, String? hexColor, Color previewColor) {
-    final activeHex = _settingsBox.get('custom_accent_color') as String?;
-    final isSelected = hexColor == null ? (activeHex == null || activeHex.isEmpty) : (activeHex?.toUpperCase() == hexColor.toUpperCase());
-    final isLightColor = previewColor.computeLuminance() > 0.45;
-    
-    return Tooltip(
-      message: label,
-      child: GestureDetector(
-        onTap: () async {
-          if (hexColor == null) {
-            await _settingsBox.delete('custom_accent_color');
-          } else {
-            await _settingsBox.put('custom_accent_color', hexColor);
-          }
-          UserThemeService.notifyThemeChanged();
-          setState(() {});
-        },
-        child: Container(
-          margin: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
-          width: 44,
-          height: 44,
-          decoration: BoxDecoration(
-            color: previewColor,
-            shape: BoxShape.circle,
-            border: Border.all(
-              color: isSelected ? t.textPrimary : t.bgRule,
-              width: isSelected ? 3.0 : 1.0,
-            ),
-            boxShadow: isSelected
-                ? [BoxShadow(color: previewColor.withValues(alpha: 0.5), blurRadius: 10, spreadRadius: 2)]
-                : [],
-          ),
-          child: isSelected
-              ? Icon(
-                  Icons.check,
-                  color: isLightColor ? SoftPalette.gray900 : SoftPalette.gray50,
-                  size: 20,
-                )
-              : null,
-        ),
-      ),
-    );
-  }
-
-  Widget _buildCustomHexColorPill(RoleThemeData t) {
-    final activeHex = _settingsBox.get('custom_accent_color') as String?;
-    const presetHexes = {
-      '#4A7FB5', '#B8860B', '#0047AB', '#2C4A8F', '#3A5178',
-      '#00A86B', '#2E7D5B', '#0E6E63', '#0E7C90', '#4B0082',
-      '#008080', '#5E5490', '#C2185B', '#D97706', '#DC2626',
-      '#7650CC', '#3D60DD', '#0F8A6B',
-    };
-    final isCustomSelected = activeHex != null && activeHex.isNotEmpty && !presetHexes.contains(activeHex);
-
-    Color customPreview = t.accent;
-    if (isCustomSelected) {
-      try {
-        final hex = activeHex.replaceAll('#', '');
-        customPreview = Color(int.parse('FF$hex', radix: 16));
-      } catch (_) {}
-    }
-
-    final isLightColor = customPreview.computeLuminance() > 0.45;
-
-    return Tooltip(
-      message: isCustomSelected ? 'Custom ($activeHex)' : 'Custom Hex Color',
-      child: GestureDetector(
-        onTap: () => _showCustomColorDialog(t),
-        child: Container(
-          margin: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
-          width: 44,
-          height: 44,
-          decoration: BoxDecoration(
-            color: isCustomSelected ? customPreview : t.bgCardAlt,
-            shape: BoxShape.circle,
-            border: Border.all(
-              color: isCustomSelected ? t.textPrimary : t.bgRule,
-              width: isCustomSelected ? 3.0 : 1.0,
-            ),
-            boxShadow: isCustomSelected
-                ? [BoxShadow(color: customPreview.withValues(alpha: 0.5), blurRadius: 10, spreadRadius: 2)]
-                : [],
-          ),
-          child: isCustomSelected
-              ? Icon(
-                  Icons.check,
-                  color: isLightColor ? SoftPalette.gray900 : SoftPalette.gray50,
-                  size: 20,
-                )
-              : Icon(
-                  Icons.colorize_rounded,
-                  color: t.textSecondary,
-                  size: 20,
-                ),
-        ),
-      ),
-    );
-  }
-
-  Future<void> _showCustomColorDialog(RoleThemeData t) async {
-    final activeHex = _settingsBox.get('custom_accent_color') as String? ?? '#4A7FB5';
-    final ctrl = TextEditingController(text: activeHex);
-    String tempHex = activeHex;
-
-    final result = await showDialog<String>(
-      context: context,
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (context, setDialogState) {
-            Color? preview;
-            try {
-              final hex = tempHex.replaceAll('#', '').trim();
-              if (hex.length == 6) {
-                preview = Color(int.parse('FF$hex', radix: 16));
-              }
-            } catch (_) {}
-
-            return AlertDialog(
-              backgroundColor: t.bgCard,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-              title: Text('Custom Accent Color', style: TextStyle(color: t.textPrimary, fontWeight: FontWeight.bold)),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
-                    children: [
-                      Container(
-                        width: 44,
-                        height: 44,
-                        decoration: BoxDecoration(
-                          color: preview ?? t.accent,
-                          shape: BoxShape.circle,
-                          border: Border.all(color: t.bgRule, width: 2),
-                        ),
-                      ),
-                      const SizedBox(width: 16),
-                      Expanded(
-                        child: TextField(
-                          controller: ctrl,
-                          style: TextStyle(color: t.textPrimary, fontWeight: FontWeight.bold),
-                          decoration: roleInputDecoration(context, label: 'HEX Code (e.g. #4A7FB5)', icon: Icons.palette_outlined),
-                          onChanged: (val) {
-                            tempHex = val;
-                            setDialogState(() {});
-                          },
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(ctx),
-                  child: Text('Cancel', style: TextStyle(color: t.textTertiary)),
-                ),
-                ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: preview ?? t.accent,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                  ),
-                  onPressed: preview != null ? () => Navigator.pop(ctx, tempHex.toUpperCase().trim()) : null,
-                  child: const Text('Apply', style: TextStyle(color: SoftPalette.gray50, fontWeight: FontWeight.bold)),
-                ),
-              ],
-            );
-          },
-        );
-      },
-    );
-
-    if (result != null && result.isNotEmpty) {
-      String cleanHex = result.startsWith('#') ? result : '#$result';
-      await _settingsBox.put('custom_accent_color', cleanHex);
-      UserThemeService.notifyThemeChanged();
-      setState(() {});
-    }
-  }
-
-  Widget _buildToggleButton(RoleThemeData t, String text, bool isSelected, VoidCallback onTap) {
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        alignment: Alignment.center,
-        padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 8),
-        decoration: BoxDecoration(
-          color: isSelected ? t.accent : t.bgCardAlt,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: isSelected ? t.accent : t.bgRule,
-            width: isSelected ? 1.5 : 1.0,
-          ),
-          boxShadow: isSelected
-              ? [BoxShadow(color: t.accent.withValues(alpha: 0.25), blurRadius: 10, offset: const Offset(0, 3))]
-              : [],
-        ),
-        child: Text(
-          text,
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            color: isSelected ? SoftPalette.gray50 : t.textPrimary,
-            fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
-            fontSize: 13,
-          ),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-      ),
-    );
-  }
-
-  Widget _buildSegmentedSelector<T>(
-    RoleThemeData t, 
-    String labelKey, 
-    T activeValue, 
-    Map<T, String> options, 
-    Function(T) onSelected
-  ) {
+  /// One titled group of rows (overline title + bordered box).
+  Widget _group(String title, List<Widget> rows, {Widget? trailing}) {
+    final c = context.comfort;
+    final visible = rows.whereType<Widget>().toList();
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
       children: [
-        Text(
-          context.tr(labelKey),
-          style: _getStyle(t, size: 13, weight: FontWeight.bold),
+        Padding(
+          padding: const EdgeInsets.only(bottom: Gsp.sp2),
+          child: Row(children: [
+            Expanded(child: Text(title.toUpperCase(), style: GText.overline(c.textMuted))),
+            ?trailing,
+          ]),
         ),
-        const SizedBox(height: 10),
-        Row(
-          children: options.entries.map((entry) {
-            final isSelected = activeValue == entry.key;
-            return Expanded(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                child: _buildToggleButton(
-                  t, 
-                  context.tr(entry.value), 
-                  isSelected, 
-                  () => onSelected(entry.key)
+        Container(
+          decoration: BoxDecoration(color: c.surface, borderRadius: OfficeErp.radius, border: Border.all(color: c.border)),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final (i, r) in visible.indexed)
+                DecoratedBox(
+                  decoration: BoxDecoration(border: i == 0 ? null : Border(top: BorderSide(color: c.border))),
+                  child: r,
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// One setting: label (+ short help under it) and the control on the same line.
+  /// On a narrow group the control drops under the label.
+  Widget _row({required String label, String? help, Widget? control, IconData? icon, Color? tone}) {
+    final c = context.comfort;
+    final text = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(label, style: GText.body2Bold(tone ?? c.textPrimary)),
+        if (help != null && help.isNotEmpty)
+          Text(help, style: GText.caption(c.textMuted), maxLines: 3, overflow: TextOverflow.ellipsis),
+      ],
+    );
+    final lead = Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      if (icon != null) ...[
+        Padding(padding: const EdgeInsets.only(top: 1), child: Icon(icon, size: 18, color: tone ?? c.textSecondary)),
+        const SizedBox(width: Gsp.sp3),
+      ],
+      Expanded(child: text),
+    ]);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: Gsp.sp2 + 2),
+      child: LayoutBuilder(builder: (context, box) {
+        if (control == null) return lead;
+        if (box.maxWidth < 420) {
+          return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+            lead,
+            const SizedBox(height: Gsp.sp2),
+            Align(alignment: AlignmentDirectional.centerStart, child: control),
+          ]);
+        }
+        return Row(children: [
+          Expanded(child: lead),
+          const SizedBox(width: Gsp.sp3),
+          Flexible(child: Align(alignment: AlignmentDirectional.centerEnd, child: control)),
+        ]);
+      }),
+    );
+  }
+
+  /// Small segmented choice (theme colours only). Labels go through [context.tr].
+  Widget _segmented<T>(T activeValue, Map<T, String> options, Function(T) onSelected) {
+    final c = context.comfort;
+    return Wrap(
+      spacing: 0,
+      runSpacing: Gsp.sp1,
+      children: [
+        for (final (i, entry) in options.entries.indexed)
+          InkWell(
+            onTap: () => onSelected(entry.key),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: 6),
+              decoration: BoxDecoration(
+                color: activeValue == entry.key ? c.brandSoft : c.surface,
+                border: Border.all(color: activeValue == entry.key ? c.brand : c.border),
+                borderRadius: BorderRadiusDirectional.horizontal(
+                  start: i == 0 ? const Radius.circular(6) : Radius.zero,
+                  end: i == options.length - 1 ? const Radius.circular(6) : Radius.zero,
                 ),
               ),
-            );
-          }).toList(),
-        ),
+              child: Text(
+                context.tr(entry.value),
+                style: GText.caption(activeValue == entry.key ? c.brandStrong : c.textPrimary)
+                    .copyWith(fontWeight: activeValue == entry.key ? FontWeight.w700 : FontWeight.w500),
+              ),
+            ),
+          ),
       ],
     );
   }
@@ -490,131 +295,102 @@ class _SettingsPageState extends State<SettingsPage> {
     GThemeChoice.twilight: 'Plum and violet on soft lilac.',
   };
 
-  /// The three themes (GMWF / Nexus / Twilight) and the dark-mode switch. One
-  /// saved setting decides colours on every screen, School and the title bar.
-  Widget _buildThemeChoiceSelector(RoleThemeData t, String? userPrefKey) {
+  /// The three themes (GMWF / Nexus / Twilight). One saved setting decides colours on
+  /// every screen, School and the title bar. Dark mode is its own row.
+  Widget _buildThemeChoiceSelector(String? userPrefKey) {
     final active = UserThemeService.getThemeChoice(userPrefKey);
     final dark = UserThemeService.isDarkMode(userPrefKey);
     final brightness = dark ? Brightness.dark : Brightness.light;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'One theme for every screen. Dark mode is a separate switch below.',
-          style: TextStyle(color: t.textSecondary, fontSize: 12),
-        ),
-        const SizedBox(height: 12),
-        LayoutBuilder(builder: (context, constraints) {
-          final cols = constraints.maxWidth >= 640 ? 3 : 1;
-          const spacing = 10.0;
-          final cardWidth = (constraints.maxWidth - (cols - 1) * spacing) / cols;
-          return Wrap(
-            spacing: spacing,
-            runSpacing: spacing,
-            children: [
-              for (final choice in GThemeChoice.values)
-                SizedBox(
-                  width: cardWidth,
-                  child: _themeChoiceCard(t, choice, GTheme.colors(brightness, family: choice.family), choice == active, () async {
-                    await UserThemeService.setThemeChoice(choice, explicitUserKey: userPrefKey);
-                    if (mounted) setState(() {});
-                  }),
-                ),
-            ],
-          );
-        }),
-        const SizedBox(height: 12),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-          decoration: BoxDecoration(
-            color: t.bgCardAlt,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: t.bgRule),
-          ),
-          child: Row(children: [
-            Icon(dark ? Icons.dark_mode_rounded : Icons.light_mode_rounded, size: 18, color: t.textSecondary),
-            const SizedBox(width: 10),
-            Expanded(child: Text('Dark mode', style: _getStyle(t, size: 13, weight: FontWeight.w600))),
-            Switch(
-              value: dark,
-              onChanged: (v) async {
-                await UserThemeService.setDarkMode(v, explicitUserKey: userPrefKey);
-                if (mounted) setState(() {});
-              },
-            ),
-          ]),
-        ),
-      ],
+    return Padding(
+      padding: const EdgeInsets.all(Gsp.sp3),
+      child: LayoutBuilder(builder: (context, constraints) {
+        final cols = constraints.maxWidth >= 480 ? 3 : 1;
+        const spacing = Gsp.sp2;
+        final cardWidth = ((constraints.maxWidth - (cols - 1) * spacing) / cols).floorToDouble();
+        return Wrap(
+          spacing: spacing,
+          runSpacing: spacing,
+          children: [
+            for (final choice in GThemeChoice.values)
+              SizedBox(
+                width: cardWidth,
+                child: _themeChoiceCard(choice, GTheme.colors(brightness, family: choice.family), choice == active, () async {
+                  await UserThemeService.setThemeChoice(choice, explicitUserKey: userPrefKey);
+                  if (mounted) setState(() {});
+                }),
+              ),
+          ],
+        );
+      }),
     );
   }
 
-  Widget _themeChoiceCard(RoleThemeData t, GThemeChoice choice, GComfortColors c, bool selected, VoidCallback onTap) {
+  Widget _themeChoiceCard(GThemeChoice choice, GComfortColors p, bool selected, VoidCallback onTap) {
+    final c = context.comfort;
     return Material(
       color: Colors.transparent,
       child: InkWell(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: OfficeErp.radius,
         onTap: onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          padding: const EdgeInsets.all(12),
+        child: Container(
+          padding: const EdgeInsets.all(Gsp.sp2),
           decoration: BoxDecoration(
-            color: selected ? Color.alphaBlend(c.brand.withValues(alpha: t.isDarkCanvas ? 0.16 : 0.08), t.bgCard) : t.bgCardAlt,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: selected ? c.brand : t.bgRule, width: selected ? 1.8 : 1),
+            color: selected ? c.brandSoft : c.surface,
+            borderRadius: OfficeErp.radius,
+            border: Border.all(color: selected ? c.brand : c.border, width: selected ? 1.5 : 1),
           ),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-            // Mini preview: sidebar, canvas, a card and a brand button.
+            // Mini preview in the theme's own colours: sidebar, canvas, a card and a brand button.
             Container(
-              height: 58,
+              height: 40,
               decoration: BoxDecoration(
-                color: c.background,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: c.border),
+                color: p.background,
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: p.border),
               ),
               clipBehavior: Clip.antiAlias,
               child: Row(children: [
-                Container(width: 28, color: c.sidebarBg),
+                Container(width: 22, color: p.sidebarBg),
                 Expanded(
                   child: Padding(
-                    padding: const EdgeInsets.all(8),
+                    padding: const EdgeInsets.all(6),
                     child: Container(
                       decoration: BoxDecoration(
-                        color: c.surface,
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(color: c.border),
+                        color: p.surface,
+                        borderRadius: BorderRadius.circular(4),
+                        border: Border.all(color: p.border),
                       ),
-                      padding: const EdgeInsets.all(6),
+                      padding: const EdgeInsets.symmetric(horizontal: 5),
                       child: Row(children: [
                         Expanded(
                           child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                            Container(height: 5, width: 46, color: c.textPrimary.withValues(alpha: 0.7)),
-                            const SizedBox(height: 4),
-                            Container(height: 4, width: 30, color: c.textMuted.withValues(alpha: 0.6)),
+                            Container(height: 4, width: 40, color: p.textPrimary.withValues(alpha: 0.7)),
+                            const SizedBox(height: 3),
+                            Container(height: 3, width: 26, color: p.textMuted.withValues(alpha: 0.6)),
                           ]),
                         ),
                         Container(
-                          width: 26,
-                          height: 12,
-                          decoration: BoxDecoration(color: c.brand, borderRadius: BorderRadius.circular(4)),
+                          width: 22,
+                          height: 10,
+                          decoration: BoxDecoration(color: p.brand, borderRadius: BorderRadius.circular(3)),
                         ),
-                        const SizedBox(width: 4),
-                        Container(width: 8, height: 8, decoration: BoxDecoration(color: c.accent, shape: BoxShape.circle)),
+                        const SizedBox(width: 3),
+                        Container(width: 7, height: 7, decoration: BoxDecoration(color: p.accent, shape: BoxShape.circle)),
                       ]),
                     ),
                   ),
                 ),
               ]),
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 6),
             Row(children: [
-              Expanded(child: Text(choice.label, style: TextStyle(color: t.textPrimary, fontSize: 13, fontWeight: FontWeight.w800))),
-              if (selected) Icon(Icons.check_circle_rounded, color: c.brand, size: 18),
+              Expanded(child: Text(choice.label, style: GText.body2Bold(c.textPrimary))),
+              if (selected) Icon(Icons.check_circle_rounded, color: c.brand, size: 16),
             ]),
-            const SizedBox(height: 2),
             Text(
               _themeBlurbs[choice] ?? '',
-              style: TextStyle(color: t.textSecondary, fontSize: 11, height: 1.25),
+              style: GText.caption(c.textMuted),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
             ),
@@ -624,6 +400,34 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
+  Future<void> _checkForUpdates(BuildContext context, {bool announce = true}) async {
+    final c = context.comfort;
+    if (announce) {
+      AppToast.showSnackBar(
+        context,
+        SnackBar(
+          content: const Text('Checking for application updates...'),
+          duration: const Duration(seconds: 2),
+          backgroundColor: c.brand,
+        ),
+      );
+    }
+    final info = await AutoUpdateService.checkForUpdates();
+    if (context.mounted) {
+      if (info != null && info.hasUpdate) {
+        UpdateDialogWidget.showUpdateDialogIfNeeded(context, manualCheck: true);
+      } else {
+        AppToast.showSnackBar(
+          context,
+          SnackBar(
+            content: Text('Your GMWF Platform is up to date (v${AutoUpdateService.currentVersion})!'),
+            backgroundColor: c.success,
+          ),
+        );
+      }
+    }
+  }
+
   void _showEditProfileDialog(BuildContext context, RoleThemeData t, Map<String, dynamic> userData, String userName, String email) {
     final nameController = TextEditingController(text: userName);
     final emailController = TextEditingController(text: email);
@@ -631,41 +435,37 @@ class _SettingsPageState extends State<SettingsPage> {
 
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: t.bgCard,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        title: Row(
-          children: [
-            Icon(Icons.edit_calendar_outlined, color: t.accent),
-            const SizedBox(width: 12),
-            Text(context.tr('edit_profile'), style: TextStyle(color: t.textPrimary, fontWeight: FontWeight.w900, fontSize: 18)),
-          ],
-        ),
-        content: Column(
+      builder: (context) => _erpDialog(
+        context,
+        icon: Icons.edit_calendar_outlined,
+        tone: context.comfort.brand,
+        title: context.tr('edit_profile'),
+        maxWidth: 480,
+        body: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             TextField(
               controller: nameController,
-              decoration: roleInputDecoration(context, label: "Display Name", icon: Icons.person_outline_rounded),
+              decoration: _fieldDecoration(context, "Display Name", Icons.person_outline_rounded),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
             TextField(
               controller: emailController,
-              decoration: roleInputDecoration(context, label: "Email Address", icon: Icons.alternate_email_rounded),
+              decoration: _fieldDecoration(context, "Email Address", Icons.alternate_email_rounded),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
             TextField(
               controller: reasonController,
-              decoration: roleInputDecoration(context, label: "Reason for name change (optional)", icon: Icons.help_outline_rounded),
+              decoration: _fieldDecoration(context, "Reason for name change (optional)", Icons.help_outline_rounded),
             ),
           ],
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: Text(context.tr('cancel'), style: TextStyle(color: t.textTertiary, fontWeight: FontWeight.bold)),
+            child: Text(context.tr('cancel')),
           ),
-          ElevatedButton(
+          FilledButton(
             onPressed: () async {
               final newName = nameController.text.trim();
               final newEmail = emailController.text.trim();
@@ -700,9 +500,9 @@ class _SettingsPageState extends State<SettingsPage> {
               if (this.context.mounted) {
                 setState(() {});  // Trigger rebuild with updated userData
                 AppToast.showSnackBar(this.context, 
-                  const SnackBar(
-                    content: Text('✅ Profile updated and saved locally!'),
-                    backgroundColor: SoftPalette.green400,
+                  SnackBar(
+                    content: const Text('✅ Profile updated and saved locally!'),
+                    backgroundColor: this.context.comfort.success,
                   ),
                 );
               }
@@ -780,12 +580,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 debugPrint('[SettingsPage] Error syncing profile to Firebase: $e');
               }
             },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: t.accent,
-              foregroundColor: SoftPalette.gray50,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-            ),
-            child: Text(context.tr('confirm'), style: const TextStyle(fontWeight: FontWeight.bold)),
+            child: Text(context.tr('confirm')),
           ),
         ],
       ),
@@ -804,20 +599,16 @@ class _SettingsPageState extends State<SettingsPage> {
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, setDialogState) {
-          return AlertDialog(
-            backgroundColor: t.bgCard,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-            title: Row(
-              children: [
-                Icon(Icons.lock_outline_rounded, color: t.accent),
-                const SizedBox(width: 12),
-                Text(
-                  context.tr('change_password'),
-                  style: TextStyle(color: t.textPrimary, fontWeight: FontWeight.w900, fontSize: 18),
-                ),
-              ],
-            ),
-            content: Form(
+          final c = context.comfort;
+          return _erpDialog(
+            context,
+            icon: Icons.lock_outline_rounded,
+            tone: c.brand,
+            title: context.tr('change_password'),
+            maxWidth: 440,
+            onClose: isSubmitting ? null : () => Navigator.pop(context),
+            closeEnabled: !isSubmitting,
+            body: Form(
               key: formKey,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -825,16 +616,12 @@ class _SettingsPageState extends State<SettingsPage> {
                   TextFormField(
                     controller: oldPwCtrl,
                     obscureText: !showOldPw,
-                    style: TextStyle(color: t.textPrimary),
-                    decoration: roleInputDecoration(
-                      context, 
-                      label: "Old Password", 
-                      icon: Icons.lock_open_rounded
-                    ).copyWith(
+                    style: GText.body2(c.textPrimary),
+                    decoration: _fieldDecoration(context, "Old Password", Icons.lock_open_rounded).copyWith(
                       suffixIcon: IconButton(
                         icon: Icon(
                           showOldPw ? Icons.visibility_off_rounded : Icons.visibility_rounded,
-                          color: t.accent.withValues(alpha: 0.8),
+                          color: c.textSecondary,
                           size: 20,
                         ),
                         onPressed: () => setDialogState(() => showOldPw = !showOldPw),
@@ -842,20 +629,16 @@ class _SettingsPageState extends State<SettingsPage> {
                     ),
                     validator: (v) => (v == null || v.trim().isEmpty) ? "Old password is required" : null,
                   ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 12),
                   TextFormField(
                     controller: newPwCtrl,
                     obscureText: !showNewPw,
-                    style: TextStyle(color: t.textPrimary),
-                    decoration: roleInputDecoration(
-                      context, 
-                      label: "New Password", 
-                      icon: Icons.lock_outline_rounded
-                    ).copyWith(
+                    style: GText.body2(c.textPrimary),
+                    decoration: _fieldDecoration(context, "New Password", Icons.lock_outline_rounded).copyWith(
                       suffixIcon: IconButton(
                         icon: Icon(
                           showNewPw ? Icons.visibility_off_rounded : Icons.visibility_rounded,
-                          color: t.accent.withValues(alpha: 0.8),
+                          color: c.textSecondary,
                           size: 20,
                         ),
                         onPressed: () => setDialogState(() => showNewPw = !showNewPw),
@@ -869,18 +652,18 @@ class _SettingsPageState extends State<SettingsPage> {
             actions: [
               TextButton(
                 onPressed: isSubmitting ? null : () => Navigator.pop(context),
-                child: Text(context.tr('cancel'), style: TextStyle(color: t.textTertiary, fontWeight: FontWeight.bold)),
+                child: Text(context.tr('cancel')),
               ),
-              ElevatedButton(
+              FilledButton(
                 onPressed: isSubmitting ? null : () async {
                   if (!formKey.currentState!.validate()) return;
                   
                   final email = (widget.userData['email'] as String? ?? widget.userData['username'] as String? ?? '').trim();
                   if (email.isEmpty) {
                     AppToast.showSnackBar(context, 
-                      const SnackBar(
-                        content: Text("❌ Email/Username not found on this profile!"),
-                        backgroundColor: SoftPalette.red400,
+                      SnackBar(
+                        content: const Text("❌ Email/Username not found on this profile!"),
+                        backgroundColor: c.danger,
                       ),
                     );
                     return;
@@ -891,9 +674,9 @@ class _SettingsPageState extends State<SettingsPage> {
 
                   if (oldPw == newPw) {
                     AppToast.showSnackBar(context, 
-                      const SnackBar(
-                        content: Text("⚠️ New password must be different from old password!"),
-                        backgroundColor: SoftPalette.amber300,
+                      SnackBar(
+                        content: const Text("⚠️ New password must be different from old password!"),
+                        backgroundColor: c.warning,
                       ),
                     );
                     return;
@@ -905,6 +688,11 @@ class _SettingsPageState extends State<SettingsPage> {
                     // Check online authentication if current user is logged into Firebase
                     final currentUser = FirebaseAuth.instance.currentUser;
                     bool firebaseAuthUpdated = false;
+                    // True when the sign-in service could not be reached in time: the old
+                    // password is then checked against this PC's copy (below) instead.
+                    bool authUnreachable = false;
+                    // True when part of the change is still waiting to reach the cloud.
+                    bool cloudPending = false;
 
                     if (currentUser != null && currentUser.email != null) {
                       try {
@@ -912,23 +700,32 @@ class _SettingsPageState extends State<SettingsPage> {
                           email: currentUser.email!,
                           password: oldPw,
                         );
-                        await currentUser.reauthenticateWithCredential(cred);
-                        await currentUser.updatePassword(newPw);
+                        // Time limits: without them a slow or blocked connection left this
+                        // dialog spinning for ever.
+                        await currentUser.reauthenticateWithCredential(cred).timeout(const Duration(seconds: 12));
+                        await currentUser.updatePassword(newPw).timeout(const Duration(seconds: 12));
                         await offline_auth.OfflineAuthService.updateCachedPassword(newPw, usernameOrEmail: currentUser.email!);
                         firebaseAuthUpdated = true;
+                      } on TimeoutException {
+                        authUnreachable = true;
                       } on FirebaseAuthException catch (e) {
+                        if (e.code == 'network-request-failed' || e.code == 'too-many-requests' || e.code == 'internal-error') {
+                          authUnreachable = true;
+                        } else {
                         setDialogState(() => isSubmitting = false);
                         if (context.mounted) {
                           final errMsg = e.code == 'wrong-password' || e.code == 'invalid-credential'
                               ? "❌ Incorrect old password! Please re-type your current password."
                               : (e.message ?? "Failed to update Firebase Auth password.");
-                          AppToast.showSnackBar(context, 
-                            SnackBar(content: Text(errMsg), backgroundColor: SoftPalette.red400),
+                          AppToast.showSnackBar(context,
+                            SnackBar(content: Text(errMsg), backgroundColor: c.danger),
                           );
                         }
                         return;
+                        }
                       }
-                    } else {
+                    }
+                    if (!firebaseAuthUpdated) {
                       // Validate against stored local credentials if Firebase currentUser is null or offline
                       final cachedPw = await offline_auth.OfflineAuthService.getStoredPassword(email);
                       final profilePw = widget.userData['password'] as String?;
@@ -938,9 +735,9 @@ class _SettingsPageState extends State<SettingsPage> {
                         setDialogState(() => isSubmitting = false);
                         if (context.mounted) {
                           AppToast.showSnackBar(context, 
-                            const SnackBar(
-                              content: Text("❌ Incorrect old password! Please check your credentials."),
-                              backgroundColor: SoftPalette.red400,
+                            SnackBar(
+                              content: const Text("❌ Incorrect old password! Please check your credentials."),
+                              backgroundColor: c.danger,
                             ),
                           );
                         }
@@ -956,17 +753,45 @@ class _SettingsPageState extends State<SettingsPage> {
                         'password': newPw,
                         'updatedAt': FieldValue.serverTimestamp(),
                       };
-                      await FirebaseFirestore.instance.collection('users').doc(userId).update(updateMap).catchError((_) {});
-                      if (branchId.isNotEmpty && branchId != 'all') {
+                      // A cloud write only answers once the server has it. With no internet, or
+                      // with the daily cloud limit used up ("Cloud Sync: Paused"), it never
+                      // answered and this dialog stayed stuck. Now: a short wait, and if the
+                      // cloud does not answer the change is put in the upload queue, which
+                      // sends it when the cloud is back.
+                      var cloudSaved = true;
+                      try {
                         await FirebaseFirestore.instance
-                            .collection('branches')
-                            .doc(branchId)
                             .collection('users')
                             .doc(userId)
                             .update(updateMap)
-                            .catchError((_) {});
+                            .timeout(const Duration(seconds: 6));
+                        if (branchId.isNotEmpty && branchId != 'all') {
+                          await FirebaseFirestore.instance
+                              .collection('branches')
+                              .doc(branchId)
+                              .collection('users')
+                              .doc(userId)
+                              .update(updateMap)
+                              .timeout(const Duration(seconds: 6));
+                        }
+                      } catch (_) {
+                        cloudSaved = false;
+                      }
+                      if (!cloudSaved) {
+                        await LocalStorageService.enqueueSync({
+                          'type': 'save_user',
+                          'uid': userId,
+                          if (branchId.isNotEmpty && branchId != 'all') 'branchId': branchId,
+                          'data': {
+                            'password': newPw,
+                            'passwordHash': LocalStorageService.hashPassword(newPw),
+                            'updatedAtLocal': DateTime.now().toIso8601String(),
+                          },
+                        });
+                        cloudPending = true;
                       }
                     }
+                    if (authUnreachable) cloudPending = true;
 
                     // Update local storage in Hive and FlutterSecureStorage
                     widget.userData['password'] = newPw;
@@ -1007,12 +832,16 @@ class _SettingsPageState extends State<SettingsPage> {
                       AppToast.showSnackBar(context, 
                         SnackBar(
                           content: Text(
-                            firebaseAuthUpdated
-                                ? "✅ Password changed successfully in Cloud & Local storage!"
-                                : "✅ Password changed successfully in local database!"
+                            authUnreachable
+                                ? "✅ Password changed on this PC. The sign-in service did not answer, so other devices still use the old password. Change it again here when the internet is working."
+                                : cloudPending
+                                    ? "✅ Password changed. The cloud is busy or paused; the rest uploads by itself and other devices follow after that."
+                                    : firebaseAuthUpdated
+                                        ? "✅ Password changed successfully in Cloud & Local storage!"
+                                        : "✅ Password changed successfully in local database!"
                           ),
-                          backgroundColor: SoftPalette.green400,
-                          duration: const Duration(seconds: 4),
+                          backgroundColor: authUnreachable ? c.warning : c.success,
+                          duration: Duration(seconds: (authUnreachable || cloudPending) ? 8 : 4),
                         ),
                       );
                     }
@@ -1020,19 +849,14 @@ class _SettingsPageState extends State<SettingsPage> {
                     setDialogState(() => isSubmitting = false);
                     if (context.mounted) {
                       AppToast.showSnackBar(context, 
-                        SnackBar(content: Text("❌ Failed to change password: $e"), backgroundColor: SoftPalette.red400),
+                        SnackBar(content: Text("❌ Failed to change password: $e"), backgroundColor: c.danger),
                       );
                     }
                   }
                 },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: t.accent,
-                  foregroundColor: SoftPalette.gray50,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                ),
                 child: isSubmitting
-                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: SoftPalette.gray50))
-                    : Text(context.tr('confirm'), style: const TextStyle(fontWeight: FontWeight.bold)),
+                    ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: c.textMuted))
+                    : Text(context.tr('confirm')),
               ),
             ],
           );
@@ -1066,7 +890,6 @@ class _SettingsPageState extends State<SettingsPage> {
         ]),
         builder: (context, Box box, child) {
           final t = RoleThemeScope.dataOf(context, null, userPrefKey);
-          final isDesktop = GBreakpoint.isDesktop(context);
           final userName = resolveUserDisplayName(widget.userData);
           final email = widget.userData['email'] ?? 'No email set';
           final rawRole = widget.userData['role'] as String? ?? 'staff';
@@ -1087,925 +910,665 @@ class _SettingsPageState extends State<SettingsPage> {
           final isDialogBlur = box.get('dialog_blur_enabled', defaultValue: false) as bool;
 
           final c = context.comfort;
-          return Directionality(
-            textDirection: activeLanguage == 'ur' ? TextDirection.rtl : TextDirection.ltr,
-            child: Scaffold(
-              backgroundColor: widget.embedded ? c.background : t.bg,
-              appBar: widget.embedded
-                  ? null
-                  : AppBar(
-                      backgroundColor: t.bgCard,
-                      elevation: 0,
-                      surfaceTintColor: Colors.transparent,
-                      automaticallyImplyLeading: roleStr != 'supervisor' && Navigator.canPop(context),
-                      leading: (roleStr == 'supervisor' || !Navigator.canPop(context))
-                          ? null
-                          : IconButton(
-                              icon: Icon(
-                                Icons.arrow_back_rounded,
-                                color: t.textSecondary,
-                                size: 22,
-                              ),
-                              onPressed: () => Navigator.maybePop(context),
-                            ),
-                      title: Text(
-                        context.tr('settings'),
-                        style: TextStyle(
-                          color: t.textPrimary,
-                          fontSize: 18,
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: -0.5,
-                        ),
-                      ),
-                      bottom: PreferredSize(
-                        preferredSize: const Size.fromHeight(1),
-                        child: Divider(color: t.bgRule, height: 1),
-                      ),
-                    ),
-              body: Builder(
-                builder: (context) {
-                  // Wrap each section into clean modular blocks so Desktop & Mobile
-                  // can render distinct, purpose-built layouts.
-                  final profileSection = GSection(
-                    title: context.tr('account_profile'),
-                    subtitle: '$role · $branch',
-                    icon: GIcons.users,
-                    iconColor: c.brand,
-                    action: IconButton(
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(),
-                      icon: Icon(GIcons.edit, color: c.brand, size: 18),
-                      onPressed: () => _showEditProfileDialog(context, t, widget.userData, userName, email),
-                      tooltip: 'Edit Profile',
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            GestureDetector(
+
+          final isSchoolRole = roleStr.contains('school') ||
+              roleStr.contains('teacher') ||
+              roleStr.contains('principal') ||
+              roleStr.contains('headmaster') ||
+              roleStr.contains('headmistress') ||
+              roleStr.contains('educator');
+
+          Widget avatar(double radius) => CircleAvatar(
+                radius: radius,
+                backgroundColor: c.brandSoft,
+                backgroundImage: profileProvider,
+                child: profileProvider == null ? Text(initials, style: GText.body1Bold(c.brand)) : null,
+              );
+
+          // ── ACCOUNT ─────────────────────────────────────────────────────────
+          List<Widget> accountGroups() => [
+                _group(
+                  context.tr('account_profile'),
+                  trailing: TextButton.icon(
+                    style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 8)),
+                    icon: const Icon(GIcons.edit, size: 16),
+                    label: const Text('Edit Profile'),
+                    onPressed: () => _showEditProfileDialog(context, t, widget.userData, userName, email),
+                  ),
+                  [
+                    Padding(
+                      padding: const EdgeInsets.all(Gsp.sp3),
+                      child: Row(
+                        children: [
+                          Tooltip(
+                            message: 'Choose Profile Photo',
+                            child: InkWell(
+                              customBorder: const CircleBorder(),
                               onTap: () => _pickProfilePicture(context),
                               child: Stack(
                                 children: [
-                                  CircleAvatar(
-                                    radius: isDesktop ? 32 : 34,
-                                    backgroundColor: c.brandSoft,
-                                    backgroundImage: profileProvider,
-                                    child: profileProvider == null
-                                        ? Text(
-                                            initials,
-                                            style: GText.h3(c.brand),
-                                          )
-                                        : null,
-                                  ),
-                                  Positioned(
+                                  avatar(26),
+                                  PositionedDirectional(
                                     bottom: 0,
-                                    right: 0,
+                                    end: 0,
                                     child: Container(
-                                      padding: const EdgeInsets.all(5),
+                                      padding: const EdgeInsets.all(3),
                                       decoration: BoxDecoration(
                                         color: c.brand,
                                         shape: BoxShape.circle,
                                         border: Border.all(color: c.surface, width: 2),
                                       ),
-                                      child: const Icon(
-                                        Icons.camera_alt_rounded,
-                                        color: Colors.white,
-                                        size: 11,
-                                      ),
+                                      child: Icon(Icons.camera_alt_rounded, color: c.onBrand, size: 10),
                                     ),
                                   ),
                                 ],
                               ),
                             ),
+                          ),
+                          const SizedBox(width: Gsp.sp3),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(userName, style: GText.body1Bold(c.textPrimary), maxLines: 1, overflow: TextOverflow.ellipsis),
+                                Text('$email', style: GText.caption(c.textSecondary), maxLines: 1, overflow: TextOverflow.ellipsis),
+                                const SizedBox(height: Gsp.sp1),
+                                Wrap(spacing: Gsp.sp1, runSpacing: Gsp.sp1, children: [
+                                  OfficeErpChip(role, color: c.info, icon: Icons.badge_outlined),
+                                  OfficeErpChip('$branch', icon: GIcons.branch),
+                                ]),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    _row(
+                      label: 'Profile photo',
+                      help: 'Tap the picture or choose a new one here.',
+                      icon: Icons.photo_camera_outlined,
+                      control: OutlinedButton(
+                        onPressed: () => _pickProfilePicture(context),
+                        child: const Text('Choose Profile Photo'),
+                      ),
+                    ),
+                  ],
+                ),
+                _group('Security & session', [
+                  _row(
+                    label: context.tr('change_password'),
+                    help: 'Needs your current password.',
+                    icon: Icons.lock_outline_rounded,
+                    control: OutlinedButton.icon(
+                      onPressed: () => _showChangePasswordDialog(context, t),
+                      icon: const Icon(Icons.lock_outline_rounded, size: 16),
+                      label: Text(context.tr('change_password'), overflow: TextOverflow.ellipsis),
+                    ),
+                  ),
+                  _row(
+                    label: context.tr('logout'),
+                    help: 'Log out of your current session',
+                    icon: GIcons.logout,
+                    tone: c.danger,
+                    control: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: c.danger,
+                        side: BorderSide(color: c.danger.withValues(alpha: 0.35)),
+                      ),
+                      onPressed: () async {
+                        final confirmed = await showLogoutDialog(
+                          context,
+                          subtitle: 'Are you sure you want to sign out of your account?',
+                        );
+                        if (confirmed != true || !context.mounted) return;
+                        await AuthService().signOut();
+                        if (context.mounted) {
+                          Navigator.pushNamedAndRemoveUntil(context, '/login', (_) => false);
+                        }
+                      },
+                      icon: const Icon(GIcons.logout, size: 16),
+                      label: Text(context.tr('logout')),
+                    ),
+                  ),
+                ]),
+                if (widget.userData['nameHistory'] != null && (widget.userData['nameHistory'] as List).isNotEmpty)
+                  _group(
+                    'Profile Name History',
+                    (widget.userData['nameHistory'] as List).map<Widget>((entry) {
+                      final item = Map<String, dynamic>.from(entry as Map);
+                      final oldName = item['oldName'] ?? '';
+                      final newName = item['newName'] ?? '';
+                      final changedBy = item['changedBy'] ?? '';
+                      final how = item['how'] ?? '';
+                      final whenStr = item['changedAt'] ?? '';
+                      String timeFormatted = whenStr;
+                      try {
+                        final dt = DateTime.parse(whenStr);
+                        timeFormatted = DateFormat('MMM dd, yyyy').format(dt.toLocal());
+                      } catch (_) {}
+                      return _row(
+                        label: '$oldName ➔ $newName',
+                        help: 'By $changedBy via $how',
+                        control: Text(timeFormatted, style: GText.caption(c.textMuted)),
+                      );
+                    }).toList().reversed.toList(),
+                  ),
+              ];
+
+          // ── APPEARANCE ──────────────────────────────────────────────────────
+          List<Widget> appearanceGroups() => [
+                _group(context.tr('visual_theme'), [
+                  _row(
+                    label: '${UserThemeService.getThemeChoice(userPrefKey).label} · ${isDarkMode ? 'Dark' : 'Light'}',
+                    help: 'One theme for every screen. Dark mode is a separate switch below.',
+                    icon: GIcons.palette,
+                  ),
+                  _buildThemeChoiceSelector(userPrefKey),
+                  _row(
+                    label: 'Dark mode',
+                    icon: isDarkMode ? Icons.dark_mode_rounded : Icons.light_mode_rounded,
+                    control: Switch(
+                      value: isDarkMode,
+                      onChanged: (v) async {
+                        await UserThemeService.setDarkMode(v, explicitUserKey: userPrefKey);
+                        if (mounted) setState(() {});
+                      },
+                    ),
+                  ),
+                ]),
+                _group('Language & Interface', [
+                  // Language (available for all roles)
+                  _row(
+                    label: context.tr('language'),
+                    icon: Icons.translate_rounded,
+                    control: _segmented<String>(
+                      activeLanguage,
+                      {
+                        'en': 'English',
+                        'ur': 'اردو (Urdu)',
+                      },
+                      (lang) async {
+                        await UserLanguageService.setLanguage(lang, explicitUserKey: userPrefKey);
+                        UserThemeService.notifyThemeChanged();
+                        setState(() {});
+                      },
+                    ),
+                  ),
+                  // Card radius & font scaling: Chairman & HQ Manager only.
+                  if (isChairmanOrHq) ...[
+                    _row(
+                      label: context.tr('card_radius'),
+                      icon: Icons.rounded_corner_rounded,
+                      control: _segmented<double>(
+                        activeRadius,
+                        {
+                          8.0: 'sharp',
+                          16.0: 'medium',
+                          24.0: 'round',
+                        },
+                        (radius) async {
+                          await box.put('card_radius', radius);
+                          UserThemeService.notifyThemeChanged();
+                          setState(() {});
+                        },
+                      ),
+                    ),
+                    _row(
+                      label: context.tr('font_scale'),
+                      icon: Icons.format_size_rounded,
+                      control: _segmented<double>(
+                        activeFontScale,
+                        {
+                          0.85: 'small',
+                          1.0: 'medium',
+                          1.15: 'large',
+                          1.30: 'extra_large',
+                        },
+                        (scale) async {
+                          await box.put('font_scale', scale);
+                          UserThemeService.notifyThemeChanged();
+                          setState(() {});
+                        },
+                      ),
+                    ),
+                  ],
+                  // Frosted glass dialog blur
+                  _row(
+                    label: 'Frosted Dialog Backdrop Blur',
+                    help: isDialogBlur
+                        ? 'Active: Softly blurs the app background when any dialog opens'
+                        : 'Disabled: Uses standard dimmed overlay backdrop',
+                    icon: Icons.blur_on_rounded,
+                    control: Switch(
+                      value: isDialogBlur,
+                      onChanged: (val) async {
+                        await box.put('dialog_blur_enabled', val);
+                        setState(() {});
+                      },
+                    ),
+                  ),
+                ]),
+              ];
+
+          // ── SYNC & DATA ─────────────────────────────────────────────────────
+          int boxCount(String name) => Hive.isBoxOpen(name) ? Hive.box(name).length : 0;
+          List<Widget> syncGroups() {
+            final cacheTiles = [
+              ('Patients', boxCount(LocalStorageService.patientsBox), GIcons.patient),
+              ('Donations', boxCount(LocalStorageService.donationsBox), GIcons.donation),
+              ('Employees', boxCount(LocalStorageService.employeesBox), GIcons.attendance),
+              ('School', boxCount(LocalStorageService.schoolStudentsBox), GIcons.student),
+              ('Madrassa', boxCount(LocalStorageService.madrassaStudentsBox), GIcons.madrassa),
+              ('Sync Queue', boxCount(LocalStorageService.syncBox), GIcons.sync),
+            ];
+            return [
+              ValueListenableBuilder<bool>(
+                valueListenable: QuotaService.isQuotaExhaustedNotifier,
+                builder: (context, _, _) => ValueListenableBuilder(
+                  valueListenable: DebouncedBoxListenable.shared(Hive.box(LocalStorageService.syncBox)),
+                  builder: (context, box, _) {
+                    final pending = box.length;
+                    final isPaused = QuotaService.isPausedForDailyReset;
+                    final pausedUntil = QuotaService.dailyResetPauseUntil;
+                    final isClean = pending == 0;
+                    final statusColor = isPaused ? c.danger : (isClean ? c.success : c.warning);
+                    return _group('Cloud Sync & Storage', [
+                      _row(
+                        label: isPaused
+                            ? 'Daily quota paused until ${DateFormat('h:mm a').format(pausedUntil!.toLocal())}'
+                            : (isClean ? 'All records synchronized' : '$pending offline records waiting'),
+                        help: isPaused
+                            ? 'Uploads pause until daily reset. All local records remain 100% safe offline.'
+                            : (isClean
+                                ? 'Local offline queue is clean and backed up to Cloud Firestore.'
+                                : 'Unsynced records are stored safely on this device. Force an upload or inspect the queue.'),
+                        icon: isPaused
+                            ? Icons.cloud_off_rounded
+                            : (isClean ? Icons.cloud_done_rounded : Icons.cloud_sync_rounded),
+                        tone: statusColor,
+                        control: OfficeErpChip(
+                          isPaused ? 'Paused' : (isClean ? 'Synced' : '$pending queued'),
+                          color: statusColor,
+                        ),
+                      ),
+                      _row(
+                        label: 'Force Upload',
+                        icon: Icons.rocket_launch_rounded,
+                        control: FilledButton.icon(
+                          icon: const Icon(Icons.rocket_launch_rounded, size: 16),
+                          label: const Text('Force Upload'),
+                          onPressed: () async {
+                            await HiddenForceUploader.instance.runSilentForceUpload();
+                          },
+                        ),
+                      ),
+                      _row(
+                        label: 'Queue Doctor',
+                        icon: Icons.medical_services_outlined,
+                        control: OutlinedButton.icon(
+                          icon: const Icon(Icons.medical_services_outlined, size: 16),
+                          label: const Text('Queue Doctor'),
+                          onPressed: () => QueueDoctorDialog.show(context),
+                        ),
+                      ),
+                    ]);
+                  },
+                ),
+              ),
+              _group('Local Cache & Storage', [
+                _row(label: 'Offline Hive records on this device', icon: GIcons.inventory),
+                for (final (label, count, icon) in cacheTiles)
+                  _row(
+                    label: label,
+                    icon: icon,
+                    control: Text(
+                      GFormat.count(count),
+                      style: GText.body2Bold(c.textPrimary).copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+                    ),
+                  ),
+              ]),
+            ];
+          }
+
+          // ── DEVICES & TOOLS ─────────────────────────────────────────────────
+          List<Widget> deviceGroups() => [
+                _group('Devices & Diagnostics', [
+                  _row(
+                    label: 'Biometric Devices',
+                    help: 'Biometric terminals & system tools',
+                    icon: Icons.fingerprint_rounded,
+                    control: OutlinedButton.icon(
+                      icon: const Icon(Icons.fingerprint_rounded, size: 16),
+                      label: const Text('Biometric Devices'),
+                      onPressed: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => BiometricDeviceManagerPage(
+                              branchId: (widget.userData['branchId'] ?? 'main').toString(),
+                              currentUserRole: roleStr,
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                  if (isChairmanOrHq)
+                    _row(
+                      label: 'Python Terminal',
+                      icon: Icons.terminal_rounded,
+                      control: OutlinedButton.icon(
+                        icon: const Icon(Icons.terminal_rounded, size: 16),
+                        label: const Text('Python Terminal'),
+                        onPressed: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(builder: (_) => const PythonTerminalScreen()),
+                          );
+                        },
+                      ),
+                    ),
+                ]),
+              ];
+
+          // ── SCHOOL PROFILE / SUPPORT ────────────────────────────────────────
+          List<Widget> helpGroups() => [
+                if (isSchoolRole)
+                  _group('School & Institution', [
+                    _row(
+                      label: 'Taleem-wa-Tarbiyat School System',
+                      help: 'A Project of Gulzar Madina Welfare Foundation (GMWF)',
+                      icon: GIcons.student,
+                      control: OutlinedButton.icon(
+                        icon: const Icon(Icons.info_outline_rounded, size: 16),
+                        label: const Text('About Taleem-wa-Tarbiyat School'),
+                        onPressed: () {
+                          final bId = widget.userData['branchId']?.toString() ?? 'all';
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => Scaffold(
+                                appBar: AppBar(
+                                  title: const Text('About Taleem-wa-Tarbiyat School', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                                  leading: const BackButton(),
+                                ),
+                                body: SchoolAboutView(branchId: bId),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ])
+                else
+                  _group('Support & Help Center', [
+                    _row(
+                      label: 'FAQs, diagnostics & technical helpdesk',
+                      help: 'Need assistance or want to report an issue? Open the helpdesk.',
+                      icon: Icons.support_agent_rounded,
+                      control: OutlinedButton.icon(
+                        icon: const Icon(Icons.help_outline_rounded, size: 16),
+                        label: const Text('Open Support & Help Center'),
+                        onPressed: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => const SupportPage(),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ]),
+                _group('About', [
+                  _row(
+                    label: 'App Version',
+                    help: 'v${AutoUpdateService.currentVersion}',
+                    icon: Icons.system_update_rounded,
+                    control: OutlinedButton.icon(
+                      onPressed: () => _checkForUpdates(context),
+                      icon: const Icon(Icons.system_update_rounded, size: 16),
+                      label: Text('v${AutoUpdateService.currentVersion}', overflow: TextOverflow.ellipsis),
+                    ),
+                  ),
+                  _row(
+                    label: 'GMWF System Hub v${AutoUpdateService.currentVersion}',
+                    help: 'Design & Theming by Antigravity Studio',
+                  ),
+                ]),
+              ];
+
+          final sections = <(String, String, IconData, String, List<Widget> Function())>[
+            ('account', 'Account', GIcons.users, '$role · $branch', accountGroups),
+            ('appearance', 'Appearance', GIcons.palette,
+                '${UserThemeService.getThemeChoice(userPrefKey).label} · ${isDarkMode ? 'Dark' : 'Light'} · ${activeLanguage == 'ur' ? 'Urdu' : 'English'}', appearanceGroups),
+            ('sync', 'Sync & data', GIcons.sync, 'Cloud sync, offline queue, local cache', syncGroups),
+            ('devices', 'Devices & tools', Icons.fingerprint_rounded, 'Biometric terminals & system tools', deviceGroups),
+            ('help', isSchoolRole ? 'School & about' : 'Help & about', isSchoolRole ? GIcons.student : Icons.support_agent_rounded,
+                'v${AutoUpdateService.currentVersion}', helpGroups),
+          ];
+          final current = sections.firstWhere((s) => s.$1 == _section, orElse: () => sections.first);
+
+          // Overview strip (the old KPI tiles, same taps).
+          final statStrip = ValueListenableBuilder(
+            valueListenable: DebouncedBoxListenable.shared(Hive.box(LocalStorageService.syncBox)),
+            builder: (context, syncBox, _) {
+              final pending = syncBox.length;
+              final isClean = pending == 0;
+              final isPaused = QuotaService.isPausedForDailyReset;
+              return OfficeErpStatStrip([
+                OfficeErpStat(label: 'Account Role', value: role, icon: Icons.badge_outlined, color: c.brand, caption: '$branch'),
+                OfficeErpStat(
+                  label: 'Cloud Sync',
+                  value: isPaused ? 'Paused' : (isClean ? 'Synced' : '$pending queued'),
+                  icon: isPaused ? Icons.cloud_off_rounded : (isClean ? Icons.cloud_done_rounded : Icons.cloud_sync_rounded),
+                  color: isPaused ? c.danger : (isClean ? c.success : c.warning),
+                  caption: isClean ? 'Queue clean' : 'Offline records pending',
+                  onTap: () => QueueDoctorDialog.show(context),
+                ),
+                OfficeErpStat(
+                  label: 'Appearance',
+                  value: isDarkMode ? 'Dark' : 'Light',
+                  icon: isDarkMode ? GIcons.darkMode : GIcons.lightMode,
+                  color: c.accent,
+                  caption: '${activeLanguage == 'ur' ? 'Urdu' : 'English'} · ${activeRadius.toInt()}px radius',
+                  onTap: () => UserThemeService.toggleDarkMode(),
+                ),
+                OfficeErpStat(
+                  label: 'App Version',
+                  value: 'v${AutoUpdateService.currentVersion}',
+                  icon: Icons.system_update_rounded,
+                  color: c.info,
+                  caption: 'Scale ${(activeFontScale * 100).round()}% · Tap to check',
+                  onTap: () => _checkForUpdates(context, announce: false),
+                ),
+              ]);
+            },
+          );
+
+          // Groups of one section: two columns where there is room, else one.
+          Widget groupsOf(List<Widget> groups) => LayoutBuilder(builder: (context, box) {
+                if (box.maxWidth >= 980 && groups.length > 1) {
+                  final left = <Widget>[];
+                  final right = <Widget>[];
+                  for (final (i, g) in groups.indexed) {
+                    (i.isEven ? left : right).add(g);
+                  }
+                  Widget col(List<Widget> gs) => Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          for (final (i, g) in gs.indexed) ...[
+                            if (i > 0) const SizedBox(height: Gsp.sp4),
+                            g,
+                          ],
+                        ],
+                      );
+                  return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Expanded(child: col(left)),
+                    const SizedBox(width: Gsp.sp4),
+                    Expanded(child: col(right)),
+                  ]);
+                }
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final (i, g) in groups.indexed) ...[
+                      if (i > 0) const SizedBox(height: Gsp.sp4),
+                      g,
+                    ],
+                  ],
+                );
+              });
+
+          Widget sectionHeader((String, String, IconData, String, List<Widget> Function()) s) => Row(children: [
+                Icon(s.$3, size: 20, color: c.brand),
+                const SizedBox(width: Gsp.sp2),
+                Text(s.$2, style: GText.h3(c.textPrimary)),
+                const SizedBox(width: Gsp.sp3),
+                Expanded(child: Text(s.$4, maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.caption(c.textMuted))),
+              ]);
+
+          final body = LayoutBuilder(builder: (context, box) {
+            final wide = box.maxWidth >= 900;
+            if (wide) {
+              // Section list on the left, the chosen section on the right.
+              final nav = Container(
+                width: 232,
+                decoration: BoxDecoration(color: c.surface, border: BorderDirectional(end: BorderSide(color: c.border))),
+                child: ListView(
+                  padding: const EdgeInsets.symmetric(vertical: Gsp.sp2),
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(Gsp.sp3, Gsp.sp2, Gsp.sp3, Gsp.sp3),
+                      child: Row(children: [
+                        avatar(18),
+                        const SizedBox(width: Gsp.sp2),
+                        Expanded(
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text(userName, maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.body2Bold(c.textPrimary)),
+                            Text(role, maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.caption(c.textMuted)),
+                          ]),
+                        ),
+                      ]),
+                    ),
+                    Divider(height: 1, color: c.border),
+                    const SizedBox(height: Gsp.sp1),
+                    for (final s in sections)
+                      InkWell(
+                        onTap: () => setState(() => _section = s.$1),
+                        child: Container(
+                          height: 40,
+                          padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3),
+                          decoration: BoxDecoration(
+                            color: s.$1 == current.$1 ? c.brandSoft : null,
+                            border: BorderDirectional(
+                              start: BorderSide(color: s.$1 == current.$1 ? c.brand : Colors.transparent, width: 3),
+                            ),
+                          ),
+                          child: Row(children: [
+                            Icon(s.$3, size: 18, color: s.$1 == current.$1 ? c.brand : c.textSecondary),
                             const SizedBox(width: Gsp.sp3),
                             Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    userName,
-                                    style: GText.h3(c.textPrimary),
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    email,
-                                    style: GText.caption(c.textSecondary),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                  const SizedBox(height: Gsp.sp2),
-                                  Wrap(
-                                    spacing: Gsp.sp2,
-                                    runSpacing: Gsp.sp1,
-                                    children: [
-                                      AppChip(label: role, state: AppChipState.info, icon: Icons.badge_outlined),
-                                      AppChip(label: branch, state: AppChipState.neutral, icon: GIcons.branch),
-                                    ],
-                                  ),
-                                ],
+                              child: Text(
+                                s.$2,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: s.$1 == current.$1 ? GText.body2Bold(c.brandStrong) : GText.body2(c.textPrimary),
                               ),
                             ),
-                          ],
-                        ),
-                        const SizedBox(height: Gsp.sp3),
-                        Divider(height: 1, color: c.border),
-                        const SizedBox(height: Gsp.sp2),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: OutlinedButton.icon(
-                                onPressed: () => _showChangePasswordDialog(context, t),
-                                icon: const Icon(Icons.lock_outline_rounded, size: 16),
-                                label: Text(context.tr('change_password'), overflow: TextOverflow.ellipsis),
-                              ),
-                            ),
-                            const SizedBox(width: Gsp.sp2),
-                            Expanded(
-                              child: OutlinedButton.icon(
-                                onPressed: () async {
-                                  AppToast.showSnackBar(
-                                    context,
-                                    SnackBar(
-                                      content: const Text('Checking for application updates...'),
-                                      duration: const Duration(seconds: 2),
-                                      backgroundColor: c.brand,
-                                    ),
-                                  );
-                                  final info = await AutoUpdateService.checkForUpdates();
-                                  if (context.mounted) {
-                                    if (info != null && info.hasUpdate) {
-                                      UpdateDialogWidget.showUpdateDialogIfNeeded(context, manualCheck: true);
-                                    } else {
-                                      AppToast.showSnackBar(
-                                        context,
-                                        SnackBar(
-                                          content: Text('Your GMWF Platform is up to date (v${AutoUpdateService.currentVersion})!'),
-                                          backgroundColor: c.success,
-                                        ),
-                                      );
-                                    }
-                                  }
-                                },
-                                icon: const Icon(Icons.system_update_rounded, size: 16),
-                                label: Text('v${AutoUpdateService.currentVersion}', overflow: TextOverflow.ellipsis),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: Gsp.sp2),
-                        SizedBox(
-                          width: double.infinity,
-                          child: OutlinedButton.icon(
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: c.danger,
-                              side: BorderSide(color: c.danger.withValues(alpha: 0.35)),
-                            ),
-                            onPressed: () async {
-                              final confirmed = await showLogoutDialog(
-                                context,
-                                subtitle: 'Are you sure you want to sign out of your account?',
-                              );
-                              if (confirmed != true || !context.mounted) return;
-                              await AuthService().signOut();
-                              if (context.mounted) {
-                                Navigator.pushNamedAndRemoveUntil(context, '/login', (_) => false);
-                              }
-                            },
-                            icon: const Icon(GIcons.logout, size: 16),
-                            label: Text(context.tr('logout')),
-                          ),
-                        ),
-                        if (widget.userData['nameHistory'] != null && (widget.userData['nameHistory'] as List).isNotEmpty) ...[
-                          const SizedBox(height: Gsp.sp2),
-                          Theme(
-                            data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-                            child: ExpansionTile(
-                              tilePadding: EdgeInsets.zero,
-                              dense: true,
-                              iconColor: c.brand,
-                              collapsedIconColor: c.textMuted,
-                              title: Text('Profile Name History', style: GText.label(c.textPrimary)),
-                              childrenPadding: EdgeInsets.zero,
-                              children: (widget.userData['nameHistory'] as List).map((entry) {
-                                final item = Map<String, dynamic>.from(entry as Map);
-                                final oldName = item['oldName'] ?? '';
-                                final newName = item['newName'] ?? '';
-                                final changedBy = item['changedBy'] ?? '';
-                                final how = item['how'] ?? '';
-                                final whenStr = item['changedAt'] ?? '';
-                                String timeFormatted = whenStr;
-                                try {
-                                  final dt = DateTime.parse(whenStr);
-                                  timeFormatted = DateFormat('MMM dd, yyyy').format(dt.toLocal());
-                                } catch (_) {}
-                                return Container(
-                                  margin: const EdgeInsets.only(bottom: Gsp.sp2),
-                                  padding: const EdgeInsets.all(Gsp.sp2),
-                                  decoration: BoxDecoration(
-                                    color: c.surfaceSunken,
-                                    borderRadius: Gr.input,
-                                    border: Border.all(color: c.border),
-                                  ),
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Row(
-                                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                        children: [
-                                          Expanded(
-                                            child: Text(
-                                              '$oldName ➔ $newName',
-                                              style: GText.body2Bold(c.textPrimary),
-                                              overflow: TextOverflow.ellipsis,
-                                            ),
-                                          ),
-                                          Text(timeFormatted, style: GText.caption(c.textMuted)),
-                                        ],
-                                      ),
-                                      Text('By $changedBy via $how', style: GText.caption(c.textSecondary)),
-                                    ],
-                                  ),
-                                );
-                              }).toList().reversed.toList(),
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  );
-
-                  final isSchoolRole = roleStr.contains('school') ||
-                      roleStr.contains('teacher') ||
-                      roleStr.contains('principal') ||
-                      roleStr.contains('headmaster') ||
-                      roleStr.contains('headmistress') ||
-                      roleStr.contains('educator');
-
-                  // SCHOOL PROFILE & ABOUT / SUPPORT
-                  final supportOrSchoolSection = isSchoolRole
-                      ? GSection(
-                          title: 'School & Institution',
-                          subtitle: 'Taleem-wa-Tarbiyat School System',
-                          icon: GIcons.student,
-                          iconColor: c.brand,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'A Project of Gulzar Madina Welfare Foundation (GMWF)',
-                                style: GText.body2(c.textSecondary),
-                              ),
-                              const SizedBox(height: Gsp.sp3),
-                              SizedBox(
-                                width: double.infinity,
-                                child: OutlinedButton.icon(
-                                  icon: const Icon(Icons.info_outline_rounded, size: 16),
-                                  label: const Text('About Taleem-wa-Tarbiyat School'),
-                                  onPressed: () {
-                                    final bId = widget.userData['branchId']?.toString() ?? 'all';
-                                    Navigator.push(
-                                      context,
-                                      MaterialPageRoute(
-                                        builder: (_) => Scaffold(
-                                          appBar: AppBar(
-                                            title: const Text('About Taleem-wa-Tarbiyat School', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                                            leading: const BackButton(),
-                                          ),
-                                          body: SchoolAboutView(branchId: bId),
-                                        ),
-                                      ),
-                                    );
-                                  },
-                                ),
-                              ),
-                            ],
-                          ),
-                        )
-                      : GSection(
-                          title: 'Support & Help Center',
-                          subtitle: 'FAQs, diagnostics & technical helpdesk',
-                          icon: Icons.support_agent_rounded,
-                          iconColor: c.info,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Need assistance or want to report an issue? Open the helpdesk.',
-                                style: GText.body2(c.textSecondary),
-                              ),
-                              const SizedBox(height: Gsp.sp3),
-                              SizedBox(
-                                width: double.infinity,
-                                child: OutlinedButton.icon(
-                                  icon: const Icon(Icons.help_outline_rounded, size: 16),
-                                  label: const Text('Open Support & Help Center'),
-                                  onPressed: () {
-                                    Navigator.push(
-                                      context,
-                                      MaterialPageRoute(
-                                        builder: (_) => const SupportPage(),
-                                      ),
-                                    );
-                                  },
-                                ),
-                              ),
-                            ],
-                          ),
-                        );
-
-                  // CLOUD SYNC & OFFLINE STORAGE
-                  final syncSection = ValueListenableBuilder<bool>(
-                    valueListenable: QuotaService.isQuotaExhaustedNotifier,
-                    builder: (context, _, _) => ValueListenableBuilder(
-                      valueListenable: DebouncedBoxListenable.shared(Hive.box(LocalStorageService.syncBox)),
-                      builder: (context, box, _) {
-                        final pending = box.length;
-                        final isPaused = QuotaService.isPausedForDailyReset;
-                        final pausedUntil = QuotaService.dailyResetPauseUntil;
-                        final isClean = pending == 0;
-                        final statusColor = isPaused ? c.danger : (isClean ? c.success : c.warning);
-
-                        return GSection(
-                          title: 'Cloud Sync & Storage',
-                          subtitle: isPaused
-                              ? 'Daily quota paused until ${DateFormat('h:mm a').format(pausedUntil!.toLocal())}'
-                              : (isClean ? 'All records synchronized' : '$pending offline records waiting'),
-                          icon: isPaused
-                              ? Icons.cloud_off_rounded
-                              : (isClean ? Icons.cloud_done_rounded : Icons.cloud_sync_rounded),
-                          iconColor: statusColor,
-                          action: AppChip(
-                            label: isPaused ? 'Paused' : (isClean ? 'Synced' : '$pending queued'),
-                            state: isPaused ? AppChipState.danger : (isClean ? AppChipState.active : AppChipState.warning),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                isPaused
-                                    ? 'Uploads pause until daily reset. All local records remain 100% safe offline.'
-                                    : (isClean
-                                        ? 'Local offline queue is clean and backed up to Cloud Firestore.'
-                                        : 'Unsynced records are stored safely on this device. Force an upload or inspect the queue.'),
-                                style: GText.body2(c.textSecondary),
-                              ),
-                              const SizedBox(height: Gsp.sp3),
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: FilledButton.icon(
-                                      icon: const Icon(Icons.rocket_launch_rounded, size: 16),
-                                      label: const Text('Force Upload'),
-                                      onPressed: () async {
-                                        await HiddenForceUploader.instance.runSilentForceUpload();
-                                      },
-                                    ),
-                                  ),
-                                  const SizedBox(width: Gsp.sp2),
-                                  OutlinedButton.icon(
-                                    icon: const Icon(Icons.medical_services_outlined, size: 16),
-                                    label: const Text('Queue Doctor'),
-                                    onPressed: () => QueueDoctorDialog.show(context),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        );
-                      },
-                    ),
-                  );
-
-                  int boxCount(String name) => Hive.isBoxOpen(name) ? Hive.box(name).length : 0;
-                  final cacheTiles = [
-                    ('Patients', boxCount(LocalStorageService.patientsBox), GIcons.patient, c.chart1),
-                    ('Donations', boxCount(LocalStorageService.donationsBox), GIcons.donation, c.chart2),
-                    ('Employees', boxCount(LocalStorageService.employeesBox), GIcons.attendance, c.info),
-                    ('School', boxCount(LocalStorageService.schoolStudentsBox), GIcons.student, c.brand),
-                    ('Madrassa', boxCount(LocalStorageService.madrassaStudentsBox), GIcons.madrassa, c.success),
-                    ('Sync Queue', boxCount(LocalStorageService.syncBox), GIcons.sync, c.warning),
-                  ];
-
-                  final storageSection = GSection(
-                    title: 'Local Cache & Storage',
-                    subtitle: 'Offline Hive records on this device',
-                    icon: GIcons.inventory,
-                    iconColor: c.chart3,
-                    child: LayoutBuilder(
-                      builder: (context, constraints) {
-                        const cols = 3;
-                        final w = (constraints.maxWidth - Gsp.sp2 * (cols - 1)) / cols;
-                        return Wrap(
-                          spacing: Gsp.sp2,
-                          runSpacing: Gsp.sp2,
-                          children: [
-                            for (final (label, count, icon, color) in cacheTiles)
-                              Container(
-                                width: w,
-                                padding: const EdgeInsets.symmetric(horizontal: Gsp.sp2 + 2, vertical: Gsp.sp2),
-                                decoration: BoxDecoration(
-                                  color: c.surfaceSunken,
-                                  borderRadius: Gr.input,
-                                  border: Border.all(color: c.border),
-                                ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(
-                                      children: [
-                                        Icon(icon, size: 13, color: color),
-                                        const SizedBox(width: 4),
-                                        Expanded(
-                                          child: Text(
-                                            label,
-                                            style: GText.caption(c.textMuted),
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      GFormat.count(count),
-                                      style: GText.body1Bold(c.textPrimary).copyWith(
-                                        fontFeatures: const [FontFeature.tabularFigures()],
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                          ],
-                        );
-                      },
-                    ),
-                  );
-
-                  final devicesSection = GSection(
-                    title: 'Devices & Diagnostics',
-                    subtitle: 'Biometric terminals & system tools',
-                    icon: Icons.fingerprint_rounded,
-                    iconColor: c.accent,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        OutlinedButton.icon(
-                          icon: const Icon(Icons.fingerprint_rounded, size: 16),
-                          label: const Text('Biometric Devices'),
-                          onPressed: () {
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => BiometricDeviceManagerPage(
-                                  branchId: (widget.userData['branchId'] ?? 'main').toString(),
-                                  currentUserRole: roleStr,
-                                ),
-                              ),
-                            );
-                          },
-                        ),
-                        if (isChairmanOrHq) ...[
-                          const SizedBox(height: Gsp.sp2),
-                          OutlinedButton.icon(
-                            icon: const Icon(Icons.terminal_rounded, size: 16),
-                            label: const Text('Python Terminal'),
-                            onPressed: () {
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(builder: (_) => const PythonTerminalScreen()),
-                              );
-                            },
-                          ),
-                        ],
-                      ],
-                    ),
-                  );
-
-                  // APPEARANCE: VISUAL THEME (Card 1) + LANGUAGE & INTERFACE (Card 2)
-                  final visualThemeSection = GSection(
-                    title: context.tr('visual_theme'),
-                    subtitle: '${UserThemeService.getThemeChoice(userPrefKey).label} · ${UserThemeService.isDarkMode(userPrefKey) ? 'Dark' : 'Light'}',
-                    icon: GIcons.palette,
-                    iconColor: c.accent,
-                    child: _buildThemeChoiceSelector(t, userPrefKey),
-                  );
-
-                  final personalizationSection = GSection(
-                    title: 'Language & Interface',
-                    subtitle: '${activeLanguage == 'ur' ? 'Urdu' : 'English'} · ${activeRadius.toInt()}px · ${(activeFontScale * 100).round()}%',
-                    icon: GIcons.settings,
-                    iconColor: c.brand,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                              // 0. Language Selector (Available for all roles)
-                              _buildSegmentedSelector<String>(
-                                t,
-                                'language',
-                                activeLanguage,
-                                {
-                                  'en': 'English',
-                                  'ur': 'اردو (Urdu)',
-                                },
-                                (lang) async {
-                                  await UserLanguageService.setLanguage(lang, explicitUserKey: userPrefKey);
-                                  UserThemeService.notifyThemeChanged();
-                                  setState(() {});
-                                },
-                              ),
-                              _divider(t),
-
-                              // Advanced Card Radius & Font Scaling (Only for Chairman & HQ Manager)
-                              // Theme Color picker disabled: app uses unified visual themes.
-                              if (isChairmanOrHq) ...[
-                                // ignore: dead_code
-                                if (false) ...[
-                                  Row(
-                                    children: [
-                                      Icon(Icons.color_lens_outlined, color: t.accent),
-                                      const SizedBox(width: 8),
-                                      Text(
-                                        context.tr('theme_color'),
-                                        style: _getStyle(t, size: 14, weight: FontWeight.bold),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 12),
-                                  SingleChildScrollView(
-                                    scrollDirection: Axis.horizontal,
-                                    child: Row(
-                                      children: [
-                                        _buildColorPill(t, 'Preset Default', null, t.accentGradient.colors.first),
-                                        _buildColorPill(t, 'Jade Emerald', '#0F8A6B', SoftPalette.jadeEmerald),
-                                        _buildColorPill(t, 'Royal Violet', '#7650CC', SoftPalette.royalViolet),
-                                        _buildColorPill(t, 'Cobalt Blue', '#3D60DD', SoftPalette.cobaltBlue),
-                                        _buildColorPill(t, 'CEO Steel Blue', '#4A7FB5', SoftPalette.blue500),
-                                        _buildColorPill(t, 'Gold Authority', '#B8860B', SoftPalette.amber400),
-                                        _buildColorPill(t, 'Electric Blue', '#0047AB', SoftPalette.blue600),
-                                        _buildColorPill(t, 'Sapphire Indigo', '#2C4A8F', SoftPalette.blue600),
-                                        _buildColorPill(t, 'Midnight Slate', '#3A5178', SoftPalette.blue600),
-                                        _buildColorPill(t, 'Emerald Mint', '#00A86B', SoftPalette.emerald400),
-                                        _buildColorPill(t, 'Forest Sage', '#2E7D5B', SoftPalette.emerald550),
-                                        _buildColorPill(t, 'Executive Teal', '#0E6E63', SoftPalette.teal600),
-                                        _buildColorPill(t, 'Clinical Cyan', '#0E7C90', SoftPalette.cyan550),
-                                        _buildColorPill(t, 'Royal Indigo', '#4B0082', SoftPalette.violet750),
-                                        _buildColorPill(t, 'Clinical Teal', '#008080', SoftPalette.teal550),
-                                        _buildColorPill(t, 'Slate Plum', '#5E5490', SoftPalette.violet600),
-                                        _buildColorPill(t, 'Warm Rose', '#C2185B', SoftPalette.pink550),
-                                        _buildColorPill(t, 'Sunset Amber', '#D97706', SoftPalette.orange400),
-                                        _buildColorPill(t, 'Crimson Red', '#DC2626', SoftPalette.red500),
-                                        _buildCustomHexColorPill(t),
-                                      ],
-                                    ),
-                                  ),
-                                  _divider(t),
-                                ],
-
-                                // 2. Card corner radius choices
-                                _buildSegmentedSelector<double>(
-                                  t,
-                                  'card_radius',
-                                  activeRadius,
-                                  {
-                                    8.0: 'sharp',
-                                    16.0: 'medium',
-                                    24.0: 'round',
-                                  },
-                                  (radius) async {
-                                    await box.put('card_radius', radius);
-                                    UserThemeService.notifyThemeChanged();
-                                    setState(() {});
-                                  },
-                                ),
-                                _divider(t),
-
-                                // 3. Text scaling scale slider/selector
-                                _buildSegmentedSelector<double>(
-                                  t, 
-                                  'font_scale', 
-                                  activeFontScale, 
-                                  {
-                                    0.85: 'small',
-                                    1.0: 'medium',
-                                    1.15: 'large',
-                                    1.30: 'extra_large',
-                                  }, 
-                                  (scale) async {
-                                    await box.put('font_scale', scale);
-                                    UserThemeService.notifyThemeChanged();
-                                    setState(() {});
-                                  }
-                                ),
-                                _divider(t),
-                              ],
-
-                              // 4. Frosted Glass Dialog Blur
-                              SwitchListTile(
-                                value: isDialogBlur,
-                                activeThumbColor: t.accent,
-                                onChanged: (val) async {
-                                  await box.put('dialog_blur_enabled', val);
-                                  setState(() {});
-                                },
-                                secondary: Container(
-                                  padding: const EdgeInsets.all(8),
-                                  decoration: BoxDecoration(
-                                    color: t.accent.withValues(alpha: 0.1),
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
-                                  child: Icon(
-                                    Icons.blur_on_rounded,
-                                    color: t.accent,
-                                    size: 20,
-                                  ),
-                                ),
-                                title: Text(
-                                  'Frosted Dialog Backdrop Blur',
-                                  style: TextStyle(color: t.textPrimary, fontWeight: FontWeight.bold, fontSize: 14),
-                                ),
-                                subtitle: Text(
-                                  isDialogBlur
-                                      ? 'Active: Softly blurs the app background when any dialog opens'
-                                      : 'Disabled: Uses standard dimmed overlay backdrop',
-                                  style: TextStyle(color: t.textSecondary, fontSize: 12),
-                                ),
-                                contentPadding: EdgeInsets.zero,
-                              ),
-                      ],
-                    ),
-                  );
-
-                  final kpiStrip = ValueListenableBuilder(
-                    valueListenable: DebouncedBoxListenable.shared(Hive.box(LocalStorageService.syncBox)),
-                    builder: (context, syncBox, _) {
-                      final pending = syncBox.length;
-                      final isClean = pending == 0;
-                      final isPaused = QuotaService.isPausedForDailyReset;
-                      final tiles = [
-                        GKpiTile(
-                          label: 'Account Role',
-                          value: role,
-                          icon: Icons.badge_outlined,
-                          color: c.brand,
-                          caption: branch,
-                        ),
-                        GKpiTile(
-                          label: 'Cloud Sync',
-                          value: isPaused ? 'Paused' : (isClean ? 'Synced' : '$pending queued'),
-                          icon: isPaused ? Icons.cloud_off_rounded : (isClean ? Icons.cloud_done_rounded : Icons.cloud_sync_rounded),
-                          color: isPaused ? c.danger : (isClean ? c.success : c.warning),
-                          caption: isClean ? 'Queue clean' : 'Offline records pending',
-                          onTap: () => QueueDoctorDialog.show(context),
-                        ),
-                        GKpiTile(
-                          label: 'Appearance',
-                          value: isDarkMode ? 'Dark' : 'Light',
-                          icon: isDarkMode ? GIcons.darkMode : GIcons.lightMode,
-                          color: c.accent,
-                          caption: '${activeLanguage == 'ur' ? 'Urdu' : 'English'} · ${activeRadius.toInt()}px radius',
-                          onTap: () => UserThemeService.toggleDarkMode(),
-                        ),
-                        GKpiTile(
-                          label: 'App Version',
-                          value: 'v${AutoUpdateService.currentVersion}',
-                          icon: Icons.system_update_rounded,
-                          color: c.info,
-                          caption: 'Scale ${(activeFontScale * 100).round()}% · Tap to check',
-                          onTap: () async {
-                            final info = await AutoUpdateService.checkForUpdates();
-                            if (context.mounted) {
-                              if (info != null && info.hasUpdate) {
-                                UpdateDialogWidget.showUpdateDialogIfNeeded(context, manualCheck: true);
-                              } else {
-                                AppToast.showSnackBar(
-                                  context,
-                                  SnackBar(
-                                    content: Text('Your GMWF Platform is up to date (v${AutoUpdateService.currentVersion})!'),
-                                    backgroundColor: c.success,
-                                  ),
-                                );
-                              }
-                            }
-                          },
-                        ),
-                      ];
-                      if (isDesktop) {
-                        return Row(
-                          children: [
-                            for (var i = 0; i < tiles.length; i++) ...[
-                              if (i > 0) const SizedBox(width: Gsp.sp3),
-                              Expanded(child: tiles[i]),
-                            ],
-                          ],
-                        );
-                      }
-                      return GridView.count(
-                        crossAxisCount: 2,
-                        shrinkWrap: true,
-                        physics: const NeverScrollableScrollPhysics(),
-                        mainAxisSpacing: Gsp.sp2,
-                        crossAxisSpacing: Gsp.sp2,
-                        childAspectRatio: 2.1,
-                        children: tiles,
-                      );
-                    },
-                  );
-
-                  final footerWidget = Column(
-                    children: [
-                      const SizedBox(height: 28),
-                      Center(
-                        child: Text(
-                          "GMWF System Hub v${AutoUpdateService.currentVersion}\nDesign & Theming by Antigravity Studio",
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            color: t.textTertiary,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w500,
-                            height: 1.5,
-                          ),
+                          ]),
                         ),
                       ),
-                      const SizedBox(height: 24),
-                    ],
-                  );
+                  ],
+                ),
+              );
+              return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                nav,
+                Expanded(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(Gsp.sp4),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                      statStrip,
+                      const SizedBox(height: Gsp.sp4),
+                      sectionHeader(current),
+                      const SizedBox(height: Gsp.sp3),
+                      groupsOf(current.$5()),
+                    ]),
+                  ),
+                ),
+              ]);
+            }
 
-                  if (isDesktop) {
-                    return Center(
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 1440),
-                        child: SingleChildScrollView(
-                          physics: const BouncingScrollPhysics(),
-                          padding: const EdgeInsets.symmetric(horizontal: Gsp.sp5, vertical: Gsp.sp4),
-                          child: Column(
-                            children: [
-                              kpiStrip,
-                              const SizedBox(height: Gsp.sp3),
-                              Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Expanded(
-                                    flex: 4,
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        profileSection,
-                                        const SizedBox(height: Gsp.sp3),
-                                        supportOrSchoolSection,
-                                      ],
-                                    ),
-                                  ),
-                                  const SizedBox(width: Gsp.sp4),
-                                  Expanded(
-                                    flex: 4,
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        syncSection,
-                                        const SizedBox(height: Gsp.sp3),
-                                        storageSection,
-                                      ],
-                                    ),
-                                  ),
-                                  const SizedBox(width: Gsp.sp4),
-                                  Expanded(
-                                    flex: 5,
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        personalizationSection,
-                                        const SizedBox(height: Gsp.sp3),
-                                        devicesSection,
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: Gsp.sp3),
-                              visualThemeSection,
-                              footerWidget,
-                            ],
-                          ),
+            // Phones: one list of sections; a section opens on its own.
+            if (!_narrowOpen) {
+              return ListView(
+                padding: const EdgeInsets.all(Gsp.sp4),
+                children: [
+                  statStrip,
+                  const SizedBox(height: Gsp.sp4),
+                  _group(context.tr('settings'), [
+                    for (final s in sections)
+                      InkWell(
+                        onTap: () => setState(() {
+                          _section = s.$1;
+                          _narrowOpen = true;
+                        }),
+                        child: _row(
+                          label: s.$2,
+                          help: s.$4,
+                          icon: s.$3,
+                          control: Icon(GIcons.forward, size: 18, color: c.textMuted),
                         ),
                       ),
-                    );
-                  }
-
-                  // Mobile-first layout: compact category filter bar + single-column cards
-                  final showAppearance = _mobileTab == 0 || _mobileTab == 1;
-                  final showAccount = _mobileTab == 0 || _mobileTab == 2;
-                  final showSystem = _mobileTab == 0 || _mobileTab == 3;
-
-                  return Column(
-                    children: [
-                      Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
-                        decoration: BoxDecoration(
-                          color: t.bgCard,
-                          border: Border(
-                            bottom: BorderSide(color: t.bgRule, width: 1),
-                          ),
-                        ),
-                        child: SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          child: Row(
-                            children: [
-                              for (final tab in const [
-                                (0, 'All', Icons.grid_view_rounded),
-                                (1, 'Appearance', Icons.palette_outlined),
-                                (2, 'Account', Icons.person_outline_rounded),
-                                (3, 'Sync & Tools', Icons.sync_rounded),
-                              ])
-                                Padding(
-                                  padding: const EdgeInsets.only(right: 8),
-                                  child: InkWell(
-                                    onTap: () => setState(() => _mobileTab = tab.$1),
-                                    borderRadius: BorderRadius.circular(20),
-                                    child: AnimatedContainer(
-                                      duration: const Duration(milliseconds: 180),
-                                      padding: const EdgeInsets.symmetric(
-                                          horizontal: 12, vertical: 7),
-                                      decoration: BoxDecoration(
-                                        color: _mobileTab == tab.$1
-                                            ? t.accent
-                                            : t.bgCardAlt,
-                                        borderRadius: BorderRadius.circular(20),
-                                        border: Border.all(
-                                          color: _mobileTab == tab.$1
-                                              ? t.accent
-                                              : t.bgRule,
-                                        ),
-                                      ),
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Icon(
-                                            tab.$3,
-                                            size: 14,
-                                            color: _mobileTab == tab.$1
-                                                ? SoftPalette.gray50
-                                                : t.textSecondary,
-                                          ),
-                                          const SizedBox(width: 6),
-                                          Text(
-                                            tab.$2,
-                                            style: TextStyle(
-                                              color: _mobileTab == tab.$1
-                                                  ? SoftPalette.gray50
-                                                  : t.textPrimary,
-                                              fontSize: 12,
-                                              fontWeight: FontWeight.w700,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      Expanded(
-                        child: SingleChildScrollView(
-                          physics: const BouncingScrollPhysics(),
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 16, vertical: 16),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              if (showAppearance) ...[
-                                personalizationSection,
-                                const SizedBox(height: Gsp.sp3),
-                                visualThemeSection,
-                                const SizedBox(height: Gsp.sp3),
-                              ],
-                              if (showAccount) ...[
-                                profileSection,
-                                const SizedBox(height: Gsp.sp3),
-                                supportOrSchoolSection,
-                                const SizedBox(height: Gsp.sp3),
-                              ],
-                              if (showSystem) ...[
-                                syncSection,
-                                const SizedBox(height: Gsp.sp3),
-                                storageSection,
-                                const SizedBox(height: Gsp.sp3),
-                                devicesSection,
-                              ],
-                              footerWidget,
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
-                  );
-                },
+                  ]),
+                ],
+              );
+            }
+            return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Container(
+                decoration: BoxDecoration(color: c.surface, border: Border(bottom: BorderSide(color: c.border))),
+                padding: const EdgeInsets.symmetric(horizontal: Gsp.sp2, vertical: Gsp.sp1),
+                child: Row(children: [
+                  TextButton.icon(
+                    onPressed: () => setState(() => _narrowOpen = false),
+                    icon: const Icon(GIcons.back, size: 16),
+                    label: Text(context.tr('settings')),
+                  ),
+                  const SizedBox(width: Gsp.sp2),
+                  Expanded(child: Text(current.$2, style: GText.body1Bold(c.textPrimary), overflow: TextOverflow.ellipsis)),
+                ]),
               ),
+              Expanded(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(Gsp.sp4),
+                  child: groupsOf(current.$5()),
+                ),
+              ),
+            ]);
+          });
+
+          final showBack = !widget.embedded && roleStr != 'supervisor' && Navigator.canPop(context);
+          final page = OfficeErpPage(
+            title: context.tr('settings'),
+            icon: GIcons.settings,
+            flush: true,
+            actions: [
+              if (showBack)
+                OutlinedButton.icon(
+                  onPressed: () => Navigator.maybePop(context),
+                  icon: const Icon(GIcons.back, size: 16),
+                  label: const Text('Back'),
+                ),
+            ],
+            child: body,
+          );
+
+          return Directionality(
+            textDirection: activeLanguage == 'ur' ? TextDirection.rtl : TextDirection.ltr,
+            child: Scaffold(
+              backgroundColor: c.background,
+              // Embedded: the outer screen already shows the title (one header).
+              body: widget.embedded ? OfficeErpOuterHeader(child: page) : page,
             ),
           );
         },
@@ -2014,112 +1577,83 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// LOGOUT TILE
-// ─────────────────────────────────────────────────────────────────────────────
-
-class _LogoutTile extends StatefulWidget {
-  final RoleThemeData t;
-  const _LogoutTile({required this.t});
-
-  @override
-  State<_LogoutTile> createState() => _LogoutTileState();
-}
-
-class _LogoutTileState extends State<_LogoutTile> {
-  bool _loading = false;
-
-  Future<void> _confirmAndLogout() async {
-    final confirmed = await showLogoutDialog(
-      context,
-      subtitle: 'Are you sure you want to sign out of your account?',
-    );
-
-    if (confirmed != true || !mounted) return;
-
-    setState(() => _loading = true);
-    try {
-      await AuthService().signOut();
-      if (mounted) {
-        Navigator.pushNamedAndRemoveUntil(context, '/login', (_) => false);
-        return;
-      }
-    } catch (e) {
-      debugPrint('[SettingsPage] Logout error: $e');
-      if (mounted) {
-        AppToast.showSnackBar(context, 
-          const SnackBar(content: Text('Sign-out failed. Please try again.')),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _loading = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final t = widget.t;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: BorderRadius.circular(12),
-        child: InkWell(
-          onTap: _loading ? null : _confirmAndLogout,
-          borderRadius: BorderRadius.circular(12),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-            decoration: BoxDecoration(
-              color: SoftPalette.red400.withValues(alpha: 0.04),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: SoftPalette.red400.withValues(alpha: 0.15)),
-            ),
+/// Dialog shell of office/offboard_dialog.dart: header (tone icon, title, close),
+/// scrolling body, footer actions.
+Widget _erpDialog(
+  BuildContext ctx, {
+  required IconData icon,
+  required Color tone,
+  required String title,
+  String? subtitle,
+  required Widget body,
+  required List<Widget> actions,
+  double maxWidth = 520,
+  VoidCallback? onClose,
+  bool closeEnabled = true,
+}) {
+  final c = ctx.comfort;
+  return Dialog(
+    insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+    clipBehavior: Clip.antiAlias,
+    child: ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: maxWidth, maxHeight: 860),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            padding: const EdgeInsets.fromLTRB(20, 16, 12, 14),
+            decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border))),
             child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: SoftPalette.red400.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: _loading
-                      ? const SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: SoftPalette.red400,
-                          ),
-                        )
-                      : const Icon(Icons.logout_rounded, color: SoftPalette.red400, size: 20),
+                  width: 32,
+                  height: 32,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(color: tone.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(8)),
+                  child: Icon(icon, color: tone, size: 18),
                 ),
-                const SizedBox(width: 14),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        'Sign Out',
-                        style: TextStyle(
-                          color: t.textPrimary,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 14,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        'Log out of your current session',
-                        style: TextStyle(color: t.textSecondary, fontSize: 12),
-                      ),
+                      Text(title, style: GText.h3(c.textPrimary)),
+                      if (subtitle != null) ...[
+                        const SizedBox(height: 2),
+                        Text(subtitle, style: GText.caption(c.textSecondary)),
+                      ],
                     ],
                   ),
                 ),
-                Icon(Icons.chevron_right_rounded, color: SoftPalette.red400.withValues(alpha: 0.5), size: 20),
+                IconButton(
+                  tooltip: 'Close',
+                  onPressed: closeEnabled ? (onClose ?? () => Navigator.pop(ctx)) : null,
+                  icon: Icon(Icons.close_rounded, color: c.textSecondary),
+                ),
               ],
             ),
           ),
-        ),
+          Flexible(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(20),
+              child: body,
+            ),
+          ),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+            decoration: BoxDecoration(border: Border(top: BorderSide(color: c.border))),
+            child: Wrap(
+              alignment: WrapAlignment.end,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 12,
+              runSpacing: 8,
+              children: actions,
+            ),
+          ),
+        ],
       ),
-    );
-  }
+    ),
+  );
 }

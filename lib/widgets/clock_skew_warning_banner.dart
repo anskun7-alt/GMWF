@@ -1,7 +1,6 @@
 // lib/widgets/clock_skew_warning_banner.dart
 
 import 'package:flutter/material.dart';
-import 'package:gmwf/design/tokens/soft_palette.dart';
 import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:gmwf/design/components/app_toast.dart';
 import 'package:intl/intl.dart';
@@ -138,7 +137,7 @@ class _ClockSkewWarningBannerState extends State<ClockSkewWarningBanner> {
                     AppToast.showSnackBar(context,
                       SnackBar(
                         content: Text('🔄 Successfully restored $count token(s) back to original dates!'),
-                        backgroundColor: SoftPalette.sky500,
+                        backgroundColor: c.info,
                         duration: const Duration(seconds: 4),
                       ),
                     );
@@ -158,7 +157,7 @@ class _ClockSkewWarningBannerState extends State<ClockSkewWarningBanner> {
                     AppToast.showSnackBar(context,
                       SnackBar(
                         content: Text('🌐 Internet Date & Time synced: ${DateFormat('hh:mm:ss a (dd MMM yyyy)').format(syncTime)}'),
-                        backgroundColor: SoftPalette.teal600,
+                        backgroundColor: c.success,
                       ),
                     );
                   } else {
@@ -181,7 +180,7 @@ class _ClockSkewWarningBannerState extends State<ClockSkewWarningBanner> {
                     AppToast.showSnackBar(context,
                       SnackBar(
                         content: Text('✅ Successfully aligned $count token(s) into current active shift!'),
-                        backgroundColor: SoftPalette.emerald500,
+                        backgroundColor: c.success,
                         duration: const Duration(seconds: 3),
                       ),
                     );
@@ -234,28 +233,26 @@ class _ClockSkewWarningBannerState extends State<ClockSkewWarningBanner> {
         final localFmt = DateFormat('hh:mm a').format(info.localTime);
         final serverFmt = DateFormat('hh:mm a').format(info.authoritativeTime);
         final shiftName = info.authoritativeSession.toUpperCase();
+        final c = context.comfort;
 
         return Container(
           width: double.infinity,
           margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
           decoration: BoxDecoration(
-            color: context.adapt(SoftPalette.yellow50m),
+            color: c.warningBg,
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: context.adapt(SoftPalette.amber300), width: 1.2),
-            boxShadow: const [
-              BoxShadow(color: SoftPalette.orange400A8, blurRadius: 8, offset: Offset(0, 2)),
-            ],
+            border: Border.all(color: c.warning.withValues(alpha: 0.45), width: 1.2),
           ),
           child: Row(
             children: [
               Container(
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
-                  color: context.adapt(SoftPalette.amber300).withValues(alpha: 0.15),
+                  color: c.warning.withValues(alpha: 0.15),
                   shape: BoxShape.circle,
                 ),
-                child: Icon(Icons.access_time_filled_rounded, color: context.adapt(SoftPalette.orange400), size: 20),
+                child: Icon(Icons.access_time_filled_rounded, color: c.warning, size: 20),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -267,18 +264,18 @@ class _ClockSkewWarningBannerState extends State<ClockSkewWarningBanner> {
                       children: [
                         Text(
                           'System Clock Drift Detected (Auto-Corrected)',
-                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: context.adapt(SoftPalette.orange600)),
+                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: c.textPrimary),
                         ),
                         const SizedBox(width: 8),
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                           decoration: BoxDecoration(
-                            color: SoftPalette.teal600,
+                            color: c.brand,
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Text(
                             '$shiftName SHIFT ACTIVE',
-                            style: const TextStyle(color: SoftPalette.gray50, fontSize: 10, fontWeight: FontWeight.bold),
+                            style: TextStyle(color: c.onBrand, fontSize: 10, fontWeight: FontWeight.bold),
                           ),
                         ),
                       ],
@@ -286,7 +283,7 @@ class _ClockSkewWarningBannerState extends State<ClockSkewWarningBanner> {
                     const SizedBox(height: 2),
                     Text(
                       'PC time is $localFmt (${info.formattedOffset}). App is automatically calibrated to true server time: $serverFmt.',
-                      style: TextStyle(fontSize: 12, color: context.adapt(SoftPalette.orange350)),
+                      style: TextStyle(fontSize: 12, color: c.textSecondary),
                     ),
                   ],
                 ),
@@ -296,12 +293,12 @@ class _ClockSkewWarningBannerState extends State<ClockSkewWarningBanner> {
                 onPressed: () => _showDetailsDialog(context, info),
                 style: TextButton.styleFrom(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  foregroundColor: context.adapt(SoftPalette.orange600),
+                  foregroundColor: c.warning,
                 ),
                 child: const Text('Details', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
               ),
               IconButton(
-                icon: Icon(Icons.close, size: 16, color: context.adapt(SoftPalette.orange500)),
+                icon: Icon(Icons.close, size: 16, color: c.textSecondary),
                 onPressed: () => setState(() => _dismissed = true),
                 tooltip: 'Dismiss',
                 padding: EdgeInsets.zero,

@@ -1,11 +1,11 @@
 // lib/pages/notification_screen.dart
 
+import 'package:gmwf/utils/formatters.dart' show DateInputFormatter;
 import 'package:gmwf/utils/debounced_box_listenable.dart';
 import 'package:flutter/material.dart';
-import 'package:gmwf/design/tokens/soft_palette.dart';
-import 'package:gmwf_ui/gmwf_ui.dart' show GEmptyIllustration, GEmptyIllustrationKind;
-import 'package:gmwf/design/tokens/comfort_colors.dart';
+import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
 import 'package:gmwf/design/components/app_toast.dart';
+import 'package:gmwf/widgets/erp/office_erp.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:uuid/uuid.dart';
 import 'package:intl/intl.dart' hide TextDirection;
@@ -16,6 +16,7 @@ import '../services/cloud_messaging_service.dart';
 import '../services/auto_update_service.dart';
 import '../widgets/notification_bell_popover.dart';
 import 'request.dart';
+import 'home/home_module_host.dart';
 
 class NotificationScreen extends StatefulWidget {
   final String branchId;
@@ -49,6 +50,13 @@ class _NotificationScreenState extends State<NotificationScreen> {
   String? _selectedReceiverRole;
   String _filterStatus = 'all'; // 'all' | 'unread'
   String _searchQuery = '';
+
+  /// Selected row in the feed table (
+:key notification, :id request).
+  String? _selectedKey;
+
+  /// Show / hide filter on the category column (remembered on this PC).
+  Set<String> _hiddenCategories = OfficeErpPickFilter.loadHidden('notifications_category');
 
   Future<void> _initBoxes() async {
     await LocalStorageService.openBoxSafe(LocalStorageService.notificationsBox);
@@ -210,18 +218,23 @@ class _NotificationScreenState extends State<NotificationScreen> {
   Future<void> _clearAllNotifications() async {
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Clear All Notifications?'),
-        content: const Text('This will remove notification history on this device.'),
+      builder: (ctx) => _erpDialog(
+        ctx,
+        icon: Icons.delete_sweep_outlined,
+        tone: ctx.comfort.danger,
+        title: 'Clear All Notifications?',
+        maxWidth: 440,
+        onClose: () => Navigator.of(ctx).pop(false),
+        body: Text('This will remove notification history on this device.', style: GText.body2(ctx.comfort.textSecondary)),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
             child: const Text('Cancel'),
           ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: SoftPalette.red400,
-              foregroundColor: SoftPalette.gray50,
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: ctx.comfort.danger,
+              foregroundColor: ctx.comfort.onBrand,
             ),
             onPressed: () => Navigator.of(ctx).pop(true),
             child: const Text('Clear All'),
@@ -295,23 +308,18 @@ class _NotificationScreenState extends State<NotificationScreen> {
   void _showSendDialog() {
     showDialog(
       context: context,
-      builder: (_) => AlertDialog(
-        title: const Row(
-          children: [
-            Icon(Icons.send_rounded, color: SoftPalette.teal500),
-            SizedBox(width: 8),
-            Text('Send Targeted Notification'),
-          ],
-        ),
-        content: SingleChildScrollView(
-          child: Column(
+      builder: (ctx) => _erpDialog(
+        ctx,
+        icon: Icons.send_rounded,
+        tone: ctx.comfort.brand,
+        title: 'Send Targeted Notification',
+        body: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               TextField(
                 controller: _titleController,
                 decoration: const InputDecoration(
                   labelText: 'Title (Optional)',
-                  border: OutlineInputBorder(),
                 ),
               ),
               const SizedBox(height: 12),
@@ -333,24 +341,18 @@ class _NotificationScreenState extends State<NotificationScreen> {
                 controller: _messageController,
                 decoration: const InputDecoration(
                   labelText: 'Notification Message *',
-                  border: OutlineInputBorder(),
                 ),
                 maxLines: 3,
               ),
             ],
           ),
-        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
             child: const Text('Cancel'),
           ),
-          ElevatedButton(
+          FilledButton(
             onPressed: _sendNotification,
-            style: ElevatedButton.styleFrom(
-              backgroundColor: SoftPalette.teal500,
-              foregroundColor: SoftPalette.gray50,
-            ),
             child: const Text('Send Alert'),
           ),
         ],
@@ -365,36 +367,28 @@ class _NotificationScreenState extends State<NotificationScreen> {
 
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Row(
-          children: [
-            Icon(Icons.campaign_rounded, color: SoftPalette.amber200),
-            SizedBox(width: 8),
-            Text('Broadcast Holiday Alert'),
-          ],
-        ),
-        content: SingleChildScrollView(
-          child: Column(
+      builder: (ctx) => _erpDialog(
+        ctx,
+        icon: Icons.campaign_rounded,
+        tone: ctx.comfort.warning,
+        title: 'Broadcast Holiday Alert',
+        subtitle: 'This will broadcast an instant push notification to ALL guardians across the branch.',
+        body: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Text(
-                'This will broadcast an instant push notification to ALL guardians across the branch.',
-                style: TextStyle(fontSize: 12, color: SoftPalette.gray350),
-              ),
-              const SizedBox(height: 16),
               TextField(
                 controller: holidayTitleCtrl,
                 decoration: const InputDecoration(
                   labelText: 'Announcement Title',
-                  border: OutlineInputBorder(),
                 ),
               ),
               const SizedBox(height: 12),
               TextField(
                 controller: holidayDateCtrl,
+                keyboardType: TextInputType.number,
+                inputFormatters: [DateInputFormatter()], // dashes added automatically
                 decoration: const InputDecoration(
                   labelText: 'Holiday Date (YYYY-MM-DD)',
-                  border: OutlineInputBorder(),
                 ),
               ),
               const SizedBox(height: 12),
@@ -402,25 +396,19 @@ class _NotificationScreenState extends State<NotificationScreen> {
                 controller: holidayMsgCtrl,
                 decoration: const InputDecoration(
                   labelText: 'Message for Parents',
-                  border: OutlineInputBorder(),
                 ),
                 maxLines: 3,
               ),
             ],
           ),
-        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
             child: const Text('Cancel'),
           ),
-          ElevatedButton.icon(
+          FilledButton.icon(
             icon: const Icon(Icons.send_rounded, size: 18),
             label: const Text('Broadcast Now'),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: SoftPalette.emerald500,
-              foregroundColor: SoftPalette.gray50,
-            ),
             onPressed: () async {
               final title = holidayTitleCtrl.text.trim();
               final msg = holidayMsgCtrl.text.trim();
@@ -428,6 +416,7 @@ class _NotificationScreenState extends State<NotificationScreen> {
               if (msg.isEmpty) return;
 
               final nav = Navigator.of(ctx);
+              final successColor = ctx.comfort.success;
 
               await CloudMessagingService().broadcastHolidayAnnouncement(
                 branchId: widget.branchId,
@@ -439,9 +428,9 @@ class _NotificationScreenState extends State<NotificationScreen> {
               if (mounted) {
                 nav.pop();
                 AppToast.fromSnackBar(
-                  const SnackBar(
-                    content: Text('🎉 Holiday Announcement broadcasted to all guardians!'),
-                    backgroundColor: SoftPalette.emerald500,
+                  SnackBar(
+                    content: const Text('🎉 Holiday Announcement broadcasted to all guardians!'),
+                    backgroundColor: successColor,
                   ),
                 );
               }
@@ -453,34 +442,25 @@ class _NotificationScreenState extends State<NotificationScreen> {
   }
 
   void _showTestNotificationPicker() {
-    showModalBottomSheet(
+    showDialog<void>(
       context: context,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
-          child: Column(
+      builder: (ctx) => _erpDialog(
+        ctx,
+        icon: Icons.notifications_active,
+        tone: ctx.comfort.brand,
+        title: 'Test Notification Triggers',
+        maxWidth: 480,
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
+        ],
+        body: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Row(
-                children: [
-                  Icon(Icons.notifications_active, color: SoftPalette.teal500),
-                  SizedBox(width: 8),
-                  Text(
-                    'Test Notification Triggers',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
               ListTile(
-                leading: CircleAvatar(
-                  backgroundColor: context.adapt(SoftPalette.yellow100),
-                  child: Icon(Icons.volunteer_activism, color: SoftPalette.orange400),
-                ),
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: _toneIcon(ctx, Icons.volunteer_activism, ctx.comfort.warning),
                 title: const Text('Pending Donation Verification Alert'),
                 subtitle: const Text('Simulate cashier/finance notification (routes to Donations)'),
                 onTap: () async {
@@ -494,11 +474,11 @@ class _NotificationScreenState extends State<NotificationScreen> {
                   );
                 },
               ),
+              Divider(height: 1, color: ctx.comfort.border),
               ListTile(
-                leading: CircleAvatar(
-                  backgroundColor: context.adapt(SoftPalette.slate100),
-                  child: Icon(Icons.system_update, color: SoftPalette.sky500),
-                ),
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: _toneIcon(ctx, Icons.system_update, ctx.comfort.info),
                 title: const Text('App Update Notification'),
                 subtitle: const Text('Simulate version release notification (opens updater)'),
                 onTap: () async {
@@ -509,11 +489,11 @@ class _NotificationScreenState extends State<NotificationScreen> {
                   );
                 },
               ),
+              Divider(height: 1, color: ctx.comfort.border),
               ListTile(
-                leading: CircleAvatar(
-                  backgroundColor: context.adapt(SoftPalette.emerald100),
-                  child: Icon(Icons.payment, color: SoftPalette.green400),
-                ),
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: _toneIcon(ctx, Icons.payment, ctx.comfort.success),
                 title: const Text('Student Fee Payment Alert'),
                 subtitle: const Text('Simulate fee receipt for guardian (routes to ledger)'),
                 onTap: () async {
@@ -530,705 +510,523 @@ class _NotificationScreenState extends State<NotificationScreen> {
               ),
             ],
           ),
-        ),
       ),
+    );
+  }
+
+  Widget _toneIcon(BuildContext ctx, IconData icon, Color tone) => Container(
+        width: 32,
+        height: 32,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(color: tone.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(8)),
+        child: Icon(icon, size: 18, color: tone),
+      );
+
+  bool get _canBroadcast => widget.role == 'admin' || widget.role == 'supervisor' || widget.role == 'chairman';
+
+  bool get _canAllowAccess {
+    final currentRole = widget.role.toLowerCase().trim();
+    return currentRole == 'hq manager' ||
+        currentRole == 'admin' ||
+        currentRole == 'chairman' ||
+        currentRole == 'supervisor' ||
+        currentRole == 'superadmin';
+  }
+
+  static bool _isRestoreRequest(Map<String, dynamic> item) =>
+      (item['type'] ?? item['category'] ?? '').toString().toLowerCase().contains('access_restore') ||
+      (item['title'] ?? '').toString().contains('Access Restore Request');
+
+  void _openViewAllRequests() {
+    RequestPage.focusRequest(null);
+    if (widget.onViewAllRequests != null) {
+      widget.onViewAllRequests!();
+    } else {
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => RequestPage(
+            branchId: widget.branchId,
+            isSupervisor: true,
+          ),
+        ),
+      );
+    }
+  }
+
+  /// Tap on a notification row: the same as tapping the old card.
+  void _openNotification(_FeedRow r) {
+    _markAsSeen(r.id, r.data);
+    if (r.targetScreen.isNotEmpty) {
+      CloudMessagingService().handleNotificationTap(r.data);
+    }
+  }
+
+  _FeedRow _notificationRow(Map<String, dynamic> item, int index) {
+    final id = item['_key'] ?? item['id']?.toString() ?? '$index';
+    final isUrdu = item['body_ur'] != null && item['body_ur'].toString().isNotEmpty;
+    final title = (isUrdu ? item['title_ur'] : item['title_en']) ?? item['title'] ?? 'Notification';
+    final body = (isUrdu ? item['body_ur'] : item['body_en']) ?? item['message'] ?? '';
+    final category = (item['category'] ?? item['type'] ?? 'Notification').toString().toUpperCase();
+    final tsStr = item['timestamp']?.toString();
+    final dt = tsStr != null ? DateTime.tryParse(tsStr) : null;
+    return _FeedRow(
+      key: 'n:$id',
+      id: id.toString(),
+      isRequest: false,
+      data: item,
+      title: title.toString(),
+      body: body.toString(),
+      isUrdu: isUrdu,
+      category: category,
+      when: dt?.toLocal(),
+      timeText: dt != null ? DateFormat('dd MMM yyyy, hh:mm a').format(dt.toLocal()) : '',
+      seen: item['seen'] == true,
+      targetScreen: (item['targetScreen'] ?? item['target_screen'] ?? '').toString(),
+    );
+  }
+
+  _FeedRow _requestRow(Map<String, dynamic> data) {
+    final type = (data['requestType'] ?? data['type'] ?? 'request').toString().toLowerCase().trim();
+    final requester = (data['requesterName'] ?? data['requestedByName'] ?? data['requestedBy'] ?? 'Staff').toString().trim();
+    final raw = data['requestedAt'] ?? data['createdAt'];
+    final when = raw is Timestamp ? raw.toDate() : (raw is DateTime ? raw : DateTime.tryParse(raw?.toString() ?? ''));
+    return _FeedRow(
+      key: 'r:${data['requestId'] ?? data['id'] ?? identityHashCode(data)}',
+      id: (data['requestId'] ?? data['id'] ?? '').toString(),
+      isRequest: true,
+      data: data,
+      title: NotificationBellHelper.getRequestTitle(data),
+      body: NotificationBellHelper.getRequestSubtitle(data),
+      isUrdu: false,
+      category: NotificationBellHelper.getRequestTypeLabel(type),
+      requestType: type,
+      when: when?.toLocal(),
+      timeText: NotificationBellHelper.formatRelativeOrShortTime(raw),
+      seen: false,
+      targetScreen: '',
+      requester: requester,
+      camp: RequestUtils.resolveRequestCampName(data, widget.branchId),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final c = context.comfort;
+    final hosted = widget.embedded || HomeModuleHost.isModuleRoot(context);
 
-    return Scaffold(
-      backgroundColor: c.background,
-      appBar: AppBar(
-        automaticallyImplyLeading: !widget.embedded,
-        backgroundColor: c.surface,
-        foregroundColor: c.textPrimary,
-        surfaceTintColor: Colors.transparent,
-        elevation: 0,
-        toolbarHeight: widget.embedded ? 48 : 56,
-        title: widget.embedded
-            ? Text(
-                'Activity & Request Feed',
-                style: TextStyle(
-                  fontSize: 14.5,
-                  fontWeight: FontWeight.w700,
-                  color: c.textSecondary,
-                ),
-              )
-            : Row(
-                children: [
-                  Container(
-                    width: 32,
-                    height: 32,
-                    padding: const EdgeInsets.all(2),
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: c.brandSoft,
-                    ),
-                    child: Image.asset(
-                      kAppLogoAsset,
-                      fit: BoxFit.contain,
-                      errorBuilder: (context, error, stackTrace) =>
-                          Icon(Icons.notifications, size: 18, color: c.brand),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Text(
-                    'Notifications',
-                    style: TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w800,
-                      color: c.textPrimary,
-                    ),
-                  ),
-                ],
-              ),
-        actions: [
-          IconButton(
-            tooltip: 'Test Notification System',
-            icon: Icon(Icons.notifications_active_outlined, color: c.warning),
-            onPressed: _showTestNotificationPicker,
-          ),
-          if (widget.role == 'admin' || widget.role == 'supervisor' || widget.role == 'chairman')
-            IconButton(
-              tooltip: 'Broadcast Holiday Announcement',
-              icon: Icon(Icons.campaign_outlined, color: c.brand),
-              onPressed: _showHolidayBroadcastDialog,
-            ),
-          IconButton(
-            tooltip: 'Mark all as read',
-            icon: Icon(Icons.done_all_rounded, color: c.textSecondary),
-            onPressed: _markAllAsSeen,
-          ),
-          IconButton(
-            tooltip: 'Clear history',
-            icon: Icon(Icons.delete_sweep_outlined, color: c.textSecondary),
-            onPressed: _clearAllNotifications,
-          ),
-        ],
+    final actions = <Widget>[
+      if (!hosted && Navigator.of(context).canPop())
+        OutlinedButton.icon(
+          onPressed: () => Navigator.maybePop(context),
+          icon: const Icon(GIcons.back, size: 16),
+          label: const Text('Back'),
+        ),
+      IconButton(
+        tooltip: 'Test Notification System',
+        icon: Icon(Icons.notifications_active_outlined, color: c.textSecondary),
+        onPressed: _showTestNotificationPicker,
       ),
-      floatingActionButton: (widget.role == 'admin' || widget.role == 'supervisor' || widget.role == 'chairman')
-          ? FloatingActionButton.extended(
-              onPressed: _showSendDialog,
-              icon: const Icon(Icons.send_rounded),
-              label: const Text('Send Alert'),
-              backgroundColor: SoftPalette.teal500,
-              foregroundColor: SoftPalette.gray50,
-            )
-          : null,
-      body: FutureBuilder(
-        // Opened once; a future made in build re-ran on every rebuild.
-        future: _notificationsBoxReady,
-        builder: (context, snapshot) {
-          if (!Hive.isBoxOpen(LocalStorageService.notificationsBox)) {
-            return const Center(child: CircularProgressIndicator());
-          }
+      if (_canBroadcast)
+        IconButton(
+          tooltip: 'Broadcast Holiday Announcement',
+          icon: Icon(Icons.campaign_outlined, color: c.textSecondary),
+          onPressed: _showHolidayBroadcastDialog,
+        ),
+      OutlinedButton.icon(
+        onPressed: _markAllAsSeen,
+        icon: const Icon(Icons.done_all_rounded, size: 16),
+        label: const Text('Mark all as read'),
+      ),
+      OutlinedButton.icon(
+        onPressed: _clearAllNotifications,
+        icon: const Icon(Icons.delete_sweep_outlined, size: 16),
+        label: const Text('Clear history'),
+      ),
+      if (_canBroadcast)
+        FilledButton.icon(
+          onPressed: _showSendDialog,
+          icon: const Icon(Icons.send_rounded, size: 16),
+          label: const Text('Send Alert'),
+        ),
+    ];
 
-          final box = Hive.box(LocalStorageService.notificationsBox);
+    final body = FutureBuilder(
+      // Opened once; a future made in build re-ran on every rebuild.
+      future: _notificationsBoxReady,
+      builder: (context, snapshot) {
+        if (!Hive.isBoxOpen(LocalStorageService.notificationsBox)) {
+          return Center(child: CircularProgressIndicator(color: c.brand));
+        }
 
-          return ListenableBuilder(
-            listenable: NotificationBellHelper.buildCombinedListenable(),
-            builder: (context, _) {
-              final rawItems = <Map<String, dynamic>>[];
-              for (final key in box.keys) {
-                final raw = box.get(key);
-                if (raw is Map) {
-                  final map = Map<String, dynamic>.from(raw);
-                  map['_key'] = key.toString();
-                  if (_isItemForCurrentUser(map)) {
-                    rawItems.add(map);
-                  }
+        final box = Hive.box(LocalStorageService.notificationsBox);
+
+        return ListenableBuilder(
+          listenable: NotificationBellHelper.buildCombinedListenable(),
+          builder: (context, _) {
+            final rawItems = <Map<String, dynamic>>[];
+            for (final key in box.keys) {
+              final raw = box.get(key);
+              if (raw is Map) {
+                final map = Map<String, dynamic>.from(raw);
+                map['_key'] = key.toString();
+                if (_isItemForCurrentUser(map)) {
+                  rawItems.add(map);
                 }
               }
+            }
 
-              // Sort latest first (each timestamp parsed once, not twice per comparison).
-              final stamps = <Map<String, dynamic>, DateTime>{
-                for (final m in rawItems) m: DateTime.tryParse(m['timestamp']?.toString() ?? '') ?? DateTime(1970),
-              };
-              rawItems.sort((a, b) => stamps[b]!.compareTo(stamps[a]!));
+            // Sort latest first (each timestamp parsed once, not twice per comparison).
+            final stamps = <Map<String, dynamic>, DateTime>{
+              for (final m in rawItems) m: DateTime.tryParse(m['timestamp']?.toString() ?? '') ?? DateTime(1970),
+            };
+            rawItems.sort((a, b) => stamps[b]!.compareTo(stamps[a]!));
 
-              // Also fetch pending requests (Medicine Stock, Token Reversal, Patient Edit, etc.)
-              final pendingRequests = NotificationBellHelper.getPendingRequests(
-                branchId: widget.branchId,
-                role: widget.role,
-              ).where((req) {
-                if (_searchQuery.isNotEmpty) {
-                  final t = NotificationBellHelper.getRequestTitle(req).toLowerCase();
-                  final s = NotificationBellHelper.getRequestSubtitle(req).toLowerCase();
-                  if (!t.contains(_searchQuery) && !s.contains(_searchQuery)) {
-                    return false;
-                  }
-                }
-                return true;
-              }).toList();
-
-              // Filter by status & search
-              final items = rawItems.where((item) {
-                if (_filterStatus == 'unread' && item['seen'] == true) {
+            // Also fetch pending requests (Medicine Stock, Token Reversal, Patient Edit, etc.)
+            final pendingRequests = NotificationBellHelper.getPendingRequests(
+              branchId: widget.branchId,
+              role: widget.role,
+            ).where((req) {
+              if (_searchQuery.isNotEmpty) {
+                final t = NotificationBellHelper.getRequestTitle(req).toLowerCase();
+                final s = NotificationBellHelper.getRequestSubtitle(req).toLowerCase();
+                if (!t.contains(_searchQuery) && !s.contains(_searchQuery)) {
                   return false;
                 }
-                if (_searchQuery.isNotEmpty) {
-                  final title = (item['title'] ?? item['title_en'] ?? item['title_ur'] ?? '').toString().toLowerCase();
-                  final message = (item['message'] ?? item['body_en'] ?? item['body_ur'] ?? '').toString().toLowerCase();
-                  if (!title.contains(_searchQuery) && !message.contains(_searchQuery)) {
-                    return false;
-                  }
+              }
+              return true;
+            }).toList();
+
+            // Filter by search (the All / Unread tab is applied below, after the counts).
+            final searched = rawItems.where((item) {
+              if (_searchQuery.isNotEmpty) {
+                final title = (item['title'] ?? item['title_en'] ?? item['title_ur'] ?? '').toString().toLowerCase();
+                final message = (item['message'] ?? item['body_en'] ?? item['body_ur'] ?? '').toString().toLowerCase();
+                if (!title.contains(_searchQuery) && !message.contains(_searchQuery)) {
+                  return false;
                 }
-                return true;
-              }).toList();
+              }
+              return true;
+            }).toList();
+            final unreadCount = searched.where((i) => i['seen'] != true).length;
+            final items = _filterStatus == 'unread' ? searched.where((i) => i['seen'] != true).toList() : searched;
 
-              return Column(
-                children: [
-                  // Filter and Search Header
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                    color: isDark ? SoftPalette.slate800 : SoftPalette.slate100,
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: _searchController,
-                            decoration: InputDecoration(
-                              isDense: true,
-                              hintText: 'Search notifications...',
-                              prefixIcon: const Icon(Icons.search, size: 20),
-                              suffixIcon: _searchQuery.isNotEmpty
-                                  ? IconButton(
-                                      icon: const Icon(Icons.clear, size: 18),
-                                      onPressed: () {
-                                        _searchController.clear();
-                                        setState(() => _searchQuery = '');
-                                      },
-                                    )
-                                  : null,
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(8),
-                                borderSide: BorderSide.none,
-                              ),
-                              filled: true,
-                              fillColor: isDark ? SoftPalette.slate700 : SoftPalette.gray50,
-                            ),
-                            onChanged: (val) => setState(() => _searchQuery = val.trim().toLowerCase()),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        ChoiceChip(
-                          label: const Text('All'),
-                          selected: _filterStatus == 'all',
-                          onSelected: (_) => setState(() => _filterStatus = 'all'),
-                        ),
-                        const SizedBox(width: 4),
-                        ChoiceChip(
-                          label: const Text('Unread'),
-                          selected: _filterStatus == 'unread',
-                          onSelected: (_) => setState(() => _filterStatus = 'unread'),
-                        ),
-                      ],
-                    ),
-                  ),
+            // One feed: pending requests first (as before), then notifications.
+            final all = <_FeedRow>[
+              for (final req in pendingRequests) _requestRow(req),
+              for (final (i, item) in items.indexed) _notificationRow(item, i),
+            ];
+            final categoryCounts = <String, int>{};
+            for (final r in all) {
+              final k = r.isRequest ? 'REQUESTS' : r.category;
+              categoryCounts[k] = (categoryCounts[k] ?? 0) + 1;
+            }
+            final categoryOptions = {
+              for (final k in categoryCounts.keys) k: k == 'REQUESTS' ? 'Pending requests' : k,
+            };
+            final rows = [
+              for (final r in all)
+                if (!_hiddenCategories.contains(r.isRequest ? 'REQUESTS' : r.category)) r,
+            ];
 
-                  // Notifications & Pending Requests List
-                  Expanded(
-                    child: (items.isEmpty && pendingRequests.isEmpty)
-                        ? Center(
-                            child: Padding(
-                              padding: const EdgeInsets.all(24),
-                              child: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  const GEmptyIllustration(
-                                    GEmptyIllustrationKind.notifications,
-                                    size: 156,
-                                    fallbackIcon: Icons.notifications_none_outlined,
-                                  ),
-                                  const SizedBox(height: 14),
-                                  Text(
-                                    _filterStatus == 'unread'
-                                        ? 'No unread notifications or pending requests'
-                                        : 'No notifications yet',
-                                    style: TextStyle(
-                                      color: context.adapt(SoftPalette.gray500),
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 6),
-                                  Text(
-                                    _filterStatus == 'unread'
-                                        ? 'You are all caught up on alerts and updates.'
-                                        : 'New alerts, approvals, and announcements will appear here.',
-                                    textAlign: TextAlign.center,
-                                    style: TextStyle(
-                                      color: context.adapt(SoftPalette.gray400),
-                                      fontSize: 13,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          )
-                        : ListView(
-                            padding: const EdgeInsets.all(12),
-                            children: [
-                              if (pendingRequests.isNotEmpty) ...[
-                                Container(
-                                  margin: const EdgeInsets.only(bottom: 10),
-                                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                                  decoration: BoxDecoration(
-                                    color: isDark
-                                        ? SoftPalette.teal700.withValues(alpha: 0.35)
-                                        : SoftPalette.teal100m,
-                                    borderRadius: BorderRadius.circular(12),
-                                    border: Border.all(
-                                      color: isDark ? SoftPalette.teal500 : SoftPalette.teal300,
-                                    ),
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      Icon(
-                                        Icons.pending_actions_rounded,
-                                        size: 20,
-                                        color: isDark ? SoftPalette.amber200 : SoftPalette.teal700,
-                                      ),
-                                      const SizedBox(width: 10),
-                                      Expanded(
-                                        child: Text(
-                                          'Pending Requests & Approvals (${pendingRequests.length})',
-                                          style: TextStyle(
-                                            fontSize: 13.5,
-                                            fontWeight: FontWeight.w800,
-                                            color: isDark ? SoftPalette.gray50 : SoftPalette.teal700,
-                                          ),
-                                        ),
-                                      ),
-                                      TextButton.icon(
-                                        onPressed: () {
-                                          RequestPage.focusRequest(null);
-                                          if (widget.onViewAllRequests != null) {
-                                            widget.onViewAllRequests!();
-                                          } else {
-                                            Navigator.of(context).push(
-                                              MaterialPageRoute(
-                                                builder: (_) => RequestPage(
-                                                  branchId: widget.branchId,
-                                                  isSupervisor: true,
-                                                ),
-                                              ),
-                                            );
-                                          }
-                                        },
-                                        icon: const Icon(Icons.open_in_new_rounded, size: 15),
-                                        label: const Text(
-                                          'View All',
-                                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                for (final req in pendingRequests)
-                                  _buildPendingRequestNotificationCard(context, req, isDark),
-                                if (items.isNotEmpty) const SizedBox(height: 12),
-                              ],
-                              for (int index = 0; index < items.length; index++)
-                                Padding(
-                                  padding: const EdgeInsets.only(bottom: 8),
-                                  child: Builder(
-                                    builder: (context) {
-                                      final item = items[index];
-                                      final id = item['_key'] ?? item['id']?.toString() ?? '$index';
-                                      final seen = item['seen'] == true;
-                                      final isUrdu = item['body_ur'] != null && item['body_ur'].toString().isNotEmpty;
+            _FeedRow? selected;
+            for (final r in rows) {
+              if (r.key == _selectedKey) {
+                selected = r;
+                break;
+              }
+            }
+            final wide = OfficeErp.wide(context);
 
-                                      final title = (isUrdu ? item['title_ur'] : item['title_en']) ?? item['title'] ?? 'Notification';
-                                      final body = (isUrdu ? item['body_ur'] : item['body_en']) ?? item['message'] ?? '';
-                                      final category = (item['category'] ?? item['type'] ?? 'Notification').toString().toUpperCase();
-                                      final tsStr = item['timestamp']?.toString();
-                                      final dt = tsStr != null ? DateTime.tryParse(tsStr) : null;
-                                      final timeDisplay = dt != null ? DateFormat('dd MMM yyyy, hh:mm a').format(dt.toLocal()) : '';
-                                      final targetScreen = item['targetScreen'] ?? item['target_screen'] ?? '';
-
-                              return Dismissible(
-                                key: Key(id),
-                                direction: DismissDirection.endToStart,
-                                background: Container(
-                                  alignment: Alignment.centerRight,
-                                  padding: const EdgeInsets.symmetric(horizontal: 20),
-                                  decoration: BoxDecoration(
-                                    color: SoftPalette.red400,
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
-                                  child: const Icon(Icons.delete, color: SoftPalette.gray50),
-                                ),
-                                onDismissed: (_) => _deleteNotification(id),
-                                child: Card(
-                                  elevation: seen ? 0 : 2,
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(12),
-                                    side: BorderSide(
-                                      color: seen ? Colors.transparent : SoftPalette.teal500.withAlpha(120),
-                                      width: 1.5,
-                                    ),
-                                  ),
-                                  color: seen
-                                      ? (isDark ? SoftPalette.slate800 : SoftPalette.gray50)
-                                      : (isDark ? SoftPalette.emerald700.withAlpha(60) : SoftPalette.emerald50m),
-                                  child: InkWell(
-                                    borderRadius: BorderRadius.circular(12),
-                                    onTap: () {
-                                      _markAsSeen(id, item);
-                                      if (targetScreen.toString().isNotEmpty) {
-                                        CloudMessagingService().handleNotificationTap(item);
-                                      }
-                                    },
-                                    child: Padding(
-                                      padding: const EdgeInsets.all(12),
-                                      child: Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
-                                        children: [
-                                          Row(
-                                            crossAxisAlignment: CrossAxisAlignment.start,
-                                            children: [
-                                              // App Logo Icon
-                                              Container(
-                                                width: 36,
-                                                height: 36,
-                                                decoration: BoxDecoration(
-                                                  shape: BoxShape.circle,
-                                                  color: seen
-                                                      ? (isDark ? SoftPalette.slate700 : SoftPalette.slate150)
-                                                      : SoftPalette.teal500,
-                                                ),
-                                                padding: const EdgeInsets.all(4),
-                                                child: Image.asset(
-                                                  kAppLogoAsset,
-                                                  fit: BoxFit.contain,
-                                                  errorBuilder: (context, error, stackTrace) => Icon(
-                                                    _getNotificationIcon(item['type'] ?? item['category']),
-                                                    size: 18,
-                                                    color: seen ? SoftPalette.gray350 : SoftPalette.gray50,
-                                                  ),
-                                                ),
-                                              ),
-                                              const SizedBox(width: 12),
-                                              Expanded(
-                                                child: Column(
-                                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                                  children: [
-                                                    Row(
-                                                      children: [
-                                                        const Text(
-                                                          kAppTitle,
-                                                          style: TextStyle(
-                                                            color: SoftPalette.teal500,
-                                                            fontSize: 11,
-                                                            fontWeight: FontWeight.bold,
-                                                          ),
-                                                        ),
-                                                        const SizedBox(width: 6),
-                                                        Container(
-                                                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                                                          decoration: BoxDecoration(
-                                                            color: isDark ? SoftPalette.slate700 : SoftPalette.slate150,
-                                                            borderRadius: BorderRadius.circular(4),
-                                                          ),
-                                                          child: Text(
-                                                            category,
-                                                            style: TextStyle(
-                                                              fontSize: 9,
-                                                              fontWeight: FontWeight.w600,
-                                                              color: isDark ? SoftPalette.slate200 : SoftPalette.slate600,
-                                                            ),
-                                                          ),
-                                                        ),
-                                                      ],
-                                                    ),
-                                                    const SizedBox(height: 2),
-                                                    Text(
-                                                      title.toString(),
-                                                      style: TextStyle(
-                                                        fontWeight: seen ? FontWeight.w600 : FontWeight.bold,
-                                                        fontSize: 14.5,
-                                                        color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
-                                                      ),
-                                                    ),
-                                                    if (timeDisplay.isNotEmpty) ...[
-                                                      const SizedBox(height: 2),
-                                                      Text(
-                                                        timeDisplay,
-                                                        style: TextStyle(
-                                                          fontSize: 11,
-                                                          color: SoftPalette.gray350,
-                                                        ),
-                                                      ),
-                                                    ],
-                                                  ],
-                                                ),
-                                              ),
-                                              if (!seen)
-                                                Container(
-                                                  width: 10,
-                                                  height: 10,
-                                                  margin: const EdgeInsets.only(top: 4, left: 4),
-                                                  decoration: const BoxDecoration(
-                                                    color: SoftPalette.teal500,
-                                                    shape: BoxShape.circle,
-                                                  ),
-                                                ),
-                                            ],
-                                          ),
-                                          const SizedBox(height: 8),
-                                          Directionality(
-                                            textDirection: isUrdu ? TextDirection.rtl : TextDirection.ltr,
-                                            child: Text(
-                                              body.toString(),
-                                              style: TextStyle(
-                                                fontSize: 13,
-                                                color: isDark ? SoftPalette.slate200 : SoftPalette.slate700,
-                                              ),
-                                            ),
-                                          ),
-                                          // Action button for access restore request or open details
-                                          Builder(
-                                            builder: (ctx) {
-                                              final isRestoreReq = (item['type'] ?? item['category'] ?? '').toString().toLowerCase().contains('access_restore') ||
-                                                  (item['title'] ?? '').toString().contains('Access Restore Request');
-                                              final isHandled = item['handled'] == true;
-                                              final currentRole = widget.role.toLowerCase().trim();
-                                              final canAllow = currentRole == 'hq manager' ||
-                                                  currentRole == 'admin' ||
-                                                  currentRole == 'chairman' ||
-                                                  currentRole == 'supervisor' ||
-                                                  currentRole == 'superadmin';
-
-                                              if (isRestoreReq && canAllow) {
-                                                return Padding(
-                                                  padding: const EdgeInsets.only(top: 8),
-                                                  child: Row(
-                                                    mainAxisAlignment: MainAxisAlignment.end,
-                                                    children: [
-                                                      if (isHandled) ...[
-                                                        Container(
-                                                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                                          decoration: BoxDecoration(
-                                                            color: SoftPalette.green400.withValues(alpha: 0.15),
-                                                            borderRadius: BorderRadius.circular(8),
-                                                            border: Border.all(color: SoftPalette.green400.withValues(alpha: 0.4)),
-                                                          ),
-                                                          child: const Row(
-                                                            mainAxisSize: MainAxisSize.min,
-                                                            children: [
-                                                              Icon(Icons.check_circle_rounded, size: 14, color: SoftPalette.green400),
-                                                              SizedBox(width: 4),
-                                                              Text('Access Allowed', style: TextStyle(color: SoftPalette.green400, fontSize: 11, fontWeight: FontWeight.bold)),
-                                                            ],
-                                                          ),
-                                                        ),
-                                                      ] else ...[
-                                                        ElevatedButton.icon(
-                                                          style: ElevatedButton.styleFrom(
-                                                            backgroundColor: SoftPalette.emerald350,
-                                                            foregroundColor: SoftPalette.gray50,
-                                                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                                                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                                                            elevation: 0,
-                                                          ),
-                                                          icon: const Icon(Icons.lock_open_rounded, size: 16),
-                                                          label: const Text('Allow Access', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-                                                          onPressed: () => _handleAllowAccessFromNotification(id, item),
-                                                        ),
-                                                      ],
-                                                    ],
-                                                  ),
-                                                );
-                                              }
-
-                                              if (targetScreen.toString().isNotEmpty) {
-                                                return Align(
-                                                  alignment: Alignment.centerRight,
-                                                  child: TextButton.icon(
-                                                    style: TextButton.styleFrom(
-                                                      visualDensity: VisualDensity.compact,
-                                                      foregroundColor: SoftPalette.teal500,
-                                                    ),
-                                                    icon: const Icon(Icons.arrow_forward_rounded, size: 16),
-                                                    label: const Text('Open Details'),
-                                                    onPressed: () {
-                                                      _markAsSeen(id, item);
-                                                      CloudMessagingService().handleNotificationTap(item);
-                                                    },
-                                                  ),
-                                                );
-                                              }
-                                              return const SizedBox.shrink();
-                                            },
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              );
-                                    },
-                                  ),
-                                ),
-                            ],
-                          ),
-                  ),
-                ],
-              );
-            },
-          );
-        },
-      ),
-    );
-  }
-
-  Widget _buildPendingRequestNotificationCard(
-    BuildContext context,
-    Map<String, dynamic> data,
-    bool isDark,
-  ) {
-    final type = (data['requestType'] ?? data['type'] ?? 'request').toString().toLowerCase().trim();
-    final title = NotificationBellHelper.getRequestTitle(data);
-    final subtitle = NotificationBellHelper.getRequestSubtitle(data);
-    final requester = (data['requesterName'] ??
-            data['requestedByName'] ??
-            data['requestedBy'] ??
-            'Staff')
-        .toString()
-        .trim();
-    final campLabel = RequestUtils.resolveRequestCampName(data, widget.branchId);
-    final timeStr = NotificationBellHelper.formatRelativeOrShortTime(
-      data['requestedAt'] ?? data['createdAt'],
-    );
-    final badgeBg = RequestUtils.getBadgeColor(type, isDark: isDark);
-    final badgeFg = RequestUtils.getTextColor(type, isDark: isDark);
-
-    return Card(
-      margin: const EdgeInsets.only(bottom: 8),
-      elevation: 2,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(
-          color: isDark ? SoftPalette.teal500.withAlpha(140) : SoftPalette.teal300,
-          width: 1.4,
-        ),
-      ),
-      color: isDark ? SoftPalette.slate800 : SoftPalette.gray50,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: () => _navigateToRequest(data),
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                  color: badgeBg,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(
-                  NotificationBellHelper.getRequestIcon(type),
-                  size: 20,
-                  color: badgeFg,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
+            final emptyState = Center(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(24),
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: badgeBg,
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Text(
-                            NotificationBellHelper.getRequestTypeLabel(type),
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w800,
-                              color: badgeFg,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          campLabel,
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: isDark ? SoftPalette.sky350 : SoftPalette.teal600,
-                          ),
-                        ),
-                        const Spacer(),
-                        if (timeStr.isNotEmpty)
-                          Text(
-                            timeStr,
-                            style: const TextStyle(
-                              fontSize: 11,
-                              color: SoftPalette.gray350,
-                            ),
-                          ),
-                      ],
+                    const GEmptyIllustration(
+                      GEmptyIllustrationKind.notifications,
+                      size: 140,
+                      fallbackIcon: Icons.notifications_none_outlined,
                     ),
-                    const SizedBox(height: 5),
+                    const SizedBox(height: Gsp.sp3),
                     Text(
-                      title,
-                      style: TextStyle(
-                        fontWeight: FontWeight.w800,
-                        fontSize: 14.5,
-                        color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
-                      ),
+                      _filterStatus == 'unread'
+                          ? 'No unread notifications or pending requests'
+                          : 'No notifications yet',
+                      style: GText.body1Bold(c.textPrimary),
                     ),
-                    if (subtitle.isNotEmpty) ...[
-                      const SizedBox(height: 4),
-                      Text(
-                        subtitle,
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          color: isDark ? SoftPalette.slate200 : SoftPalette.slate700,
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 6),
-                    Row(
-                      children: [
-                        Text(
-                          'Requested by $requester',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            color: isDark ? SoftPalette.slate400 : SoftPalette.slate550,
-                          ),
-                        ),
-                        const Spacer(),
-                        Text(
-                          'Open Request →',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w800,
-                            color: isDark ? SoftPalette.teal300 : SoftPalette.teal600,
-                          ),
-                        ),
-                      ],
+                    const SizedBox(height: Gsp.sp1),
+                    Text(
+                      _filterStatus == 'unread'
+                          ? 'You are all caught up on alerts and updates.'
+                          : 'New alerts, approvals, and announcements will appear here.',
+                      textAlign: TextAlign.center,
+                      style: GText.body2(c.textSecondary),
                     ),
                   ],
                 ),
               ),
-            ],
+            );
+
+            final table = OfficeErpTable<_FeedRow>(
+              rows: rows,
+              rowKey: (r) => r.key,
+              selectedKey: selected?.key,
+              minWidth: 720,
+              pageSizes: const [50, 100, 200],
+              empty: emptyState,
+              rowColor: (r) => (!r.isRequest && !r.seen) ? c.brand.withValues(alpha: 0.06) : null,
+              onRowTap: (r) {
+                if (r.isRequest) {
+                  _navigateToRequest(r.data);
+                  return;
+                }
+                if (wide) setState(() => _selectedKey = r.key);
+                _openNotification(r);
+                if (!wide && r.targetScreen.isEmpty) {
+                  OfficeErp.showDetail(context, (sheetCtx) => _notificationPanel(r, onClose: () => Navigator.pop(sheetCtx), sheetContext: sheetCtx));
+                }
+              },
+              columns: [
+                OfficeErpColumn(
+                  label: '',
+                  width: 14,
+                  cell: (r) => (!r.isRequest && !r.seen)
+                      ? Container(width: 8, height: 8, decoration: BoxDecoration(color: c.brand, shape: BoxShape.circle))
+                      : const SizedBox.shrink(),
+                ),
+                OfficeErpColumn(
+                  label: 'Category',
+                  width: 180,
+                  sortValue: (r) => r.isRequest ? ' ${r.category}' : r.category,
+                  cell: (r) => r.isRequest
+                      ? OfficeErpChip(r.category,
+                          color: RequestUtils.toneFor(r.requestType, context),
+                          icon: NotificationBellHelper.getRequestIcon(r.requestType))
+                      : OfficeErpChip(r.category, icon: _getNotificationIcon(r.data['type'] ?? r.data['category'])),
+                ),
+                OfficeErpColumn(
+                  label: 'Title',
+                  flex: 5,
+                  sortValue: (r) => r.title.toLowerCase(),
+                  cell: (r) => Directionality(
+                    textDirection: r.isUrdu ? TextDirection.rtl : TextDirection.ltr,
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                      Text(r.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: (r.seen ? GText.body2(c.textPrimary) : GText.body2Bold(c.textPrimary))),
+                      if (r.body.isNotEmpty)
+                        Text(r.body, maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.caption(c.textMuted)),
+                    ]),
+                  ),
+                ),
+                OfficeErpColumn(
+                  label: 'From',
+                  flex: 2,
+                  hideBelow: 900,
+                  sortValue: (r) => (r.requester ?? '').toLowerCase(),
+                  cell: (r) => OfficeErpCell.text(
+                    context,
+                    r.isRequest ? 'Requested by ${r.requester} · ${r.camp}' : '',
+                    muted: true,
+                  ),
+                ),
+                OfficeErpColumn(
+                  label: 'Time',
+                  width: 150,
+                  sortValue: (r) => r.when?.millisecondsSinceEpoch ?? 0,
+                  cell: (r) => OfficeErpCell.mono(context, r.timeText, color: c.textSecondary),
+                ),
+                OfficeErpColumn(
+                  label: 'Action',
+                  width: 170,
+                  numeric: true,
+                  cell: (r) => _rowAction(r),
+                ),
+              ],
+            );
+
+            final card = OfficeErpCard(
+              toolbar: OfficeErpToolbar(
+                search: _searchController,
+                searchHint: 'Search notifications...',
+                onSearch: (val) => setState(() => _searchQuery = val.trim().toLowerCase()),
+                filters: [
+                  OfficeErpPickFilter(
+                    label: 'Category',
+                    options: categoryOptions,
+                    counts: categoryCounts,
+                    hidden: _hiddenCategories,
+                    storageKey: 'notifications_category',
+                    width: 200,
+                    onChanged: (h) => setState(() => _hiddenCategories = h),
+                  ),
+                ],
+                trailing: [
+                  if (pendingRequests.isNotEmpty)
+                    TextButton.icon(
+                      onPressed: _openViewAllRequests,
+                      icon: const Icon(Icons.open_in_new_rounded, size: 15),
+                      label: Text('Pending Requests & Approvals (${pendingRequests.length}) · View All'),
+                    ),
+                ],
+              ),
+              child: table,
+            );
+
+            return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Padding(
+                padding: const EdgeInsets.only(bottom: Gsp.sp2),
+                child: OfficeErpTabs(
+                  labels: const ['All', 'Unread'],
+                  counts: [searched.length + pendingRequests.length, unreadCount],
+                  selected: _filterStatus == 'unread' ? 1 : 0,
+                  onChanged: (i) => setState(() => _filterStatus = i == 1 ? 'unread' : 'all'),
+                ),
+              ),
+              Expanded(
+                child: OfficeErpMasterDetail(
+                  master: card,
+                  detail: (wide && selected != null && !selected.isRequest)
+                      ? _notificationPanel(selected, onClose: () => setState(() => _selectedKey = null))
+                      : null,
+                ),
+              ),
+            ]);
+          },
+        );
+      },
+    );
+
+    return Scaffold(
+      backgroundColor: c.background,
+      body: OfficeErpPage(
+        title: widget.embedded ? 'Activity & Request Feed' : 'Notifications',
+        icon: Icons.notifications_rounded,
+        actions: actions,
+        child: body,
+      ),
+    );
+  }
+
+  /// The action cell: Allow Access for an access-restore request, Open Details when
+  /// the notification links somewhere, Open Request for a pending request, Delete.
+  Widget _rowAction(_FeedRow r) {
+    final c = context.comfort;
+    if (r.isRequest) {
+      return TextButton.icon(
+        style: TextButton.styleFrom(visualDensity: VisualDensity.compact, foregroundColor: c.brand),
+        onPressed: () => _navigateToRequest(r.data),
+        icon: const Icon(GIcons.forward, size: 16),
+        label: const Text('Open Request'),
+      );
+    }
+    final isHandled = r.data['handled'] == true;
+    final isRestore = _isRestoreRequest(r.data) && _canAllowAccess;
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      if (isRestore)
+        isHandled
+            ? OfficeErpChip('Access Allowed', color: c.success, icon: Icons.check_circle_rounded)
+            : FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  minimumSize: const Size(0, 30),
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                ),
+                icon: const Icon(Icons.lock_open_rounded, size: 14),
+                label: const Text('Allow Access'),
+                onPressed: () => _handleAllowAccessFromNotification(r.id, r.data),
+              )
+      else if (r.targetScreen.isNotEmpty)
+        IconButton(
+          tooltip: 'Open Details',
+          visualDensity: VisualDensity.compact,
+          icon: Icon(GIcons.forward, size: 18, color: c.brand),
+          onPressed: () {
+            _markAsSeen(r.id, r.data);
+            CloudMessagingService().handleNotificationTap(r.data);
+          },
+        ),
+      IconButton(
+        tooltip: 'Delete',
+        visualDensity: VisualDensity.compact,
+        icon: Icon(Icons.delete_outline_rounded, size: 18, color: c.textMuted),
+        onPressed: () {
+          if (_selectedKey == r.key) setState(() => _selectedKey = null);
+          _deleteNotification(r.id);
+        },
+      ),
+    ]);
+  }
+
+  /// Record panel for one notification: full message and its actions.
+  Widget _notificationPanel(_FeedRow r, {VoidCallback? onClose, BuildContext? sheetContext}) {
+    final c = context.comfort;
+    final isHandled = r.data['handled'] == true;
+    final isRestore = _isRestoreRequest(r.data) && _canAllowAccess;
+    return OfficeErpDetailPanel(
+      title: r.title,
+      subtitle: r.timeText.isEmpty ? null : r.timeText,
+      onClose: onClose,
+      leading: Container(
+        width: 36,
+        height: 36,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(color: c.brandSoft, borderRadius: OfficeErp.radius),
+        child: Icon(_getNotificationIcon(r.data['type'] ?? r.data['category']), size: 18, color: c.brand),
+      ),
+      chips: [
+        OfficeErpChip(r.category),
+        if (!r.seen) OfficeErpChip('Unread', color: c.brand),
+      ],
+      actions: [
+        if (isRestore)
+          isHandled
+              ? OfficeErpChip('Access Allowed', color: c.success, icon: Icons.check_circle_rounded)
+              : FilledButton.icon(
+                  icon: const Icon(Icons.lock_open_rounded, size: 16),
+                  label: const Text('Allow Access'),
+                  onPressed: () {
+                    if (sheetContext != null) Navigator.pop(sheetContext);
+                    _handleAllowAccessFromNotification(r.id, r.data);
+                  },
+                )
+        else if (r.targetScreen.isNotEmpty)
+          OutlinedButton.icon(
+            icon: const Icon(GIcons.forward, size: 16),
+            label: const Text('Open Details'),
+            onPressed: () {
+              _markAsSeen(r.id, r.data);
+              CloudMessagingService().handleNotificationTap(r.data);
+            },
+          ),
+        TextButton.icon(
+          style: TextButton.styleFrom(foregroundColor: c.danger),
+          icon: const Icon(Icons.delete_outline_rounded, size: 16),
+          label: const Text('Delete'),
+          onPressed: () {
+            if (sheetContext != null) Navigator.pop(sheetContext);
+            setState(() => _selectedKey = null);
+            _deleteNotification(r.id);
+          },
+        ),
+      ],
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: Gsp.sp3),
+          child: Directionality(
+            textDirection: r.isUrdu ? TextDirection.rtl : TextDirection.ltr,
+            child: Text(r.body, style: GText.body2(c.textPrimary).copyWith(height: 1.5)),
           ),
         ),
-      ),
+        OfficeErpFacts(title: 'Notification', facts: [
+          ('App', kAppTitle),
+          ('Category', r.category),
+          ('Time', r.timeText),
+          ('Status', r.seen ? 'Read' : 'Unread'),
+        ]),
+      ],
     );
   }
 
@@ -1241,26 +1039,20 @@ class _NotificationScreenState extends State<NotificationScreen> {
 
     final confirm = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Row(
-          children: [
-            Icon(Icons.check_circle_rounded, color: SoftPalette.green400),
-            SizedBox(width: 8),
-            Text('Allow App Access'),
-          ],
-        ),
-        content: Text('Confirm and restore app access for $name?'),
+      builder: (ctx) => _erpDialog(
+        ctx,
+        icon: Icons.check_circle_rounded,
+        tone: ctx.comfort.success,
+        title: 'Allow App Access',
+        maxWidth: 440,
+        onClose: () => Navigator.pop(ctx, false),
+        body: Text('Confirm and restore app access for $name?', style: GText.body2(ctx.comfort.textPrimary)),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          ElevatedButton.icon(
+          FilledButton.icon(
             onPressed: () => Navigator.pop(ctx, true),
             icon: const Icon(Icons.lock_open_rounded, size: 16),
             label: const Text('Allow & Restore'),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: SoftPalette.green400,
-              foregroundColor: SoftPalette.gray50,
-            ),
           ),
         ],
       ),
@@ -1357,7 +1149,7 @@ class _NotificationScreenState extends State<NotificationScreen> {
       AppToast.showSnackBar(context, 
         SnackBar(
           content: Text('✅ Access allowed and restored for $name'),
-          backgroundColor: SoftPalette.green400,
+          backgroundColor: context.comfort.success,
         ),
       );
     }
@@ -1375,4 +1167,120 @@ class _NotificationScreenState extends State<NotificationScreen> {
     if (t.contains('inventory')) return Icons.inventory_2_outlined;
     return Icons.notifications_outlined;
   }
+}
+
+/// One row of the feed: a pending request or a notification.
+class _FeedRow {
+  _FeedRow({
+    required this.key,
+    required this.id,
+    required this.isRequest,
+    required this.data,
+    required this.title,
+    required this.body,
+    required this.isUrdu,
+    required this.category,
+    required this.when,
+    required this.timeText,
+    required this.seen,
+    required this.targetScreen,
+    this.requestType = '',
+    this.requester,
+    this.camp,
+  });
+  final String key;
+  final String id;
+  final bool isRequest;
+  final Map<String, dynamic> data;
+  final String title;
+  final String body;
+  final bool isUrdu;
+  final String category;
+  final DateTime? when;
+  final String timeText;
+  final bool seen;
+  final String targetScreen;
+  final String requestType;
+  final String? requester;
+  final String? camp;
+}
+
+/// Dialog shell of office/offboard_dialog.dart: header (tone icon, title, close),
+/// scrolling body, footer actions.
+Widget _erpDialog(
+  BuildContext ctx, {
+  required IconData icon,
+  required Color tone,
+  required String title,
+  String? subtitle,
+  required Widget body,
+  required List<Widget> actions,
+  double maxWidth = 520,
+  VoidCallback? onClose,
+}) {
+  final c = ctx.comfort;
+  return Dialog(
+    insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+    clipBehavior: Clip.antiAlias,
+    child: ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: maxWidth, maxHeight: 860),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            padding: const EdgeInsets.fromLTRB(20, 16, 12, 14),
+            decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border))),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 32,
+                  height: 32,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(color: tone.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(8)),
+                  child: Icon(icon, color: tone, size: 18),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(title, style: GText.h3(c.textPrimary)),
+                      if (subtitle != null) ...[
+                        const SizedBox(height: 2),
+                        Text(subtitle, style: GText.caption(c.textSecondary)),
+                      ],
+                    ],
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Close',
+                  onPressed: onClose ?? () => Navigator.pop(ctx),
+                  icon: Icon(Icons.close_rounded, color: c.textSecondary),
+                ),
+              ],
+            ),
+          ),
+          Flexible(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(20),
+              child: body,
+            ),
+          ),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+            decoration: BoxDecoration(border: Border(top: BorderSide(color: c.border))),
+            child: Wrap(
+              alignment: WrapAlignment.end,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 12,
+              runSpacing: 8,
+              children: actions,
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 }

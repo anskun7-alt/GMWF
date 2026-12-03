@@ -4,7 +4,6 @@ import 'package:gmwf/services/cloud/cloud_db.dart';
 import 'package:gmwf/services/cloud/lan_firestore_gate.dart';
 import 'package:gmwf/services/quota_service.dart';
 import 'package:gmwf/utils/perf_trace.dart';
-import 'package:gmwf/design/tokens/soft_palette.dart';
 import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
@@ -222,9 +221,9 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
           if (type == 'patient_edit_approved') {
             AppToast.showSnackBar(
               context,
-              const SnackBar(
+              SnackBar(
                 content: Text('✅ Patient edit request approved & applied!'),
-                backgroundColor: SoftPalette.green500,
+                backgroundColor: context.comfort.success,
                 duration: Duration(seconds: 3),
               ),
             );
@@ -269,12 +268,12 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
               Flushbar(
                 title: '✅ Token Exception Approved',
                 message: 'Reason: $reason (Doctor: $approvedBy)',
-                backgroundColor: SoftPalette.green500,
+                backgroundColor: context.comfort.success,
                 duration: const Duration(seconds: 4),
                 flushbarPosition: FlushbarPosition.TOP,
                 margin: const EdgeInsets.all(12),
                 borderRadius: BorderRadius.circular(12),
-                icon: const Icon(Icons.check_circle, color: SoftPalette.gray50),
+                icon: Icon(Icons.check_circle, color: context.comfort.onBrand),
               ).show(context);
             }
           });
@@ -315,49 +314,85 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
     showDialog(
       context: context,
       barrierDismissible: false,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Row(
-          children: [
-            Icon(Icons.shield_outlined, color: SoftPalette.teal500),
-            SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                'Dispensary Safety Check',
-                overflow: TextOverflow.ellipsis,
-                maxLines: 1,
-              ),
+      builder: (ctx) {
+        final c = ctx.comfort;
+        return Dialog(
+          insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+          clipBehavior: Clip.antiAlias,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 460),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Header
+                Container(
+                  padding: const EdgeInsetsDirectional.fromSTEB(20, 16, 20, 14),
+                  decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border))),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 32,
+                        height: 32,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: c.brand.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Icon(Icons.shield_outlined, color: c.brand, size: 18),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          'Dispensary Safety Check',
+                          overflow: TextOverflow.ellipsis,
+                          maxLines: 1,
+                          style: Theme.of(ctx).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: c.textPrimary),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                // Body
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+                  child: Text(
+                    'You are issuing tokens for $label.\n\nIs this the correct active dispensary desk?',
+                    style: TextStyle(fontSize: 15, color: c.textPrimary),
+                  ),
+                ),
+                // Footer
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                  decoration: BoxDecoration(border: Border(top: BorderSide(color: c.border))),
+                  child: Wrap(
+                    alignment: WrapAlignment.end,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      OutlinedButton(
+                        onPressed: () {
+                          Navigator.pop(ctx);
+                          WidgetsBinding.instance.addPostFrameCallback((_) {
+                            if (mounted) _showCampSelector();
+                          });
+                        },
+                        child: const Text('Switch Dispensary'),
+                      ),
+                      FilledButton(
+                        style: FilledButton.styleFrom(backgroundColor: c.brand, foregroundColor: c.onBrand),
+                        onPressed: () => Navigator.pop(ctx),
+                        child: const Text('Confirm'),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
-          ],
-        ),
-        content: Text(
-          'You are issuing tokens for $label.\n\nIs this the correct active dispensary desk?',
-          style: const TextStyle(fontSize: 15),
-        ),
-        actions: [
-          Wrap(
-            alignment: WrapAlignment.end,
-            spacing: 8,
-            runSpacing: 6,
-            children: [
-              OutlinedButton(
-                onPressed: () {
-                  Navigator.pop(ctx);
-                  WidgetsBinding.instance.addPostFrameCallback((_) {
-                    if (mounted) _showCampSelector();
-                  });
-                },
-                child: const Text('Switch Dispensary'),
-              ),
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(backgroundColor: SoftPalette.teal500, foregroundColor: SoftPalette.gray50),
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('Confirm'),
-              ),
-            ],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 
@@ -368,15 +403,27 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
     showDialog(
       context: context,
       builder: (ctx) => Dialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        child: Padding(
-          padding: const EdgeInsets.all(20),
+        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+        clipBehavior: Clip.antiAlias,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Text('Select Active Dispensary Desk', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-              const SizedBox(height: 16),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 14),
+                decoration: BoxDecoration(
+                  border: Border(bottom: BorderSide(color: ctx.comfort.border)),
+                ),
+                child: Text(
+                  'Select Active Dispensary Desk',
+                  style: Theme.of(ctx).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: ctx.comfort.textPrimary),
+                ),
+              ),
               ...options.map((c) => ListTile(
+                    dense: true,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 20),
                     title: Text(c['label']!),
                     onTap: () async {
                       Navigator.pop(ctx);
@@ -1266,9 +1313,9 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
     final looksLikeId    = input.contains('_child_');
 
     if (!looksLikeCnic && !looksLikePhone && !looksLikeName && !looksLikeId) {
-      AppToast.showSnackBar(context, const SnackBar(
+      AppToast.showSnackBar(context, SnackBar(
         content: Text('Please enter complete 13-digit CNIC or 11-digit Phone (03XXXXXXXXX)'),
-        backgroundColor: SoftPalette.amber300,
+        backgroundColor: context.comfort.warning,
       ));
       return;
     }
@@ -1527,7 +1574,7 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
         debugPrint('[TokenScreen] 🛑 Duplicate token issuance blocked for: $effectivePid');
         AppToast.showSnackBar(context, SnackBar(
           content: Text('⚠️ A ${isVitalsOnly ? "Vitals Inspection" : "Regular"} token has already been issued for this patient today!'),
-          backgroundColor: SoftPalette.amber300,
+          backgroundColor: mounted ? context.comfort.warning : null,
           duration: const Duration(seconds: 4),
         ));
         return;
@@ -1544,7 +1591,7 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
       if (!hasException && await _tokenExistsToday(patientId, isVitalsOnly: isVitalsOnly)) {
         AppToast.showSnackBar(context, SnackBar(
           content: Text('❌ This patient already has a ${isVitalsOnly ? "Vitals Inspection" : "Regular"} token today!'),
-          backgroundColor: SoftPalette.red400,
+          backgroundColor: mounted ? context.comfort.danger : null,
           duration: const Duration(seconds: 4),
         ));
         setState(() => _isLoading = false);
@@ -1566,7 +1613,7 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
           if (mounted) {
             AppToast.showSnackBar(context, SnackBar(
               content: Text('❌ Patient blocked. Medicine expires in ${restriction['remainingDays']} days.'),
-              backgroundColor: SoftPalette.red400,
+              backgroundColor: context.comfort.danger,
               duration: const Duration(seconds: 4),
             ));
           }
@@ -1878,21 +1925,21 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
           AppToast.showSnackBar(context, SnackBar(
             content: Text('📴 OFFLINE: Token $serial issued to $patientName on this desk only. '
                 'It will be sent to the doctor/dispenser screens as soon as the server is reachable.'),
-            backgroundColor: SoftPalette.orange400,
+            backgroundColor: context.comfort.warning,
             duration: const Duration(seconds: 6),
           ));
         } else if (!serverConfirmed) {
           AppToast.showSnackBar(context, SnackBar(
             content: Text('⚠️ Token $serial issued to $patientName, but the server has not confirmed it yet. '
                 'It is being re-sent automatically — check the doctor screen shows it.'),
-            backgroundColor: SoftPalette.orange400,
+            backgroundColor: context.comfort.warning,
             duration: const Duration(seconds: 6),
           ));
         } else {
           AppToast.showSnackBar(context, SnackBar(
             content: Text(
                 '✅ Token $serial issued to $patientName! [${BranchLabels.text(queueType, widget.branchId)}]'),
-            backgroundColor: SoftPalette.green400,
+            backgroundColor: context.comfort.success,
             duration: const Duration(seconds: 3),
           ));
         }
@@ -1907,7 +1954,7 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
         AppToast.showSnackBar(context, SnackBar(
           content: Text('⚠️ Token $serial was already used by another patient (issued on another desk). '
               'Both records were kept and flagged for supervisor review.'),
-          backgroundColor: SoftPalette.orange400,
+          backgroundColor: context.comfort.warning,
           duration: const Duration(seconds: 6),
         ));
       }
@@ -1915,7 +1962,7 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
       debugPrint('[TokenScreen] Token generation failed: $e\n$stack');
       AppToast.showSnackBar(context, SnackBar(
           content: Text('Failed to issue token: $e'),
-          backgroundColor: SoftPalette.red400));
+          backgroundColor: mounted ? context.comfort.danger : null));
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -2042,54 +2089,47 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
         }
       }
 
-      final isDark = _isDark;
       await showDialog(
         context: context,
         barrierDismissible: false,
         builder: (_) => StatefulBuilder(
           builder: (ctx, setStateDialog) => Dialog(
-            backgroundColor: isDark ? SoftPalette.slate800 : SoftPalette.gray50,
-            shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(24)),
             insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+            clipBehavior: Clip.antiAlias,
             child: Container(
               width: 520,
               constraints: const BoxConstraints(maxHeight: 740),
-              decoration: BoxDecoration(
-                color: isDark ? SoftPalette.slate800 : SoftPalette.gray50,
-                borderRadius: BorderRadius.circular(24),
-                border: isDark ? Border.all(color: SoftPalette.slate700) : null,
-              ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   // Header
                   Container(
-                    padding: const EdgeInsets.fromLTRB(20, 18, 16, 18),
+                    padding: const EdgeInsetsDirectional.fromSTEB(20, 16, 12, 14),
                     decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: [
-                          context.comfort.brand,
-                          context.comfort.brandStrong,
-                        ],
-                      ),
-                      borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+                      border: Border(bottom: BorderSide(color: ctx.comfort.border)),
                     ),
                     child: Row(
                       children: [
-                        const Icon(Icons.edit_note_rounded, color: SoftPalette.gray50, size: 26),
-                        const SizedBox(width: 10),
-                        const Expanded(
+                        Container(
+                          width: 32,
+                          height: 32,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: ctx.comfort.brand.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Icon(Icons.edit_note_rounded, color: ctx.comfort.brand, size: 20),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
                           child: Text('Request Patient Details Edit',
-                              style: TextStyle(
-                                  color: SoftPalette.gray50,
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.w800)),
+                              style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
+                                  color: ctx.comfort.textPrimary,
+                                  fontWeight: FontWeight.w700)),
                         ),
                         IconButton(
                           onPressed: () => Navigator.pop(ctx),
-                          icon: const Icon(Icons.close_rounded, color: SoftPalette.gray50A70, size: 22),
-                          padding: EdgeInsets.zero,
+                          icon: Icon(Icons.close_rounded, color: ctx.comfort.textSecondary, size: 22),
                         ),
                       ],
                     ),
@@ -2140,7 +2180,7 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
                               tooltip: 'Pick Date of Birth from Calendar',
                               icon: Icon(
                                 Icons.calendar_month_rounded,
-                                color: context.comfort.brand,
+                                color: ctx.comfort.brand,
                                 size: 20,
                               ),
                               onPressed: () async {
@@ -2202,12 +2242,10 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
                   ),
 
                   // Actions
-                  Divider(height: 1, thickness: 1, color: isDark ? SoftPalette.slate700 : SoftPalette.gray100),
                   Container(
-                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
                     decoration: BoxDecoration(
-                      color: isDark ? SoftPalette.slate900 : SoftPalette.gray50,
-                      borderRadius: const BorderRadius.vertical(bottom: Radius.circular(24)),
+                      border: Border(top: BorderSide(color: ctx.comfort.border)),
                     ),
                     child: Row(
                       children: [
@@ -2216,7 +2254,7 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
                             onPressed: () => Navigator.pop(ctx),
                             child: Text('Cancel',
                                 style: TextStyle(
-                                    color: isDark ? SoftPalette.slate350 : SoftPalette.gray550,
+                                    color: ctx.comfort.textSecondary,
                                     fontWeight: FontWeight.w600)),
                           ),
                         ),
@@ -2232,9 +2270,9 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
                               if (trimmedName.isEmpty) {
                                 AppToast.showSnackBar(
                                   context,
-                                  const SnackBar(
+                                  SnackBar(
                                     content: Text('Please enter the patient name.'),
-                                    backgroundColor: SoftPalette.orange400,
+                                    backgroundColor: ctx.comfort.warning,
                                   ),
                                 );
                                 return;
@@ -2244,9 +2282,9 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
                               if (reasonText.isEmpty) {
                                 AppToast.showSnackBar(
                                   context,
-                                  const SnackBar(
+                                  SnackBar(
                                     content: Text('Please enter a reason for the edit request.'),
-                                    backgroundColor: SoftPalette.orange400,
+                                    backgroundColor: ctx.comfort.warning,
                                   ),
                                 );
                                 return;
@@ -2276,7 +2314,7 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
                                             'Only 1 adult is allowed per CNIC. This CNIC already belongs to '
                                             '${conflictName.isNotEmpty ? conflictName : 'another adult'}.',
                                           ),
-                                          backgroundColor: SoftPalette.orange400,
+                                          backgroundColor: ctx.comfort.warning,
                                           duration: const Duration(seconds: 4),
                                         ),
                                       );
@@ -2294,9 +2332,9 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
                                 if (parsedDob == null) {
                                   AppToast.showSnackBar(
                                     context,
-                                    const SnackBar(
+                                    SnackBar(
                                       content: Text('Invalid Date of Birth. Please use dd-MM-yyyy (e.g. 15-08-1990).'),
-                                      backgroundColor: SoftPalette.orange400,
+                                      backgroundColor: ctx.comfort.warning,
                                     ),
                                   );
                                   return;
@@ -2420,21 +2458,19 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
                               if (mounted) {
                                 AppToast.showSnackBar(
                                   context,
-                                  const SnackBar(
-                                    content: Text('✅ Patient edit request sent for approval!'),
-                                    backgroundColor: SoftPalette.blue400,
-                                    duration: Duration(seconds: 3),
+                                  SnackBar(
+                                    content: const Text('✅ Patient edit request sent for approval!'),
+                                    backgroundColor: context.comfort.info,
+                                    duration: const Duration(seconds: 3),
                                   ),
                                 );
                               }
                             },
                             style: ElevatedButton.styleFrom(
-                              backgroundColor: SoftPalette.green500,
-                              foregroundColor: SoftPalette.gray50,
+                              backgroundColor: ctx.comfort.brand,
+                              foregroundColor: ctx.comfort.onBrand,
                               padding: const EdgeInsets.symmetric(vertical: 12),
-                              shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(10)),
-                              elevation: 2,
+                              elevation: 0,
                             ),
                             child: const Text('Send Edit Request',
                                 style: TextStyle(fontWeight: FontWeight.w700)),
@@ -2460,14 +2496,13 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
     String current,
     void Function(String) onChanged,
   ) {
-    final isDark = _isDark;
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(title, style: TextStyle(
-          fontWeight: FontWeight.bold,
-          fontSize: 14,
-          color: isDark ? SoftPalette.teal200 : SoftPalette.green550,
+          fontWeight: FontWeight.w600,
+          fontSize: 12,
+          color: context.comfort.textSecondary,
         )),
         const SizedBox(height: 8),
         Wrap(
@@ -2482,11 +2517,11 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
                       title: Text(o, style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w500,
-                        color: isDark ? SoftPalette.slate150 : SoftPalette.gray900A87,
+                        color: context.comfort.textPrimary,
                       )),
                       value: o,
                       groupValue: current,
-                      activeColor: isDark ? SoftPalette.teal300 : SoftPalette.green500,
+                      activeColor: context.comfort.brand,
                       onChanged: (v) => onChanged(v!),
                     ),
                   ))
@@ -2642,16 +2677,16 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
       });
 
       if (mounted) {
-        AppToast.showSnackBar(context, const SnackBar(
+        AppToast.showSnackBar(context, SnackBar(
           content: Text('✅ Exception request sent to Doctor!'),
-          backgroundColor: SoftPalette.blue400,
+          backgroundColor: context.comfort.info,
         ));
       }
     } catch (e) {
       if (mounted) {
         AppToast.showSnackBar(context, SnackBar(
           content: Text('❌ Failed to send request: $e'),
-          backgroundColor: SoftPalette.red400,
+          backgroundColor: context.comfort.danger,
         ));
       }
     } finally {
@@ -2669,7 +2704,6 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
     TextInputType? keyboardType,
     Widget? suffixIcon,
   }) {
-    final isDark = _isDark;
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       child: TextField(
@@ -2681,29 +2715,27 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
         buildCounter: maxLen != null ? (_, {required currentLength, required isFocused, maxLength}) => null : null,
         style: TextStyle(
           fontSize: 14,
-          color: isDark ? SoftPalette.gray50 : SoftPalette.gray900A87,
+          color: context.comfort.textPrimary,
           fontWeight: FontWeight.w500,
         ),
         decoration: InputDecoration(
           labelText: label,
           labelStyle: TextStyle(
-            color: context.comfort.brand,
+            color: context.comfort.textSecondary,
             fontWeight: FontWeight.w500,
             fontSize: 12,
           ),
           isDense: true,
-          prefixIcon: Icon(icon, color: context.comfort.brand, size: 20),
+          prefixIcon: Icon(icon, color: context.comfort.textSecondary, size: 20),
           suffixIcon: suffixIcon,
           filled: true,
-          fillColor: isDark
-              ? (readOnly ? SoftPalette.slate900.withValues(alpha: 0.6) : SoftPalette.slate900)
-              : (readOnly ? SoftPalette.gray100 : SoftPalette.gray50),
+          fillColor: readOnly ? context.comfort.surfaceSunken : context.comfort.surface,
           border: OutlineInputBorder(
               borderRadius: BorderRadius.circular(10),
-              borderSide: BorderSide(color: isDark ? SoftPalette.slate700 : SoftPalette.gray150)),
+              borderSide: BorderSide(color: context.comfort.border)),
           enabledBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(10),
-              borderSide: BorderSide(color: isDark ? SoftPalette.slate700 : SoftPalette.gray150)),
+              borderSide: BorderSide(color: context.comfort.border)),
           focusedBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(10),
               borderSide: BorderSide(color: context.comfort.brand, width: 2)),
@@ -2720,36 +2752,35 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
     required List<String> items,
     required ValueChanged<String?> onChanged,
   }) {
-    final isDark = _isDark;
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       child: DropdownButtonFormField<String>(
         initialValue: items.contains(value) ? value : items.first,
         isExpanded: true,
-        dropdownColor: isDark ? SoftPalette.slate800 : SoftPalette.gray50,
-        icon: Icon(Icons.keyboard_arrow_down_rounded, color: context.comfort.brand),
+        dropdownColor: context.comfort.surface,
+        icon: Icon(Icons.keyboard_arrow_down_rounded, color: context.comfort.textSecondary),
         style: TextStyle(
           fontSize: 14,
-          color: isDark ? SoftPalette.gray50 : SoftPalette.gray900A87,
+          color: context.comfort.textPrimary,
           fontWeight: FontWeight.w500,
         ),
         decoration: InputDecoration(
           labelText: label,
           labelStyle: TextStyle(
-            color: context.comfort.brand,
+            color: context.comfort.textSecondary,
             fontWeight: FontWeight.w500,
             fontSize: 12,
           ),
           isDense: true,
-          prefixIcon: Icon(icon, color: context.comfort.brand, size: 20),
+          prefixIcon: Icon(icon, color: context.comfort.textSecondary, size: 20),
           filled: true,
-          fillColor: isDark ? SoftPalette.slate900 : SoftPalette.gray50,
+          fillColor: context.comfort.surface,
           border: OutlineInputBorder(
               borderRadius: BorderRadius.circular(10),
-              borderSide: BorderSide(color: isDark ? SoftPalette.slate700 : SoftPalette.gray150)),
+              borderSide: BorderSide(color: context.comfort.border)),
           enabledBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(10),
-              borderSide: BorderSide(color: isDark ? SoftPalette.slate700 : SoftPalette.gray150)),
+              borderSide: BorderSide(color: context.comfort.border)),
           focusedBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(10),
               borderSide: BorderSide(color: context.comfort.brand, width: 2)),
@@ -2762,7 +2793,7 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
                     e,
                     style: TextStyle(
                       fontSize: 14,
-                      color: isDark ? SoftPalette.gray50 : SoftPalette.gray900A87,
+                      color: context.comfort.textPrimary,
                     ),
                   ),
                 ))
@@ -2773,21 +2804,10 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
   }
 
   // ── Build ──────────────────────────────────────────────────────────────────
-  bool get _isDark {
-    try {
-      if (Hive.isBoxOpen('app_settings')) {
-        final dark = Hive.box('app_settings').get('is_dark_mode');
-        if (dark != null) return dark == true;
-      }
-    } catch (_) {}
-    return Theme.of(context).brightness == Brightness.dark;
-  }
-
   @override
   Widget build(BuildContext context) {
     final isMobile       = GBreakpoint.isMobile(context);
     final containerWidth = isMobile ? double.infinity : 560.0;
-    final isDark = _isDark;
     final c = context.comfort;
 
     return Container(
@@ -2839,7 +2859,7 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
                           gradient: LinearGradient(
                             colors: [
                               c.brand.withValues(alpha: 0.04),
-                              c.brand.withValues(alpha: isDark ? 0.65 : 0.45),
+                              c.brand.withValues(alpha: 0.55),
                             ],
                           ),
                         ),
@@ -2850,7 +2870,7 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
                       child: Container(
                         width: 5.5,
                         height: 5.5,
-                        color: c.brand.withValues(alpha: isDark ? 0.75 : 0.55),
+                        color: c.brand.withValues(alpha: 0.65),
                       ),
                     ),
                     Padding(
@@ -2865,7 +2885,7 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
                       child: Container(
                         width: 5.5,
                         height: 5.5,
-                        color: c.brand.withValues(alpha: isDark ? 0.75 : 0.55),
+                        color: c.brand.withValues(alpha: 0.65),
                       ),
                     ),
                     Expanded(
@@ -2874,7 +2894,7 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
                         decoration: BoxDecoration(
                           gradient: LinearGradient(
                             colors: [
-                              c.brand.withValues(alpha: isDark ? 0.65 : 0.45),
+                              c.brand.withValues(alpha: 0.55),
                               c.brand.withValues(alpha: 0.04),
                             ],
                           ),
@@ -3019,26 +3039,26 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
                     margin: const EdgeInsets.symmetric(vertical: 4),
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                        color: isDark ? SoftPalette.red800 : SoftPalette.pink100m,
+                        color: c.dangerBg,
                         borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: isDark ? SoftPalette.red550 : SoftPalette.red300)),
+                        border: Border.all(color: c.danger.withValues(alpha: 0.45))),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Row(children: [
-                          const Icon(Icons.error_outline,
-                              color: SoftPalette.red400, size: 18),
+                          Icon(Icons.error_outline,
+                              color: c.danger, size: 18),
                           const SizedBox(width: 8),
                           Expanded(child: Text(_errorMessage!,
                               style: TextStyle(
-                                  color: isDark ? SoftPalette.red300 : SoftPalette.red550,
+                                  color: c.danger,
                                   fontSize: 13,
                                   fontWeight: FontWeight.w600))),
                         ]),
                         if (widget.onPatientNotFound != null && cnicController.text.trim().isNotEmpty) ...[
                           const SizedBox(height: 10),
                           Align(
-                            alignment: Alignment.centerRight,
+                            alignment: AlignmentDirectional.centerEnd,
                             child: ElevatedButton.icon(
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: c.brand,
@@ -3146,7 +3166,7 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
                               Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                                 decoration: BoxDecoration(
-                                  color: SoftPalette.red500,
+                                  color: c.danger,
                                   borderRadius: BorderRadius.circular(6),
                                 ),
                                 child: Text(
@@ -3155,8 +3175,8 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
                                       : (regularToken != null && regularToken['serial'] != null
                                           ? '🎟️ #${LocalStorageService.formatCanonicalSerialForDisplay(regularToken['serial']?.toString())}'
                                           : '🎟️ Token Issued'),
-                                  style: const TextStyle(
-                                      color: SoftPalette.gray50,
+                                  style: TextStyle(
+                                      color: c.onBrand,
                                       fontSize: 11,
                                       fontWeight: FontWeight.bold),
                                 ),
@@ -3167,24 +3187,24 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
                                   Container(
                                     padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                     decoration: BoxDecoration(
-                                      color: SoftPalette.purple600,
+                                      color: c.info,
                                       borderRadius: BorderRadius.circular(6),
                                     ),
                                     child: Text(
                                       '🩺 Vitals: #${LocalStorageService.formatCanonicalSerialForDisplay(vitalsToken['serial']?.toString())}',
-                                      style: const TextStyle(color: SoftPalette.gray50, fontSize: 10.5, fontWeight: FontWeight.bold),
+                                      style: TextStyle(color: c.onBrand, fontSize: 10.5, fontWeight: FontWeight.bold),
                                     ),
                                   ),
                                 if (regularToken != null)
                                   Container(
                                     padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                     decoration: BoxDecoration(
-                                      color: SoftPalette.teal550,
+                                      color: c.brand,
                                       borderRadius: BorderRadius.circular(6),
                                     ),
                                     child: Text(
                                       '🎟️ Regular: #${LocalStorageService.formatCanonicalSerialForDisplay(regularToken['serial']?.toString())}',
-                                      style: const TextStyle(color: SoftPalette.gray50, fontSize: 10.5, fontWeight: FontWeight.bold),
+                                      style: TextStyle(color: c.onBrand, fontSize: 10.5, fontWeight: FontWeight.bold),
                                     ),
                                   ),
                               ])
@@ -3192,13 +3212,13 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
                               Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                                 decoration: BoxDecoration(
-                                  color: SoftPalette.orange350,
+                                  color: c.warning,
                                   borderRadius: BorderRadius.circular(6),
                                 ),
                                 child: Text(
                                   '💊 ${restriction['remainingDays']}d Left',
-                                  style: const TextStyle(
-                                      color: SoftPalette.gray50,
+                                  style: TextStyle(
+                                      color: c.onBrand,
                                       fontSize: 11,
                                       fontWeight: FontWeight.bold),
                                 ),
@@ -3250,14 +3270,14 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
                                   child: Row(children: [
                                     Container(
                                       width: 8, height: 8,
-                                      decoration: BoxDecoration(color: SoftPalette.purple500, shape: BoxShape.circle),
+                                      decoration: BoxDecoration(color: c.info, shape: BoxShape.circle),
                                     ),
                                     const SizedBox(width: 6),
                                     Expanded(
                                       child: Text(
                                         'Vitals Inspection: #${LocalStorageService.formatCanonicalSerialForDisplay(vitalsToken['serial']?.toString())} (${(vitalsToken['status'] ?? 'waiting').toString().toUpperCase()})',
                                         style: TextStyle(
-                                            color: isDark ? SoftPalette.purple350 : SoftPalette.violet700,
+                                            color: c.info,
                                             fontSize: 11,
                                             fontWeight: FontWeight.w600),
                                       ),
@@ -3270,14 +3290,14 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
                                   child: Row(children: [
                                     Container(
                                       width: 8, height: 8,
-                                      decoration: BoxDecoration(color: SoftPalette.teal400, shape: BoxShape.circle),
+                                      decoration: BoxDecoration(color: c.brand, shape: BoxShape.circle),
                                     ),
                                     const SizedBox(width: 6),
                                     Expanded(
                                       child: Text(
                                         'Regular Visit: #${LocalStorageService.formatCanonicalSerialForDisplay(regularToken['serial']?.toString())} (${(regularToken['status'] ?? 'waiting').toString().toUpperCase()})',
                                         style: TextStyle(
-                                            color: isDark ? SoftPalette.teal300 : SoftPalette.teal700,
+                                            color: c.brand,
                                             fontSize: 11,
                                             fontWeight: FontWeight.w600),
                                       ),
@@ -3291,7 +3311,7 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
                                     child: Text(
                                       '🩺 Vitals Inspection: 🟢 Available Today',
                                       style: TextStyle(
-                                          color: isDark ? SoftPalette.violet350 : SoftPalette.purple600,
+                                          color: c.info,
                                           fontSize: 11,
                                           fontWeight: FontWeight.w600),
                                     ),
@@ -3302,7 +3322,7 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
                                     child: Text(
                                       '🎟️ Regular Token: 🟢 Available Today',
                                       style: TextStyle(
-                                          color: isDark ? SoftPalette.teal200 : SoftPalette.teal550,
+                                          color: c.brand,
                                           fontSize: 11,
                                           fontWeight: FontWeight.w600),
                                     ),
@@ -3334,7 +3354,7 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
                   const SizedBox(height: 8),
                   if (_patientsList.length > 1) ...[
                     Align(
-                      alignment: Alignment.centerLeft,
+                      alignment: AlignmentDirectional.centerStart,
                       child: TextButton.icon(
                         onPressed: () => setState(() => _patientData = null),
                         icon: Icon(Icons.close_rounded, size: 16, color: c.textSecondary),
@@ -3411,7 +3431,7 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
                                     Builder(builder: (context) {
                                       final staffInfo = StaffPatientLinkService.getStaffInfoFromPatientMap(_patientData);
                                       if (staffInfo != null) {
-                                        return StaffPatientLinkService.buildStaffBadge(staffInfo, isDark: _isDark);
+                                        return StaffPatientLinkService.buildStaffBadge(staffInfo, isDark: Theme.of(context).brightness == Brightness.dark);
                                       }
                                       return const SizedBox.shrink();
                                     }),
@@ -3485,15 +3505,15 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
                             Container(
                               padding: const EdgeInsets.all(12),
                               decoration: BoxDecoration(
-                                  color: _isDark ? SoftPalette.red800 : SoftPalette.pink100m,
+                                  color: c.dangerBg,
                                   borderRadius: BorderRadius.circular(10),
                                   border: Border.all(
-                                      color: _isDark ? SoftPalette.red400 : SoftPalette.red400)),
+                                      color: c.danger.withValues(alpha: 0.6))),
                               child: Column(
                                 children: [
                                   Row(children: [
-                                    const Icon(Icons.warning_amber_rounded,
-                                        color: SoftPalette.red400, size: 22),
+                                    Icon(Icons.warning_amber_rounded,
+                                        color: c.danger, size: 22),
                                     const SizedBox(width: 8),
                                     Expanded(child: Text(
                                       (regularTodayToken?['status'] == 'skipped' || vitalsTodayToken?['status'] == 'skipped')
@@ -3501,8 +3521,8 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
                                           : (_isVitalsTokenAllowed
                                               ? 'Both tokens (Vitals Inspection & Regular Visit) issued today'
                                               : 'Token (#${LocalStorageService.formatCanonicalSerialForDisplay(regularTodayToken?['serial']?.toString() ?? vitalsTodayToken?['serial']?.toString())}) already issued today'),
-                                      style: const TextStyle(
-                                          color:      SoftPalette.red400,
+                                      style: TextStyle(
+                                          color:      c.danger,
                                           fontWeight: FontWeight.bold,
                                           fontSize:   13),
                                     )),
@@ -3515,8 +3535,8 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
                                       size: 18),
                                     label: Text(_isExceptionPending ? 'Exception Pending...' : 'Request Exception from Doctor'),
                                     style: ElevatedButton.styleFrom(
-                                      backgroundColor: _isExceptionPending ? SoftPalette.amber300 : SoftPalette.orange350,
-                                      foregroundColor: SoftPalette.gray50,
+                                      backgroundColor: _isExceptionPending ? c.warning.withValues(alpha: 0.75) : c.warning,
+                                      foregroundColor: c.onBrand,
                                       minimumSize: const Size(double.infinity, 40),
                                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                                     ),
@@ -3529,17 +3549,17 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
                             Container(
                               padding: const EdgeInsets.all(10),
                               decoration: BoxDecoration(
-                                color: _isDark ? SoftPalette.indigo800 : SoftPalette.violet100m,
+                                color: c.infoBg,
                                 borderRadius: BorderRadius.circular(10),
-                                border: Border.all(color: _isDark ? SoftPalette.indigo500 : SoftPalette.violet300),
+                                border: Border.all(color: c.info.withValues(alpha: 0.45)),
                               ),
                               child: Row(children: [
-                                Icon(Icons.info_outline, color: _isDark ? SoftPalette.indigo300 : SoftPalette.purple600, size: 20),
+                                Icon(Icons.info_outline, color: c.info, size: 20),
                                 const SizedBox(width: 8),
                                 Expanded(child: Text(
                                   '🩺 Vitals token (#${LocalStorageService.formatCanonicalSerialForDisplay(vitalsTodayToken['serial']?.toString())}) taken. 🟢 Regular visit token still available today.',
                                   style: TextStyle(
-                                    color: _isDark ? SoftPalette.slate150 : SoftPalette.violet700,
+                                    color: c.textPrimary,
                                     fontSize: 12,
                                     fontWeight: FontWeight.w600,
                                   ),
@@ -3551,17 +3571,17 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
                             Container(
                               padding: const EdgeInsets.all(10),
                               decoration: BoxDecoration(
-                                color: _isDark ? SoftPalette.teal800 : SoftPalette.emerald50m,
+                                color: c.brandSoft,
                                 borderRadius: BorderRadius.circular(10),
-                                border: Border.all(color: _isDark ? SoftPalette.teal350 : SoftPalette.emerald200),
+                                border: Border.all(color: c.brand.withValues(alpha: 0.45)),
                               ),
                               child: Row(children: [
-                                Icon(Icons.info_outline, color: _isDark ? SoftPalette.teal200 : SoftPalette.teal550, size: 20),
+                                Icon(Icons.info_outline, color: c.brand, size: 20),
                                 const SizedBox(width: 8),
                                 Expanded(child: Text(
                                   '🎟️ Regular visit token (#${LocalStorageService.formatCanonicalSerialForDisplay(regularTodayToken['serial']?.toString())}) taken. 🩺 Vitals inspection token still available today.',
                                   style: TextStyle(
-                                    color: _isDark ? SoftPalette.teal100 : SoftPalette.teal700,
+                                    color: c.textPrimary,
                                     fontSize: 12,
                                     fontWeight: FontWeight.w600,
                                   ),
@@ -3574,21 +3594,21 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
                             Container(
                               padding: const EdgeInsets.all(12),
                               decoration: BoxDecoration(
-                                  color: _isDark ? SoftPalette.orange800 : SoftPalette.amber100m,
+                                  color: c.warningBg,
                                   borderRadius: BorderRadius.circular(10),
-                                  border: Border.all(color: _isDark ? SoftPalette.orange350 : SoftPalette.amber300)),
+                                  border: Border.all(color: c.warning.withValues(alpha: 0.5))),
                               child: Column(
                                 children: [
                                   Row(children: [
                                     Icon(Icons.medication_liquid_outlined,
-                                        color: SoftPalette.orange400, size: 22),
+                                        color: c.warning, size: 22),
                                     const SizedBox(width: 8),
                                     Expanded(child: Text(
                                       _medicineRestriction!['isLastDay'] == true
                                         ? 'Restricted: Medicine expires TODAY (Vitals check still allowed)'
                                         : 'Restricted: Medicine expires in ${_medicineRestriction!['remainingDays']} days (Vitals check still allowed)',
                                       style: TextStyle(
-                                          color:      _isDark ? SoftPalette.amber200 : SoftPalette.orange400,
+                                          color:      c.warning,
                                           fontWeight: FontWeight.bold,
                                           fontSize:   13),
                                     )),
@@ -3601,8 +3621,8 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
                                       size: 18),
                                     label: Text(_isExceptionPending ? 'Exception Pending...' : 'Request Exception from Doctor'),
                                     style: ElevatedButton.styleFrom(
-                                      backgroundColor: _isExceptionPending ? SoftPalette.amber300 : SoftPalette.orange350,
-                                      foregroundColor: SoftPalette.gray50,
+                                      backgroundColor: _isExceptionPending ? c.warning.withValues(alpha: 0.75) : c.warning,
+                                      foregroundColor: c.onBrand,
                                       minimumSize: const Size(double.infinity, 40),
                                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                                     ),
@@ -3742,25 +3762,26 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
       }).join(' ');
     }
 
+    final c = context.comfort;
     Color bg;
     Color border;
     Color textCol;
     IconData iconData;
 
     if (isGmwf) {
-      bg = _isDark ? SoftPalette.yellow800.withValues(alpha: 0.25) : SoftPalette.yellow50;
-      border = _isDark ? SoftPalette.yellow500.withValues(alpha: 0.5) : SoftPalette.yellow600.withValues(alpha: 0.6);
-      textCol = _isDark ? SoftPalette.yellow300 : SoftPalette.yellow900;
+      bg = c.warningBg;
+      border = c.warning.withValues(alpha: 0.5);
+      textCol = c.warning;
       iconData = Icons.stars_rounded;
     } else if (lLower == 'zakat') {
-      bg = _isDark ? SoftPalette.emerald900.withValues(alpha: 0.25) : SoftPalette.emerald50;
-      border = _isDark ? SoftPalette.emerald600.withValues(alpha: 0.5) : SoftPalette.emerald400.withValues(alpha: 0.7);
-      textCol = _isDark ? SoftPalette.emerald300 : SoftPalette.emerald700;
+      bg = c.successBg;
+      border = c.success.withValues(alpha: 0.5);
+      textCol = c.success;
       iconData = Icons.volunteer_activism_rounded;
     } else {
-      bg = _isDark ? SoftPalette.blue900.withValues(alpha: 0.2) : SoftPalette.blue50;
-      border = _isDark ? SoftPalette.blue400.withValues(alpha: 0.4) : SoftPalette.blue300.withValues(alpha: 0.6);
-      textCol = _isDark ? SoftPalette.blue200 : SoftPalette.blue700;
+      bg = c.infoBg;
+      border = c.info.withValues(alpha: 0.45);
+      textCol = c.info;
       iconData = Icons.shield_outlined;
     }
 
@@ -3820,29 +3841,31 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
   }
 
   InputDecoration _vitalsDecoration(String label, IconData? icon, bool isDark,
-          {String? hint}) =>
-      InputDecoration(
+          {String? hint}) {
+    final c = context.comfort;
+    return InputDecoration(
         labelText: label,
-        labelStyle: TextStyle(color: isDark ? SoftPalette.emerald150 : SoftPalette.emerald700),
+        labelStyle: TextStyle(color: c.textSecondary),
         hintText: hint,
-        hintStyle: TextStyle(color: isDark ? SoftPalette.slate600 : SoftPalette.slate350),
+        hintStyle: TextStyle(color: c.textMuted),
         counterText: '',
         isDense: true,
         prefixIcon: icon != null
-            ? Icon(icon, color: isDark ? SoftPalette.emerald300 : SoftPalette.green500, size: 20)
+            ? Icon(icon, color: c.brand, size: 20)
             : null,
         filled: true,
-        fillColor: isDark ? SoftPalette.teal900 : SoftPalette.gray50,
+        fillColor: c.surfaceSunken,
         border: OutlineInputBorder(
             borderRadius: const BorderRadius.all(Radius.circular(10)),
-            borderSide: BorderSide(color: isDark ? SoftPalette.emerald750 : SoftPalette.gray150)),
+            borderSide: BorderSide(color: c.border)),
         enabledBorder: OutlineInputBorder(
             borderRadius: const BorderRadius.all(Radius.circular(10)),
-            borderSide: BorderSide(color: isDark ? SoftPalette.emerald750 : SoftPalette.gray150)),
+            borderSide: BorderSide(color: c.border)),
         focusedBorder: OutlineInputBorder(
             borderRadius: const BorderRadius.all(Radius.circular(10)),
-            borderSide: BorderSide(color: isDark ? SoftPalette.emerald350 : SoftPalette.green500, width: 2)),
+            borderSide: BorderSide(color: c.brand, width: 2)),
       );
+  }
 
   void _formatTemperatureAutoDot(TextEditingController controller) {
     final text    = controller.text;
@@ -3910,8 +3933,6 @@ class _VitalsInputDialogState extends State<_VitalsInputDialog> {
   bool isIssuingInDialog = false;
   String? _vitalsError; // shown inside the dialog (a SnackBar would appear behind it)
 
-  Color get _teal => context.comfort.brand;
-
   @override
   void initState() {
     super.initState();
@@ -3968,7 +3989,7 @@ class _VitalsInputDialogState extends State<_VitalsInputDialog> {
       labelText: label,
       hintText: hint,
       prefixIcon: icon != null
-          ? Icon(icon, color: _teal, size: 20)
+          ? Icon(icon, color: context.comfort.brand, size: 20)
           : null,
       labelStyle: TextStyle(color: c.textSecondary, fontSize: 13),
       hintStyle: TextStyle(color: c.textMuted, fontSize: 12),
@@ -3976,7 +3997,7 @@ class _VitalsInputDialogState extends State<_VitalsInputDialog> {
       fillColor: c.surfaceSunken,
       border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: c.border)),
       enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: c.border)),
-      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: _teal, width: 1.8)),
+      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: context.comfort.brand, width: 1.8)),
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       isDense: true,
     );
@@ -4036,13 +4057,10 @@ class _VitalsInputDialogState extends State<_VitalsInputDialog> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final c = context.comfort;
     final dialogBg = c.surface;
-    final titleBg = c.brandSoft;
-    final titleTextColor = c.brand;
     final sectionBg = c.surfaceSunken;
     final sectionBorder = c.border;
     final textColor = c.textPrimary;
     final labelColor = c.textSecondary;
-    final dialogBorder = c.border;
 
     final canonicalName = LocalStorageService.resolveCanonicalPatientName(widget.patientData);
     final patientName = canonicalName.isNotEmpty ? canonicalName : 'Name not recorded';
@@ -4056,35 +4074,50 @@ class _VitalsInputDialogState extends State<_VitalsInputDialog> {
         ? rawGuardianName
         : null;
 
-    return AlertDialog(
+    return Dialog(
       backgroundColor: dialogBg,
-      shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-          side: BorderSide(color: dialogBorder, width: 1.5)),
-      contentPadding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
-      title: Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: titleBg,
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Row(children: [
-          Icon(Icons.monitor_heart, color: titleTextColor, size: 24),
-          const SizedBox(width: 12),
-          Text(
-            'Enter Vitals',
-            style: TextStyle(
-              fontWeight: FontWeight.bold,
-              color: titleTextColor,
-              fontSize: 18,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      clipBehavior: Clip.antiAlias,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 428, maxHeight: 860),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // Header
+            Container(
+              padding: const EdgeInsetsDirectional.fromSTEB(20, 16, 20, 14),
+              decoration: BoxDecoration(
+                border: Border(bottom: BorderSide(color: sectionBorder)),
+              ),
+              child: Row(children: [
+                Container(
+                  width: 32,
+                  height: 32,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: c.brand.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Icon(Icons.monitor_heart, color: c.brand, size: 18),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    'Enter Vitals',
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: textColor,
+                    ),
+                  ),
+                ),
+              ]),
             ),
-          ),
-        ]),
-      ),
-      content: SizedBox(
-        width: 380,
-        child: SingleChildScrollView(
-          child: Column(
+            // Body
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+                child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -4097,7 +4130,7 @@ class _VitalsInputDialogState extends State<_VitalsInputDialog> {
                 ),
                 child: Row(
                   children: [
-                    Icon(Icons.person_outline, size: 20, color: _teal),
+                    Icon(Icons.person_outline, size: 20, color: context.comfort.brand),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Column(
@@ -4191,7 +4224,7 @@ class _VitalsInputDialogState extends State<_VitalsInputDialog> {
                       style: TextStyle(
                         fontSize: 24,
                         fontWeight: FontWeight.bold,
-                        color: isDark ? SoftPalette.slate550 : SoftPalette.gray350,
+                        color: context.comfort.textMuted,
                       ),
                     ),
                   ),
@@ -4268,18 +4301,18 @@ class _VitalsInputDialogState extends State<_VitalsInputDialog> {
                 style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.bold,
-                    color: titleTextColor),
+                    color: labelColor),
               ),
               const SizedBox(height: 8),
               Row(
                 children: [1, 2, 3].map((d) {
                   final isSelected = suggestedDays == d;
-                  final itemBg = isSelected ? _teal : sectionBg;
-                  final itemBorder = isSelected ? _teal : sectionBorder;
+                  final itemBg = isSelected ? context.comfort.brand : sectionBg;
+                  final itemBorder = isSelected ? context.comfort.brand : sectionBorder;
 
                   return Expanded(
                     child: Padding(
-                      padding: EdgeInsets.only(right: d < 3 ? 8 : 0),
+                      padding: EdgeInsetsDirectional.only(end: d < 3 ? 8 : 0),
                       child: InkWell(
                         onTap: () => setState(() => suggestedDays = d),
                         borderRadius: BorderRadius.circular(10),
@@ -4311,19 +4344,16 @@ class _VitalsInputDialogState extends State<_VitalsInputDialog> {
               ),
             ],
           ),
-        ),
-      ),
-      actions: [
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: sectionBg,
-            borderRadius: const BorderRadius.only(
-              bottomLeft: Radius.circular(20),
-              bottomRight: Radius.circular(20),
+              ),
             ),
-          ),
-          child: Column(
+            // Footer
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: sectionBg,
+                border: Border(top: BorderSide(color: sectionBorder)),
+              ),
+              child: Column(
            mainAxisSize: MainAxisSize.min,
            crossAxisAlignment: CrossAxisAlignment.stretch,
            children: [
@@ -4332,19 +4362,19 @@ class _VitalsInputDialogState extends State<_VitalsInputDialog> {
                 margin: const EdgeInsets.only(bottom: 12),
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                 decoration: BoxDecoration(
-                  color: isDark ? SoftPalette.red800 : SoftPalette.red100t,
+                  color: context.comfort.dangerBg,
                   borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: isDark ? SoftPalette.red600 : SoftPalette.red200),
+                  border: Border.all(color: context.comfort.danger.withValues(alpha: 0.35)),
                 ),
                 child: Row(children: [
-                  Icon(Icons.error_outline_rounded, size: 18, color: isDark ? SoftPalette.red300 : SoftPalette.red550),
+                  Icon(Icons.error_outline_rounded, size: 18, color: context.comfort.danger),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(_vitalsError!,
                         style: TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
-                            color: isDark ? SoftPalette.red300 : SoftPalette.red550)),
+                            color: context.comfort.danger)),
                   ),
                 ]),
               ),
@@ -4363,7 +4393,7 @@ class _VitalsInputDialogState extends State<_VitalsInputDialog> {
                 ),
                 child: Text('Cancel',
                     style: TextStyle(
-                        color: isDark ? SoftPalette.slate350 : SoftPalette.gray500,
+                        color: context.comfort.textSecondary,
                         fontWeight: FontWeight.w500)),
               ),
               if (widget.allowVitalsToken) ...[
@@ -4376,8 +4406,8 @@ class _VitalsInputDialogState extends State<_VitalsInputDialog> {
                     style: const TextStyle(fontWeight: FontWeight.w600),
                   ),
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: widget.hasVitalsToday ? SoftPalette.gray350 : SoftPalette.purple600,
-                    foregroundColor: SoftPalette.gray50,
+                    backgroundColor: widget.hasVitalsToday ? context.comfort.surfaceSunken : context.comfort.info,
+                    foregroundColor: context.comfort.onBrand,
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                     shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(8)),
@@ -4396,7 +4426,7 @@ class _VitalsInputDialogState extends State<_VitalsInputDialog> {
                   style: const TextStyle(fontWeight: FontWeight.w600),
                 ),
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: widget.hasRegularToday ? c.surfaceSunken : _teal,
+                  backgroundColor: widget.hasRegularToday ? c.surfaceSunken : context.comfort.brand,
                   foregroundColor: widget.hasRegularToday ? c.textMuted : c.onBrand,
                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                   shape: RoundedRectangleBorder(
@@ -4408,8 +4438,10 @@ class _VitalsInputDialogState extends State<_VitalsInputDialog> {
           ),
           ],
           ),
+            ),
+          ],
         ),
-      ],
+      ),
     );
   }
 }

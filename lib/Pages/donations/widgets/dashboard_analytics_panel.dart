@@ -1,15 +1,25 @@
+// lib/pages/donations/widgets/dashboard_analytics_panel.dart
+//
+// "Intelligence Dashboard" dialog (Analytics Summary of the donations ledger).
+// Restyled 2026-12-02 to the Office ERP look: dialog shell of
+// office/offboard_dialog.dart (header with icon and close, scrolling body),
+// a slim OfficeErpStatStrip instead of the big KPI cards, bordered
+// OfficeErpCard sections, charts in theme colours. All figures, trend rules,
+// forecasts and donor rankings are computed exactly as before.
+// Colours come from context.comfort only.
+
 import 'package:flutter/material.dart';
-import 'package:gmwf/design/tokens/soft_palette.dart';
-import 'package:google_fonts/google_fonts.dart';
+import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
 import 'package:intl/intl.dart';
 import 'package:fl_chart/fl_chart.dart';
-import '../../../constants/colors.dart';
+import 'package:gmwf/widgets/erp/office_erp.dart';
 import '../../../models/donation_models.dart';
-import '../../../design/design_system.dart';
 import '../donations_shared.dart';
 
 enum TrendPeriod { day, week, month, year }
 enum DonorSort { contribution, oldest }
+
+TextStyle _tabular(TextStyle s) => s.copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
 
 class AnalyticsInsightsDialog extends StatefulWidget {
   final List<DonationRecord> currentDonations;
@@ -34,13 +44,22 @@ class _AnalyticsInsightsDialogState extends State<AnalyticsInsightsDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.comfort;
     if (widget.currentDonations.isEmpty) {
-      return AlertDialog(
-        title: const Text('No Data'),
-        content: const Text('There are no donations to analyze in the current selection.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close')),
-        ],
+      return Dialog(
+        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+        clipBehavior: Clip.antiAlias,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            _DialogHeader(branchName: widget.branchName, title: 'No Data'),
+            Padding(
+              padding: const EdgeInsets.all(20),
+              child: Text('There are no donations to analyze in the current selection.', style: GText.body2(c.textSecondary)),
+            ),
+            _DialogFooter(child: TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close'))),
+          ]),
+        ),
       );
     }
 
@@ -71,7 +90,7 @@ class _AnalyticsInsightsDialogState extends State<AnalyticsInsightsDialog> {
     final Map<String, double> trendTotals = {};
     // Category breakdown per trend key: key -> { categoryId -> amount }
     final Map<String, Map<String, double>> trendCatBreakdown = {};
-    
+
     // Donor Ranking data
     final Map<String, ({
       String name,
@@ -82,7 +101,7 @@ class _AnalyticsInsightsDialogState extends State<AnalyticsInsightsDialog> {
       DateTime firstSeen,
       int count
     })> donorStats = {};
-    
+
     // ── Pre-populate Trends with zeros based on reference date ────────────────
     switch (_selectedPeriod) {
       case TrendPeriod.day:
@@ -119,7 +138,7 @@ class _AnalyticsInsightsDialogState extends State<AnalyticsInsightsDialog> {
         totalCash += d.amount;
       }
       catTotals[d.categoryId] = (catTotals[d.categoryId] ?? 0) + amt;
-      
+
       // Donor grouping
       final date = DateTime.tryParse(d.date) ?? DateTime.now();
       final donorId = d.donorId.isEmpty ? 'anon_${d.donorName}_${d.phone}' : d.donorId;
@@ -132,7 +151,7 @@ class _AnalyticsInsightsDialogState extends State<AnalyticsInsightsDialog> {
         firstSeen: date,
         count: 0
       );
-      
+
       donorStats[donorId] = (
         name: existing.name,
         phone: existing.phone,
@@ -155,7 +174,7 @@ class _AnalyticsInsightsDialogState extends State<AnalyticsInsightsDialog> {
       // Nature of Donation
       if (d.subtypeId != null) natureTotals[d.subtypeId!] = (natureTotals[d.subtypeId!] ?? 0) + amt;
       branchTotals[d.branchName] = (branchTotals[d.branchName] ?? 0) + amt;
-      
+
       // Trend grouping with correct date range checks
       bool includeInTrend = false;
       String? groupKey;
@@ -198,9 +217,8 @@ class _AnalyticsInsightsDialogState extends State<AnalyticsInsightsDialog> {
     }
 
     final avgDonation = totalCount > 0 ? totalAmt / totalCount : 0.0;
-    final sortedBranches = branchTotals.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
     final sortedTrends = trendTotals.entries.toList()..sort((a, b) => a.key.compareTo(b.key));
-    
+
     // Sort Donors
     final sortedDonors = donorStats.entries.toList();
     if (_donorSort == DonorSort.contribution) {
@@ -209,8 +227,105 @@ class _AnalyticsInsightsDialogState extends State<AnalyticsInsightsDialog> {
       sortedDonors.sort((a, b) => a.value.firstSeen.compareTo(b.value.firstSeen));
     }
 
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final isMobile = GBreakpoint.isCompact(context);
+    final fmt = NumberFormat('#,###');
+
+    final kpis = OfficeErpStatStrip([
+      OfficeErpStat(
+        label: 'Total Revenue',
+        value: 'PKR ${fmt.format(totalAmt)}',
+        caption: 'Cash: PKR ${fmt.format(totalCash)} | Goods: PKR ${fmt.format(totalGoods)}',
+        icon: Icons.payments_rounded,
+      ),
+      OfficeErpStat(label: 'Total Receipts', value: totalCount.toString(), icon: Icons.receipt_long_rounded, color: c.textSecondary),
+      OfficeErpStat(label: 'Average Value', value: 'PKR ${fmt.format(avgDonation)}', icon: Icons.analytics_rounded, color: c.textSecondary),
+    ]);
+
+    final allocation = _ChartSection(
+      title: 'Allocation Breakdown',
+      subtitle: 'Comprehensive program distribution',
+      child: _CombinedDonutChart(catTotals: catTotals, subCatTotals: subCatTotals, natureTotals: natureTotals),
+    );
+
+    final trends = GestureDetector(
+      onTap: () {
+        if (_selectedTrendKey != null) {
+          setState(() => _selectedTrendKey = null);
+        }
+      },
+      behavior: HitTestBehavior.translucent,
+      child: _ChartSection(
+        title: 'Contribution Trends',
+        subtitle: _selectedPeriod == TrendPeriod.day
+            ? 'Active week — Mon to Sun'
+            : _selectedPeriod == TrendPeriod.week
+                ? 'Active month — ${DateFormat('MMMM yyyy').format(refDate)}'
+                : _selectedPeriod == TrendPeriod.month
+                    ? 'Active year — ${refDate.year}'
+                    : 'All time record',
+        trailing: Wrap(
+          spacing: Gsp.sp1,
+          children: [
+            for (final p in TrendPeriod.values)
+              _FilterTab(
+                label: p.name.toUpperCase(),
+                isActive: _selectedPeriod == p,
+                onTap: () => setState(() {
+                  _selectedPeriod = p;
+                  _selectedTrendKey = null;
+                }),
+              ),
+          ],
+        ),
+        child: Column(
+          children: [
+            _TrendLineChart(
+              sortedTrends: sortedTrends,
+              period: _selectedPeriod,
+              referenceDate: refDate,
+              selectedKey: _selectedTrendKey,
+              onPointSelected: (key) {
+                setState(() {
+                  _selectedTrendKey = _selectedTrendKey == key ? null : key;
+                });
+              },
+            ),
+            if (_selectedTrendKey != null && trendTotals.containsKey(_selectedTrendKey)) ...[
+              const SizedBox(height: Gsp.sp4),
+              _TrendSelectionSummary(
+                selectedKey: _selectedTrendKey!,
+                period: _selectedPeriod,
+                selectedTotal: trendTotals[_selectedTrendKey!] ?? 0,
+                catBreakdown: trendCatBreakdown[_selectedTrendKey!] ?? {},
+                allTrendTotals: trendTotals,
+                referenceDate: refDate,
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+
+    final donors = _ChartSection(
+      title: 'Top Donors',
+      subtitle: 'Largest contributors to the cause',
+      trailing: Wrap(
+        spacing: Gsp.sp1,
+        children: [
+          _FilterTab(
+            label: 'MOST',
+            isActive: _donorSort == DonorSort.contribution,
+            onTap: () => setState(() => _donorSort = DonorSort.contribution),
+          ),
+          _FilterTab(
+            label: 'OLDEST',
+            isActive: _donorSort == DonorSort.oldest,
+            onTap: () => setState(() => _donorSort = DonorSort.oldest),
+          ),
+        ],
+      ),
+      child: _DonorRankingList(sortedDonors: sortedDonors),
+    );
 
     return Dialog(
       clipBehavior: Clip.antiAlias,
@@ -221,15 +336,14 @@ class _AnalyticsInsightsDialogState extends State<AnalyticsInsightsDialog> {
         child: Column(
           children: [
             _DialogHeader(branchName: widget.branchName),
-
-            // ── Scrollable Body ─────────────────────────────────────────────
             Expanded(
               child: SingleChildScrollView(
-                padding: EdgeInsets.all(isMobile ? 16 : 32),
+                padding: EdgeInsets.all(isMobile ? Gsp.sp4 : Gsp.sp5),
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    // ── Smart Insights ──────────────────────────────────────
+                    kpis,
+                    const SizedBox(height: Gsp.sp4),
                     _InsightsPanel(
                       totalAmt: totalAmt,
                       totalCash: totalCash,
@@ -238,286 +352,27 @@ class _AnalyticsInsightsDialogState extends State<AnalyticsInsightsDialog> {
                       catTotals: catTotals,
                       donations: widget.currentDonations,
                     ),
-                    const SizedBox(height: 24),
-
-                    // ── KPI Cards ───────────────────────────────────────────
+                    const SizedBox(height: Gsp.sp4),
                     if (isMobile)
                       Column(
-                        children: [
-                          _KPICard(
-                            label: 'TOTAL REVENUE',
-                            value: 'PKR ${NumberFormat('#,###').format(totalAmt)}',
-                            subValue: 'Cash: PKR ${NumberFormat('#,###').format(totalCash)} | Goods: PKR ${NumberFormat('#,###').format(totalGoods)}',
-                            icon: Icons.payments_rounded,
-                            color: SoftPalette.slate900,
-                            isPrimary: true,
-                          ),
-                          const SizedBox(height: 12),
-                          Row(
-                            children: [
-                              _KPICard(
-                                label: 'TOTAL RECEIPTS',
-                                value: totalCount.toString(),
-                                icon: Icons.receipt_long_rounded,
-                                color: SoftPalette.indigo500,
-                              ),
-                              const SizedBox(width: 12),
-                              _KPICard(
-                                label: 'AVERAGE VALUE',
-                                value: 'PKR ${NumberFormat('#,###').format(avgDonation)}',
-                                icon: Icons.analytics_rounded,
-                                color: SoftPalette.teal500,
-                              ),
-                            ],
-                          ),
-                        ],
-                      )
-                    else
-                      Row(
-                        children: [
-                          _KPICard(
-                            label: 'TOTAL REVENUE',
-                            value: 'PKR ${NumberFormat('#,###').format(totalAmt)}',
-                            subValue: 'Cash: PKR ${NumberFormat('#,###').format(totalCash)} | Goods: PKR ${NumberFormat('#,###').format(totalGoods)}',
-                            icon: Icons.payments_rounded,
-                            color: SoftPalette.slate900,
-                            isPrimary: true,
-                          ),
-                          const SizedBox(width: 24),
-                          _KPICard(
-                            label: 'TOTAL RECEIPTS',
-                            value: totalCount.toString(),
-                            icon: Icons.receipt_long_rounded,
-                            color: SoftPalette.indigo500,
-                          ),
-                          const SizedBox(width: 24),
-                          _KPICard(
-                            label: 'AVERAGE VALUE',
-                            value: 'PKR ${NumberFormat('#,###').format(avgDonation)}',
-                            icon: Icons.analytics_rounded,
-                            color: SoftPalette.teal500,
-                          ),
-                        ],
-                      ),
-                    const SizedBox(height: 28),
-
-                    // ── Chart Rows / Columns ─────────────────────────────
-                    if (isMobile)
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          _ChartSection(
-                            title: 'Allocation Breakdown',
-                            subtitle: 'Comprehensive program distribution',
-                            child: _CombinedDonutChart(
-                              catTotals: catTotals,
-                              subCatTotals: subCatTotals,
-                              natureTotals: natureTotals,
-                            ),
-                          ),
-                          const SizedBox(height: 20),
-                          GestureDetector(
-                            onTap: () {
-                              if (_selectedTrendKey != null) {
-                                setState(() => _selectedTrendKey = null);
-                              }
-                            },
-                            behavior: HitTestBehavior.translucent,
-                            child: _ChartSection(
-                              title: 'Contribution Trends',
-                              subtitle: _selectedPeriod == TrendPeriod.day
-                                  ? 'Active week — Mon to Sun'
-                                  : _selectedPeriod == TrendPeriod.week
-                                      ? 'Active month — ${DateFormat('MMMM yyyy').format(refDate)}'
-                                      : _selectedPeriod == TrendPeriod.month
-                                          ? 'Active year — ${refDate.year}'
-                                          : 'All time record',
-                              trailing: Row(
-                                children: TrendPeriod.values.map((p) {
-                                  final isActive = _selectedPeriod == p;
-                                  return GestureDetector(
-                                    onTap: () => setState(() {
-                                      _selectedPeriod = p;
-                                      _selectedTrendKey = null;
-                                    }),
-                                    child: Container(
-                                      margin: const EdgeInsets.only(left: 6),
-                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                      decoration: BoxDecoration(
-                                        color: isActive ? AppColors.primary : Colors.transparent,
-                                        borderRadius: BorderRadius.circular(6),
-                                        border: Border.all(color: isActive ? AppColors.primary : (isDark ? SoftPalette.slate600 : AppColors.gray200)),
-                                      ),
-                                      child: Text(
-                                        p.name.toUpperCase(),
-                                        style: TextStyle(
-                                          fontSize: 9,
-                                          fontWeight: FontWeight.w800,
-                                          color: isActive ? SoftPalette.gray50 : (isDark ? SoftPalette.slate350 : AppColors.gray500),
-                                        ),
-                                      ),
-                                    ),
-                                  );
-                                }).toList(),
-                              ),
-                              child: Column(
-                                children: [
-                                  _TrendLineChart(
-                                    sortedTrends: sortedTrends,
-                                    period: _selectedPeriod,
-                                    referenceDate: refDate,
-                                    selectedKey: _selectedTrendKey,
-                                    onPointSelected: (key) {
-                                      setState(() {
-                                        _selectedTrendKey = _selectedTrendKey == key ? null : key;
-                                      });
-                                    },
-                                  ),
-                                  if (_selectedTrendKey != null && trendTotals.containsKey(_selectedTrendKey)) ...[
-                                    const SizedBox(height: 16),
-                                    _TrendSelectionSummary(
-                                      selectedKey: _selectedTrendKey!,
-                                      period: _selectedPeriod,
-                                      selectedTotal: trendTotals[_selectedTrendKey!] ?? 0,
-                                      catBreakdown: trendCatBreakdown[_selectedTrendKey!] ?? {},
-                                      allTrendTotals: trendTotals,
-                                      referenceDate: refDate,
-                                    ),
-                                  ],
-                                ],
-                              ),
-                            ),
-                          ),
-                        ],
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [allocation, const SizedBox(height: Gsp.sp4), trends],
                       )
                     else
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          // ── Left Column: Categories & Branches ────────────────
-                          Expanded(
-                            flex: 4,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                _ChartSection(
-                                  title: 'Allocation Breakdown',
-                                  subtitle: 'Comprehensive program distribution',
-                                  child: _CombinedDonutChart(
-                                    catTotals: catTotals,
-                                    subCatTotals: subCatTotals,
-                                    natureTotals: natureTotals,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 32),
-
-                          // ── Right Column: Trends & Donors ─────────────────────
+                          Expanded(flex: 4, child: allocation),
+                          const SizedBox(width: Gsp.sp4),
                           Expanded(
                             flex: 6,
                             child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                GestureDetector(
-                                  onTap: () {
-                                  if (_selectedTrendKey != null) {
-                                    setState(() => _selectedTrendKey = null);
-                                  }
-                                },
-                                behavior: HitTestBehavior.translucent,
-                                child: _ChartSection(
-                                  title: 'Contribution Trends',
-                                  subtitle: _selectedPeriod == TrendPeriod.day
-                                      ? 'Active week — Mon to Sun'
-                                      : _selectedPeriod == TrendPeriod.week
-                                          ? 'Active month — ${DateFormat('MMMM yyyy').format(refDate)}'
-                                          : _selectedPeriod == TrendPeriod.month
-                                              ? 'Active year — ${refDate.year}'
-                                              : 'All time record',
-                                  trailing: Row(
-                                    children: TrendPeriod.values.map((p) {
-                                      final isActive = _selectedPeriod == p;
-                                      return GestureDetector(
-                                        onTap: () => setState(() {
-                                          _selectedPeriod = p;
-                                          _selectedTrendKey = null;
-                                        }),
-                                        child: Container(
-                                          margin: const EdgeInsets.only(left: 8),
-                                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                          decoration: BoxDecoration(
-                                            color: isActive ? AppColors.primary : Colors.transparent,
-                                            borderRadius: BorderRadius.circular(6),
-                                            border: Border.all(color: isActive ? AppColors.primary : context.adapt(AppColors.gray200)),
-                                          ),
-                                          child: Text(
-                                            p.name.toUpperCase(),
-                                            style: TextStyle(
-                                              fontSize: 9,
-                                              fontWeight: FontWeight.w800,
-                                              color: isActive ? SoftPalette.gray50 : context.adapt(AppColors.gray500),
-                                            ),
-                                          ),
-                                        ),
-                                      );
-                                    }).toList(),
-                                  ),
-                                  child: Column(
-                                    children: [
-                                      _TrendLineChart(
-                                        sortedTrends: sortedTrends,
-                                        period: _selectedPeriod,
-                                        referenceDate: refDate,
-                                        selectedKey: _selectedTrendKey,
-                                        onPointSelected: (key) {
-                                          setState(() {
-                                            _selectedTrendKey = _selectedTrendKey == key ? null : key;
-                                          });
-                                        },
-                                      ),
-                                      if (_selectedTrendKey != null && trendTotals.containsKey(_selectedTrendKey)) ...[
-                                        const SizedBox(height: 16),
-                                        _TrendSelectionSummary(
-                                          selectedKey: _selectedTrendKey!,
-                                          period: _selectedPeriod,
-                                          selectedTotal: trendTotals[_selectedTrendKey!] ?? 0,
-                                          catBreakdown: trendCatBreakdown[_selectedTrendKey!] ?? {},
-                                          allTrendTotals: trendTotals,
-                                          referenceDate: refDate,
-                                        ),
-                                      ],
-                                    ],
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(height: 24),
-                              _ChartSection(
-                                title: 'Top Donors',
-                                subtitle: 'Largest contributors to the cause',
-                                trailing: Wrap(
-                                  spacing: 8,
-                                  children: [
-                                    _FilterTab(
-                                      label: 'MOST',
-                                      isActive: _donorSort == DonorSort.contribution,
-                                      onTap: () => setState(() => _donorSort = DonorSort.contribution),
-                                    ),
-                                    _FilterTab(
-                                      label: 'OLDEST',
-                                      isActive: _donorSort == DonorSort.oldest,
-                                      onTap: () => setState(() => _donorSort = DonorSort.oldest),
-                                    ),
-                                  ],
-                                ),
-                                child: _DonorRankingList(sortedDonors: sortedDonors),
-                              ),
-                            ],
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [trends, const SizedBox(height: Gsp.sp4), donors],
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
+                        ],
+                      ),
                   ],
                 ),
               ),
@@ -531,27 +386,22 @@ class _AnalyticsInsightsDialogState extends State<AnalyticsInsightsDialog> {
 
 class _DialogHeader extends StatelessWidget {
   final String branchName;
-  const _DialogHeader({required this.branchName});
+  final String title;
+  const _DialogHeader({required this.branchName, this.title = 'Intelligence Dashboard'});
 
   @override
   Widget build(BuildContext context) {
     final c = context.comfort;
-
     return Container(
-      padding: const EdgeInsets.fromLTRB(24, 18, 12, 16),
-      decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: c.border)),
-      ),
+      padding: const EdgeInsets.fromLTRB(20, 16, 12, 14),
+      decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border))),
       child: Row(
         children: [
           Container(
             width: 32,
             height: 32,
             alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: c.brand.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(8),
-            ),
+            decoration: BoxDecoration(color: c.brandSoft, borderRadius: BorderRadius.circular(8)),
             child: Icon(Icons.insights_rounded, color: c.brand, size: 18),
           ),
           const SizedBox(width: 12),
@@ -559,34 +409,16 @@ class _DialogHeader extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  'Intelligence Dashboard',
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w700,
-                    color: c.textPrimary,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Row(
-                  children: [
-                    Container(width: 8, height: 8, decoration: BoxDecoration(color: c.success, shape: BoxShape.circle)),
-                    const SizedBox(width: 8),
-                    Flexible(
-                      child: Text(branchName.toUpperCase(),
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: c.textMuted, letterSpacing: 1)),
-                    ),
-                  ],
-                ),
+                Text(title, overflow: TextOverflow.ellipsis, style: GText.h3(c.textPrimary)),
+                const SizedBox(height: 2),
+                Text(branchName.toUpperCase(), overflow: TextOverflow.ellipsis, style: GText.caption(c.textSecondary)),
               ],
             ),
           ),
           IconButton(
             onPressed: () => Navigator.pop(context),
             tooltip: 'Close',
-            icon: Icon(Icons.close_rounded, color: c.textMuted, size: 22),
+            icon: Icon(Icons.close_rounded, color: c.textSecondary),
           ),
         ],
       ),
@@ -594,108 +426,17 @@ class _DialogHeader extends StatelessWidget {
   }
 }
 
-class _KPICard extends StatelessWidget {
-  final String label;
-  final String value;
-  final String? subValue;
-  final IconData icon;
-  final Color color;
-  final bool isPrimary;
-
-  const _KPICard({
-    required this.label,
-    required this.value,
-    this.subValue,
-    required this.icon,
-    required this.color,
-    this.isPrimary = false,
-  });
+class _DialogFooter extends StatelessWidget {
+  final Widget child;
+  const _DialogFooter({required this.child});
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
     return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: isPrimary
-            ? (isDark ? SoftPalette.indigo800 : color)
-            : (isDark ? SoftPalette.slate800 : SoftPalette.gray50),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: isPrimary
-              ? (isDark ? SoftPalette.indigo500 : color)
-              : (isDark ? SoftPalette.slate700 : AppColors.gray200.withValues(alpha: 0.6)),
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: isPrimary
-                ? color.withValues(alpha: 0.3)
-                : SoftPalette.gray900.withValues(alpha: isDark ? 0.2 : 0.04),
-            blurRadius: 16,
-            offset: const Offset(0, 6),
-          ),
-        ],
-      ),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: isPrimary ? SoftPalette.gray50.withValues(alpha: 0.15) : color.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: Icon(icon, color: isPrimary ? SoftPalette.gray50 : color, size: 22),
-          ),
-          const SizedBox(width: 16),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w800,
-                    color: isPrimary
-                        ? SoftPalette.gray50.withValues(alpha: 0.8)
-                        : (isDark ? SoftPalette.slate350 : AppColors.gray500),
-                    letterSpacing: 1,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(
-                    value,
-                    style: TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w900,
-                      color: isPrimary
-                          ? SoftPalette.gray50
-                          : (isDark ? SoftPalette.gray50 : AppColors.gray900),
-                      letterSpacing: -0.5,
-                    ),
-                  ),
-                ),
-                if (subValue != null) ...[
-                  const SizedBox(height: 4),
-                  Text(
-                    subValue!,
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w600,
-                      color: isPrimary
-                          ? SoftPalette.gray50.withValues(alpha: 0.7)
-                          : (isDark ? SoftPalette.slate350 : AppColors.gray500),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ],
-      ),
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+      decoration: BoxDecoration(border: Border(top: BorderSide(color: context.comfort.border))),
+      child: Align(alignment: AlignmentDirectional.centerEnd, child: child),
     );
   }
 }
@@ -709,51 +450,13 @@ class _ChartSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: isDark ? SoftPalette.slate800 : SoftPalette.gray50,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: isDark ? SoftPalette.slate700 : AppColors.gray200.withValues(alpha: 0.6)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w800,
-                        color: isDark ? SoftPalette.gray50 : AppColors.gray900,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      subtitle,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: isDark ? SoftPalette.slate350 : AppColors.gray500,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              if (trailing != null) trailing!,
-            ],
-          ),
-          const SizedBox(height: 20),
-          child,
-        ],
-      ),
+    return OfficeErpCard(
+      expand: false,
+      title: title,
+      subtitle: subtitle,
+      actions: [?trailing],
+      padding: const EdgeInsets.all(Gsp.sp4),
+      child: child,
     );
   }
 }
@@ -767,73 +470,69 @@ class _CombinedDonutChart extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.comfort;
     final total = catTotals.values.fold(0.0, (sum, v) => sum + v);
-    if (total == 0) return const Center(child: Text('No data for allocation'));
+    if (total == 0) return Center(child: Text('No data for allocation', style: GText.body2(c.textMuted)));
 
     final List<PieChartSectionData> sections = [];
     for (var entry in catTotals.entries) {
       final cat = DonationCategory.values.firstWhere((c) => c.name == entry.key, orElse: () => DonationCategory.all);
       final percent = (entry.value / total) * 100;
-      
+      final tone = cat.toneOf(context);
       sections.add(PieChartSectionData(
-        color: cat.color,
+        color: tone,
         value: entry.value,
         title: '${percent.toStringAsFixed(0)}%',
         radius: 60,
-        titleStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: SoftPalette.gray50),
+        titleStyle: GText.caption(GColor.onAccent(tone)).copyWith(fontWeight: FontWeight.w700),
       ));
     }
 
+    Widget heading(String t) => Padding(
+          padding: const EdgeInsets.only(bottom: Gsp.sp2),
+          child: Text(t, style: GText.overline(c.textMuted)),
+        );
+
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SizedBox(
           height: 200,
           child: PieChart(PieChartData(sections: sections, centerSpaceRadius: 45, sectionsSpace: 3)),
         ),
-        const SizedBox(height: 24),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Major Categories
-            Text('MAJOR CATEGORIES', style: TextStyle(fontSize: 9, fontWeight: FontWeight.w900, color: context.adapt(AppColors.gray400), letterSpacing: 1)),
-            const SizedBox(height: 12),
-            ...catTotals.entries.map((e) {
-              final cat = DonationCategory.values.firstWhere((c) => c.name == e.key, orElse: () => DonationCategory.all);
-              return _LegendRow(label: cat.label, amount: e.value, color: cat.color);
-            }),
-            
-            if (subCatTotals.isNotEmpty) ...[
-              Divider(height: 32, color: context.adapt(AppColors.gray100)),
-              Text('DETAILED PROGRAM BREAKDOWN', style: TextStyle(fontSize: 9, fontWeight: FontWeight.w900, color: context.adapt(AppColors.gray400), letterSpacing: 1)),
-              const SizedBox(height: 12),
-              ...subCatTotals.entries.map((e) {
-                final String label;
-                final Color color;
-                if (e.key.startsWith('jamia_')) {
-                  final subId = e.key.replaceFirst('jamia_', '');
-                  final sub = DonationSubtype.values.firstWhere((s) => s.name == subId, orElse: () => DonationSubtype.general);
-                  label = 'Jamia: ${sub.label}';
-                  color = sub.color;
-                } else {
-                  final sub = GmwfSubCategory.values.firstWhere((s) => s.name == e.key, orElse: () => GmwfSubCategory.general);
-                  label = sub.label;
-                  color = sub.color;
-                }
-                return _LegendRow(label: label, amount: e.value, color: color, isSmall: true);
-              }),
-            ],
-
-            if (natureTotals.isNotEmpty) ...[
-              Divider(height: 32, color: context.adapt(AppColors.gray100)),
-              Text('NATURE OF CONTRIBUTIONS', style: TextStyle(fontSize: 9, fontWeight: FontWeight.w900, color: context.adapt(AppColors.gray400), letterSpacing: 1)),
-              const SizedBox(height: 12),
-              ...(natureTotals.entries.toList()..sort((a, b) => b.value.compareTo(a.value))).map((e) {
-                final sub = DonationSubtype.values.firstWhere((s) => s.name == e.key, orElse: () => DonationSubtype.general);
-                return _LegendRow(label: sub.label, amount: e.value, color: sub.color, isSmall: true);
-              }),
-            ],
-          ],
-        ),
+        const SizedBox(height: Gsp.sp4),
+        heading('MAJOR CATEGORIES'),
+        ...catTotals.entries.map((e) {
+          final cat = DonationCategory.values.firstWhere((c) => c.name == e.key, orElse: () => DonationCategory.all);
+          return _LegendRow(label: cat.label, amount: e.value, color: cat.toneOf(context));
+        }),
+        if (subCatTotals.isNotEmpty) ...[
+          Divider(height: Gsp.sp5, color: c.border),
+          heading('DETAILED PROGRAM BREAKDOWN'),
+          ...subCatTotals.entries.map((e) {
+            final String label;
+            final Color color;
+            if (e.key.startsWith('jamia_')) {
+              final subId = e.key.replaceFirst('jamia_', '');
+              final sub = DonationSubtype.values.firstWhere((s) => s.name == subId, orElse: () => DonationSubtype.general);
+              label = 'Jamia: ${sub.label}';
+              color = sub.toneOf(context);
+            } else {
+              final sub = GmwfSubCategory.values.firstWhere((s) => s.name == e.key, orElse: () => GmwfSubCategory.general);
+              label = sub.label;
+              color = sub.toneOf(context);
+            }
+            return _LegendRow(label: label, amount: e.value, color: color, isSmall: true);
+          }),
+        ],
+        if (natureTotals.isNotEmpty) ...[
+          Divider(height: Gsp.sp5, color: c.border),
+          heading('NATURE OF CONTRIBUTIONS'),
+          ...(natureTotals.entries.toList()..sort((a, b) => b.value.compareTo(a.value))).map((e) {
+            final sub = DonationSubtype.values.firstWhere((s) => s.name == e.key, orElse: () => DonationSubtype.general);
+            return _LegendRow(label: sub.label, amount: e.value, color: sub.toneOf(context), isSmall: true);
+          }),
+        ],
       ],
     );
   }
@@ -849,58 +548,19 @@ class _LegendRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.comfort;
     return Padding(
-      padding: EdgeInsets.only(bottom: isSmall ? 8 : 12),
+      padding: EdgeInsets.only(bottom: isSmall ? 6 : 8),
       child: Row(
         children: [
-          Container(width: isSmall ? 8 : 12, height: isSmall ? 8 : 12, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
-          const SizedBox(width: 12),
-          Expanded(child: Text(label, style: TextStyle(fontSize: isSmall ? 11 : 13, fontWeight: isSmall ? FontWeight.w500 : FontWeight.w700, color: context.adapt(AppColors.gray700)))),
-          Text('PKR ${NumberFormat('#,###').format(amount)}', style: GoogleFonts.inter(fontFeatures: const [FontFeature.tabularFigures()], fontSize: isSmall ? 11 : 12, fontWeight: FontWeight.w700, color: context.adapt(AppColors.gray900))),
+          Container(width: isSmall ? 8 : 10, height: isSmall ? 8 : 10, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+          const SizedBox(width: Gsp.sp3),
+          Expanded(
+            child: Text(label, style: isSmall ? GText.caption(c.textSecondary) : GText.body2Bold(c.textPrimary)),
+          ),
+          Text('PKR ${NumberFormat('#,###').format(amount)}', style: _tabular(GText.label(c.textPrimary))),
         ],
       ),
-    );
-  }
-}
-
-class _BranchPerformanceList extends StatelessWidget {
-  final List<MapEntry<String, double>> sortedBranches;
-  const _BranchPerformanceList({required this.sortedBranches});
-
-  @override
-  Widget build(BuildContext context) {
-    if (sortedBranches.isEmpty) return const Text('No branch data available');
-    final max = sortedBranches.first.value;
-
-    return Column(
-      children: sortedBranches.take(5).map((e) {
-        final percent = max > 0 ? e.value / max : 0.0;
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(e.key, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: context.adapt(AppColors.gray800))),
-                  Text('PKR ${NumberFormat('#,###').format(e.value)}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: AppColors.primary)),
-                ],
-              ),
-              const SizedBox(height: 8),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(4),
-                child: LinearProgressIndicator(
-                  value: percent,
-                  minHeight: 8,
-                  backgroundColor: context.adapt(SoftPalette.slate100),
-                  valueColor: AlwaysStoppedAnimation<Color>(AppColors.primary.withValues(alpha: 0.8)),
-                ),
-              ),
-            ],
-          ),
-        );
-      }).toList(),
     );
   }
 }
@@ -930,9 +590,13 @@ class _TrendLineChart extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (sortedTrends.isEmpty) return const SizedBox(height: 200, child: Center(child: Text('No trend data')));
+    final c = context.comfort;
+    if (sortedTrends.isEmpty) {
+      return SizedBox(height: 200, child: Center(child: Text('No trend data', style: GText.body2(c.textMuted))));
+    }
 
     final selIdx = _selectedIndex;
+    final line = c.brand;
 
     return SizedBox(
       height: 200,
@@ -948,18 +612,23 @@ class _TrendLineChart extends StatelessWidget {
               }
             },
             touchTooltipData: LineTouchTooltipData(
-              getTooltipColor: (spot) => SoftPalette.slate800,
+              getTooltipColor: (spot) => c.surfaceRaised,
+              tooltipBorder: BorderSide(color: c.border),
               getTooltipItems: (List<LineBarSpot> touchedSpots) {
                 return touchedSpots.map((spot) {
                   return LineTooltipItem(
                     'PKR ${NumberFormat('#,###').format(spot.y)}',
-                    const TextStyle(color: SoftPalette.gray50, fontWeight: FontWeight.bold, fontSize: 12),
+                    GText.label(c.textPrimary),
                   );
                 }).toList();
               },
             ),
           ),
-          gridData: const FlGridData(show: false),
+          gridData: FlGridData(
+            show: true,
+            drawVerticalLine: false,
+            getDrawingHorizontalLine: (_) => FlLine(color: c.border, strokeWidth: 1),
+          ),
           titlesData: FlTitlesData(
             rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
             topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
@@ -969,7 +638,7 @@ class _TrendLineChart extends StatelessWidget {
                 reservedSize: 40,
                 getTitlesWidget: (val, meta) => Text(
                   val >= 1000 ? '${(val / 1000).toStringAsFixed(0)}K' : val.toStringAsFixed(0),
-                  style: TextStyle(color: context.adapt(AppColors.gray400), fontSize: 10, fontWeight: FontWeight.w600),
+                  style: GText.caption(c.textMuted),
                 ),
               ),
             ),
@@ -980,10 +649,10 @@ class _TrendLineChart extends StatelessWidget {
                 getTitlesWidget: (val, meta) {
                   final idx = val.toInt();
                   if (idx < 0 || idx >= sortedTrends.length) return const SizedBox.shrink();
-                  
+
                   final key = sortedTrends[idx].key;
                   String label = key;
-                  
+
                   switch (period) {
                     case TrendPeriod.day:
                       final days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -1002,17 +671,14 @@ class _TrendLineChart extends StatelessWidget {
                       label = key;
                       break;
                   }
-                  
+
                   final isSelected = selIdx == idx;
                   return Padding(
                     padding: const EdgeInsets.only(top: 8),
                     child: Text(
                       label,
-                      style: TextStyle(
-                        color: isSelected ? AppColors.primary : context.adapt(AppColors.gray400),
-                        fontSize: isSelected ? 11 : 10,
-                        fontWeight: isSelected ? FontWeight.w900 : FontWeight.w600,
-                      ),
+                      style: GText.caption(isSelected ? line : c.textMuted)
+                          .copyWith(fontWeight: isSelected ? FontWeight.w800 : FontWeight.w500),
                     ),
                   );
                 },
@@ -1024,25 +690,25 @@ class _TrendLineChart extends StatelessWidget {
             LineChartBarData(
               spots: sortedTrends.asMap().entries.map((e) => FlSpot(e.key.toDouble(), e.value.value)).toList(),
               isCurved: true,
-              color: AppColors.primary,
-              barWidth: 4,
+              color: line,
+              barWidth: 3,
               isStrokeCapRound: true,
               dotData: FlDotData(
                 show: true,
                 getDotPainter: (spot, percent, barData, index) {
                   final isSelected = selIdx == index;
                   return FlDotCirclePainter(
-                    radius: isSelected ? 7 : 4,
-                    color: isSelected ? AppColors.primary : context.adapt(SoftPalette.gray50),
-                    strokeWidth: isSelected ? 3 : 2,
-                    strokeColor: isSelected ? context.adapt(SoftPalette.slate900) : AppColors.primary,
+                    radius: isSelected ? 6 : 3.5,
+                    color: isSelected ? line : c.surface,
+                    strokeWidth: 2,
+                    strokeColor: isSelected ? c.textPrimary : line,
                   );
                 },
               ),
               belowBarData: BarAreaData(
                 show: true,
                 gradient: LinearGradient(
-                  colors: [AppColors.primary.withValues(alpha: 0.2), AppColors.primary.withValues(alpha: 0.0)],
+                  colors: [line.withValues(alpha: 0.18), line.withValues(alpha: 0.0)],
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
                 ),
@@ -1052,8 +718,8 @@ class _TrendLineChart extends StatelessWidget {
           extraLinesData: selIdx != null
               ? ExtraLinesData(verticalLines: [
                   VerticalLine(
-                    x: selIdx!.toDouble(),
-                    color: AppColors.primary.withValues(alpha: 0.3),
+                    x: selIdx.toDouble(),
+                    color: line.withValues(alpha: 0.35),
                     strokeWidth: 1,
                     dashArray: [4, 4],
                   ),
@@ -1108,149 +774,94 @@ class _TrendSelectionSummary extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.comfort;
     final prevKey = _previousKey;
     final prevTotal = prevKey != null ? (allTrendTotals[prevKey] ?? 0) : 0.0;
     final diff = selectedTotal - prevTotal;
     final diffPercent = prevTotal > 0 ? (diff / prevTotal) * 100 : 0.0;
     final isUp = diff >= 0;
+    final trendTone = isUp ? c.success : c.danger;
 
     final sortedCats = catBreakdown.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
     final allTotal = allTrendTotals.values.fold(0.0, (sum, v) => sum + v);
 
     return Container(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(Gsp.sp4),
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [SoftPalette.slate900, SoftPalette.slate800],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(16),
+        color: c.surfaceSunken,
+        borderRadius: OfficeErp.radius,
+        border: Border.all(color: c.border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Header: period label + total
           Row(
             children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: AppColors.primary.withValues(alpha: 0.2),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(Icons.calendar_today_rounded, color: AppColors.primary, size: 16),
-              ),
-              const SizedBox(width: 12),
+              Icon(Icons.calendar_today_rounded, color: c.textSecondary, size: 16),
+              const SizedBox(width: Gsp.sp3),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      _periodLabel,
-                      style: const TextStyle(color: SoftPalette.gray50, fontSize: 14, fontWeight: FontWeight.w800),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'PKR ${NumberFormat('#,###').format(selectedTotal)}',
-                      style: TextStyle(color: SoftPalette.gray50.withValues(alpha: 0.7), fontSize: 11, fontWeight: FontWeight.w600),
-                    ),
+                    Text(_periodLabel, style: GText.body2Bold(c.textPrimary)),
+                    Text('PKR ${NumberFormat('#,###').format(selectedTotal)}', style: _tabular(GText.caption(c.textSecondary))),
                   ],
                 ),
               ),
-              // Difference badge
-              if (prevKey != null) ...[
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: isUp ? SoftPalette.emerald350.withValues(alpha: 0.2) : SoftPalette.red400.withValues(alpha: 0.2),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        isUp ? Icons.trending_up_rounded : Icons.trending_down_rounded,
-                        color: isUp ? SoftPalette.emerald350 : SoftPalette.red400,
-                        size: 14,
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        '${isUp ? '+' : ''}${diffPercent.toStringAsFixed(1)}%',
-                        style: TextStyle(
-                          color: isUp ? SoftPalette.emerald350 : SoftPalette.red400,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                    ],
-                  ),
+              if (prevKey != null)
+                OfficeErpChip(
+                  '${isUp ? '+' : ''}${diffPercent.toStringAsFixed(1)}%',
+                  color: trendTone,
+                  icon: isUp ? GIcons.trendUp : GIcons.trendDown,
                 ),
-              ],
             ],
           ),
-
-          // Difference from previous period
           if (prevKey != null) ...[
-            const SizedBox(height: 12),
+            const SizedBox(height: Gsp.sp2),
             Text(
               '${isUp ? '+' : ''}PKR ${NumberFormat('#,###').format(diff)} vs previous',
-              style: TextStyle(color: SoftPalette.gray50.withValues(alpha: 0.5), fontSize: 10, fontWeight: FontWeight.w600),
+              style: GText.caption(c.textMuted),
             ),
           ],
-
-          // Category breakdown
           if (sortedCats.isNotEmpty) ...[
-            const SizedBox(height: 16),
-            const Text('CATEGORY BREAKDOWN', style: TextStyle(color: SoftPalette.gray50A54, fontSize: 9, fontWeight: FontWeight.w900, letterSpacing: 1)),
-            const SizedBox(height: 10),
+            const SizedBox(height: Gsp.sp3),
+            Text('CATEGORY BREAKDOWN', style: GText.overline(c.textMuted)),
+            const SizedBox(height: Gsp.sp2),
             ...sortedCats.map((e) {
               final cat = DonationCategory.values.firstWhere((c) => c.name == e.key, orElse: () => DonationCategory.all);
               final percent = selectedTotal > 0 ? (e.value / selectedTotal) * 100 : 0.0;
               return Padding(
-                padding: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.only(bottom: 6),
                 child: Row(
                   children: [
-                    Container(width: 10, height: 10, decoration: BoxDecoration(color: cat.color, shape: BoxShape.circle)),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(cat.label, style: TextStyle(color: SoftPalette.gray50.withValues(alpha: 0.9), fontSize: 12, fontWeight: FontWeight.w600)),
-                    ),
-                    Text(
-                      'PKR ${NumberFormat('#,###').format(e.value)}',
-                      style: GoogleFonts.inter(fontFeatures: const [FontFeature.tabularFigures()], color: SoftPalette.gray50, fontSize: 11, fontWeight: FontWeight.w700),
-                    ),
-                    const SizedBox(width: 8),
+                    Container(width: 8, height: 8, decoration: BoxDecoration(color: cat.toneOf(context), shape: BoxShape.circle)),
+                    const SizedBox(width: Gsp.sp2),
+                    Expanded(child: Text(cat.label, style: GText.caption(c.textSecondary))),
+                    Text('PKR ${NumberFormat('#,###').format(e.value)}', style: _tabular(GText.label(c.textPrimary))),
                     SizedBox(
                       width: 42,
-                      child: Text(
-                        '${percent.toStringAsFixed(0)}%',
-                        textAlign: TextAlign.right,
-                        style: TextStyle(color: SoftPalette.gray50.withValues(alpha: 0.5), fontSize: 10, fontWeight: FontWeight.w700),
-                      ),
+                      child: Text('${percent.toStringAsFixed(0)}%', textAlign: TextAlign.end, style: GText.caption(c.textMuted)),
                     ),
                   ],
                 ),
               );
             }),
           ],
-
-          // Share of all-time total
           if (allTotal > 0) ...[
-            const SizedBox(height: 12),
+            const SizedBox(height: Gsp.sp2),
             ClipRRect(
               borderRadius: BorderRadius.circular(4),
               child: LinearProgressIndicator(
                 value: selectedTotal / allTotal,
                 minHeight: 4,
-                backgroundColor: SoftPalette.gray50.withValues(alpha: 0.1),
-                valueColor: const AlwaysStoppedAnimation<Color>(AppColors.primary),
+                backgroundColor: c.border,
+                valueColor: AlwaysStoppedAnimation<Color>(c.brand),
               ),
             ),
             const SizedBox(height: 6),
             Text(
               '${(selectedTotal / allTotal * 100).toStringAsFixed(1)}% of total period contributions',
-              style: TextStyle(color: SoftPalette.gray50.withValues(alpha: 0.4), fontSize: 9, fontWeight: FontWeight.w600),
+              style: GText.caption(c.textMuted),
             ),
           ],
         ],
@@ -1258,7 +869,6 @@ class _TrendSelectionSummary extends StatelessWidget {
     );
   }
 }
-
 
 class _InsightsPanel extends StatelessWidget {
   final double totalAmt;
@@ -1319,13 +929,13 @@ class _InsightsPanel extends StatelessWidget {
       final double avgGrowth = growthRates.isNotEmpty
           ? growthRates.reduce((a, b) => a + b) / growthRates.length
           : 0.05; // 5% default growth rate
-      
+
       final currentYear = DateTime.now().year;
       final currentYearTotal = yearlyTotals[currentYear] ?? (yearlyTotals[sortedYears.last] ?? 0.0);
       final nextYearEst = currentYearTotal * (1 + avgGrowth);
       final pctString = (avgGrowth * 100).toStringAsFixed(1);
       final sign = avgGrowth >= 0 ? '+' : '';
-      forecastText = 'Estimated collection for year $nextYear: PKR ${NumberFormat('#,###').format(nextYearEst)} (${sign}${pctString}% projected trend).';
+      forecastText = 'Estimated collection for year $nextYear: PKR ${NumberFormat('#,###').format(nextYearEst)} ($sign$pctString% projected trend).';
     } else {
       final currentYear = DateTime.now().year;
       final currentYearTotal = yearlyTotals[currentYear] ?? 0.0;
@@ -1333,44 +943,21 @@ class _InsightsPanel extends StatelessWidget {
       forecastText = 'Estimated collection for year $nextYear: PKR ${NumberFormat('#,###').format(nextYearEst)} (estimated with baseline 5% growth).';
     }
 
-    return Container(
-      padding: const EdgeInsets.all(28),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [SoftPalette.slate800, SoftPalette.slate900],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(28),
-        boxShadow: [
-          BoxShadow(color: SoftPalette.slate900.withValues(alpha: 0.3), blurRadius: 20, offset: const Offset(0, 10)),
-        ],
-      ),
+    return _ChartSection(
+      title: 'Smart Insights',
+      subtitle: 'Read from the donations in the current selection',
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(color: SoftPalette.amber200.withValues(alpha: 0.2), borderRadius: BorderRadius.circular(10)),
-                child: const Icon(Icons.auto_awesome_rounded, color: SoftPalette.amber200, size: 20),
-              ),
-              const SizedBox(width: 16),
-              const Text('Smart Insights', style: TextStyle(color: SoftPalette.gray50, fontSize: 18, fontWeight: FontWeight.w900, letterSpacing: -0.2)),
-            ],
-          ),
-          const SizedBox(height: 24),
-          _InsightItem(icon: Icons.trending_up_rounded, text: 'The highest contribution comes from $topCatName.', color: SoftPalette.blue400),
-          _InsightItem(icon: Icons.lightbulb_outline_rounded, text: 'Average contribution per receipt is PKR ${NumberFormat('#,###').format(avgDonation)}.', color: SoftPalette.yellow200),
-          _InsightItem(icon: Icons.verified_user_rounded, text: 'Total consolidated revenue reached PKR ${NumberFormat('#,###').format(totalAmt)}.', color: SoftPalette.emerald300),
+          _InsightItem(icon: Icons.trending_up_rounded, text: 'The highest contribution comes from $topCatName.'),
+          _InsightItem(icon: Icons.lightbulb_outline_rounded, text: 'Average contribution per receipt is PKR ${NumberFormat('#,###').format(avgDonation)}.'),
+          _InsightItem(icon: Icons.verified_user_rounded, text: 'Total consolidated revenue reached PKR ${NumberFormat('#,###').format(totalAmt)}.'),
           _InsightItem(
             icon: Icons.payments_rounded,
             text: 'Consolidated breakdown: PKR ${NumberFormat('#,###').format(totalCash)} in cash contributions and PKR ${NumberFormat('#,###').format(totalGoods)} in goods/ajnas estimated value.',
-            color: SoftPalette.lime150,
           ),
-          _InsightItem(icon: Icons.history_rounded, text: historyText, color: SoftPalette.teal150),
-          _InsightItem(icon: Icons.online_prediction_rounded, text: forecastText, color: SoftPalette.purple400),
+          _InsightItem(icon: Icons.history_rounded, text: historyText),
+          _InsightItem(icon: Icons.online_prediction_rounded, text: forecastText, last: true),
         ],
       ),
     );
@@ -1380,121 +967,23 @@ class _InsightsPanel extends StatelessWidget {
 class _InsightItem extends StatelessWidget {
   final IconData icon;
   final String text;
-  final Color color;
+  final bool last;
 
-  const _InsightItem({required this.icon, required this.text, required this.color});
+  const _InsightItem({required this.icon, required this.text, this.last = false});
 
   @override
   Widget build(BuildContext context) {
+    final c = context.comfort;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 14),
+      padding: EdgeInsets.only(bottom: last ? 0 : Gsp.sp2 + 2),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, color: color, size: 20),
-          const SizedBox(width: 16),
-          Expanded(
-            child: Text(text, style: TextStyle(color: SoftPalette.gray50.withValues(alpha: 0.9), fontSize: 14, fontWeight: FontWeight.w500, height: 1.4)),
-          ),
+          Icon(icon, color: c.textMuted, size: 18),
+          const SizedBox(width: Gsp.sp3),
+          Expanded(child: Text(text, style: GText.body2(c.textPrimary))),
         ],
       ),
-    );
-  }
-}
-
-class _SubCategoryBarChart extends StatelessWidget {
-  final Map<String, double> subCatTotals;
-  const _SubCategoryBarChart({required this.subCatTotals});
-
-  @override
-  Widget build(BuildContext context) {
-    final sorted = subCatTotals.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
-    final max = sorted.isEmpty ? 0.0 : sorted.first.value;
-
-    return Column(
-      children: sorted.take(6).map((e) {
-        final String label;
-        final IconData icon;
-        final Color color;
-
-        if (e.key.startsWith('jamia_')) {
-          final subId = e.key.replaceFirst('jamia_', '');
-          final sub = DonationSubtype.values.firstWhere((s) => s.name == subId, orElse: () => DonationSubtype.general);
-          label = 'Jamia: ${sub.label}';
-          icon = sub.icon;
-          color = sub.color;
-        } else {
-          final sub = GmwfSubCategory.values.firstWhere((s) => s.name == e.key, orElse: () => GmwfSubCategory.general);
-          label = sub.label;
-          icon = sub.icon;
-          color = sub.color;
-        }
-
-        final percent = max > 0 ? e.value / max : 0.0;
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(color: color.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(8)),
-                child: Icon(icon, size: 14, color: color),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: context.adapt(AppColors.gray700))),
-                        Text('PKR ${NumberFormat('#,###').format(e.value)}', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: context.adapt(AppColors.gray900))),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(2),
-                      child: LinearProgressIndicator(
-                        value: percent,
-                        minHeight: 4,
-                        backgroundColor: context.adapt(SoftPalette.slate100),
-                        valueColor: AlwaysStoppedAnimation<Color>(color.withValues(alpha: 0.7)),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        );
-      }).toList(),
-    );
-  }
-}
-
-class _NatureBreakdownChart extends StatelessWidget {
-  final Map<String, double> natureTotals;
-  const _NatureBreakdownChart({required this.natureTotals});
-
-  @override
-  Widget build(BuildContext context) {
-    final sorted = natureTotals.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
-    
-    return Column(
-      children: sorted.map((e) {
-        final sub = DonationSubtype.values.firstWhere((s) => s.name == e.key, orElse: () => DonationSubtype.general);
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 10),
-          child: Row(
-            children: [
-              Container(width: 8, height: 8, decoration: BoxDecoration(color: sub.color, shape: BoxShape.circle)),
-              const SizedBox(width: 10),
-              Expanded(child: Text(sub.label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: context.adapt(AppColors.gray600)))),
-              Text('PKR ${NumberFormat('#,###').format(e.value)}', style: GoogleFonts.inter(fontFeatures: const [FontFeature.tabularFigures()], fontSize: 12, fontWeight: FontWeight.w700, color: context.adapt(AppColors.gray900))),
-            ],
-          ),
-        );
-      }).toList(),
     );
   }
 }
@@ -1505,49 +994,53 @@ class _DonorRankingList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (sortedDonors.isEmpty) return const Text('No donor data');
+    final c = context.comfort;
+    if (sortedDonors.isEmpty) return Text('No donor data', style: GText.body2(c.textMuted));
 
-    return Column(
-      children: sortedDonors.take(5).map((e) {
-        final data = e.value;
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 16),
-          child: Row(
-            children: [
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(color: AppColors.primary.withValues(alpha: 0.1), shape: BoxShape.circle),
-                child: const Icon(Icons.person_rounded, color: AppColors.primary, size: 20),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(data.name.isEmpty ? 'Walk-in Donor' : data.name.toUpperCase(), 
-                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: context.adapt(AppColors.gray900)),
-                        overflow: TextOverflow.ellipsis),
-                    Text('${data.count} donations · Joined ${DateFormat('MMM yyyy').format(data.firstSeen)}', 
-                        style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: context.adapt(AppColors.gray400))),
-                  ],
-                ),
-              ),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
+    final top = sortedDonors.take(5).toList();
+    return Container(
+      decoration: BoxDecoration(borderRadius: OfficeErp.radius, border: Border.all(color: c.border)),
+      child: Column(
+        children: [
+          for (final (i, e) in top.indexed)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: Gsp.sp2),
+              decoration: BoxDecoration(border: i == 0 ? null : Border(top: BorderSide(color: c.border))),
+              child: Row(
                 children: [
-                  Text('PKR ${NumberFormat('#,###').format(data.total)}', 
-                      style: GoogleFonts.inter(fontFeatures: const [FontFeature.tabularFigures()], fontSize: 13, fontWeight: FontWeight.w900, color: context.adapt(AppColors.gray900))),
-                  Text(
-                    'Cash: PKR ${NumberFormat('#,###').format(data.cashTotal)} · Goods: PKR ${NumberFormat('#,###').format(data.goodsTotal)}',
-                    style: TextStyle(fontSize: 8, fontWeight: FontWeight.w600, color: context.adapt(AppColors.gray500)),
+                  Container(
+                    width: 30,
+                    height: 30,
+                    decoration: BoxDecoration(color: c.surfaceSunken, shape: BoxShape.circle),
+                    child: Icon(Icons.person_rounded, color: c.textSecondary, size: 16),
+                  ),
+                  const SizedBox(width: Gsp.sp3),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(e.value.name.isEmpty ? 'Walk-in Donor' : e.value.name.toUpperCase(),
+                            style: GText.body2Bold(c.textPrimary), overflow: TextOverflow.ellipsis),
+                        Text('${e.value.count} donations · Joined ${DateFormat('MMM yyyy').format(e.value.firstSeen)}',
+                            style: GText.caption(c.textMuted)),
+                      ],
+                    ),
+                  ),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text('PKR ${NumberFormat('#,###').format(e.value.total)}', style: _tabular(GText.body2Bold(c.textPrimary))),
+                      Text(
+                        'Cash: PKR ${NumberFormat('#,###').format(e.value.cashTotal)} · Goods: PKR ${NumberFormat('#,###').format(e.value.goodsTotal)}',
+                        style: GText.caption(c.textMuted).copyWith(fontSize: 10),
+                      ),
+                    ],
                   ),
                 ],
               ),
-            ],
-          ),
-        );
-      }).toList(),
+            ),
+        ],
+      ),
     );
   }
 }
@@ -1561,22 +1054,16 @@ class _FilterTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-        decoration: BoxDecoration(
-          color: isActive ? AppColors.primary : Colors.transparent,
-          borderRadius: BorderRadius.circular(6),
-          border: Border.all(color: isActive ? AppColors.primary : context.adapt(AppColors.gray200)),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 9,
-            fontWeight: FontWeight.w800,
-            color: isActive ? SoftPalette.gray50 : context.adapt(AppColors.gray500),
-          ),
+    final c = context.comfort;
+    return Material(
+      color: isActive ? c.brandSoft : Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6), side: BorderSide(color: isActive ? c.brand : c.border)),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          child: Text(label, style: GText.caption(isActive ? c.brand : c.textSecondary).copyWith(fontWeight: FontWeight.w700)),
         ),
       ),
     );

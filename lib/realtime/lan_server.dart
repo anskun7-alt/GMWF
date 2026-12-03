@@ -10,6 +10,7 @@
 //      or broadcast again — eliminates double-processing on reconnect.
 //   5. [DEDUP] _purgeOldMessageIds() runs every 10 minutes to keep memory bounded.
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
@@ -143,7 +144,7 @@ class LanServer {
       if (old.isNotEmpty) await box.deleteAll(old);
       _eventSeq = maxSeq;
     } catch (e) {
-      print('[LanServer] Event log unavailable: $e');
+      vprint('[LanServer] Event log unavailable: $e');
     }
   }
 
@@ -201,7 +202,7 @@ class LanServer {
     try {
       socket.add(jsonEncode({'event_type': 'event_log_position', '_logSeq': _eventSeq, '_logEpoch': _logEpoch}));
     } catch (_) {}
-    if (sent > 0) print('[LanServer] 📜 Replayed $sent missed event(s) to ${info['username']} (after #$from)');
+    if (sent > 0) vprint('[LanServer] 📜 Replayed $sent missed event(s) to ${info['username']} (after #$from)');
   }
 
   /// Client -> server control messages that no other device needs (see _handleMessage).
@@ -395,10 +396,10 @@ class LanServer {
 
       final ipShown = forcedIp ?? 'your-LAN-IP';
       _serverIp = ipShown;
-      print('╔════════════════════════════════════════════════════════════╗');
-      print('║ LAN WebSocket Server STARTED                               ║');
-      print('║ Listening: 0.0.0.0:$port  (share $ipShown:$port)          ║');
-      print('╚════════════════════════════════════════════════════════════╝');
+      vprint('╔════════════════════════════════════════════════════════════╗');
+      vprint('║ LAN WebSocket Server STARTED                               ║');
+      vprint('║ Listening: 0.0.0.0:$port  (share $ipShown:$port)          ║');
+      vprint('╚════════════════════════════════════════════════════════════╝');
 
       _server!.listen((HttpRequest request) async {
         // Handle preflight requests for Chrome/Edge Private Network Access (PNA)
@@ -419,7 +420,7 @@ class LanServer {
             final socket = await WebSocketTransformer.upgrade(request);
             _addClient(socket, clientIp);
           } catch (e) {
-            print('WebSocket upgrade failed: $e');
+            vprint('WebSocket upgrade failed: $e');
             request.response
               ..statusCode = HttpStatus.internalServerError
               ..write('WebSocket upgrade failed')
@@ -477,17 +478,17 @@ class LanServer {
       if (!kIsWeb) {
         if (!PythonRunnerService.instance.isRunning) {
           unawaited(PythonRunnerService.instance.initAutoStart().catchError((e) {
-            if (kDebugMode) print('[LanServer] Auto-start Python daemon warning: $e');
+            if (kDebugMode) vprint('[LanServer] Auto-start Python daemon warning: $e');
             return false;
           }));
         }
       }
 
     } catch (e) {
-      print('╔════════════════════════════════════════════════════════════╗');
-      print('║ FAILED TO START LAN SERVER on port $port                   ║');
-      print('║ Error: $e');
-      print('╚════════════════════════════════════════════════════════════╝');
+      vprint('╔════════════════════════════════════════════════════════════╗');
+      vprint('║ FAILED TO START LAN SERVER on port $port                   ║');
+      vprint('║ Error: $e');
+      vprint('╚════════════════════════════════════════════════════════════╝');
       rethrow;
     }
   }
@@ -530,7 +531,7 @@ class LanServer {
       }
       for (final dead in deadSockets) {
         final sid = dead.hashCode.toString();
-        print('[LanServer] ⏱️ Client $sid closed/timed out — evicting');
+        vprint('[LanServer] ⏱️ Client $sid closed/timed out — evicting');
         // dart:io rejects 1001 ("close code must be 1000 or in the range 3000-4999", seen in
         // gmwf_crash.log), so the dead socket was never closed.
         try { dead.close(4000, 'Liveness timeout'); } catch (_) {}
@@ -541,7 +542,7 @@ class LanServer {
 
   void updateServerIp(String newIp) {
     if (newIp.isNotEmpty && newIp != _serverIp) {
-      if (kDebugMode) print('[LanServer] 🔄 Updating server IP from $_serverIp to $newIp');
+      if (kDebugMode) vprint('[LanServer] 🔄 Updating server IP from $_serverIp to $newIp');
       _serverIp = newIp;
     }
   }
@@ -589,12 +590,12 @@ class LanServer {
         final isNew = !otherServers.value.containsKey(ip);
         otherServers.value = {...otherServers.value, ip: (branch: br, at: DateTime.now())};
         if (isNew) {
-          print('[LanServer] ⚠️ ANOTHER GMWF SERVER is running on this network at $ip '
+          vprint('[LanServer] ⚠️ ANOTHER GMWF SERVER is running on this network at $ip '
               '(branch "${br.isEmpty ? '?' : br}"). Desks will split between the two servers — stop one of them.');
         }
       });
     } catch (e) {
-      print('[LanServer] Could not watch for other servers: $e');
+      vprint('[LanServer] Could not watch for other servers: $e');
     }
   }
 
@@ -616,7 +617,7 @@ class LanServer {
             if (checkCounter % 3 == 0) {
               final liveIp = await getPrimaryLanIp();
               if (liveIp != null && liveIp.isNotEmpty && liveIp != _serverIp) {
-                print('[LanServer] 🔄 Live IP changed: $_serverIp -> $liveIp. Updating broadcast.');
+                vprint('[LanServer] 🔄 Live IP changed: $_serverIp -> $liveIp. Updating broadcast.');
                 _serverIp = liveIp;
               }
             }
@@ -633,7 +634,7 @@ class LanServer {
               } catch (_) {}
             }
           } catch (e) {
-            if (kDebugMode) print('[LanServer] UDP send error: $e');
+            if (kDebugMode) vprint('[LanServer] UDP send error: $e');
           }
         }
 
@@ -651,10 +652,10 @@ class LanServer {
         _udpTimer = Timer.periodic(const Duration(seconds: 5), (_) {
           unawaited(sendBeacon());
         });
-        print('[LanServer] UDP Broadcaster started for $ipShown.');
+        vprint('[LanServer] UDP Broadcaster started for $ipShown.');
       });
     } catch (e) {
-      print('[LanServer] Failed to start UDP broadcast: $e');
+      vprint('[LanServer] Failed to start UDP broadcast: $e');
     }
   }
 
@@ -679,7 +680,7 @@ class LanServer {
         _processedMessageIds.remove(k);
       }
     }
-    print('[LanServer] Dedup purge: ${_processedMessageIds.length} IDs retained');
+    vprint('[LanServer] Dedup purge: ${_processedMessageIds.length} IDs retained');
   }
 
   // ── Add client ─────────────────────────────────────────────────────────────
@@ -692,10 +693,10 @@ class LanServer {
       _clientIps[socket] = ipAddress;
     }
 
-    print('╔════════════════════════════════════════════════════════════╗');
-    print('║ NEW CLIENT CONNECTED  Socket: $socketId IP: ${ipAddress.isEmpty ? 'Unknown' : ipAddress} '
+    vprint('╔════════════════════════════════════════════════════════════╗');
+    vprint('║ NEW CLIENT CONNECTED  Socket: $socketId IP: ${ipAddress.isEmpty ? 'Unknown' : ipAddress} '
         'Total: ${_clients.length}');
-    print('╚════════════════════════════════════════════════════════════╝');
+    vprint('╚════════════════════════════════════════════════════════════╝');
 
     // Ask the new client to identify itself.
     socket.add(jsonEncode({
@@ -775,7 +776,7 @@ class LanServer {
       if (eventType == 'auth_handshake' || data['type'] == 'auth_handshake') {
         final clientToken = (data['authToken'] ?? data['token'])?.toString();
         if (authToken != null && authToken!.isNotEmpty && clientToken != authToken) {
-          print('[LanServer] ❌ Auth handshake failed for client $socketId — invalid token');
+          vprint('[LanServer] ❌ Auth handshake failed for client $socketId — invalid token');
           socket.add(jsonEncode({'type': 'error', 'message': 'Auth Failed: Invalid token'}));
           socket.close(4001, 'Auth Failed'); // dart:io allows 1000 or 3000-4999 only
           return;
@@ -817,7 +818,7 @@ class LanServer {
       if (eventType == 'identify') {
         final clientProtocol = (data['protocolVersion'] as num?)?.toInt() ?? 1;
         if (clientProtocol < AutoUpdateService.minProtocolVersion) {
-          print('[LanServer] ❌ Protocol version mismatch for client $socketId (protocol v$clientProtocol < ${AutoUpdateService.minProtocolVersion}). Rejecting connection.');
+          vprint('[LanServer] ❌ Protocol version mismatch for client $socketId (protocol v$clientProtocol < ${AutoUpdateService.minProtocolVersion}). Rejecting connection.');
           socket.add(jsonEncode({
             'type': 'error',
             'event_type': 'version_mismatch',
@@ -897,11 +898,11 @@ class LanServer {
           };
           _clientInfo[socket] = info;
 
-          print('╔════════════════════════════════════════════════════════════╗');
-          print('║ CLIENT IDENTIFIED  Socket: $socketId  IP: $ipAddress');
-          print('║ Role: $role  Branch: $effectiveClientBranch  Username: $username');
-          print('║ Total identified: ${_clientInfo.length}');
-          print('╚════════════════════════════════════════════════════════════╝');
+          vprint('╔════════════════════════════════════════════════════════════╗');
+          vprint('║ CLIENT IDENTIFIED  Socket: $socketId  IP: $ipAddress');
+          vprint('║ Role: $role  Branch: $effectiveClientBranch  Username: $username');
+          vprint('║ Total identified: ${_clientInfo.length}');
+          vprint('╚════════════════════════════════════════════════════════════╝');
 
           // Confirm identification to client.
           socket.add(jsonEncode({
@@ -930,13 +931,13 @@ class LanServer {
           // Safely drain any messages the client sent before identify was acknowledged
           final pending = _stagedPreHandshakeMessages.remove(socket);
           if (pending != null && pending.isNotEmpty) {
-            print('[LanServer] 🚀 Draining ${pending.length} staged pre-handshake message(s) for client $socketId');
+            vprint('[LanServer] 🚀 Draining ${pending.length} staged pre-handshake message(s) for client $socketId');
             for (final m in pending) {
               _handleMessage(socket, socketId, m);
             }
           }
         } else {
-          print('⚠️ Incomplete identification: role=$role branch=$branchId');
+          vprint('⚠️ Incomplete identification: role=$role branch=$branchId');
         }
         return;
       }
@@ -946,9 +947,9 @@ class LanServer {
         final staged = _stagedPreHandshakeMessages.putIfAbsent(socket, () => []);
         if (staged.length < 100) {
           staged.add(message);
-          print('[LanServer] ⏳ Staged pre-handshake message for client $socketId (queue: ${staged.length})');
+          vprint('[LanServer] ⏳ Staged pre-handshake message for client $socketId (queue: ${staged.length})');
         } else {
-          print('❌ Message from UNIDENTIFIED client $socketId dropped — staging buffer full');
+          vprint('❌ Message from UNIDENTIFIED client $socketId dropped — staging buffer full');
         }
         return;
       }
@@ -991,7 +992,7 @@ class LanServer {
         if (_processedMessageIds.containsKey(messageId)) {
           // Already processed — send immediate ACK so client removes from outbox
           // but do NOT process or broadcast.
-          print('[LanServer] ⚠️ Duplicate messageId=$messageId from $socketId — ACK & ignore');
+          vprint('[LanServer] ⚠️ Duplicate messageId=$messageId from $socketId — ACK & ignore');
           // Not processed again, but desks that missed the first forward (they were
           // reconnecting) get it now instead of at the next catch-up.
           final previous = _routed[messageId];
@@ -1031,7 +1032,7 @@ class LanServer {
         final versionKey = '$recordId|${eventType ?? ''}|$senderClientId';
         final knownVersion = _recordVersionMap[versionKey] ?? 0;
         if (incomingVersion < knownVersion) {
-          print('[LanServer] 🛑 Out-of-order update for $versionKey ($incomingVersion < $knownVersion) — dropping');
+          vprint('[LanServer] 🛑 Out-of-order update for $versionKey ($incomingVersion < $knownVersion) — dropping');
           if (messageId != null && messageId.isNotEmpty) _sendAck(socket, messageId); // superseded
           return;
         }
@@ -1084,7 +1085,7 @@ class LanServer {
       }
       unawaited(_deliverAndAck(socket, enhanced, messageId));
     } catch (e) {
-      print('❌ Error processing message from $socketId: $e');
+      vprint('❌ Error processing message from $socketId: $e');
     }
   }
 
@@ -1108,7 +1109,7 @@ class LanServer {
       final pending = onMessageReceived?.call(message);
       if (pending is Future) await pending.timeout(_saveTimeout);
     } catch (e, st) {
-      print('❌ onMessageReceived handler threw (peer routing was NOT affected): $e\n$st');
+      vprint('❌ onMessageReceived handler threw (peer routing was NOT affected): $e\n$st');
       if (tracked) {
         _inFlightMessageIds.remove(messageId);
         final failures = (_saveFailures[messageId] ?? 0) + 1;
@@ -1143,9 +1144,9 @@ class LanServer {
         'error': error.toString(),
         'parkedAt': DateTime.now().toIso8601String(),
       });
-      print('⚠️ [LanServer] Message $id could not be saved after $_maxSaveFailures tries — parked in $unsavedMessagesBox');
+      vprint('⚠️ [LanServer] Message $id could not be saved after $_maxSaveFailures tries — parked in $unsavedMessagesBox');
     } catch (e) {
-      print('❌ [LanServer] Could not park unsaved message: $e');
+      vprint('❌ [LanServer] Could not park unsaved message: $e');
     }
   }
 
@@ -1197,7 +1198,7 @@ class LanServer {
         break; // socket gone again
       }
     }
-    if (sent > 0) print('[LanServer] 📬 Forwarded $sent message(s) desk $desk missed while away');
+    if (sent > 0) vprint('[LanServer] 📬 Forwarded $sent message(s) desk $desk missed while away');
   }
 
   /// A desk's identity across reconnects (its clientId), else its socket.
@@ -1274,7 +1275,7 @@ class LanServer {
       } catch (e) {
         failedCount++;
         final clientSocketId = client.hashCode.toString();
-        print('❌ ERROR routing to $clientSocketId (${info['role']}): $e');
+        vprint('❌ ERROR routing to $clientSocketId (${info['role']}): $e');
         // [FP-4 FIX] Mark client as potentially stale; catch-up will recover
         // messages for this client when it reconnects.
       }
@@ -1287,7 +1288,7 @@ class LanServer {
           ? (message['data']['serial'] ?? '').toString()
           : (message['serial'] ?? '').toString();
       final serialInfo = serial.isNotEmpty ? ' serial=$serial' : '';
-      print('⚠️ "$eventType"$serialInfo not delivered to any peer '
+      vprint('⚠️ "$eventType"$serialInfo not delivered to any peer '
           '(${_clientInfo.length} connected, ${failedCount > 0 ? "$failedCount failed" : "no matching peers"}) '
           '— catch-up will recover on next connect');
     }
@@ -1304,9 +1305,9 @@ class LanServer {
     _lastActiveTimes.remove(socket);
     _stagedPreHandshakeMessages.remove(socket);
 
-    print('╔════════════════════════════════════════════════════════════╗');
-    print('║ CLIENT DISCONNECTED: $socketId  Remaining: ${_clients.length}');
-    print('╚════════════════════════════════════════════════════════════╝');
+    vprint('╔════════════════════════════════════════════════════════════╗');
+    vprint('║ CLIENT DISCONNECTED: $socketId  Remaining: ${_clients.length}');
+    vprint('╚════════════════════════════════════════════════════════════╝');
 
     onClientDisconnected?.call(socketId);
     _broadcastClientCount();
@@ -1318,11 +1319,11 @@ class LanServer {
   bool sendToSocket(String socketId, String rawMessage) {
     final socket = _socketById[socketId];
     if (socket == null) {
-      print('⚠️ sendToSocket: socket $socketId not found');
+      vprint('⚠️ sendToSocket: socket $socketId not found');
       return false;
     }
     if (socket.readyState != WebSocket.open) {
-      print('⚠️ sendToSocket: socket $socketId not open');
+      vprint('⚠️ sendToSocket: socket $socketId not open');
       return false;
     }
     try {
@@ -1332,7 +1333,7 @@ class LanServer {
       _messagesSent++;
       return true;
     } catch (e) {
-      print('❌ sendToSocket error for $socketId: $e');
+      vprint('❌ sendToSocket error for $socketId: $e');
       return false;
     }
   }
@@ -1351,7 +1352,7 @@ class LanServer {
         _messagesSent++;
       } catch (_) {}
     }
-    if (forwarded > 0) print('[LanServer] Broadcast → $forwarded client(s)');
+    if (forwarded > 0) vprint('[LanServer] Broadcast → $forwarded client(s)');
   }
 
   /// Returns metadata (including username and IP address) for all identified clients.
@@ -1389,7 +1390,7 @@ class LanServer {
   }
 
   Future<void> stop() async {
-    print('[LanServer] Shutting down (${_clients.length} clients)...');
+    vprint('[LanServer] Shutting down (${_clients.length} clients)...');
     try { _peerWatchSocket?.close(); } catch (_) {}
     _peerWatchSocket = null;
     _heartbeatTimer?.cancel();
@@ -1413,7 +1414,7 @@ class LanServer {
     try {
       await _server?.close(force: true);
     } catch (e) {
-      print('[LanServer] Error closing server socket: $e');
+      vprint('[LanServer] Error closing server socket: $e');
     }
     _server = null;
     _isRunning = false;
@@ -1422,7 +1423,7 @@ class LanServer {
         await PythonRunnerService.instance.stopProcess();
       } catch (_) {}
     }
-    print('[LanServer] Fully stopped');
+    vprint('[LanServer] Fully stopped');
   }
 
   ContentType _getContentType(String path) {

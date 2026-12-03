@@ -1,23 +1,110 @@
 // lib/pages/donations/donors_registry.dart
 //
-// Premium Donor Registry — searchable donor list with contribution summary
-// and quick-action buttons.
+// Donor Registry — searchable donor list with contribution summary and
+// household actions.
+// Rebuilt 2026-12-02 on the Office ERP kit (lib/widgets/erp/office_erp.dart):
+// slim stat strip · toolbar (search, Type / Branch show-hide filters, Add) ·
+// dense sortable table of households · record panel on the right (bottom
+// sheet on narrow screens). The widget is hosted inside other pages (Donations
+// tab, office boy, registry dialog), so it draws no page title of its own.
+// Data, saving, totals and reports are unchanged. Colours come from
+// context.comfort only.
 
 import 'package:flutter/material.dart';
-import 'package:gmwf/design/tokens/soft_palette.dart';
-import 'package:gmwf/design/tokens/comfort_colors.dart';
-import 'package:gmwf_ui/gmwf_ui.dart' show GEmptyIllustration, GEmptyIllustrationKind;
+import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
 import 'package:gmwf/design/components/app_toast.dart';
+import 'package:gmwf/widgets/erp/office_erp.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 import 'package:gmwf/pages/donations/donations_shared.dart';
-import 'package:gmwf/theme/role_theme_provider.dart';
-import 'package:gmwf/pages/donations/donations_screen.dart' show DonDS;
 import 'package:gmwf/services/donations_local_storage.dart';
 import 'package:gmwf/services/local_storage_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:gmwf/providers/donors_provider.dart';
+
+// ─────────────────────────────────────────────────────────────────────────────
+// DIALOG SHELL (office/offboard_dialog.dart: header · scrolling body · footer)
+// ─────────────────────────────────────────────────────────────────────────────
+
+Widget _registryDialog(
+  BuildContext ctx, {
+  required IconData icon,
+  required String title,
+  String? subtitle,
+  Color? tone,
+  required Widget body,
+  required List<Widget> actions,
+  double maxWidth = 520,
+}) {
+  final c = ctx.comfort;
+  final t = tone ?? c.brand;
+  return Dialog(
+    insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+    clipBehavior: Clip.antiAlias,
+    child: ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: maxWidth, maxHeight: 760),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            padding: const EdgeInsetsDirectional.fromSTEB(20, 16, 12, 14),
+            decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border))),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 32,
+                  height: 32,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(color: t.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(8)),
+                  child: Icon(icon, color: t, size: 18),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(title,
+                          style: Theme.of(ctx).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: c.textPrimary)),
+                      if (subtitle != null) ...[
+                        const SizedBox(height: 2),
+                        Text(subtitle, style: GText.caption(c.textSecondary)),
+                      ],
+                    ],
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Close',
+                  onPressed: () => Navigator.pop(ctx),
+                  icon: Icon(GIcons.close, color: c.textSecondary),
+                ),
+              ],
+            ),
+          ),
+          Flexible(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(20),
+              child: body,
+            ),
+          ),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+            decoration: BoxDecoration(border: Border(top: BorderSide(color: c.border))),
+            child: Wrap(
+              alignment: WrapAlignment.end,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 12,
+              runSpacing: 8,
+              children: actions,
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // ENTRY POINT
@@ -40,14 +127,15 @@ class DonorRegistryDialog extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
         constraints: BoxConstraints(
-          maxWidth: 620,
+          // Wide enough for the table plus the record panel on desktop.
+          maxWidth: 1180,
           maxHeight: MediaQuery.of(context).size.height * 0.85,
         ),
         child: Column(
           children: [
             // ── Header ──────────────────────────────────────────────────────
             Container(
-              padding: const EdgeInsets.fromLTRB(24, 20, 12, 16),
+              padding: const EdgeInsetsDirectional.fromSTEB(20, 16, 12, 14),
               decoration: BoxDecoration(
                 border: Border(bottom: BorderSide(color: c.border)),
               ),
@@ -69,22 +157,24 @@ class DonorRegistryDialog extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text('Donor Registry',
-                            style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: c.textPrimary)),
-                        Text('All registered donors & their contribution history',
-                            style: TextStyle(fontSize: 12, color: c.textSecondary)),
+                            style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: c.textPrimary)),
+                        Text('All registered donors & their contribution history', style: GText.caption(c.textSecondary)),
                       ],
                     ),
                   ),
                   IconButton(
                     onPressed: () => Navigator.pop(context),
                     tooltip: 'Close',
-                    icon: Icon(Icons.close_rounded, color: c.textMuted),
+                    icon: Icon(GIcons.close, color: c.textSecondary),
                   ),
                 ],
               ),
             ),
             Expanded(
-              child: DonorRegistryWidget(branchId: branchId, branchName: branchName),
+              child: ColoredBox(
+                color: c.background,
+                child: DonorRegistryWidget(branchId: branchId, branchName: branchName),
+              ),
             ),
           ],
         ),
@@ -107,13 +197,21 @@ class DonorRegistryWidget extends ConsumerStatefulWidget {
 }
 
 class _DonorRegistryWidgetState extends ConsumerState<DonorRegistryWidget> {
+  static const _typeKey = 'donor_registry_type';
+  static const _branchKey = 'donor_registry_branch';
+
   final _search = TextEditingController();
   String _query = '';
+  String? _selectedId;
+  Set<String> _hiddenTypes = {};
+  Set<String> _hiddenBranches = {};
 
   @override
   void initState() {
     super.initState();
     DonationsLocalStorage.init();
+    _hiddenTypes = OfficeErpPickFilter.loadHidden(_typeKey);
+    _hiddenBranches = OfficeErpPickFilter.loadHidden(_branchKey);
   }
 
   @override
@@ -122,107 +220,206 @@ class _DonorRegistryWidgetState extends ConsumerState<DonorRegistryWidget> {
     super.dispose();
   }
 
+  static String _typeOf(List<DonorRecord> g) => g.length > 1 ? 'household' : 'single';
+  static String _branchOf(List<DonorRecord> g) => g.first.branchId.toUpperCase();
+
   @override
   Widget build(BuildContext context) {
-    final t = RoleThemeScope.dataOf(context);
-    return Column(
-      children: [
-        // ── Search & Actions ───────────────────────────────────────────
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-          decoration: BoxDecoration(
-            color: t.bgCard,
-            border: Border(
-              bottom: BorderSide(color: t.bgRule),
+    final c = context.comfort;
+    return ref.watch(donorGroupsProvider(widget.branchId)).when(
+          data: (households) => _content(context, households),
+          loading: () => Center(child: CircularProgressIndicator(color: c.brand)),
+          error: (e, _) => Center(child: Text('Error: $e', style: GText.body2(c.danger))),
+        );
+  }
+
+  Widget _content(BuildContext context, List<List<DonorRecord>> households) {
+    final c = context.comfort;
+    final narrow = MediaQuery.sizeOf(context).width < 700;
+    final pad = narrow ? Gsp.sp4 : OfficeErp.pagePad;
+
+    // Same search as before: any member's name, phone, CNIC, place or branch code.
+    final searched = _query.isEmpty
+        ? households
+        : households
+            .where((group) => group.any((d) =>
+                d.name.toLowerCase().contains(_query) ||
+                d.phones.any((p) => p.toLowerCase().contains(_query)) ||
+                (d.cnic?.toLowerCase().contains(_query) ?? false) ||
+                (d.place?.toLowerCase().contains(_query) ?? false) ||
+                LocalStorageService.getBranchCode(d.branchId).contains(_query)))
+            .toList();
+
+    final typeCounts = <String, int>{};
+    final branchCounts = <String, int>{};
+    for (final g in households) {
+      typeCounts.update(_typeOf(g), (v) => v + 1, ifAbsent: () => 1);
+      branchCounts.update(_branchOf(g), (v) => v + 1, ifAbsent: () => 1);
+    }
+    final branchOptions = {for (final b in (branchCounts.keys.toList()..sort())) b: b.isEmpty ? '—' : b};
+
+    final filtered = (_hiddenTypes.isEmpty && _hiddenBranches.isEmpty)
+        ? searched
+        : [
+            for (final g in searched)
+              if (!_hiddenTypes.contains(_typeOf(g)) && !_hiddenBranches.contains(_branchOf(g))) g,
+          ];
+
+    final totalDonors = households.fold<int>(0, (s, g) => s + g.length);
+    final householdCount = typeCounts['household'] ?? 0;
+
+    return LayoutBuilder(builder: (context, box) {
+      final wide = box.maxWidth >= 1000;
+      List<DonorRecord>? selected;
+      if (_selectedId != null) {
+        for (final g in filtered) {
+          if (g.any((m) => m.id == _selectedId)) {
+            selected = g;
+            break;
+          }
+        }
+      }
+
+      final table = OfficeErpTable<List<DonorRecord>>(
+        rows: filtered,
+        rowKey: (g) => g.first.id,
+        selectedKey: selected?.first.id,
+        minWidth: 640,
+        pageSizes: const [50, 100, 200],
+        empty: _EmptyState(query: _query),
+        onRowTap: (g) {
+          if (wide) {
+            setState(() => _selectedId = g.first.id == selected?.first.id ? null : g.first.id);
+          } else {
+            OfficeErp.showDetail(
+              context,
+              (sheetCtx) => _HouseholdPanel(
+                memberIds: g.map((m) => m.id).toSet(),
+                branchId: widget.branchId,
+                branchName: widget.branchName,
+                onClose: () => Navigator.pop(sheetCtx),
+              ),
+            );
+          }
+        },
+        columns: [
+          OfficeErpColumn(
+            label: 'Donor',
+            flex: 4,
+            sortValue: (g) => g.first.name.toLowerCase(),
+            cell: (g) => OfficeErpCell.primary(
+              context,
+              g.length > 1 ? '${g.first.name} Household' : g.first.name,
+              sub: g.first.phones.isNotEmpty ? g.first.phones.first : 'No Phone',
+              leading: Icon(g.length > 1 ? Icons.house_rounded : GIcons.donor, size: 18, color: c.textMuted),
             ),
           ),
-          child: Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _search,
-                  style: DS.body(color: t.textPrimary),
-                  onChanged: (v) => setState(() => _query = v.trim().toLowerCase()),
-                  decoration: InputDecoration(
-                    hintText: 'Search by name or phone…',
-                    hintStyle: DS.body(color: t.textTertiary),
-                    prefixIcon: Icon(Icons.search_rounded, color: t.textTertiary, size: 20),
-                    suffixIcon: _query.isNotEmpty
-                        ? IconButton(
-                            icon: Icon(Icons.clear_rounded, size: 16, color: t.textTertiary),
-                            onPressed: () { _search.clear(); setState(() => _query = ''); },
-                          )
-                        : null,
-                    filled: true,
-                    fillColor: t.bg,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(DS.rLg),
-                      borderSide: BorderSide(color: t.bgRule),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(DS.rLg),
-                      borderSide: BorderSide(color: t.bgRule),
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(DS.rLg),
-                      borderSide: const BorderSide(color: DonDS.teal, width: 1.5),
-                    ),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              ElevatedButton.icon(
-                onPressed: () => _showAddNewDonorDialog(context),
-                icon: const Icon(Icons.person_add_rounded, size: 18),
-                label: const Text('Add'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: DonDS.teal,
-                  foregroundColor: SoftPalette.gray50,
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(DS.rLg)),
-                ),
-              ),
-            ],
+          OfficeErpColumn(
+            label: 'Members',
+            width: 90,
+            numeric: true,
+            sortValue: (g) => g.length,
+            cell: (g) => OfficeErpCell.mono(context, '${g.length}'),
           ),
-        ),
-
-        // ── Donor List ───────────────────────────────────────────────────
-        Expanded(
-          child: ref.watch(donorGroupsProvider(widget.branchId)).when(
-            data: (households) {
-              final filtered = _query.isEmpty
-                  ? households
-                  : households.where((group) =>
-                      group.any((d) =>
-                        d.name.toLowerCase().contains(_query) ||
-                        d.phones.any((p) => p.toLowerCase().contains(_query)) ||
-                        (d.cnic?.toLowerCase().contains(_query) ?? false) ||
-                        (d.place?.toLowerCase().contains(_query) ?? false) ||
-                        LocalStorageService.getBranchCode(d.branchId).contains(_query)
-                      )).toList();
-
-              if (filtered.isEmpty) {
-                return _EmptyState(query: _query);
-              }
-
-              return ListView.separated(
-                padding: const EdgeInsets.all(16),
-                itemCount: filtered.length,
-                separatorBuilder: (_, _) => const SizedBox(height: 12),
-                itemBuilder: (context, i) => _HouseholdCard(
-                  members: filtered[i],
-                  branchId: widget.branchId,
-                  branchName: widget.branchName,
-                ),
-              );
-            },
-            loading: () => const Center(child: CircularProgressIndicator()),
-            error: (e, _) => Text('Error: $e'),
+          OfficeErpColumn(
+            label: 'Place',
+            flex: 2,
+            hideBelow: 760,
+            sortValue: (g) => (g.first.place ?? '').toLowerCase(),
+            cell: (g) => OfficeErpCell.text(context, g.first.place ?? ''),
           ),
+          OfficeErpColumn(
+            label: 'Since',
+            flex: 2,
+            sortValue: (g) => g.first.joinedSince ?? '',
+            cell: (g) => OfficeErpCell.text(context, g.first.joinedSince ?? '', muted: g.first.joinedSince == null),
+          ),
+          OfficeErpColumn(
+            label: 'Home branch',
+            flex: 2,
+            sortValue: _branchOf,
+            cell: (g) => OfficeErpCell.text(context, _branchOf(g)),
+          ),
+          OfficeErpColumn(
+            label: 'CNIC',
+            flex: 2,
+            hideBelow: 900,
+            cell: (g) => OfficeErpCell.mono(context, g.first.cnic ?? ''),
+          ),
+        ],
+      );
+
+      final card = OfficeErpCard(
+        toolbar: OfficeErpToolbar(
+          search: _search,
+          searchHint: 'Search by name or phone…',
+          onSearch: (v) => setState(() => _query = v.trim().toLowerCase()),
+          filters: [
+            OfficeErpPickFilter(
+              label: 'Type',
+              width: 170,
+              storageKey: _typeKey,
+              options: const {'household': 'Households', 'single': 'Single donors'},
+              counts: typeCounts,
+              hidden: _hiddenTypes,
+              onChanged: (v) => setState(() => _hiddenTypes = v),
+            ),
+            if (branchOptions.length > 1)
+              OfficeErpPickFilter(
+                label: 'Home branch',
+                width: 180,
+                storageKey: _branchKey,
+                options: branchOptions,
+                counts: branchCounts,
+                hidden: _hiddenBranches,
+                onChanged: (v) => setState(() => _hiddenBranches = v),
+              ),
+          ],
+          trailing: [
+            FilledButton.icon(
+              onPressed: () => _showAddNewDonorDialog(context),
+              icon: const Icon(Icons.person_add_rounded, size: 16),
+              label: const Text('Add'),
+            ),
+          ],
         ),
-      ],
-    );
+        child: table,
+      );
+
+      return Padding(
+        padding: EdgeInsetsDirectional.fromSTEB(pad, pad, pad, Gsp.sp3),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            OfficeErpStatStrip([
+              OfficeErpStat(label: 'Donors', value: '$totalDonors', icon: GIcons.donor),
+              OfficeErpStat(label: 'Households', value: '$householdCount', icon: Icons.house_rounded, color: c.info),
+              OfficeErpStat(label: 'Single donors', value: '${typeCounts['single'] ?? 0}', icon: GIcons.profile, color: c.textSecondary),
+              OfficeErpStat(label: 'Shown', value: '${filtered.length}', caption: 'of ${households.length}', icon: GIcons.filter, color: c.textSecondary),
+            ]),
+            const SizedBox(height: Gsp.sp3),
+            Expanded(
+              child: (wide && selected != null)
+                  ? Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                      Expanded(child: card),
+                      const SizedBox(width: Gsp.sp4),
+                      SizedBox(
+                        width: OfficeErp.panelWidth,
+                        child: _HouseholdPanel(
+                          key: ValueKey(selected.first.id),
+                          memberIds: selected.map((m) => m.id).toSet(),
+                          branchId: widget.branchId,
+                          branchName: widget.branchName,
+                          onClose: () => setState(() => _selectedId = null),
+                        ),
+                      ),
+                    ])
+                  : card,
+            ),
+          ],
+        ),
+      );
+    });
   }
 
   void _showAddNewDonorDialog(BuildContext context) {
@@ -236,24 +433,23 @@ class _DonorRegistryWidgetState extends ConsumerState<DonorRegistryWidget> {
 
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Add New Donor'),
-        content: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 460),
-          child: SingleChildScrollView(
-            child: Column(
+      builder: (ctx) => _registryDialog(
+        ctx,
+        icon: Icons.person_add_rounded,
+        title: 'Add New Donor',
+        body: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Full Name')),
             const SizedBox(height: 12),
             TextField(
-              controller: phoneCtrl, 
-              keyboardType: TextInputType.phone, 
+              controller: phoneCtrl,
+              keyboardType: TextInputType.phone,
               inputFormatters: [
                 FilteringTextInputFormatter.digitsOnly,
                 LengthLimitingTextInputFormatter(11),
               ],
-              decoration: const InputDecoration(labelText: 'Phone Number (11 digits)')
+              decoration: const InputDecoration(labelText: 'Phone Number (11 digits)'),
             ),
             const SizedBox(height: 12),
             TextField(controller: placeCtrl, decoration: const InputDecoration(labelText: 'Place / City (Optional)')),
@@ -277,7 +473,7 @@ class _DonorRegistryWidgetState extends ConsumerState<DonorRegistryWidget> {
                       );
                       if (d != null) joinedSinceCtrl.text = DateFormat('yyyy-MM-dd').format(d);
                     },
-                    decoration: const InputDecoration(labelText: 'Joined Since (Optional)', suffixIcon: Icon(Icons.calendar_today_rounded, size: 16)),
+                    decoration: const InputDecoration(labelText: 'Joined Since (Optional)', suffixIcon: Icon(GIcons.calendar, size: 16)),
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -291,8 +487,6 @@ class _DonorRegistryWidgetState extends ConsumerState<DonorRegistryWidget> {
               ],
             ),
           ],
-            ),
-          ),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
@@ -303,23 +497,20 @@ class _DonorRegistryWidgetState extends ConsumerState<DonorRegistryWidget> {
               if (name.isEmpty) return;
 
               if (phone.isEmpty) {
-                AppToast.showSnackBar(context, 
-                  const SnackBar(content: Text('Phone number is required to register a donor in the registry.'))
-                );
+                AppToast.showSnackBar(context,
+                    const SnackBar(content: Text('Phone number is required to register a donor in the registry.')));
                 return;
               }
-              
+
               // Duplicate check: Same Name + Same Phone globally
-              final existingList = DonationsLocalStorage.getAllDonors('all').where((d) => 
-                d.name.toLowerCase() == name.toLowerCase() && 
-                d.phones.contains(phone)
-              ).toList();
-              
+              final existingList = DonationsLocalStorage.getAllDonors('all')
+                  .where((d) => d.name.toLowerCase() == name.toLowerCase() && d.phones.contains(phone))
+                  .toList();
+
               if (existingList.isNotEmpty) {
                 final d = existingList.first;
-                AppToast.showSnackBar(context, 
-                  SnackBar(content: Text('A donor with this name and phone already exists in ${d.branchId.toUpperCase()}.'))
-                );
+                AppToast.showSnackBar(context,
+                    SnackBar(content: Text('A donor with this name and phone already exists in ${d.branchId.toUpperCase()}.')));
                 return;
               }
 
@@ -332,20 +523,20 @@ class _DonorRegistryWidgetState extends ConsumerState<DonorRegistryWidget> {
                 id: DateTime.now().millisecondsSinceEpoch.toString(),
                 name: name,
                 phones: [phone],
-                accountNumbers: accounts, 
-                address: '', 
-                branchId: widget.branchId, 
+                accountNumbers: accounts,
+                address: '',
+                branchId: widget.branchId,
                 createdAt: DateTime.now().toIso8601String(),
                 place: placeCtrl.text.trim().isNotEmpty ? placeCtrl.text.trim() : null,
                 joinedSince: joinedSinceCtrl.text.trim().isNotEmpty ? joinedSinceCtrl.text.trim() : null,
                 openingBalance: double.tryParse(balanceCtrl.text.trim()) ?? 0.0,
               );
-              
+
               DonationsLocalStorage.saveDonor(newDonor);
               Navigator.pop(ctx);
               AppToast.showSnackBar(context, const SnackBar(content: Text('New donor registered successfully')));
-            }, 
-            child: const Text('Register Donor')
+            },
+            child: const Text('Register Donor'),
           ),
         ],
       ),
@@ -354,25 +545,34 @@ class _DonorRegistryWidgetState extends ConsumerState<DonorRegistryWidget> {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// DONOR CARD
+// HOUSEHOLD PANEL (was the expanded donor card)
 // ─────────────────────────────────────────────────────────────────────────────
 
-class _HouseholdCard extends StatefulWidget {
-  final List<DonorRecord> members;
+/// Record panel for one household / donor. It looks its members up in the
+/// donor provider by id, so it stays current after an edit, also when shown
+/// in the bottom sheet on narrow screens.
+class _HouseholdPanel extends ConsumerStatefulWidget {
+  final Set<String> memberIds;
   final String branchId;
   final String branchName;
-  const _HouseholdCard({
-    required this.members,
+  final VoidCallback? onClose;
+  const _HouseholdPanel({
+    super.key,
+    required this.memberIds,
     required this.branchId,
     required this.branchName,
+    this.onClose,
   });
 
   @override
-  State<_HouseholdCard> createState() => _HouseholdCardState();
+  ConsumerState<_HouseholdPanel> createState() => _HouseholdPanelState();
 }
 
-class _HouseholdCardState extends State<_HouseholdCard> {
-  bool _expanded = false;
+class _HouseholdPanelState extends ConsumerState<_HouseholdPanel> {
+  late Set<String> _ids = {...widget.memberIds};
+  List<DonorRecord> _members = const [];
+  String _loadedFor = '';
+
   double _totalAmount = 0;
   double _cashAmount = 0;
   double _goodsAmount = 0;
@@ -380,24 +580,26 @@ class _HouseholdCardState extends State<_HouseholdCard> {
   List<Map<String, dynamic>>? _allDonations;
   Map<String, ({double cash, double goods, double total})> _memberTotals = {};
 
+  String get _signature => (_members.map((m) => '${m.id}:${m.openingBalance}').toList()..sort()).join('|');
+
   Future<void> _loadDonations() async {
     if (_allDonations != null) return;
-    
-    final memberIds = widget.members.map((m) => m.id).toSet();
-    final memberPhones = widget.members
+
+    final memberIds = _members.map((m) => m.id).toSet();
+    final memberPhones = _members
         .expand((m) => m.phones)
         .map((p) => p.replaceAll(RegExp(r'\D'), ''))
         .where((p) => p.isNotEmpty)
         .toSet();
-    
+
     final all = DonationsLocalStorage.getAllDonations('all');
     final collectedDocs = <Map<String, dynamic>>[];
     final totals = <String, ({double cash, double goods, double total})>{};
-    for (var m in widget.members) {
+    for (var m in _members) {
       totals[m.id] = (cash: m.openingBalance, goods: 0.0, total: m.openingBalance);
     }
 
-    final historical = widget.members.fold(0.0, (sum, m) => sum + m.openingBalance);
+    final historical = _members.fold(0.0, (sum, m) => sum + m.openingBalance);
     double collectiveCash = historical;
     double collectiveGoods = 0.0;
 
@@ -405,7 +607,7 @@ class _HouseholdCardState extends State<_HouseholdCard> {
       final d = r.toMap();
       final dId = d['donorId']?.toString() ?? '';
       final p = (d['phone'] as String? ?? '').replaceAll(RegExp(r'\D'), '');
-      
+
       bool matchesId = memberIds.contains(dId);
       bool matchesPhone = p.isNotEmpty && memberPhones.contains(p);
 
@@ -414,13 +616,13 @@ class _HouseholdCardState extends State<_HouseholdCard> {
         final amt = (d['amount'] as num?)?.toDouble() ?? 0.0;
         final prob = (d['probableAmount'] as num?)?.toDouble() ?? 0.0;
         final isGoods = (d['entryType'] as String? ?? 'cash') == 'goods';
-        
+
         if (isGoods) {
           collectiveGoods += prob;
         } else {
           collectiveCash += amt;
         }
-        
+
         if (matchesId) {
           final existing = totals[dId] ?? (cash: 0.0, goods: 0.0, total: 0.0);
           if (isGoods) {
@@ -456,23 +658,24 @@ class _HouseholdCardState extends State<_HouseholdCard> {
 
   Future<void> _downloadHouseholdReport() async {
     if (_allDonations == null) await _loadDonations();
+    if (!mounted) return;
     if (_allDonations!.isEmpty) {
       _snack('No donations found for this household.', context);
       return;
     }
-    
+
     // We use the first member as the primary representative for the report metadata
     await downloadDonorWeeklyReport(
-      widget.members.first, 
-      _allDonations!, 
-      context, 
+      _members.first,
+      _allDonations!,
+      context,
       title: 'Household Collective Report',
     );
   }
 
-
   Future<void> _downloadWeeklyReport(DonorRecord donor) async {
     if (_allDonations == null) await _loadDonations();
+    if (!mounted) return;
     if (_allDonations == null || _allDonations!.isEmpty) {
       _snack('No donations found for this donor.', context);
       return;
@@ -486,7 +689,7 @@ class _HouseholdCardState extends State<_HouseholdCard> {
 
     final now = DateTime.now();
     final thirtyDaysAgo = now.subtract(const Duration(days: 30));
-    
+
     final filtered = donorDonations.where((d) {
       final date = DateTime.tryParse(d['date'] as String? ?? '') ?? DateTime.now();
       return date.isAfter(thirtyDaysAgo);
@@ -496,224 +699,179 @@ class _HouseholdCardState extends State<_HouseholdCard> {
       _snack('No donations found in the last 30 days for ${donor.name}.', context);
       return;
     }
-    
+
     await downloadDonorWeeklyReport(donor, filtered, context, title: 'Contribution Report');
   }
 
-  String _initials(String name) {
-    final parts = name.trim().split(' ');
-    if (parts.length >= 2) {
-      return '${parts[0][0]}${parts[1][0]}'.toUpperCase();
+  /// The provider group that holds the most of the ids we know.
+  List<DonorRecord>? _findGroup(List<List<DonorRecord>> groups) {
+    List<DonorRecord>? best;
+    var bestHits = 0;
+    for (final g in groups) {
+      final hits = g.where((m) => _ids.contains(m.id)).length;
+      if (hits > bestHits) {
+        best = g;
+        bestHits = hits;
+      }
     }
-    return name.isNotEmpty ? name[0].toUpperCase() : '?';
+    return best;
   }
 
   @override
   Widget build(BuildContext context) {
-    final t = RoleThemeScope.dataOf(context);
-    final isHousehold = widget.members.length > 1;
-    final head = widget.members.first; // Earliest created
-    final color = _avatarColor(head.name);
-
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 200),
-      decoration: BoxDecoration(
-        color: t.bgCard,
-        borderRadius: BorderRadius.circular(DS.rLg),
-        border: Border.all(color: _expanded ? color.withValues(alpha: 0.3) : t.bgRule),
-        boxShadow: DS.shadowSm,
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
+    final c = context.comfort;
+    final groups = ref.watch(donorGroupsProvider(widget.branchId)).valueOrNull;
+    final group = groups == null ? null : _findGroup(groups);
+    if (group != null) {
+      _members = group;
+      _ids = group.map((m) => m.id).toSet();
+    }
+    if (_members.isEmpty) {
+      return OfficeErpDetailPanel(
+        title: 'Donor',
+        onClose: widget.onClose,
         children: [
-          InkWell(
-            onTap: () async {
-              setState(() => _expanded = !_expanded);
-              if (_expanded) await _loadDonations();
-            },
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Row(
-                children: [
-                  Container(
-                    width: 46, height: 46,
-                    decoration: BoxDecoration(color: color.withValues(alpha: 0.12), shape: BoxShape.circle),
-                    child: Center(child: Icon(isHousehold ? Icons.house_rounded : Icons.person_rounded, color: color, size: 24)),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(isHousehold ? '${head.name} Household' : head.name,
-                            style: DS.heading(color: t.textPrimary).copyWith(fontSize: 15)),
-                        const SizedBox(height: 3),
-                        Text(head.phones.isNotEmpty ? head.phones.first : 'No Phone', 
-                            style: DS.caption(color: t.textTertiary).copyWith(fontSize: 11)),
-                        if (head.joinedSince != null)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 2),
-                            child: Text('Since ${head.joinedSince}', 
-                                style: DS.caption(color: DonDS.teal).copyWith(fontSize: 9, fontWeight: FontWeight.w700)),
-                          ),
-                      ],
-                    ),
-                  ),
-                  if (isHousehold)
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                      decoration: BoxDecoration(color: SoftPalette.slate150, borderRadius: BorderRadius.circular(6), border: Border.all(color: SoftPalette.slate200)),
-                      child: Text('${widget.members.length} MEMBERS', style: TextStyle(fontSize: 9, fontWeight: FontWeight.w900, color: SoftPalette.indigo600, letterSpacing: 0.5)),
-                    ),
-                  const SizedBox(width: 12),
-                  Icon(_expanded ? Icons.expand_less_rounded : Icons.expand_more_rounded, size: 18, color: t.textTertiary),
-                ],
-              ),
-            ),
+          Padding(
+            padding: const EdgeInsets.all(Gsp.sp5),
+            child: Center(child: CircularProgressIndicator(strokeWidth: 2, color: c.brand)),
           ),
+        ],
+      );
+    }
 
-          if (_expanded) ...[
-            Container(height: 1, color: t.bgRule),
-            if (_allDonations == null)
-              const Padding(padding: EdgeInsets.all(20), child: Center(child: CircularProgressIndicator(strokeWidth: 2)))
-            else ...[
-              Container(
-                padding: const EdgeInsets.all(16),
-                color: color.withValues(alpha: 0.03),
-                child: Column(
-                  children: [
-                    Row(
-                      children: [
-                        _StatPill(label: 'Cash Contrib.', value: 'PKR ${NumberFormat('#,###').format(_cashAmount)}', color: SoftPalette.green400),
-                        const SizedBox(width: 8),
-                        _StatPill(label: 'Goods Contrib.', value: 'PKR ${NumberFormat('#,###').format(_goodsAmount)}', color: SoftPalette.purple550),
-                        const SizedBox(width: 8),
-                        _StatPill(label: 'Total Household', value: 'PKR ${NumberFormat('#,###').format(_totalAmount)}', color: DonDS.teal),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        if (_historicalTotal > 0) ...[
-                          _StatPill(label: 'Opening Bal', value: 'PKR ${NumberFormat('#,###').format(_historicalTotal)}', color: DonDS.amber),
-                          const SizedBox(width: 8),
-                        ],
-                        _StatPill(label: 'Records', value: '${_allDonations!.length}', color: color),
-                        const SizedBox(width: 8),
-                        _StatPill(
-                          label: 'Home Branch',
-                          value: head.branchId.toUpperCase(),
-                          color: DonDS.teal,
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 16),
-                    Row(
-                      children: [
-                        Expanded(child: Text('HOUSEHOLD MEMBERS', style: DS.label(color: t.textTertiary).copyWith(fontSize: 9, letterSpacing: 1))),
-                        TextButton.icon(
-                          onPressed: () => _showAddMemberDialog(context, head),
-                          icon: const Icon(Icons.person_add_alt_1_rounded, size: 14),
-                          label: const Text('Add Member', style: TextStyle(fontSize: 11)),
-                          style: TextButton.styleFrom(
-                            foregroundColor: DonDS.teal,
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                            minimumSize: Size.zero,
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    ...widget.members.map((m) => Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: Row(
-                        children: [
-                          CircleAvatar(radius: 12, backgroundColor: t.bg, child: Text(m.name[0], style: TextStyle(fontSize: 10, color: color, fontWeight: FontWeight.bold))),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(m.name, style: DS.body(color: t.textPrimary).copyWith(fontSize: 13)),
-                                if (m.joinedSince != null)
-                                  Text('Joined ${m.joinedSince}', style: DS.caption(color: t.textTertiary).copyWith(fontSize: 9)),
-                              ],
-                            ),
-                          ),
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: [
-                              Text('PKR ${NumberFormat('#,###').format(_memberTotals[m.id]?.total ?? 0)}', style: DS.heading(color: t.textSecondary).copyWith(fontSize: 12)),
-                              Text(
-                                'Cash: ${NumberFormat('#,###').format(_memberTotals[m.id]?.cash ?? 0)} · Goods: ${NumberFormat('#,###').format(_memberTotals[m.id]?.goods ?? 0)}',
-                                style: DS.caption(color: t.textTertiary).copyWith(fontSize: 9),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(width: 4),
-                          IconButton(
-                            icon: Icon(Icons.edit_rounded, size: 15, color: t.textTertiary),
-                            padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints(),
-                            onPressed: () => showEditDonorDialog(context, m),
-                            tooltip: 'Edit',
-                          ),
-                          const SizedBox(width: 4),
-                          IconButton(
-                            icon: Icon(Icons.download_rounded, size: 15, color: color),
-                            padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints(),
-                            onPressed: () => _downloadWeeklyReport(m),
-                            tooltip: 'Report',
-                          ),
-                          // Only show Remove if this is not the sole member
-                          if (widget.members.length > 1) ...[
-                            const SizedBox(width: 4),
-                            IconButton(
-                              icon: const Icon(Icons.person_remove_alt_1_rounded, size: 15, color: DS.crimson500),
-                              padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints(),
-                              onPressed: () => _removeMemberFromHousehold(context, m),
-                              tooltip: 'Remove from household',
-                            ),
-                          ],
-                        ],
-                      ),
-                    )),
-                    const SizedBox(height: 16),
-                    Row(
-                      children: [
-                        Expanded(child: _QuickBtn(label: 'Edit Household', icon: Icons.edit_rounded, color: DonDS.teal, onTap: () => showEditDonorDialog(context, head))),
-                        const SizedBox(width: 12),
-                        Expanded(child: _QuickBtn(label: 'Download Report', icon: Icons.picture_as_pdf_rounded, color: SoftPalette.red400, onTap: _downloadHouseholdReport)),
-                      ],
-                    ),
-                  ],
+    // (Re)load the totals once per member set.
+    final sig = _signature;
+    if (sig != _loadedFor) {
+      _loadedFor = sig;
+      _allDonations = null;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _loadDonations();
+      });
+    }
+
+    final isHousehold = _members.length > 1;
+    final head = _members.first; // Earliest created
+    final fmt = NumberFormat('#,###');
+
+    return OfficeErpDetailPanel(
+      title: isHousehold ? '${head.name} Household' : head.name,
+      subtitle: head.phones.isNotEmpty ? head.phones.first : 'No Phone',
+      onClose: widget.onClose,
+      leading: Container(
+        width: 40,
+        height: 40,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(color: c.brandSoft, shape: BoxShape.circle),
+        child: Icon(isHousehold ? Icons.house_rounded : Icons.person_rounded, color: c.brand, size: 20),
+      ),
+      chips: [
+        if (isHousehold) OfficeErpChip('${_members.length} MEMBERS', color: c.info),
+        if (head.joinedSince != null) OfficeErpChip('Since ${head.joinedSince}', color: c.brand),
+      ],
+      actions: [
+        OutlinedButton.icon(
+          onPressed: () => showEditDonorDialog(context, head),
+          icon: const Icon(GIcons.edit, size: 16),
+          label: const Text('Edit Household'),
+        ),
+        OutlinedButton.icon(
+          onPressed: _downloadHouseholdReport,
+          icon: const Icon(Icons.picture_as_pdf_rounded, size: 16),
+          label: const Text('Download Report'),
+        ),
+      ],
+      children: [
+        if (_allDonations == null)
+          Padding(
+            padding: const EdgeInsets.all(Gsp.sp5),
+            child: Center(child: CircularProgressIndicator(strokeWidth: 2, color: c.brand)),
+          )
+        else ...[
+          OfficeErpFacts(title: 'Contribution', facts: [
+            ('Cash Contrib.', 'PKR ${fmt.format(_cashAmount)}'),
+            ('Goods Contrib.', 'PKR ${fmt.format(_goodsAmount)}'),
+            ('Total Household', 'PKR ${fmt.format(_totalAmount)}'),
+            if (_historicalTotal > 0) ('Opening Bal', 'PKR ${fmt.format(_historicalTotal)}'),
+            ('Records', '${_allDonations!.length}'),
+            ('Home Branch', head.branchId.toUpperCase()),
+          ]),
+          Padding(
+            padding: const EdgeInsetsDirectional.only(top: Gsp.sp4, bottom: Gsp.sp2),
+            child: Row(children: [
+              Expanded(child: Text('HOUSEHOLD MEMBERS', style: GText.overline(c.textMuted))),
+              TextButton.icon(
+                onPressed: () => _showAddMemberDialog(context, head),
+                icon: const Icon(Icons.person_add_alt_1_rounded, size: 14),
+                label: const Text('Add Member'),
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  minimumSize: const Size(0, 28),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
               ),
-            ],
-          ],
+            ]),
+          ),
+          Container(
+            decoration: BoxDecoration(borderRadius: OfficeErp.radius, border: Border.all(color: c.border)),
+            child: Column(children: [
+              for (final (i, m) in _members.indexed)
+                Container(
+                  decoration: BoxDecoration(border: i == 0 ? null : Border(top: BorderSide(color: c.border))),
+                  padding: const EdgeInsetsDirectional.fromSTEB(Gsp.sp3, Gsp.sp2, Gsp.sp1, Gsp.sp2),
+                  child: Row(children: [
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(m.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.body2Bold(c.textPrimary)),
+                        if (m.joinedSince != null) Text('Joined ${m.joinedSince}', style: GText.caption(c.textMuted)),
+                        Text(
+                          'Cash: ${fmt.format(_memberTotals[m.id]?.cash ?? 0)} · Goods: ${fmt.format(_memberTotals[m.id]?.goods ?? 0)}',
+                          style: GText.caption(c.textMuted),
+                        ),
+                      ]),
+                    ),
+                    Text('PKR ${fmt.format(_memberTotals[m.id]?.total ?? 0)}',
+                        style: GText.label(c.textPrimary).copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      icon: Icon(GIcons.edit, size: 16, color: c.textSecondary),
+                      onPressed: () => showEditDonorDialog(context, m),
+                      tooltip: 'Edit',
+                    ),
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      icon: Icon(GIcons.download, size: 16, color: c.textSecondary),
+                      onPressed: () => _downloadWeeklyReport(m),
+                      tooltip: 'Report',
+                    ),
+                    // Only show Remove if this is not the sole member
+                    if (_members.length > 1)
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        icon: Icon(Icons.person_remove_alt_1_rounded, size: 16, color: c.danger),
+                        onPressed: () => _removeMemberFromHousehold(context, m),
+                        tooltip: 'Remove from household',
+                      ),
+                  ]),
+                ),
+            ]),
+          ),
         ],
-      ),
+      ],
     );
-  }
-
-  Color _avatarColor(String name) {
-    final colors = [DonDS.teal, DonDS.amber, SoftPalette.violet550, SoftPalette.emerald500, SoftPalette.red500, SoftPalette.blue550];
-    return colors[name.length % colors.length];
   }
 
   // ── Add a new person to this household ──────────────────────────────────────
   void _showAddMemberDialog(BuildContext context, DonorRecord head) {
     // The household key is the head's id. All members share this householdId.
     final householdId = head.householdId ?? head.id;
+    final members = List<DonorRecord>.from(_members);
     final allDonors = DonationsLocalStorage.getAllDonors(widget.branchId);
     // Donors not yet in this household
-    final unlinked = allDonors.where((d) =>
-        d.id != head.id &&
-        (d.householdId == null || d.householdId!.isEmpty) &&
-        !widget.members.any((m) => m.id == d.id)).toList();
+    final unlinked = allDonors
+        .where((d) =>
+            d.id != head.id && (d.householdId == null || d.householdId!.isEmpty) && !members.any((m) => m.id == d.id))
+        .toList();
 
     final nameCtrl = TextEditingController();
     final phoneCtrl = TextEditingController();
@@ -724,99 +882,75 @@ class _HouseholdCardState extends State<_HouseholdCard> {
     showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setLocal) => AlertDialog(
-          title: Row(
+        builder: (ctx, setLocal) => _registryDialog(
+          ctx,
+          icon: Icons.person_add_alt_1_rounded,
+          title: 'Add Household Member',
+          subtitle: 'Adding to ${head.name}\'s household',
+          maxWidth: 460,
+          body: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                width: 32,
-                height: 32,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: ctx.comfort.brand.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Icon(Icons.person_add_alt_1_rounded, color: ctx.comfort.brand, size: 18),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text('Add Household Member'),
-                    Text('Adding to ${head.name}\'s household',
-                        style: TextStyle(fontSize: 12, color: ctx.comfort.textSecondary, fontWeight: FontWeight.w400)),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 400),
-            child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Toggle: Create new vs link existing
-                Row(
-                  children: [
-                    Expanded(
-                      child: _ToggleChip(
-                        label: 'New Person',
-                        icon: Icons.person_add_rounded,
-                        selected: createNew,
-                        onTap: () => setLocal(() => createNew = true),
-                      ),
+              // Toggle: Create new vs link existing
+              Row(
+                children: [
+                  Expanded(
+                    child: _ToggleChip(
+                      label: 'New Person',
+                      icon: Icons.person_add_rounded,
+                      selected: createNew,
+                      onTap: () => setLocal(() => createNew = true),
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _ToggleChip(
-                        label: 'Link Existing',
-                        icon: Icons.link_rounded,
-                        selected: !createNew,
-                        onTap: unlinked.isEmpty ? null : () => setLocal(() => createNew = false),
-                      ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _ToggleChip(
+                      label: 'Link Existing',
+                      icon: Icons.link_rounded,
+                      selected: !createNew,
+                      onTap: unlinked.isEmpty ? null : () => setLocal(() => createNew = false),
                     ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                if (createNew) ...[
-                  TextField(
-                    controller: nameCtrl,
-                    decoration: const InputDecoration(labelText: 'Full Name'),
                   ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: phoneCtrl,
-                    keyboardType: TextInputType.phone,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(11)],
-                    decoration: const InputDecoration(labelText: 'Phone (optional)'),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: placeCtrl,
-                    decoration: const InputDecoration(labelText: 'Place / City (optional)'),
-                  ),
-                ] else ...[
-                  if (unlinked.isEmpty)
-                    Text('No unlinked donors available in this branch.',
-                        style: TextStyle(color: ctx.comfort.textSecondary, fontSize: 13))
-                  else
-                    DropdownButtonFormField<DonorRecord>(
-                      initialValue: selectedExisting,
-                      isExpanded: true,
-                      decoration: const InputDecoration(labelText: 'Select donor to link'),
-                      items: unlinked.map((d) => DropdownMenuItem(
-                        value: d,
-                        child: Text('${d.name}  ${d.phone.isNotEmpty ? "(${d.phone})" : ""}',
-                            style: const TextStyle(fontSize: 13)),
-                      )).toList(),
-                      onChanged: (v) => setLocal(() => selectedExisting = v),
-                    ),
                 ],
+              ),
+              const SizedBox(height: 16),
+              if (createNew) ...[
+                TextField(
+                  controller: nameCtrl,
+                  decoration: const InputDecoration(labelText: 'Full Name'),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: phoneCtrl,
+                  keyboardType: TextInputType.phone,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(11)],
+                  decoration: const InputDecoration(labelText: 'Phone (optional)'),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: placeCtrl,
+                  decoration: const InputDecoration(labelText: 'Place / City (optional)'),
+                ),
+              ] else ...[
+                if (unlinked.isEmpty)
+                  Text('No unlinked donors available in this branch.', style: GText.body2(ctx.comfort.textSecondary))
+                else
+                  DropdownButtonFormField<DonorRecord>(
+                    initialValue: selectedExisting,
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'Select donor to link'),
+                    items: unlinked
+                        .map((d) => DropdownMenuItem(
+                              value: d,
+                              child: Text('${d.name}  ${d.phone.isNotEmpty ? "(${d.phone})" : ""}',
+                                  style: GText.body2(ctx.comfort.textPrimary)),
+                            ))
+                        .toList(),
+                    onChanged: (v) => setLocal(() => selectedExisting = v),
+                  ),
               ],
-            ),
-            ),
+            ],
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
@@ -839,6 +973,7 @@ class _HouseholdCardState extends State<_HouseholdCard> {
                     DonationsLocalStorage.saveDonor(head.copyWith(householdId: householdId));
                   }
                   DonationsLocalStorage.saveDonor(newMember);
+                  _ids.add(newMember.id);
                   Navigator.pop(ctx);
                   _snack('$name added to ${head.name}\'s household', context);
                 } else {
@@ -848,12 +983,13 @@ class _HouseholdCardState extends State<_HouseholdCard> {
                     DonationsLocalStorage.saveDonor(head.copyWith(householdId: householdId));
                   }
                   // Tag all existing members
-                  for (final m in widget.members) {
+                  for (final m in members) {
                     if (m.householdId == null || m.householdId!.isEmpty) {
                       DonationsLocalStorage.saveDonor(m.copyWith(householdId: householdId));
                     }
                   }
                   DonationsLocalStorage.saveDonor(selectedExisting!.copyWith(householdId: householdId));
+                  _ids.add(selectedExisting!.id);
                   Navigator.pop(ctx);
                   _snack('${selectedExisting!.name} linked to ${head.name}\'s household', context);
                 }
@@ -870,19 +1006,20 @@ class _HouseholdCardState extends State<_HouseholdCard> {
   void _removeMemberFromHousehold(BuildContext context, DonorRecord member) {
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Remove from Household?'),
-        content: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
-          child: Text(
-            '"${member.name}" will be removed from this household and become an independent donor. Their donation records will not be affected.',
-            style: TextStyle(fontSize: 13, color: ctx.comfort.textSecondary),
-          ),
+      builder: (ctx) => _registryDialog(
+        ctx,
+        icon: Icons.person_remove_alt_1_rounded,
+        tone: ctx.comfort.danger,
+        title: 'Remove from Household?',
+        maxWidth: 440,
+        body: Text(
+          '"${member.name}" will be removed from this household and become an independent donor. Their donation records will not be affected.',
+          style: GText.body2(ctx.comfort.textSecondary),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: ctx.comfort.danger),
+            style: FilledButton.styleFrom(backgroundColor: ctx.comfort.danger, foregroundColor: ctx.comfort.onBrand),
             onPressed: () {
               // Clear householdId to detach
               final detached = DonorRecord(
@@ -894,13 +1031,14 @@ class _HouseholdCardState extends State<_HouseholdCard> {
                 branchId: member.branchId,
                 createdAt: member.createdAt,
                 cnic: member.cnic,
-                householdId: null,   // detached
+                householdId: null, // detached
                 notes: member.notes,
                 place: member.place,
                 joinedSince: member.joinedSince,
                 openingBalance: member.openingBalance,
               );
               DonationsLocalStorage.saveDonor(detached);
+              _ids.remove(member.id);
               Navigator.pop(ctx);
               _snack('${member.name} removed from household', context);
             },
@@ -912,38 +1050,43 @@ class _HouseholdCardState extends State<_HouseholdCard> {
   }
 
   void _snack(String msg, BuildContext ctx) {
-    AppToast.showSnackBar(ctx, SnackBar(
-      content: Text(msg),
-      behavior: SnackBarBehavior.floating,
-      margin: const EdgeInsets.all(16),
-    ));
+    AppToast.showSnackBar(
+        ctx,
+        SnackBar(
+          content: Text(msg),
+          behavior: SnackBarBehavior.floating,
+          margin: const EdgeInsets.all(16),
+        ));
   }
 
+  // Not wired to any button (unchanged from the old card); kept restyled.
+  // ignore: unused_element
   void _showAccountsDialog(BuildContext context, DonorRecord d) {
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('${d.name}\'s Accounts'),
-        content: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
-          child: SingleChildScrollView(
-            child: Column(
+      builder: (ctx) => _registryDialog(
+        ctx,
+        icon: Icons.credit_card_rounded,
+        title: '${d.name}\'s Accounts',
+        maxWidth: 440,
+        body: Column(
           mainAxisSize: MainAxisSize.min,
-          children: d.accountNumbers.map((acc) => ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: Icon(Icons.credit_card_rounded, color: ctx.comfort.warning),
-            title: Text(acc, style: TextStyle(fontSize: 13.5, color: ctx.comfort.textPrimary)),
-            trailing: IconButton(
-              icon: const Icon(Icons.copy_rounded, size: 18),
-              onPressed: () {
-                Clipboard.setData(ClipboardData(text: acc));
-                Navigator.pop(ctx);
-                _snack('Account copied to clipboard', context);
-              },
-            ),
-          )).toList(),
-            ),
-          ),
+          children: d.accountNumbers
+              .map((acc) => ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    leading: Icon(Icons.credit_card_rounded, color: ctx.comfort.warning),
+                    title: Text(acc, style: GText.body2(ctx.comfort.textPrimary)),
+                    trailing: IconButton(
+                      icon: const Icon(GIcons.copy, size: 18),
+                      onPressed: () {
+                        Clipboard.setData(ClipboardData(text: acc));
+                        Navigator.pop(ctx);
+                        _snack('Account copied to clipboard', context);
+                      },
+                    ),
+                  ))
+              .toList(),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
@@ -952,186 +1095,41 @@ class _HouseholdCardState extends State<_HouseholdCard> {
     );
   }
 
-
-
-  String _formatJoinDate(String iso) {
-    try {
-      return DateFormat('MMM yyyy').format(DateTime.parse(iso));
-    } catch (_) {
-      return '—';
-    }
-  }
-
+  // Not wired to any button (unchanged from the old card); kept restyled.
+  // ignore: unused_element
   void _confirmDeleteDonor(BuildContext context, DonorRecord donor) {
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Row(
+      builder: (ctx) => _registryDialog(
+        ctx,
+        icon: GIcons.warning,
+        tone: ctx.comfort.danger,
+        title: 'Delete Donor?',
+        maxWidth: 440,
+        body: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Container(
-              width: 32,
-              height: 32,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: ctx.comfort.danger.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Icon(Icons.warning_amber_rounded, color: ctx.comfort.danger, size: 18),
+            Text('Are you sure you want to delete "${donor.name}"?', style: GText.body2Bold(ctx.comfort.textPrimary)),
+            const SizedBox(height: 12),
+            Text(
+              'This action will remove the donor from the registry and Firestore. Existing donation records will remain but will be unlinked from this donor profile.',
+              style: GText.body2(ctx.comfort.textSecondary),
             ),
-            const SizedBox(width: 12),
-            const Expanded(child: Text('Delete Donor?')),
           ],
-        ),
-        content: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Are you sure you want to delete "${donor.name}"?',
-                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: ctx.comfort.textPrimary)),
-                const SizedBox(height: 12),
-                Text(
-                  'This action will remove the donor from the registry and Firestore. Existing donation records will remain but will be unlinked from this donor profile.',
-                  style: TextStyle(fontSize: 13, color: ctx.comfort.textSecondary),
-                ),
-              ],
-            ),
-          ),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: ctx.comfort.danger),
+            style: FilledButton.styleFrom(backgroundColor: ctx.comfort.danger, foregroundColor: ctx.comfort.onBrand),
             onPressed: () async {
               await DonationsLocalStorage.deleteDonor(donor.id, donor.branchId);
-              Navigator.pop(ctx);
-              _snack('Donor "${donor.name}" deleted.', context);
+              if (ctx.mounted) Navigator.pop(ctx);
+              if (context.mounted) _snack('Donor "${donor.name}" deleted.', context);
             },
             child: const Text('Delete Permanently'),
           ),
         ],
-      ),
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// MINI HELPERS
-// ─────────────────────────────────────────────────────────────────────────────
-
-class _StatPill extends StatelessWidget {
-  final String label, value;
-  final Color color;
-  const _StatPill({required this.label, required this.value, required this.color});
-
-  @override
-  Widget build(BuildContext context) {
-    final t = RoleThemeScope.dataOf(context);
-    return Expanded(
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.06),
-          borderRadius: BorderRadius.circular(DS.rMd),
-          border: Border.all(color: color.withValues(alpha: 0.15)),
-        ),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(label.toUpperCase(),
-              style: DS.label(color: t.textTertiary).copyWith(fontSize: 8, letterSpacing: 0.8)),
-          const SizedBox(height: 3),
-          Text(value,
-              style: DS.heading(color: color).copyWith(fontSize: 12),
-              overflow: TextOverflow.ellipsis),
-        ]),
-      ),
-    );
-  }
-}
-
-class _MiniDonRow extends StatelessWidget {
-  final Map<String, dynamic> data;
-  final Color color;
-  const _MiniDonRow({required this.data, required this.color});
-
-  @override
-  Widget build(BuildContext context) {
-    final t = RoleThemeScope.dataOf(context);
-    final isGoods = (data['entryType'] as String? ?? '') == 'goods';
-    final rawAmt = (data['amount'] as num?)?.toDouble() ?? 0;
-    final probable = (data['probableAmount'] as num?)?.toDouble() ?? 0;
-    final amt = rawAmt > 0 ? rawAmt : probable;
-    final cat = DonationCategory.values
-        .firstWhere((c) => c.name == (data['categoryId'] as String? ?? ''),
-            orElse: () => DonationCategory.gmwf);
-    final date = data['date'] as String? ?? '';
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
-      child: Row(children: [
-        Container(
-          padding: const EdgeInsets.all(5),
-          decoration: BoxDecoration(
-            color: cat.color.withValues(alpha: 0.08),
-            borderRadius: BorderRadius.circular(DS.rSm),
-          ),
-          child: Icon(cat.icon, size: 11, color: cat.color),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Text(cat.label,
-              style: DS.label(color: t.textSecondary).copyWith(fontSize: 11)),
-        ),
-        Text(
-          isGoods ? 'Goods' : 'PKR ${NumberFormat('#,###').format(amt)}',
-          style: DS.heading(color: color).copyWith(fontSize: 12),
-        ),
-        const SizedBox(width: 10),
-        Text(
-          _fmt(date),
-          style: DS.caption(color: t.textTertiary).copyWith(fontSize: 10),
-        ),
-      ]),
-    );
-  }
-
-  String _fmt(String d) {
-    try { return DateFormat('dd MMM').format(DateTime.parse(d)); }
-    catch (_) { return d; }
-  }
-}
-
-class _QuickBtn extends StatelessWidget {
-  final String label;
-  final IconData icon;
-  final Color color;
-  final VoidCallback onTap;
-  const _QuickBtn({required this.label, required this.icon, required this.color, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(DS.rMd),
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 10),
-          decoration: BoxDecoration(
-            color: color.withValues(alpha: 0.06),
-            borderRadius: BorderRadius.circular(DS.rMd),
-            border: Border.all(color: color.withValues(alpha: 0.25), width: 1.5),
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(icon, size: 15, color: color),
-              const SizedBox(width: 8),
-              Text(label, style: DS.heading(color: color).copyWith(fontSize: 12)),
-            ],
-          ),
-        ),
       ),
     );
   }
@@ -1147,34 +1145,30 @@ class _EmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = RoleThemeScope.dataOf(context);
+    final c = context.comfort;
     return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(40),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(Gsp.sp5),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             GEmptyIllustration(
-              query.isNotEmpty
-                  ? GEmptyIllustrationKind.search
-                  : GEmptyIllustrationKind.finance,
+              query.isNotEmpty ? GEmptyIllustrationKind.search : GEmptyIllustrationKind.finance,
               size: 152,
-              fallbackIcon: query.isNotEmpty
-                  ? Icons.search_off_rounded
-                  : Icons.group_off_rounded,
+              fallbackIcon: query.isNotEmpty ? Icons.search_off_rounded : Icons.group_off_rounded,
             ),
-            const SizedBox(height: 18),
+            const SizedBox(height: Gsp.sp4),
             Text(
               query.isNotEmpty ? 'No donors match "$query"' : 'No Donors Registered Yet',
-              style: DS.heading(color: t.textSecondary),
+              style: GText.body1Bold(c.textPrimary),
               textAlign: TextAlign.center,
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: Gsp.sp2),
             Text(
               query.isNotEmpty
                   ? 'Try a different name or phone number'
                   : 'Donors are automatically registered when you add a donation with a phone number.',
-              style: DS.caption(color: t.textTertiary),
+              style: GText.body2(c.textSecondary),
               textAlign: TextAlign.center,
             ),
           ],
@@ -1199,16 +1193,16 @@ class _ToggleChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.comfort;
     final color = selected ? c.brand : c.border;
-    final bg    = selected ? c.brand.withValues(alpha: 0.10) : Colors.transparent;
-    final fg    = selected ? c.brand : c.textSecondary;
-    return GestureDetector(
+    final bg = selected ? c.brand.withValues(alpha: 0.10) : Colors.transparent;
+    final fg = selected ? c.brand : c.textSecondary;
+    return InkWell(
       onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
+      borderRadius: BorderRadius.circular(8),
+      child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         decoration: BoxDecoration(
           color: bg,
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(8),
           border: Border.all(color: color, width: selected ? 1.5 : 1),
         ),
         child: Row(
@@ -1217,11 +1211,9 @@ class _ToggleChip extends StatelessWidget {
             Icon(icon, size: 15, color: fg),
             const SizedBox(width: 6),
             Flexible(
-              child: Text(label, overflow: TextOverflow.ellipsis, style: TextStyle(
-                fontSize: 12,
-                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                color: fg,
-              )),
+              child: Text(label,
+                  overflow: TextOverflow.ellipsis,
+                  style: GText.label(fg).copyWith(fontWeight: selected ? FontWeight.w700 : FontWeight.w500)),
             ),
           ],
         ),
@@ -1236,7 +1228,7 @@ class _ToggleChip extends StatelessWidget {
 void showEditDonorDialog(BuildContext context, DonorRecord d) {
   final nameCtrl = TextEditingController(text: d.name);
   final phoneCtrl = TextEditingController(text: d.phones.isNotEmpty ? d.phones.first : '');
-  
+
   // Parse existing account if present
   String accName = '';
   String accNumber = '';
@@ -1250,7 +1242,7 @@ void showEditDonorDialog(BuildContext context, DonorRecord d) {
       accNumber = accStr;
     }
   }
-  
+
   final bankNameCtrl = TextEditingController(text: accName);
   final bankCtrl = TextEditingController(text: accNumber);
   final placeCtrl = TextEditingController(text: d.place ?? '');
@@ -1259,24 +1251,24 @@ void showEditDonorDialog(BuildContext context, DonorRecord d) {
 
   showDialog(
     context: context,
-    builder: (ctx) => AlertDialog(
-      title: const Text('Edit Donor'),
-      content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 460),
-        child: SingleChildScrollView(
-          child: Column(
+    builder: (ctx) => _registryDialog(
+      ctx,
+      icon: GIcons.edit,
+      title: 'Edit Donor',
+      subtitle: d.name,
+      body: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Full Name')),
           const SizedBox(height: 12),
           TextField(
-            controller: phoneCtrl, 
-            keyboardType: TextInputType.phone, 
+            controller: phoneCtrl,
+            keyboardType: TextInputType.phone,
             inputFormatters: [
               FilteringTextInputFormatter.digitsOnly,
               LengthLimitingTextInputFormatter(11),
             ],
-            decoration: const InputDecoration(labelText: 'Phone Number (11 digits)')
+            decoration: const InputDecoration(labelText: 'Phone Number (11 digits)'),
           ),
           const SizedBox(height: 12),
           TextField(controller: placeCtrl, decoration: const InputDecoration(labelText: 'Place / City (Optional)')),
@@ -1300,7 +1292,7 @@ void showEditDonorDialog(BuildContext context, DonorRecord d) {
                     );
                     if (dt != null) joinedSinceCtrl.text = DateFormat('yyyy-MM-dd').format(dt);
                   },
-                  decoration: const InputDecoration(labelText: 'Joined Since', suffixIcon: Icon(Icons.calendar_today_rounded, size: 16)),
+                  decoration: const InputDecoration(labelText: 'Joined Since', suffixIcon: Icon(GIcons.calendar, size: 16)),
                 ),
               ),
               const SizedBox(width: 12),
@@ -1314,15 +1306,13 @@ void showEditDonorDialog(BuildContext context, DonorRecord d) {
             ],
           ),
         ],
-          ),
-        ),
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
         FilledButton(
           onPressed: () async {
             if (nameCtrl.text.isEmpty) return;
-            
+
             final updatedAccounts = <String>[];
             if (bankCtrl.text.isNotEmpty) {
               updatedAccounts.add('${bankNameCtrl.text.isNotEmpty ? '${bankNameCtrl.text} - ' : ''}${bankCtrl.text}');
@@ -1332,15 +1322,15 @@ void showEditDonorDialog(BuildContext context, DonorRecord d) {
               id: d.id,
               name: nameCtrl.text,
               phones: phoneCtrl.text.isNotEmpty ? [phoneCtrl.text] : [],
-              accountNumbers: updatedAccounts, 
-              address: d.address, 
-              branchId: d.branchId, 
+              accountNumbers: updatedAccounts,
+              address: d.address,
+              branchId: d.branchId,
               createdAt: d.createdAt,
               place: placeCtrl.text.trim().isNotEmpty ? placeCtrl.text.trim() : null,
               joinedSince: joinedSinceCtrl.text.trim().isNotEmpty ? joinedSinceCtrl.text.trim() : null,
               openingBalance: double.tryParse(balanceCtrl.text.trim()) ?? 0.0,
             );
-            
+
             DonationsLocalStorage.saveDonor(updatedDonor);
 
             // Audit trail for donor edit
@@ -1356,14 +1346,12 @@ void showEditDonorDialog(BuildContext context, DonorRecord d) {
               reason: 'Donor profile edited via registry',
             );
 
-            Navigator.pop(ctx);
+            if (ctx.mounted) Navigator.pop(ctx);
             if (context.mounted) {
-              AppToast.showSnackBar(context, 
-                const SnackBar(content: Text('Donor updated successfully'))
-              );
+              AppToast.showSnackBar(context, const SnackBar(content: Text('Donor updated successfully')));
             }
-          }, 
-          child: const Text('Save Changes')
+          },
+          child: const Text('Save Changes'),
         ),
       ],
     ),

@@ -1,5 +1,6 @@
 // lib/pages/dispensary/dispensar/inventory_pdf_helper.dart
 
+import 'package:gmwf/services/master_proforma_service.dart';
 import 'dart:typed_data';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:intl/intl.dart';
@@ -207,7 +208,7 @@ class InventoryPdfHelper {
       for (final item in sorted) {
         final type = (item['type'] ?? '').toString();
         final name = (item['name'] ?? '').toString();
-        final barcode = (item['barcode'] ?? item['code'] ?? '—').toString();
+        final barcode = MasterProformaService.displayBarcode((item['barcode'] ?? item['code'] ?? '—').toString(), type); // TAB-001
         final dose = (item['dose'] ?? '').toString();
         final qty     = (item['quantity'] as int?) ?? 0;
         final low     = qty < 10;

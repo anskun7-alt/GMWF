@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
-import 'package:gmwf/design/tokens/comfort_colors.dart';
+import 'package:gmwf/design/tokens/soft_palette.dart';
+import 'package:font_awesome_flutter/font_awesome_flutter.dart';
+import 'package:hive_flutter/hive_flutter.dart';
 
 /// Consistent, theme-aware medicine icon badge used across Doctor, History,
 /// Dispenser/Pharmacy form, and Inventory screens.
@@ -78,26 +80,64 @@ class MedicineIconBadge extends StatelessWidget {
     return Icons.medication_rounded;
   }
 
+  /// Colour of a medicine form, the same one the inventory screens use (user, 2026-12-02:
+  /// the doctor must see the form by its colour). [type] may be raw; it is resolved first.
+  static Color typeColor(String type, {String name = '', required bool dark}) {
+    final t = resolveType(name: name, type: type);
+    if (dark) {
+      return switch (t) {
+        'Tablet' => SoftPalette.blue350,
+        'Capsule' => SoftPalette.purple350,
+        'Syrup' => SoftPalette.amber200,
+        'Injection' => SoftPalette.red300,
+        'Infusion' || 'Drip' => SoftPalette.teal200,
+        'Drip Set' => SoftPalette.cyan200,
+        'Syringe' => SoftPalette.pink350,
+        'Cannula' => SoftPalette.red350,
+        'Needle' => SoftPalette.purple350,
+        'Nebulization' => SoftPalette.indigo400,
+        'Dressing Item' => SoftPalette.slate200,
+        'Consumables' => SoftPalette.teal300,
+        _ => SoftPalette.slate150,
+      };
+    }
+    return switch (t) {
+      'Tablet' => SoftPalette.blue550,
+      'Capsule' => SoftPalette.purple600,
+      'Syrup' => SoftPalette.orange350,
+      'Injection' => SoftPalette.red550,
+      'Infusion' || 'Drip' => SoftPalette.teal600,
+      'Drip Set' => SoftPalette.cyan500,
+      'Syringe' => SoftPalette.pink550,
+      'Cannula' => SoftPalette.red500,
+      'Needle' => SoftPalette.purple550,
+      'Nebulization' => SoftPalette.indigo700,
+      'Dressing Item' => SoftPalette.slate600,
+      'Consumables' => SoftPalette.teal550,
+      _ => SoftPalette.slate700,
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
-    final c = context.comfort;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final resolved = resolveType(name: name, type: type);
+    final col = typeColor(resolved, name: name, dark: isDark);
     return Container(
       width: size,
       height: size,
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: c.brand.withValues(alpha: isDark ? 0.22 : 0.12),
+        color: col.withValues(alpha: isDark ? 0.20 : 0.12),
         borderRadius: BorderRadius.circular(borderRadius),
         border: showBorder
-            ? Border.all(color: c.brand.withValues(alpha: isDark ? 0.42 : 0.26))
+            ? Border.all(color: col.withValues(alpha: isDark ? 0.42 : 0.28))
             : null,
       ),
       child: MedicineTypeIcon(
         type: resolved,
         size: iconSize + 1,
-        color: c.brand,
+        color: col,
       ),
     );
   }
@@ -129,8 +169,48 @@ class MedicineTypeIcon extends StatelessWidget {
     required this.color,
   });
 
+  /// Per-device choice from Appearance: 'new' (drawn icons, default) or 'classic'
+  /// (the earlier Material icons).
+  static const String styleKey = 'medicine_icon_style';
+
+  static bool get useClassic {
+    try {
+      if (Hive.isBoxOpen('app_settings')) {
+        return Hive.box('app_settings').get(styleKey, defaultValue: 'new') == 'classic';
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  static IconData classicIconFor(String type) {
+    final t = type.trim().toLowerCase();
+    // The Font Awesome set the desks used before the drawn icons.
+    if (t == 'all') return FontAwesomeIcons.tableCellsLarge;
+    if (t.contains('tab')) return FontAwesomeIcons.tablets;
+    if (t.contains('cap')) return FontAwesomeIcons.capsules;
+    if (t.contains('syrup') || t.contains('syp') || t.contains('susp')) return FontAwesomeIcons.bottleDroplet;
+    if (t.contains('drop')) return FontAwesomeIcons.eyeDropper;
+    if (t.contains('drip') || t.contains('infusion') || t.contains('cannula') || t == 'iv') {
+      return FontAwesomeIcons.flask;
+    }
+    if (t.contains('inj') || t.contains('syringe') || t.contains('needle')) return FontAwesomeIcons.syringe;
+    if (t.contains('dress') || t.contains('bandage') || t.contains('plast')) return FontAwesomeIcons.bandage;
+    if (t.contains('nebul')) return FontAwesomeIcons.wind;
+    if (t.contains('cream') || t.contains('oint')) return FontAwesomeIcons.handHoldingMedical;
+    if (t.contains('consum')) return FontAwesomeIcons.boxOpen;
+    return FontAwesomeIcons.pills;
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (useClassic) {
+      // Font Awesome glyphs are wider than their box, so draw a little smaller.
+      return SizedBox(
+        width: size,
+        height: size,
+        child: Center(child: FaIcon(classicIconFor(type), size: size * 0.82, color: color)),
+      );
+    }
     return SizedBox(
       width: size,
       height: size,

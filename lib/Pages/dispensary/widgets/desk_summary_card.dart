@@ -5,7 +5,7 @@
 // Pharmacy view look the same as the Receptionist screen.
 
 import 'package:flutter/material.dart';
-import 'package:gmwf/design/tokens/soft_palette.dart';
+import 'package:gmwf/design/design_system.dart';
 
 class DeskSummaryCard extends StatelessWidget {
   final String title;
@@ -49,18 +49,16 @@ class DeskSummaryCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.comfort;
     final effectiveOutline = outlineColor ?? solidColor;
-    final bgColor = isOutlined
-        ? (isDark ? SoftPalette.slate800 : SoftPalette.gray50)
-        : solidColor;
-    final primaryTextColor = isOutlined
-        ? (isDark ? SoftPalette.gray50 : effectiveOutline)
-        : SoftPalette.gray50;
+    // Outlined cards sit on the raised surface and the outline colour carries
+    // the meaning; solid cards keep their caller-given colour.
+    final bgColor = isOutlined ? c.surfaceRaised : solidColor;
+    final primaryTextColor = isOutlined ? c.textPrimary : c.onBrand;
+    final iconColor = isOutlined ? effectiveOutline : c.onBrand;
     final secondaryTextColor = isOutlined
-        ? (isDark
-            ? SoftPalette.slate350
-            : effectiveOutline.withValues(alpha: 0.85))
-        : SoftPalette.gray50.withValues(alpha: 0.85);
+        ? c.textSecondary
+        : c.onBrand.withValues(alpha: 0.85);
     final compact = isMobile || (height != null && height! < 70);
 
     final card = AnimatedContainer(
@@ -71,8 +69,8 @@ class DeskSummaryCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
           color: isSelected
-              ? (isOutlined ? effectiveOutline : (isDark ? SoftPalette.gray50 : SoftPalette.gray900A54))
-              : (isOutlined ? effectiveOutline : SoftPalette.gray50.withValues(alpha: 0.22)),
+              ? (isOutlined ? effectiveOutline : c.textPrimary.withValues(alpha: 0.6))
+              : (isOutlined ? effectiveOutline : c.onBrand.withValues(alpha: 0.22)),
           width: isSelected ? 2.4 : (isOutlined ? 1.6 : 1.2),
         ),
         boxShadow: [
@@ -85,7 +83,7 @@ class DeskSummaryCard extends StatelessWidget {
             offset: const Offset(0, 4),
           ),
           BoxShadow(
-            color: SoftPalette.gray900.withValues(alpha: isDark ? 0.30 : 0.06),
+            color: Colors.black.withValues(alpha: isDark ? 0.30 : 0.06),
             blurRadius: 6,
             offset: const Offset(0, 2),
           ),
@@ -123,7 +121,7 @@ class DeskSummaryCard extends StatelessWidget {
                   fit: BoxFit.contain,
                 )
               else if (icon != null)
-                Icon(icon, size: isMobile ? 12 : 16, color: primaryTextColor),
+                Icon(icon, size: isMobile ? 12 : 16, color: iconColor),
             ],
           ),
           Row(

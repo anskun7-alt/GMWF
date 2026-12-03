@@ -17,6 +17,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
 import 'perf_log.dart';
+import 'stall_profiler.dart';
 import '../services/busy_status.dart';
 
 class UiStallMonitor {
@@ -98,6 +99,7 @@ class UiStallMonitor {
     if (_started || kIsWeb) return;
     _started = true;
     _last = DateTime.now();
+    unawaited(StallProfiler.start());
     _timer = Timer.periodic(const Duration(milliseconds: 250), (_) {
       final now = DateTime.now();
       final lateMs = now.difference(_last).inMilliseconds - 250;
@@ -114,6 +116,8 @@ class UiStallMonitor {
         PerfLog.write(msg);
         // Let the user know what held things up and that the app is responsive again.
         if (!likelySleep) BusyStatus.reportRecovered(lateMs + 250, _lastLabel);
+        // Debug / profile runs: also record which functions were running (see StallProfiler).
+        if (!likelySleep) StallProfiler.capture(blockedMs: lateMs + 250, endMicros: StallProfiler.nowMicros());
       }
     });
     SchedulerBinding.instance.addTimingsCallback((List<ui.FrameTiming> timings) {

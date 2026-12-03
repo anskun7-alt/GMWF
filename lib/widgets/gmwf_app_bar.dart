@@ -2,7 +2,6 @@
 // Premium, modular, floating header bar for GMWF client & dispensary desks.
 
 import 'package:flutter/material.dart';
-import 'package:gmwf/design/tokens/soft_palette.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import '../realtime/connection_manager.dart';
 import '../services/user_theme_service.dart';
@@ -117,6 +116,7 @@ class GmwfAppBar extends StatelessWidget implements PreferredSizeWidget {
           Hive.box('app_settings').listenable(keys: ['is_dark_mode']),
       builder: (context, box, _) {
         final isDark = box.get('is_dark_mode', defaultValue: false) == true;
+        final c = context.comfort;
         final brand = Theme.of(context).colorScheme.primary;
 
         final barContent = Container(
@@ -126,22 +126,18 @@ class GmwfAppBar extends StatelessWidget implements PreferredSizeWidget {
             borderRadius: isFloating ? BorderRadius.circular(18) : BorderRadius.zero,
             border: isFloating
                 ? Border.all(
-                    color: isDark
-                        ? SoftPalette.slate700
-                        : SoftPalette.slate150,
+                    color: c.border,
                     width: 1.2,
                   )
                 : Border(
                     bottom: BorderSide(
-                      color: isDark
-                          ? SoftPalette.slate700
-                          : SoftPalette.slate150,
+                      color: c.border,
                       width: 1.2,
                     ),
                   ),
             boxShadow: [
               BoxShadow(
-                color: SoftPalette.gray900.withValues(alpha: isDark ? 0.25 : 0.04),
+                color: c.textPrimary.withValues(alpha: isDark ? 0.25 : 0.04),
                 blurRadius: isFloating ? 12 : 4,
                 offset: Offset(0, isFloating ? 3 : 2),
               ),
@@ -151,7 +147,7 @@ class GmwfAppBar extends StatelessWidget implements PreferredSizeWidget {
           child: Row(
                   children: [
                     // Left Branded Logo Block
-                    _buildLogoBadge(isMobile, brand),
+                    _buildLogoBadge(isMobile, brand, c),
 
                     SizedBox(width: isMobile ? 8 : 12),
 
@@ -184,7 +180,7 @@ class GmwfAppBar extends StatelessWidget implements PreferredSizeWidget {
                                 style: TextStyle(
                                   fontSize: isMobile ? 14 : 17,
                                   fontWeight: FontWeight.bold,
-                                  color: isDark ? SoftPalette.gray50 : brand,
+                                  color: c.textPrimary,
                                   letterSpacing: -0.2,
                                 ),
                               ),
@@ -198,9 +194,7 @@ class GmwfAppBar extends StatelessWidget implements PreferredSizeWidget {
                                 Icon(
                                   Icons.location_on_outlined,
                                   size: 13,
-                                  color: isDark
-                                      ? SoftPalette.slate350
-                                      : SoftPalette.slate550,
+                                  color: c.textSecondary,
                                 ),
                                 const SizedBox(width: 4),
                                 Flexible(
@@ -211,9 +205,7 @@ class GmwfAppBar extends StatelessWidget implements PreferredSizeWidget {
                                     style: TextStyle(
                                       fontSize: isMobile ? 10.5 : 11.5,
                                       fontWeight: FontWeight.w600,
-                                      color: isDark
-                                          ? SoftPalette.slate350
-                                          : SoftPalette.slate550,
+                                      color: c.textSecondary,
                                       letterSpacing: 0.7,
                                     ),
                                   ),
@@ -260,7 +252,7 @@ class GmwfAppBar extends StatelessWidget implements PreferredSizeWidget {
                     // Stock / medicine inventory shortcut
                     if (onInventory != null) ...[
                       SizedBox(width: isMobile ? 6 : 8),
-                      _buildInventoryButton(isDark: isDark, isMobile: isMobile),
+                      _buildInventoryButton(c: c, isMobile: isMobile),
                     ],
                     // Right Action Controls
                     if (customMenuButton != null) ...[
@@ -278,7 +270,7 @@ class GmwfAppBar extends StatelessWidget implements PreferredSizeWidget {
                     ] else ...[
                       if (!isMobile) ...[
                         const SizedBox(width: 6),
-                        _buildDivider(isDark),
+                        _buildDivider(c),
                         const SizedBox(width: 6),
                       ] else
                         const SizedBox(width: 4),
@@ -286,7 +278,7 @@ class GmwfAppBar extends StatelessWidget implements PreferredSizeWidget {
                       // Sync Button (with standard circular sync icon)
                       if (onSync != null) ...[
                         _buildIconButton(
-                          isDark: isDark,
+                          c: c,
                           tooltip: 'Force full sync',
                           onTap: isSyncing ? null : onSync,
                           isMobile: isMobile,
@@ -294,17 +286,15 @@ class GmwfAppBar extends StatelessWidget implements PreferredSizeWidget {
                               ? SizedBox(
                                   width: isMobile ? 14 : 16,
                                   height: isMobile ? 14 : 16,
-                                  child: const CircularProgressIndicator(
+                                  child: CircularProgressIndicator(
                                     strokeWidth: 2,
-                                    color: SoftPalette.emerald600,
+                                    color: c.brand,
                                   ),
                                 )
                               : Icon(
                                   Icons.sync_rounded,
                                   size: isMobile ? 17 : 20,
-                                  color: isDark
-                                      ? SoftPalette.sky350
-                                      : SoftPalette.emerald600,
+                                  color: c.brand,
                                 ),
                         ),
                         SizedBox(width: isMobile ? 4 : 6),
@@ -313,7 +303,7 @@ class GmwfAppBar extends StatelessWidget implements PreferredSizeWidget {
                       // Theme Toggle Button
                       if (showThemeToggle) ...[
                         _buildIconButton(
-                          isDark: isDark,
+                          c: c,
                           tooltip: isDark
                               ? 'Switch to Light Mode'
                               : 'Switch to Dark Mode',
@@ -326,9 +316,7 @@ class GmwfAppBar extends StatelessWidget implements PreferredSizeWidget {
                                 ? Icons.dark_mode_outlined
                                 : Icons.wb_sunny_outlined,
                             size: isMobile ? 16 : 18,
-                            color: isDark
-                                ? SoftPalette.amber200
-                                : SoftPalette.emerald600,
+                            color: c.brand,
                           ),
                         ),
                         SizedBox(width: isMobile ? 4 : 6),
@@ -336,7 +324,7 @@ class GmwfAppBar extends StatelessWidget implements PreferredSizeWidget {
 
                       // Logout Button (for Dispensary screens)
                       if (onLogout != null) ...[
-                        _buildLogoutButton(isDark, isMobile),
+                        _buildLogoutButton(c, isMobile),
                         SizedBox(width: isMobile ? 4 : 8),
                       ],
                     ],
@@ -346,7 +334,7 @@ class GmwfAppBar extends StatelessWidget implements PreferredSizeWidget {
 
         if (!isFloating) {
           return Container(
-            color: isDark ? SoftPalette.slate800 : SoftPalette.slate50,
+            color: c.surface,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -358,7 +346,7 @@ class GmwfAppBar extends StatelessWidget implements PreferredSizeWidget {
         }
 
         return Container(
-          color: isDark ? SoftPalette.slate900 : SoftPalette.emerald100t,
+          color: c.background,
           padding: EdgeInsets.fromLTRB(isMobile ? 8 : 14, 6, isMobile ? 8 : 14, 4),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -375,7 +363,7 @@ class GmwfAppBar extends StatelessWidget implements PreferredSizeWidget {
     );
   }
 
-  Widget _buildLogoBadge(bool isMobile, Color brandColor) {
+  Widget _buildLogoBadge(bool isMobile, Color brandColor, GComfortColors c) {
     return Container(
       width: isMobile ? 44 : 70,
       height: double.infinity,
@@ -389,7 +377,7 @@ class GmwfAppBar extends StatelessWidget implements PreferredSizeWidget {
           fit: BoxFit.contain,
           errorBuilder: (context, error, stackTrace) => Icon(
             Icons.local_hospital_rounded,
-            color: SoftPalette.gray50,
+            color: c.onBrand,
             size: isMobile ? 20 : 26,
           ),
         ),
@@ -398,7 +386,7 @@ class GmwfAppBar extends StatelessWidget implements PreferredSizeWidget {
   }
 
   /// Header shortcut to the medicine inventory (same look as the ⋮ button).
-  Widget _buildInventoryButton({required bool isDark, required bool isMobile}) {
+  Widget _buildInventoryButton({required GComfortColors c, required bool isMobile}) {
     final size = isMobile ? 36.0 : 40.0;
     final button = Material(
       color: Colors.transparent,
@@ -409,17 +397,17 @@ class GmwfAppBar extends StatelessWidget implements PreferredSizeWidget {
           height: size,
           width: size,
           decoration: BoxDecoration(
-            color: isDark ? SoftPalette.slate700 : SoftPalette.slate100,
+            color: c.surfaceSunken,
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
-              color: isDark ? SoftPalette.slate600 : SoftPalette.slate200,
+              color: c.borderStrong,
               width: 1,
             ),
           ),
           child: Icon(
             Icons.inventory_2_outlined,
             size: 20,
-            color: isDark ? SoftPalette.slate350 : SoftPalette.emerald600,
+            color: c.brand,
           ),
         ),
       ),
@@ -431,26 +419,26 @@ class GmwfAppBar extends StatelessWidget implements PreferredSizeWidget {
       child: Badge(
         isLabelVisible: inventoryBadge > 0,
         offset: const Offset(2, -2),
-        backgroundColor: SoftPalette.orange350,
+        backgroundColor: c.warning,
         label: Text(
           inventoryBadge > 99 ? '99+' : '$inventoryBadge',
-          style: const TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: SoftPalette.gray50),
+          style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: c.onBrand),
         ),
         child: button,
       ),
     );
   }
 
-  Widget _buildDivider(bool isDark) {
+  Widget _buildDivider(GComfortColors c) {
     return Container(
       height: 24,
       width: 1,
-      color: isDark ? SoftPalette.slate700 : SoftPalette.slate150,
+      color: c.border,
     );
   }
 
   Widget _buildIconButton({
-    required bool isDark,
+    required GComfortColors c,
     required String tooltip,
     required Widget child,
     VoidCallback? onTap,
@@ -468,11 +456,10 @@ class GmwfAppBar extends StatelessWidget implements PreferredSizeWidget {
             width: btnSize,
             height: btnSize,
             decoration: BoxDecoration(
-              color: isDark ? SoftPalette.slate800 : SoftPalette.slate50,
+              color: c.surface,
               borderRadius: BorderRadius.circular(isMobile ? 8 : 10),
               border: Border.all(
-                color:
-                    isDark ? SoftPalette.slate700 : SoftPalette.slate150,
+                color: c.border,
                 width: 1,
               ),
             ),
@@ -483,23 +470,23 @@ class GmwfAppBar extends StatelessWidget implements PreferredSizeWidget {
     );
   }
 
-  Widget _buildLogoutButton(bool isDark, bool isMobile) {
+  Widget _buildLogoutButton(GComfortColors c, bool isMobile) {
     final btnHeight = isMobile ? 32.0 : 36.0;
     if (isLoggingOut) {
       return Container(
         height: btnHeight,
         padding: EdgeInsets.symmetric(horizontal: isMobile ? 8 : 12),
         decoration: BoxDecoration(
-          color: SoftPalette.emerald600,
+          color: c.brand,
           borderRadius: BorderRadius.circular(isMobile ? 8 : 10),
         ),
         child: Center(
           child: SizedBox(
             width: isMobile ? 13 : 15,
             height: isMobile ? 13 : 15,
-            child: const CircularProgressIndicator(
+            child: CircularProgressIndicator(
               strokeWidth: 2,
-              color: SoftPalette.gray50,
+              color: c.onBrand,
             ),
           ),
         ),
@@ -515,7 +502,7 @@ class GmwfAppBar extends StatelessWidget implements PreferredSizeWidget {
           height: btnHeight,
           padding: EdgeInsets.symmetric(horizontal: isMobile ? 8 : 12),
           decoration: BoxDecoration(
-            color: SoftPalette.emerald600,
+            color: c.brand,
             borderRadius: BorderRadius.circular(isMobile ? 8 : 10),
           ),
           child: Row(
@@ -524,14 +511,14 @@ class GmwfAppBar extends StatelessWidget implements PreferredSizeWidget {
               Icon(
                 Icons.logout_rounded,
                 size: isMobile ? 14 : 15,
-                color: SoftPalette.gray50,
+                color: c.onBrand,
               ),
               if (!isMobile) ...[
                 const SizedBox(width: 5),
-                const Text(
+                Text(
                   'Logout',
                   style: TextStyle(
-                    color: SoftPalette.gray50,
+                    color: c.onBrand,
                     fontSize: 12.5,
                     fontWeight: FontWeight.w600,
                   ),
@@ -566,33 +553,33 @@ class GmwfAppBar extends StatelessWidget implements PreferredSizeWidget {
     required bool isDark,
     required bool isMobile,
   }) {
+    final c = context.comfort;
     final menuBtn = Container(
       height: isMobile ? 36 : 40,
       width: isMobile ? 36 : 40,
       decoration: BoxDecoration(
-        color: isDark ? SoftPalette.slate700 : SoftPalette.slate100,
+        color: c.surfaceSunken,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color: isDark ? SoftPalette.slate600 : SoftPalette.slate200,
+          color: c.borderStrong,
           width: 1,
         ),
       ),
       child: Icon(
         Icons.more_vert_rounded,
         size: 20,
-        color: isDark ? SoftPalette.slate350 : SoftPalette.emerald600,
+        color: c.brand,
       ),
     );
 
-    final c = context.comfort;
     return PopupMenuButton<String>(
       tooltip: 'Menu',
       offset: const Offset(0, 46),
       child: Badge(
         isLabelVisible: deskActions.any((a) => a.badge > 0),
-        backgroundColor: SoftPalette.orange350,
+        backgroundColor: c.warning,
         label: Text('${deskActions.fold<int>(0, (s, a) => s + a.badge)}',
-            style: const TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: SoftPalette.gray50)),
+            style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: c.onBrand)),
         child: menuBtn,
       ),
       onSelected: (val) async {

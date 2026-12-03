@@ -1,14 +1,44 @@
+// lib/pages/donations/widgets/dashboard_premium_overview.dart
+//
+// Donations overview: the action buttons and the key figures.
+// Rebuilt 2026-12-02 on the Office ERP kit (lib/widgets/erp/office_erp.dart):
+// the four big KPI cards became one slim OfficeErpStatStrip plus one muted
+// breakdown line; the coloured action pills became compact outlined buttons
+// ([actionButtons], placed in the page header by the dashboard).
+// Figures are computed exactly as before. Colours come from context.comfort only.
+
 import 'package:flutter/material.dart';
-import 'package:gmwf/design/tokens/soft_palette.dart';
+import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
 import 'package:intl/intl.dart';
+import 'package:gmwf/widgets/erp/office_erp.dart';
 import '../../../models/donation_models.dart';
-import '../../../theme/app_theme.dart';
-import '../../../theme/role_theme_provider.dart';
-import '../../../services/user_theme_service.dart';
 import '../../../services/donations_local_storage.dart';
 import '../donations_shared.dart';
 import '../donors_registry.dart';
 import '../global_audit_trail.dart';
+
+/// The overview figures (same rules as the old KPI cards).
+class _OverviewFigures {
+  double total = 0, received = 0, pending = 0;
+  double gmwfTotal = 0, jamiaTotal = 0, boxTotal = 0;
+  double cashTotal = 0, bankTotal = 0;
+  int receivedCount = 0, pendingCount = 0, count = 0;
+  double topAmount = 0;
+  String topDonor = '—';
+  bool overall = false;
+  double get avgAmount => count > 0 ? (total / count).roundToDouble() : 0.0;
+}
+
+/// One overview action (button or menu entry).
+class DonationOverviewAction {
+  const DonationOverviewAction({required this.icon, required this.label, this.onTap, this.tooltip});
+  final IconData icon;
+  final String label;
+  final String? tooltip;
+
+  /// Null while busy (e.g. syncing).
+  final VoidCallback? onTap;
+}
 
 class DashboardPremiumOverview extends StatelessWidget {
   final List<DonationRecord> currentDonations;
@@ -23,6 +53,10 @@ class DashboardPremiumOverview extends StatelessWidget {
   final VoidCallback? onSyncTap;
   final bool isSyncing;
 
+  /// Draw the action buttons above the figures. The dashboard puts them in
+  /// its page header instead (via [actionButtons]) and passes false.
+  final bool showActions;
+
   const DashboardPremiumOverview({
     super.key,
     required this.currentDonations,
@@ -36,623 +70,163 @@ class DashboardPremiumOverview extends StatelessWidget {
     this.onImportTap,
     this.onSyncTap,
     this.isSyncing = false,
+    this.showActions = true,
   });
+
+  _OverviewFigures _compute() {
+    final f = _OverviewFigures();
+    // Overall historical records stored permanently in local Hive.
+    final allLocal = DonationsLocalStorage.getAllDonations(branchId).where((d) => d.syncStatus != 'deleted').toList();
+    // Use the full local archive whenever available so the figures show the overall total.
+    final pool = allLocal.length >= currentDonations.length ? allLocal : currentDonations;
+    f.overall = allLocal.length > currentDonations.length;
+    f.count = pool.length;
+    for (final d in pool) {
+      final amt = d.amount > 0 ? d.amount : (d.probableAmount ?? 0.0);
+      f.total += amt;
+      if (amt > f.topAmount) {
+        f.topAmount = amt;
+        f.topDonor = d.donorName.isNotEmpty ? d.donorName : 'Anonymous';
+      }
+      final cat = d.categoryId.toLowerCase();
+      if (cat.contains('box')) {
+        f.boxTotal += amt;
+      } else if (cat.contains('jamia')) {
+        f.jamiaTotal += amt;
+      } else {
+        f.gmwfTotal += amt;
+      }
+      if (d.paymentMethod.toLowerCase().contains('cash')) {
+        f.cashTotal += amt;
+      } else {
+        f.bankTotal += amt;
+      }
+      if (d.status == DonationStatus.received) {
+        f.received += amt;
+        f.receivedCount++;
+      } else {
+        f.pending += amt;
+        f.pendingCount++;
+      }
+    }
+    return f;
+  }
+
+  /// The overview actions (none for Office Boy, as before). Order and
+  /// conditions are unchanged. The dashboard shows them in its toolbar.
+  List<DonationOverviewAction> actions(BuildContext context) {
+    if (role.isOfficeBoy) return const [];
+    return [
+      if (onSyncTap != null)
+        DonationOverviewAction(
+          icon: Icons.sync_rounded,
+          label: isSyncing ? 'Syncing...' : (role.canSeeAllBranches ? 'Sync All' : 'Sync My Collections'),
+          tooltip: role.canSeeAllBranches ? 'Sync All (Permanent Local Save)' : 'Sync My Collections (Local Save)',
+          onTap: isSyncing ? null : onSyncTap,
+        ),
+      DonationOverviewAction(
+        icon: Icons.people_alt_rounded,
+        label: 'Donors Registry',
+        onTap: () => showDialog(
+          context: context,
+          builder: (_) => DonorRegistryDialog(branchId: branchId, branchName: branchName),
+        ),
+      ),
+      DonationOverviewAction(icon: Icons.file_download_rounded, label: 'Export Excel', onTap: onExportTap),
+      DonationOverviewAction(icon: Icons.analytics_rounded, label: 'Analytics Summary', onTap: onSummaryTap),
+      if (role.canSeeAllBranches)
+        DonationOverviewAction(
+          icon: Icons.history_rounded,
+          label: 'Global Audit Trail',
+          onTap: () => Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => GlobalAuditTrailScreen(role: role)),
+          ),
+        ),
+      if (onImportTap != null)
+        DonationOverviewAction(icon: Icons.file_upload_rounded, label: 'Import Excel', onTap: onImportTap),
+    ];
+  }
+
+  /// [actions] as compact outlined buttons.
+  List<Widget> actionButtons(BuildContext context) {
+    final c = context.comfort;
+    return [
+      for (final a in actions(context))
+        Tooltip(
+          message: a.tooltip ?? a.label,
+          child: OutlinedButton.icon(
+            onPressed: a.onTap,
+            icon: a.label == 'Syncing...'
+                ? SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: c.brand))
+                : Icon(a.icon, size: 16),
+            label: Text(a.label),
+          ),
+        ),
+    ];
+  }
 
   @override
   Widget build(BuildContext context) {
-    double total = 0, received = 0, pending = 0;
-    double gmwfTotal = 0, jamiaTotal = 0, boxTotal = 0;
-    double cashTotal = 0, bankTotal = 0;
-    int receivedCount = 0;
-    int pendingCount = 0;
-    double topAmount = 0;
-    String topDonor = '—';
-
-    // Retrieve overall historical records stored permanently in local Hive
-    final allLocal = DonationsLocalStorage.getAllDonations(branchId)
-        .where((d) => d.syncStatus != 'deleted')
-        .toList();
-
-    // Use full local storage archive whenever available so cards display the overall total
-    final computationPool = allLocal.length >= currentDonations.length ? allLocal : currentDonations;
-
-    for (var d in computationPool) {
-      final amt = d.amount > 0 ? d.amount : (d.probableAmount ?? 0.0);
-      total += amt;
-      if (amt > topAmount) {
-        topAmount = amt;
-        topDonor = d.donorName.isNotEmpty ? d.donorName : 'Anonymous';
-      }
-
-      final cat = d.categoryId.toLowerCase();
-      if (cat.contains('box')) {
-        boxTotal += amt;
-      } else if (cat.contains('jamia')) {
-        jamiaTotal += amt;
-      } else {
-        gmwfTotal += amt;
-      }
-
-      final method = d.paymentMethod.toLowerCase();
-      if (method.contains('cash')) {
-        cashTotal += amt;
-      } else {
-        bankTotal += amt;
-      }
-
-      if (d.status == DonationStatus.received) {
-        received += amt;
-        receivedCount++;
-      } else {
-        pending += amt;
-        pendingCount++;
-      }
-    }
-
-    final avgAmount = computationPool.isNotEmpty ? (total / computationPool.length).roundToDouble() : 0.0;
+    final c = context.comfort;
+    final f = _compute();
     final fmt = NumberFormat('#,##0');
+    final topDonor = f.topDonor.isNotEmpty && f.topDonor != '—' ? f.topDonor : 'Highest single';
 
-    return LayoutBuilder(builder: (context, constraints) {
-      final t = RoleThemeScope.dataOf(context);
-      final isWide = constraints.maxWidth > 1000;
-      final isMobile = constraints.maxWidth <= 650;
-      final gridSpacing = isMobile ? 12.0 : 16.0;
-
-      return Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // ── Action Buttons (Hidden for Office Boy) ──
-          if (!role.isOfficeBoy) ...[
-            Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              children: [
-                if (onSyncTap != null)
-                  _buildActionPill(
-                    context: context,
-                    t: t,
-                    icon: Icons.sync_rounded,
-                    label: isSyncing
-                        ? 'Syncing...'
-                        : (role.canSeeAllBranches ? 'Sync All (Permanent Local Save)' : 'Sync My Collections (Local Save)'),
-                    color: SoftPalette.sky500,
-                    isActive: isSyncing,
-                    onTap: onSyncTap!,
-                  ),
-                _buildActionPill(
-                  context: context,
-                  t: t,
-                  icon: Icons.people_alt_rounded,
-                  label: 'Donors Registry',
-                  color: SoftPalette.indigo500,
-                  onTap: () => showDialog(
-                    context: context,
-                    builder: (_) => DonorRegistryDialog(branchId: branchId, branchName: branchName),
-                  ),
-                ),
-                _buildActionPill(
-                  context: context,
-                  t: t,
-                  icon: Icons.file_download_rounded,
-                  label: 'Export Excel',
-                  color: SoftPalette.emerald350,
-                  onTap: onExportTap,
-                ),
-                _buildActionPill(
-                  context: context,
-                  t: t,
-                  icon: Icons.analytics_rounded,
-                  label: 'Analytics Summary',
-                  color: SoftPalette.sky400,
-                  isActive: isAnalyticsActive,
-                  onTap: onSummaryTap,
-                ),
-                if (role.canSeeAllBranches) ...[
-                  _buildActionPill(
-                    context: context,
-                    t: t,
-                    icon: Icons.history_rounded,
-                    label: 'Global Audit Trail',
-                    color: SoftPalette.amber300,
-                    onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (_) => GlobalAuditTrailScreen(role: role)),
-                    ),
-                  ),
-                ],
-                if (onImportTap != null) ...[
-                  _buildActionPill(
-                    context: context,
-                    t: t,
-                    icon: Icons.file_upload_rounded,
-                    label: 'Import Excel',
-                    color: SoftPalette.violet500,
-                    onTap: onImportTap!,
-                  ),
-                ],
-              ],
-            ),
-            const SizedBox(height: 18),
-          ],
-
-          // ── Top 4 KPI Summary Cards matching branches.dart ──
-          Builder(builder: (context) {
-            final card1 = _buildKpiCard(
-              title: "Total Volume",
-              mainCount: "PKR ${fmt.format(total)}",
-              trendText: "${computationPool.length} recs",
-              subtitle: allLocal.length > currentDonations.length ? "Overall total" : "All time",
-              isPositiveTrend: true,
-              badgeColor: SoftPalette.indigo500,
-              badgeIcon: Icons.account_balance_wallet_rounded,
-              symbolIcon: Icons.payments_rounded,
-              subItems: [
-                {'label': 'GMWF', 'val': 'PKR ${fmt.format(gmwfTotal)}'},
-                {'label': 'Jamia', 'val': 'PKR ${fmt.format(jamiaTotal)}'},
-                {'label': 'Boxes', 'val': 'PKR ${fmt.format(boxTotal)}'},
-              ],
-              t: t,
-              isMobile: isMobile,
-            );
-            final card2 = _buildKpiCard(
-              title: "Received",
-              mainCount: "PKR ${fmt.format(received)}",
-              trendText: "$receivedCount verified",
-              subtitle: "Verified collections",
-              isPositiveTrend: true,
-              badgeColor: SoftPalette.emerald350,
-              badgeIcon: Icons.check_circle_rounded,
-              symbolIcon: Icons.verified_rounded,
-              subItems: [
-                {'label': 'Cash', 'val': 'PKR ${fmt.format(cashTotal)}'},
-                {'label': 'Bank/Online', 'val': 'PKR ${fmt.format(bankTotal)}'},
-              ],
-              t: t,
-              isMobile: isMobile,
-            );
-            final card3 = _buildKpiCard(
-              title: "Pending",
-              mainCount: "PKR ${fmt.format(pending)}",
-              trendText: "$pendingCount pending",
-              subtitle: "Awaiting review",
-              isPositiveTrend: pendingCount == 0,
-              badgeColor: SoftPalette.amber300,
-              badgeIcon: Icons.hourglass_top_rounded,
-              symbolIcon: Icons.pending_actions_rounded,
-              subItems: [
-                {'label': 'Pending', 'val': 'PKR ${fmt.format(pending)}'},
-                {'label': 'Count', 'val': '$pendingCount recs'},
-              ],
-              t: t,
-              isMobile: isMobile,
-            );
-            final card4 = _buildKpiCard(
-              title: "Peak Record",
-              mainCount: "PKR ${fmt.format(topAmount)}",
-              trendText: computationPool.isNotEmpty ? "Highest" : "No records",
-              subtitle: topDonor.isNotEmpty && topDonor != '—' ? topDonor : "Highest single",
-              isPositiveTrend: true,
-              badgeColor: SoftPalette.orange400,
-              badgeIcon: Icons.emoji_events_rounded,
-              symbolIcon: Icons.auto_awesome_rounded,
-              subItems: [
-                {'label': 'Top Donor', 'val': topDonor.length > 12 ? '${topDonor.substring(0, 10)}...' : topDonor},
-                {'label': 'Avg / Receipt', 'val': 'PKR ${fmt.format(avgAmount)}'},
-              ],
-              t: t,
-              isMobile: isMobile,
-            );
-
-            if (isMobile) {
-              return Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(child: card1),
-                      SizedBox(width: gridSpacing),
-                      Expanded(child: card2),
-                    ],
-                  ),
-                  SizedBox(height: gridSpacing),
-                  Row(
-                    children: [
-                      Expanded(child: card3),
-                      SizedBox(width: gridSpacing),
-                      Expanded(child: card4),
-                    ],
-                  ),
-                ],
-              );
-            } else if (isWide) {
-              return Row(
-                children: [
-                  Expanded(child: card1),
-                  const SizedBox(width: 16),
-                  Expanded(child: card2),
-                  const SizedBox(width: 16),
-                  Expanded(child: card3),
-                  const SizedBox(width: 16),
-                  Expanded(child: card4),
-                ],
-              );
-            } else {
-              return Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(child: card1),
-                      const SizedBox(width: 16),
-                      Expanded(child: card2),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  Row(
-                    children: [
-                      Expanded(child: card3),
-                      const SizedBox(width: 16),
-                      Expanded(child: card4),
-                    ],
-                  ),
-                ],
-              );
-            }
-          }),
-        ],
-      );
-    });
-  }
-
-  Widget _buildKpiCard({
-    required String title,
-    required String mainCount,
-    required String trendText,
-    required bool isPositiveTrend,
-    required Color badgeColor,
-    required IconData badgeIcon,
-    required IconData symbolIcon,
-    required List<Map<String, String>> subItems,
-    required RoleThemeData t,
-    String? subtitle,
-    bool isMobile = false,
-  }) {
-    final isDark = t.isDarkCanvas || UserThemeService.isDarkMode();
-
-    if (isMobile) {
-      final effectiveSubtitle = subtitle ?? (subItems.isNotEmpty ? subItems.first['label'] ?? '' : '');
-
-      return Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-        decoration: BoxDecoration(
-          color: t.bgCard,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: t.bgRule.withValues(alpha: 0.8), width: 1),
-          boxShadow: [
-            BoxShadow(
-              color: isDark ? SoftPalette.gray900.withValues(alpha: 0.25) : badgeColor.withValues(alpha: 0.04),
-              blurRadius: 8,
-              offset: const Offset(0, 2),
-            ),
-          ],
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // Top Row: Icon on left, Pill badge on right
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                Container(
-                  width: 32,
-                  height: 32,
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [
-                        badgeColor.withValues(alpha: 0.18),
-                        badgeColor.withValues(alpha: 0.06),
-                      ],
-                    ),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: badgeColor.withValues(alpha: 0.25), width: 1),
-                  ),
-                  child: Icon(badgeIcon, color: badgeColor, size: 17),
-                ),
-                if (trendText.isNotEmpty)
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
-                    decoration: BoxDecoration(
-                      color: (isPositiveTrend ? SoftPalette.emerald350 : SoftPalette.amber200).withValues(alpha: 0.14),
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          isPositiveTrend ? Icons.arrow_upward_rounded : Icons.schedule_rounded,
-                          size: 9.5,
-                          color: isPositiveTrend ? SoftPalette.emerald350 : SoftPalette.orange350,
-                        ),
-                        const SizedBox(width: 2.5),
-                        ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 70),
-                          child: Text(
-                            trendText,
-                            style: TextStyle(
-                              fontSize: 9,
-                              fontWeight: FontWeight.w700,
-                              color: isPositiveTrend ? SoftPalette.emerald350 : SoftPalette.orange350,
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                            maxLines: 1,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 10),
-
-            // Large Value
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Text(
-                mainCount,
-                style: TextStyle(
-                  fontSize: 17,
-                  fontWeight: FontWeight.w900,
-                  color: t.textPrimary,
-                  letterSpacing: -0.4,
-                ),
-              ),
-            ),
-            const SizedBox(height: 3),
-
-            // Label / Title
-            Text(
-              title,
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
-                color: t.textSecondary,
-                letterSpacing: 0.1,
-              ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-            const SizedBox(height: 1.5),
-
-            // Subtitle / context
-            Text(
-              effectiveSubtitle,
-              style: TextStyle(
-                fontSize: 10,
-                fontWeight: FontWeight.w500,
-                color: t.textTertiary,
-              ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ],
-        ),
-      );
-    }
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
-      decoration: BoxDecoration(
-        color: t.bgCard,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: t.bgRule.withValues(alpha: 0.8), width: 1),
-        boxShadow: [
-          BoxShadow(
-            color: isDark ? SoftPalette.gray900.withValues(alpha: 0.25) : badgeColor.withValues(alpha: 0.04),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
-          ),
-        ],
+    final strip = OfficeErpStatStrip([
+      OfficeErpStat(
+        label: f.overall ? 'Total Volume · overall' : 'Total Volume',
+        value: 'PKR ${fmt.format(f.total)}',
+        caption: '${f.count} recs',
+        icon: Icons.account_balance_wallet_rounded,
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: 42,
-                height: 42,
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [
-                      badgeColor.withValues(alpha: 0.18),
-                      badgeColor.withValues(alpha: 0.06),
-                    ],
-                  ),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: badgeColor.withValues(alpha: 0.25), width: 1),
-                ),
-                child: Icon(badgeIcon, color: badgeColor, size: 20),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(title, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: t.textSecondary)),
-                    const SizedBox(height: 3),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.baseline,
-                      textBaseline: TextBaseline.alphabetic,
-                      children: [
-                        Flexible(
-                          child: Text(
-                            mainCount,
-                            style: TextStyle(
-                              fontSize: 19,
-                              fontWeight: FontWeight.w900,
-                              color: t.textPrimary,
-                              letterSpacing: -0.5,
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: isPositiveTrend ? SoftPalette.emerald350.withValues(alpha: 0.12) : SoftPalette.amber200.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                isPositiveTrend ? Icons.arrow_upward_rounded : Icons.schedule_rounded,
-                                size: 10,
-                                color: isPositiveTrend ? SoftPalette.emerald350 : SoftPalette.orange350,
-                              ),
-                              const SizedBox(width: 2),
-                              Text(
-                                trendText,
-                                style: TextStyle(
-                                  fontSize: 9.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: isPositiveTrend ? SoftPalette.emerald350 : SoftPalette.orange350,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [
-                      badgeColor.withValues(alpha: 0.15),
-                      badgeColor.withValues(alpha: 0.05),
-                    ],
-                  ),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: badgeColor.withValues(alpha: 0.28), width: 0.8),
-                ),
-                child: Icon(symbolIcon, size: 16, color: badgeColor),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          Container(
-            padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 10),
-            decoration: BoxDecoration(
-              color: t.bg.withValues(alpha: 0.5),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: t.bgRule.withValues(alpha: 0.5), width: 0.5),
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
-              children: subItems.map((item) {
-                return Expanded(
-                  child: Column(
-                    children: [
-                      Text(
-                        item['label'] ?? '',
-                        style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w500, color: t.textTertiary),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      const SizedBox(height: 2),
-                      FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(
-                          item['val'] ?? '0',
-                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: t.textPrimary),
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              }).toList(),
-            ),
-          ),
-        ],
+      OfficeErpStat(
+        label: 'Received',
+        value: 'PKR ${fmt.format(f.received)}',
+        caption: '${f.receivedCount} verified',
+        icon: Icons.check_circle_rounded,
+        color: c.success,
+      ),
+      OfficeErpStat(
+        label: 'Pending',
+        value: 'PKR ${fmt.format(f.pending)}',
+        caption: '${f.pendingCount} pending',
+        icon: Icons.hourglass_top_rounded,
+        color: f.pendingCount == 0 ? c.textSecondary : c.warning,
+      ),
+      OfficeErpStat(
+        label: 'Peak Record',
+        value: 'PKR ${fmt.format(f.topAmount)}',
+        caption: f.count > 0 ? topDonor : 'No records',
+        icon: Icons.emoji_events_rounded,
+        color: c.textSecondary,
+      ),
+    ]);
+
+    final breakdown = Padding(
+      padding: const EdgeInsetsDirectional.only(start: Gsp.sp1, top: Gsp.sp2),
+      child: Text(
+        'GMWF PKR ${fmt.format(f.gmwfTotal)}  ·  Jamia PKR ${fmt.format(f.jamiaTotal)}  ·  Boxes PKR ${fmt.format(f.boxTotal)}'
+        '  ·  Cash PKR ${fmt.format(f.cashTotal)}  ·  Bank/Online PKR ${fmt.format(f.bankTotal)}'
+        '  ·  Avg / Receipt PKR ${fmt.format(f.avgAmount)}',
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        style: GText.caption(c.textMuted),
       ),
     );
-  }
 
-  Widget _buildActionPill({
-    required BuildContext context,
-    required RoleThemeData t,
-    required IconData icon,
-    required String label,
-    required Color color,
-    required VoidCallback onTap,
-    bool isActive = false,
-    bool isPrimary = false,
-  }) {
-    final bgColor = isPrimary
-        ? color
-        : isActive
-            ? color.withValues(alpha: 0.15)
-            : t.bgCard;
-    final borderColor = isPrimary ? color : (isActive ? color : t.bgRule);
-    final fgColor = isPrimary ? SoftPalette.gray50 : t.textPrimary;
-
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(10),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-        decoration: BoxDecoration(
-          color: bgColor,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: borderColor, width: 1),
-          boxShadow: isPrimary
-              ? [
-                  BoxShadow(
-                    color: color.withValues(alpha: 0.25),
-                    blurRadius: 8,
-                    offset: const Offset(0, 3),
-                  ),
-                ]
-              : [
-                  BoxShadow(
-                    color: SoftPalette.gray900.withValues(alpha: 0.02),
-                    blurRadius: 4,
-                    offset: const Offset(0, 2),
-                  ),
-                ],
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 16, color: isPrimary ? SoftPalette.gray50 : color),
-            const SizedBox(width: 8),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w700,
-                color: fgColor,
-              ),
-            ),
-          ],
-        ),
-      ),
+    final actions = showActions ? actionButtons(context) : const <Widget>[];
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (actions.isNotEmpty) ...[
+          Wrap(spacing: Gsp.sp2, runSpacing: Gsp.sp2, children: actions),
+          const SizedBox(height: Gsp.sp3),
+        ],
+        strip,
+        breakdown,
+      ],
     );
   }
 }

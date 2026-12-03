@@ -28,6 +28,10 @@ class StockMovement {
   /// True once the cloud has this movement (it went up from this PC or from the server).
   final bool inCloud;
 
+  /// Month ("yyyy-MM") this change is booked under in the month-wise ledger, when the user
+  /// chose one (stock received last month, entered today). Empty = the month of [at].
+  final String month;
+
   const StockMovement({
     required this.opId,
     required this.pool,
@@ -40,6 +44,7 @@ class StockMovement {
     this.ref = '',
     this.name = '',
     this.inCloud = false,
+    this.month = '',
   });
 
   String get itemKey => '$pool|$medicineId';
@@ -61,6 +66,7 @@ class StockMovement {
         ref: ref,
         name: name,
         inCloud: inCloud ?? this.inCloud,
+        month: month,
       );
 
   Map<String, dynamic> toMap() => {
@@ -75,6 +81,7 @@ class StockMovement {
         'ref': ref,
         'name': name,
         'inCloud': inCloud,
+        if (month.isNotEmpty) 'month': month,
       };
 
   static StockMovement? fromMap(dynamic raw) {
@@ -99,6 +106,7 @@ class StockMovement {
       ref: (raw['ref'] ?? '').toString(),
       name: (raw['name'] ?? '').toString(),
       inCloud: raw['inCloud'] == true,
+      month: RegExp(r'^\d{4}-\d{2}$').hasMatch((raw['month'] ?? '').toString()) ? raw['month'].toString() : '',
     );
   }
 

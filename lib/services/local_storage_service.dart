@@ -7360,7 +7360,33 @@ class LocalStorageService {
       }
 
       if (updates.isNotEmpty) {
-        await eBox.putAll(updates);
+        // The scan above pauses every 100 records, so a token may have been saved since it
+        // was read (the doctor prescribing). Writing the scanned copy back put that patient
+        // back to "waiting" (reported 2026-12-02). Only the healed CNIC fields are applied,
+        // onto the record as it is NOW; nothing is awaited between this read and the write.
+        final fresh = <dynamic, dynamic>{};
+        for (final e in updates.entries) {
+          final cur = eBox.get(e.key);
+          if (cur is! Map) continue;
+          final healedCopy = e.value as Map;
+          final m = Map<String, dynamic>.from(cur);
+          for (final f in const ['patientCnic', 'cnic', 'guardianCnic', 'patientId']) {
+            if (healedCopy[f] != null) m[f] = healedCopy[f];
+          }
+          if (m['prescription'] is Map && healedCopy['prescription'] is Map) {
+            final presc = Map<String, dynamic>.from(m['prescription'] as Map);
+            final pC = (presc['patientCnic'] ?? presc['cnic'])?.toString().trim() ?? '';
+            if (pC.isEmpty || pC.startsWith('unknown_')) {
+              final hp = healedCopy['prescription'] as Map;
+              for (final f in const ['patientCnic', 'cnic', 'guardianCnic']) {
+                if (hp[f] != null) presc[f] = hp[f];
+              }
+              m['prescription'] = presc;
+            }
+          }
+          fresh[e.key] = m;
+        }
+        await eBox.putAll(fresh);
         await eBox.flush();
         invalidateLocalEntriesCache();
         debugPrint('[LocalStorage] 🩺 Successfully healed $healed entries with genuine CNICs from patientsBox!');
@@ -8540,8 +8566,18 @@ class LocalStorageService {
     _localEntriesCache.clear();
   }
 
+  ///
+  /// [onlyDateKeys] ("ddMMyy"): return only tokens of those days, plus tokens whose day cannot
+  /// be told from the record. Callers that need "today" pass today with the days next to it
+  /// and keep their own exact check. Without it the whole history of the branch is rebuilt
+  /// after every token write (43 ms at 60,000 tokens, on the main thread) — the server did
+  /// that for every desk group every 5 seconds while tokens were coming in.
   static List<Map<String, dynamic>> getLocalEntries(String branchId,
-      {String? dispensaryId, bool filterByCamp = false, String? session, bool filterBySession = false}) {
+      {String? dispensaryId,
+      bool filterByCamp = false,
+      String? session,
+      bool filterBySession = false,
+      Set<String>? onlyDateKeys}) {
     if (!Hive.isBoxOpen(entriesBox)) return [];
     
     final normBranch = branchId.toLowerCase().trim();
@@ -8557,7 +8593,9 @@ class LocalStorageService {
     final sessionForKey = filterBySession && (session == null || session.trim().isEmpty)
         ? CampSessionService.getCurrentSession()
         : session;
-    final cacheKey = '$normBranch|${campForKey ?? ''}|$filterByCamp|${sessionForKey ?? ''}|$filterBySession|${getTodayDateKey()}';
+    final daysKey = onlyDateKeys == null ? '' : (onlyDateKeys.toList()..sort()).join(',');
+    final cacheKey =
+        '$normBranch|${campForKey ?? ''}|$filterByCamp|${sessionForKey ?? ''}|$filterBySession|${getTodayDateKey()}|$daysKey';
     final now = DateTime.now();
     final cached = _localEntriesCache[cacheKey];
     if (cached != null && now.difference(cached.timestamp) < const Duration(minutes: 2)) {
@@ -8569,6 +8607,7 @@ class LocalStorageService {
     final merged = <String>{};
     for (final kv in _branchEntriesFor(box, normBranch).entries) {
       final be = kv.value;
+      if (onlyDateKeys != null && !be.mayBeOn(onlyDateKeys)) continue;
       var cleanS = be.serialKey;
       if (cleanS.isEmpty) continue;
       // Reversed, but written back by a path that bypassed saveEntryLocal: never listed.
@@ -8728,6 +8767,8 @@ class LocalStorageService {
     return a.toString().compareTo(b.toString());
   }
 
+  static final RegExp _dateSegmentPattern = RegExp(r'^\d{6}[a-z]?$');
+
   static bool _isSingleBranchKey(String normBranch) =>
       normBranch.isNotEmpty && normBranch != 'all' && normBranch != 'global';
 
@@ -8740,7 +8781,9 @@ class LocalStorageService {
     final dashIdx = kStr.indexOf('-');
     if (dashIdx > 0) {
       final prefix = kStr.substring(0, dashIdx);
-      final isDateSegment = RegExp(r'^\d{6}[a-z]?$').hasMatch(prefix);
+      // One compiled pattern (this runs for every key on an index rebuild and for every
+      // indexed branch on every token write; a new RegExp each time was most of its cost).
+      final isDateSegment = _dateSegmentPattern.hasMatch(prefix);
       if (!isDateSegment && prefix.length > 2) {
         if (!CampSessionService.areBranchesMatching(prefix, normBranch)) {
           return false;
@@ -9092,6 +9135,10 @@ class LocalStorageService {
           }
 
           if (changed) {
+            // The queue write above lets other work run. If the token was saved meanwhile
+            // (the doctor prescribing), `map` is an old copy: writing it would put the
+            // patient back to "waiting" (reported 2026-12-02). Leave it for the next run.
+            if (!identical(eBox.get(k), val)) continue;
             await eBox.put(k, map);
             entriesHealed++;
           }
@@ -11828,25 +11875,35 @@ class LocalStorageService {
 
   /// Downloads recent Dasterkhwaan food tokens for a branch from Firestore
   /// and caches them into Hive box `dasterkhwaan_tokens`.
-  static Future<void> downloadDasterkhwaanTokens(String branchId, {int days = 7, bool force = false}) async {
+  ///
+  /// [endDate] (default today) is the newest day read; [days] days back from it. Used with
+  /// an older [endDate] by the history screen so a past month entered on another PC shows
+  /// here too (before, only the last 7 days ever came down). Failed days are written to the
+  /// sync log (they used to fail silently).
+  static Future<void> downloadDasterkhwaanTokens(String branchId,
+      {int days = 7, bool force = false, DateTime? endDate}) async {
     if (LanFirestoreGate.isLanDesk) return; // a dispensary desk on the LAN gets this from the LAN server
     final sanitizedBranch = sanitizeBranchId(branchId);
     if (!isValidBranchId(sanitizedBranch)) return;
 
     final now = DateTime.now();
-    final lastTime = _lastDasterkhwaanDownloadTimes[sanitizedBranch];
+    final newest = endDate ?? now;
+    final dateFmt = DateFormat('yyyy-MM-dd');
+    final cooldownKey = endDate == null ? sanitizedBranch : '$sanitizedBranch|${dateFmt.format(newest)}|$days';
+    final lastTime = _lastDasterkhwaanDownloadTimes[cooldownKey];
     if (!force && lastTime != null && now.difference(lastTime) < _dasterkhwaanDownloadCooldown) {
       debugPrint('[LS] Skipping downloadDasterkhwaanTokens for $sanitizedBranch: within ${_dasterkhwaanDownloadCooldown.inMinutes}m cooldown');
       return;
     }
-    _lastDasterkhwaanDownloadTimes[sanitizedBranch] = now;
+    _lastDasterkhwaanDownloadTimes[cooldownKey] = now;
 
     try {
       final box = await openBoxSafe('dasterkhwaan_tokens');
-      final dateFmt = DateFormat('yyyy-MM-dd');
+      var failedDays = 0;
+      String lastFailure = '';
 
       for (int i = 0; i < days; i++) {
-        final d = now.subtract(Duration(days: i));
+        final d = newest.subtract(Duration(days: i));
         final dateKey = dateFmt.format(d);
 
         try {
@@ -11902,8 +11959,16 @@ class LocalStorageService {
             await box.putAll(toPut);
           }
         } catch (e) {
+          failedDays++;
+          lastFailure = e.toString();
           debugPrint('[LS] downloadDasterkhwaanTokens for $dateKey error: $e');
+          // Offline or quota: the remaining days would fail the same way, 8 s each.
+          if (failedDays >= 3) break;
         }
+      }
+      if (failedDays > 0) {
+        SyncLog.write('⚠️ Food tokens download for $sanitizedBranch: $failedDays day(s) could not be read '
+            '($lastFailure). Tokens entered on other PCs may be missing here until the next try.');
       }
       await box.flush();
       debugPrint('[LS] downloadDasterkhwaanTokens completed for $sanitizedBranch');
@@ -14039,12 +14104,47 @@ class _LocalEntriesCacheEntry {
 class _BranchEntry {
   final Map<String, dynamic> entry;
   final String serialKey;
-  _BranchEntry(this.entry, this.serialKey);
+
+  /// The token's day ("ddMMyy"), or '' when it cannot be told cheaply. Lets a caller that
+  /// only needs a few days skip the rest of the history without touching each record.
+  final String dateKey;
+
+  /// The day written in the serial itself ('' if none). Kept apart from [dateKey]: the two
+  /// can differ (night shift, a corrected record), and a day filter must keep a token that
+  /// matches by either.
+  final String serialDay;
+  _BranchEntry(this.entry, this.serialKey, this.dateKey, this.serialDay);
 
   factory _BranchEntry.of(Map val, String normBranch) {
     final entry = Map<String, dynamic>.from(val);
     final s = (entry['serial'] ?? entry['id'] ?? '').toString().trim().toUpperCase();
     final prefix = '$normBranch-'.toUpperCase();
-    return _BranchEntry(entry, s.startsWith(prefix) ? s.substring(normBranch.length + 1) : s);
+    final key = s.startsWith(prefix) ? s.substring(normBranch.length + 1) : s;
+    final dk = (entry['dateKey'] ?? '').toString().trim();
+    return _BranchEntry(entry, key, _sixDigits(dk) ? dk : '', _serialDayOf(key));
+  }
+
+  /// False only when the token's day is known and is none of [days].
+  bool mayBeOn(Set<String> days) {
+    if (dateKey.isEmpty && serialDay.isEmpty) return true;
+    return days.contains(dateKey) || days.contains(serialDay);
+  }
+
+  static bool _sixDigits(String p) {
+    if (p.length != 6) return false;
+    for (var i = 0; i < 6; i++) {
+      final c = p.codeUnitAt(i);
+      if (c < 0x30 || c > 0x39) return false;
+    }
+    return true;
+  }
+
+  static String _serialDayOf(String serialKey) {
+    for (final part in serialKey.split('-')) {
+      if (_sixDigits(part)) return part;
+      // "011226A" (date + shift letter)
+      if (part.length == 7 && _sixDigits(part.substring(0, 6))) return part.substring(0, 6);
+    }
+    return '';
   }
 }

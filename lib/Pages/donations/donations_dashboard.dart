@@ -1,7 +1,21 @@
+// lib/pages/donations/donations_dashboard.dart
+//
+// Donations ledger (first tab of the Donations screen).
+// Rebuilt 2026-12-02 on the Office ERP kit (lib/widgets/erp/office_erp.dart):
+// slim stat strip (overview figures), a work card whose toolbar holds the old
+// quick-filter pills as tabs with counts, search, Show / hide filters
+// (OfficeErpPickFilter: status, category, collector), Filters / Sort and the
+// overview actions; a dense sortable OfficeErpTable instead of the card feed;
+// the donation record opens in a right-hand OfficeErpDetailPanel (bottom sheet
+// on narrow screens). The Donations screen around it draws the page header.
+// Data, filtering rules, export / import and sync are unchanged.
+// Colours come from context.comfort only.
+
 import 'package:flutter/material.dart';
-import 'package:gmwf/design/tokens/soft_palette.dart';
+import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
+import 'package:gmwf/design/components/app_toast.dart';
+import 'package:gmwf/widgets/erp/office_erp.dart';
 import 'package:flutter/foundation.dart' show listEquals, kIsWeb;
-import 'package:google_fonts/google_fonts.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import 'package:intl/intl.dart';
@@ -11,9 +25,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:archive/archive.dart';
-import '../../constants/colors.dart';
-import '../../theme/app_theme.dart';
-import '../../theme/role_theme_provider.dart';
 import 'donations_shared.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'widgets/transaction_card.dart';
@@ -21,14 +32,11 @@ import '../../models/donation_models.dart';
 import '../../services/donations_local_storage.dart';
 import '../../services/local_storage_service.dart';
 import 'package:file_picker/file_picker.dart';
-import '../../design/design_system.dart';
 import '../../services/sync_service.dart';
 import 'widgets/dashboard_premium_overview.dart';
 import 'widgets/dashboard_analytics_panel.dart';
 import 'widgets/dashboard_empty_state.dart';
 import 'donation_pagination_provider.dart';
-
-
 
 class DashboardTab extends ConsumerStatefulWidget {
   final String branchId;
@@ -76,9 +84,6 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
   DateTime? _endDate;
   String _statusFilter = 'All';
   final TextEditingController _searchCtrl = TextEditingController();
-  final FocusNode _searchFocusNode = FocusNode();
-  bool _searchHasFocus = false;
-  final ScrollController _scrollController = ScrollController();
 
   // Advanced filters
   String _paymentMethodFilter = 'All';
@@ -100,16 +105,9 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
   @override
   void initState() {
     super.initState();
-    _searchFocusNode.addListener(_onSearchFocusChanged);
     _searchCtrl.addListener(_onSearchChanged);
     DonationsLocalStorage.downloadAllDonations(widget.branchId);
     // Provider will handle data loading; no need for _initStream()
-  }
-
-  void _onSearchFocusChanged() {
-    setState(() {
-      _searchHasFocus = _searchFocusNode.hasFocus;
-    });
   }
 
   void _onSearchChanged() {
@@ -125,10 +123,7 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
 
   @override
   void dispose() {
-    _searchFocusNode.removeListener(_onSearchFocusChanged);
-    _searchFocusNode.dispose();
     _searchCtrl.dispose();
-    _scrollController.dispose();
     _searchDebounce?.cancel();
     super.dispose();
   }
@@ -195,12 +190,12 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
           SnackBar(
             content: Row(
               children: [
-                const Icon(Icons.check_circle_rounded, color: SoftPalette.gray50, size: 18),
+                Icon(Icons.check_circle_rounded, color: context.comfort.onBrand, size: 18),
                 const SizedBox(width: 8),
                 Expanded(child: Text(msg)),
               ],
             ),
-            backgroundColor: SoftPalette.emerald350,
+            backgroundColor: context.comfort.success,
             behavior: SnackBarBehavior.floating,
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
           ),
@@ -211,7 +206,7 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
         AppToast.showSnackBar(context, 
           SnackBar(
             content: Text('Sync error: $e'),
-            backgroundColor: SoftPalette.red400,
+            backgroundColor: context.comfort.danger,
             behavior: SnackBarBehavior.floating,
           ),
         );
@@ -340,234 +335,360 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
       });
   }
 
+  // ── Show / hide filters (OfficeErpPickFilter; remembered on this PC) ──────
+  static const _pickStatusKey = 'donations_status';
+  static const _pickCategoryKey = 'donations_category';
+  static const _pickCollectorKey = 'donations_collector';
+  Set<String> _hiddenStatus = OfficeErpPickFilter.loadHidden(_pickStatusKey);
+  Set<String> _hiddenCategory = OfficeErpPickFilter.loadHidden(_pickCategoryKey);
+  Set<String> _hiddenCollector = OfficeErpPickFilter.loadHidden(_pickCollectorKey);
+
+  static String _statusKey(DonationRecord d) => d.status.toLowerCase().trim();
+  static String _categoryKey(DonationRecord d) => d.categoryId.toLowerCase().trim();
+  static String _collectorKey(DonationRecord d) => d.recordedBy.trim().isEmpty ? '(unknown)' : d.recordedBy.trim();
+
+  static String _categoryName(String id) {
+    switch (id) {
+      case 'gmwf':
+        return 'GMWF';
+      case 'jamia':
+        return 'Jamia / Masjid';
+      default:
+        if (id.isEmpty) return '(none)';
+        return id[0].toUpperCase() + id.substring(1);
+    }
+  }
+
+  static String _statusName(String id) {
+    if (id.isEmpty) return '(none)';
+    return id[0].toUpperCase() + id.substring(1);
+  }
+
+  bool get _anyHidden => _hiddenStatus.isNotEmpty || _hiddenCategory.isNotEmpty || _hiddenCollector.isNotEmpty;
+
+  List<DonationRecord>? _shownCache;
+  Object? _shownFor;
+
+  /// The filtered list minus the values hidden with the Show / hide filters.
+  /// When nothing is hidden this is the filtered list itself (unchanged).
+  List<DonationRecord> _applyPickFilters(List<DonationRecord> list) {
+    if (!_anyHidden) return list;
+    final key = Object.hashAll([
+      identityHashCode(list), list.length,
+      (_hiddenStatus.toList()..sort()).join('|'),
+      (_hiddenCategory.toList()..sort()).join('|'),
+      (_hiddenCollector.toList()..sort()).join('|'),
+    ]);
+    if (_shownCache != null && _shownFor == key) return _shownCache!;
+    _shownFor = key;
+    return _shownCache = [
+      for (final d in list)
+        if (!_hiddenStatus.contains(_statusKey(d)) &&
+            !_hiddenCategory.contains(_categoryKey(d)) &&
+            !_hiddenCollector.contains(_collectorKey(d)))
+          d,
+    ];
+  }
+
+  String? _selectedKey;
+  static String _rowKey(DonationRecord d) => '${d.hiveKey}|${d.localId}|${d.receiptNo}';
+
+  DonationFetchConfig get _fetchConfig => DonationFetchConfig(branchId: widget.branchId);
+
   @override
   Widget build(BuildContext context) {
     // ConsumerStatefulWidget already provides `ref` — no nested Consumer needed.
-    final donationState = ref.watch(donationPaginationFamily(DonationFetchConfig(branchId: widget.branchId)));
+    final donationState = ref.watch(donationPaginationFamily(_fetchConfig));
+    final c = context.comfort;
 
-    final isMobile = GBreakpoint.isMobile(context);
+    final overview = DashboardPremiumOverview(
+      currentDonations: _currentDonations,
+      branchName: widget.branchName,
+      branchId: widget.branchId,
+      role: widget.role,
+      onAddTap: widget.onAddTap,
+      onExportTap: () => _showExportDialog(context, 'EXCEL'),
+      onSummaryTap: _showAnalyticsDialog,
+      isAnalyticsActive: false,
+      onImportTap: _importDonations,
+      onSyncTap: widget.onSyncTap ?? _performLocalSync,
+      isSyncing: widget.isSyncing || _isLocalSyncing,
+      showActions: false,
+    );
 
-    return NotificationListener<ScrollNotification>(
-      onNotification: (notification) {
-        if (notification.metrics.pixels >= notification.metrics.maxScrollExtent * 0.8) {
-          ref.read(donationPaginationFamily(DonationFetchConfig(branchId: widget.branchId)).notifier).fetchNextPage();
-        }
-        return false;
+    final Widget body = donationState.when(
+      data: (rawDonations) {
+        final filtered = _applyFilters(rawDonations);
+        final donations = _applyPickFilters(filtered);
+
+        // Update stats after frame to avoid setState-during-build.
+        // IMPORTANT: only setState when the computed list actually
+        // changed — otherwise this runs every single frame forever
+        // (setState → rebuild → postFrameCallback → setState → ...).
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+
+          final changed = donations.length != _currentDonations.length ||
+              !listEquals(donations, _currentDonations);
+
+          if (changed) {
+            debugPrint('[Dashboard] raw=${rawDonations.length}, filtered=${donations.length}, _currentDonations=${_currentDonations.length}');
+            setState(() {
+              _currentDonations = donations;
+            });
+          }
+
+          double total = 0, received = 0, pending = 0;
+          for (final d in donations) {
+            final amt = d.amount > 0 ? d.amount : (d.probableAmount ?? 0.0);
+            total += amt;
+            if (d.status == DonationStatus.received) {
+              received += amt;
+            } else {
+              pending += amt;
+            }
+          }
+          // Tell the parent only when the totals change (it rebuilds on each call).
+          final stats = (total, received, pending, donations.length);
+          if (stats != _lastStats) {
+            _lastStats = stats;
+            widget.onStatsChanged?.call(total, received, pending, donations.length);
+          }
+        });
+
+        return _ledger(context, overview, filtered, donations);
       },
-      child: CustomScrollView(
-        controller: _scrollController,
-        slivers: [
-          // ── Header block (overview + filters) ────────────────────────────
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(isMobile ? 16 : 24, isMobile ? 16 : 24, isMobile ? 16 : 24, 0),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  DashboardPremiumOverview(
-                    currentDonations: _currentDonations,
-                    branchName: widget.branchName,
-                    branchId: widget.branchId,
-                    role: widget.role,
-                    onAddTap: widget.onAddTap,
-                    onExportTap: () => _showExportDialog(context, 'EXCEL'),
-                    onSummaryTap: _showAnalyticsDialog,
-                    isAnalyticsActive: false,
-                    onImportTap: _importDonations,
-                    onSyncTap: widget.onSyncTap ?? _performLocalSync,
-                    isSyncing: widget.isSyncing || _isLocalSyncing,
-                  ),
-                  const SizedBox(height: 24),
-                  _buildSearchAndFilterBar(),
-                  _buildActiveFilterChips(),
-                  const SizedBox(height: 12),
-                  if (widget.branchId == 'all') _buildBranchSummary(),
-                  const SizedBox(height: 8),
-                  Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 4),
-                    child: Text(
-                      'TRANSACTIONS',
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w900,
-                        color: context.adapt(AppColors.gray400),
-                        letterSpacing: 1.2,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                ],
-              ),
-            ),
-          ),
+      loading: () => OfficeErpCard(
+        child: Center(child: CircularProgressIndicator(color: c.brand)),
+      ),
+      error: (err, _) => _errorNotice(context, err),
+    );
 
-          // ── Transaction list (sliver) ─────────────────────────────────────
-          donationState.when(
-            data: (rawDonations) {
-              final donations = _applyFilters(rawDonations);
-
-              // Update stats after frame to avoid setState-during-build.
-              // IMPORTANT: only setState when the computed list actually
-              // changed — otherwise this runs every single frame forever
-              // (setState → rebuild → postFrameCallback → setState → ...).
-              WidgetsBinding.instance.addPostFrameCallback((_) {
-                if (!mounted) return;
-
-                final changed = donations.length != _currentDonations.length ||
-                    !listEquals(donations, _currentDonations);
-
-                if (changed) {
-                  debugPrint('[Dashboard] raw=${rawDonations.length}, filtered=${donations.length}, _currentDonations=${_currentDonations.length}');
-                  setState(() {
-                    _currentDonations = donations;
-                  });
-                }
-
-                double total = 0, received = 0, pending = 0;
-                for (final d in donations) {
-                  final amt = d.amount > 0 ? d.amount : (d.probableAmount ?? 0.0);
-                  total += amt;
-                  if (d.status == DonationStatus.received) {
-                    received += amt;
-                  } else {
-                    pending += amt;
-                  }
-                }
-                // Tell the parent only when the totals change (it rebuilds on each call).
-                final stats = (total, received, pending, donations.length);
-                if (stats != _lastStats) {
-                  _lastStats = stats;
-                  widget.onStatsChanged?.call(total, received, pending, donations.length);
-                }
-              });
-
-              if (donations.isEmpty) {
-                return SliverFillRemaining(
-                  hasScrollBody: false,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 24),
-                    child: DashboardEmptyState(
-                      selectedCategory: widget.selectedCategory,
-                      selectedSubtype: _selectedSubtype,
-                      selectedGmwfSub: _selectedGmwfSub,
-                      isSearchActive: _searchCtrl.text.isNotEmpty,
-                      paymentMethodFilter: _paymentMethodFilter,
-                      minAmount: _minAmount,
-                      maxAmount: _maxAmount,
-                      onClearFilters: () {
-                        setState(() {
-                          _selectedGmwfSub = null;
-                          _selectedSubtype = null;
-                          _searchCtrl.clear();
-                          _paymentMethodFilter = 'All';
-                          _entryTypeFilter = 'All';
-                          _minAmount = null;
-                          _maxAmount = null;
-                          _startDate = null;
-                          _endDate = null;
-                        });
-                        widget.onCatChanged(DonationCategory.all);
-                      },
-                      onAddTap: widget.onAddTap,
-                    ),
-                  ),
-                );
-              }
-
-              return SliverPadding(
-                padding: EdgeInsets.symmetric(horizontal: isMobile ? 16 : 24),
-                sliver: SliverList(
-                  delegate: SliverChildBuilderDelegate(
-                    (ctx, index) {
-                      final donation = donations[index];
-                      final prev = index > 0 ? donations[index - 1] : null;
-                      final showHeader = prev == null || prev.date != donation.date;
-                      final card = TransactionCard(
-                        donation: donation,
-                        currentUserRole: widget.role,
-                        currentUsername: widget.username,
-                        onTap: () {},
-                      );
-                      if (showHeader) {
-                        return Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [_buildDateHeader(donation.date), card],
-                        );
-                      }
-                      return card;
-                    },
-                    childCount: donations.length,
-                  ),
-                ),
-              );
-            },
-            loading: () => const SliverToBoxAdapter(
-              child: Padding(
-                padding: EdgeInsets.all(48),
-                child: Center(child: CircularProgressIndicator()),
-              ),
-            ),
-            error: (err, _) {
-              final isIndexError = err.toString().contains('index') || err.toString().contains('failed-precondition');
-              return SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
-                  child: Container(
-                    padding: const EdgeInsets.all(20),
-                    decoration: BoxDecoration(
-                      color: context.adapt(SoftPalette.yellow50),
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: context.adapt(SoftPalette.yellow200)),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Icon(isIndexError ? Icons.sync_problem_rounded : Icons.cloud_off_rounded, color: context.adapt(SoftPalette.orange350), size: 22),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                isIndexError ? 'Consolidated Cloud Index Synchronizing' : 'Cloud Sync Notice',
-                                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: context.adapt(SoftPalette.orange350)),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          isIndexError
-                              ? 'The multi-branch consolidated query index is being established in Firebase. Local offline donations are displayed safely.'
-                              : 'Unable to connect to cloud database: $err. Showing local offline data.',
-                          style: TextStyle(fontSize: 12.5, color: context.adapt(SoftPalette.orange350)),
-                        ),
-                        const SizedBox(height: 12),
-                        ElevatedButton.icon(
-                          onPressed: () {
-                            ref.read(donationPaginationFamily(DonationFetchConfig(branchId: widget.branchId)).notifier).loadAllPages();
-                          },
-                          icon: const Icon(Icons.refresh_rounded, size: 16),
-                          label: const Text('Retry Connection'),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: SoftPalette.orange350,
-                            foregroundColor: SoftPalette.gray50,
-                            elevation: 0,
-                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              );
-            },
-          ),
-
-          const SliverToBoxAdapter(child: SizedBox(height: 120)),
-        ],
+    return OfficeErpOuterHeader(
+      child: OfficeErpPage(
+        title: 'Donations Ledger',
+        stats: overview,
+        child: body,
       ),
     );
+  }
+
+  Widget _errorNotice(BuildContext context, Object err) {
+    final c = context.comfort;
+    final isIndexError = err.toString().contains('index') || err.toString().contains('failed-precondition');
+    return Align(
+      alignment: AlignmentDirectional.topStart,
+      child: Container(
+        padding: const EdgeInsets.all(Gsp.sp4),
+        decoration: BoxDecoration(
+          color: c.warning.withValues(alpha: 0.10),
+          borderRadius: OfficeErp.radius,
+          border: Border.all(color: c.warning.withValues(alpha: 0.35)),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(isIndexError ? Icons.sync_problem_rounded : Icons.cloud_off_rounded, color: c.warning, size: 20),
+                const SizedBox(width: Gsp.sp2),
+                Expanded(
+                  child: Text(
+                    isIndexError ? 'Consolidated Cloud Index Synchronizing' : 'Cloud Sync Notice',
+                    style: GText.body2Bold(c.textPrimary),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: Gsp.sp2),
+            Text(
+              isIndexError
+                  ? 'The multi-branch consolidated query index is being established in Firebase. Local offline donations are displayed safely.'
+                  : 'Unable to connect to cloud database: $err. Showing local offline data.',
+              style: GText.body2(c.textSecondary),
+            ),
+            const SizedBox(height: Gsp.sp3),
+            OutlinedButton.icon(
+              onPressed: () {
+                ref.read(donationPaginationFamily(_fetchConfig).notifier).loadAllPages();
+              },
+              icon: const Icon(Icons.refresh_rounded, size: 16),
+              label: const Text('Retry Connection'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Toolbar + table + record panel. [filtered] is before the Show / hide
+  /// filters (their options and counts), [donations] is what the table shows.
+  Widget _ledger(BuildContext context, DashboardPremiumOverview overview, List<DonationRecord> filtered, List<DonationRecord> donations) {
+    final wide = OfficeErp.wide(context);
+
+    DonationRecord? selected;
+    if (_selectedKey != null) {
+      for (final d in donations) {
+        if (_rowKey(d) == _selectedKey) {
+          selected = d;
+          break;
+        }
+      }
+    }
+
+    final table = OfficeErpTable<DonationRecord>(
+      rows: donations,
+      rowKey: _rowKey,
+      selectedKey: selected == null ? null : _rowKey(selected),
+      minWidth: 760,
+      pageSizes: const [50, 100, 200],
+      empty: DashboardEmptyState(
+        selectedCategory: widget.selectedCategory,
+        selectedSubtype: _selectedSubtype,
+        selectedGmwfSub: _selectedGmwfSub,
+        isSearchActive: _searchCtrl.text.isNotEmpty,
+        paymentMethodFilter: _paymentMethodFilter,
+        minAmount: _minAmount,
+        maxAmount: _maxAmount,
+        otherFiltersActive: _anyHidden || _statusFilter != 'All' || _startDate != null || _entryTypeFilter != 'All',
+        onClearFilters: () {
+          setState(() {
+            _selectedGmwfSub = null;
+            _selectedSubtype = null;
+            _searchCtrl.clear();
+            _paymentMethodFilter = 'All';
+            _entryTypeFilter = 'All';
+            _minAmount = null;
+            _maxAmount = null;
+            _startDate = null;
+            _endDate = null;
+          });
+          widget.onCatChanged(DonationCategory.all);
+        },
+        onAddTap: widget.onAddTap,
+      ),
+      onRowTap: (d) {
+        if (wide) {
+          setState(() => _selectedKey = _rowKey(d) == _selectedKey ? null : _rowKey(d));
+        } else {
+          OfficeErp.showDetail(context, (sheetCtx) => DonationDetailPanel(
+                donation: d,
+                currentUserRole: widget.role,
+                currentUsername: widget.username,
+                onClose: () => Navigator.pop(sheetCtx),
+              ));
+        }
+      },
+      columns: _columns(context),
+    );
+
+    final card = OfficeErpCard(
+      toolbar: _buildSearchAndFilterBar(overview, filtered),
+      child: table,
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (widget.branchId == 'all') _buildBranchSummary(),
+        Expanded(
+          child: OfficeErpMasterDetail(
+            master: card,
+            detail: (wide && selected != null)
+                ? DonationDetailPanel(
+                    key: ValueKey(_rowKey(selected)),
+                    donation: selected,
+                    currentUserRole: widget.role,
+                    currentUsername: widget.username,
+                    onClose: () => setState(() => _selectedKey = null),
+                  )
+                : null,
+          ),
+        ),
+      ],
+    );
+  }
+
+  List<OfficeErpColumn<DonationRecord>> _columns(BuildContext context) {
+    final c = context.comfort;
+    final fmt = NumberFormat('#,##0');
+    double amountOf(DonationRecord d) => d.amount > 0 ? d.amount : (d.probableAmount ?? 0.0);
+    return [
+      OfficeErpColumn(
+        label: 'Date',
+        width: 104,
+        sortValue: (d) => donationDisplayDate(d).millisecondsSinceEpoch,
+        cell: (d) {
+          final dt = donationDisplayDate(d);
+          return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(DateFormat('dd MMM yyyy').format(dt), maxLines: 1, style: GText.body2(c.textPrimary)),
+            Text(DateFormat('hh:mm a').format(dt), maxLines: 1, style: GText.caption(c.textMuted)),
+          ]);
+        },
+      ),
+      OfficeErpColumn(
+        label: 'Receipt #',
+        width: 128,
+        sortValue: (d) => cleanReceiptNumber(d.receiptNo).toLowerCase(),
+        cell: (d) => OfficeErpCell.mono(context, cleanReceiptNumber(d.receiptNo)),
+      ),
+      OfficeErpColumn(
+        label: 'Donor',
+        flex: 4,
+        sortValue: (d) => d.donorName.toLowerCase(),
+        cell: (d) => Row(children: [
+          Flexible(child: OfficeErpCell.primary(context, d.donorName, sub: d.phone)),
+          if (d.isEdited)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(start: Gsp.sp1),
+              child: Tooltip(message: 'Edited', child: Icon(Icons.edit_rounded, size: 13, color: c.warning)),
+            ),
+        ]),
+      ),
+      OfficeErpColumn(
+        label: 'Category',
+        flex: 3,
+        sortValue: (d) => donationCategoryLabel(d),
+        cell: (d) => OfficeErpCell.text(context, donationCategoryLabel(d)),
+      ),
+      OfficeErpColumn(
+        label: 'Amount',
+        flex: 2,
+        numeric: true,
+        sortValue: amountOf,
+        cell: (d) => d.isGoods
+            ? OfficeErpCell.text(context, d.goodsItem ?? 'Goods')
+            : OfficeErpCell.mono(context, 'PKR ${fmt.format(d.amount)}'),
+      ),
+      OfficeErpColumn(
+        label: 'Method',
+        flex: 2,
+        hideBelow: 900,
+        sortValue: (d) => (d.isGoods ? 'Goods' : d.paymentMethod).toLowerCase(),
+        cell: (d) => OfficeErpCell.text(context, d.isGoods ? 'Goods' : d.paymentMethod, muted: true),
+      ),
+      OfficeErpColumn(
+        label: 'Status',
+        width: 112,
+        sortValue: (d) => (d.isGoods ? DonationStatus.received : d.status),
+        cell: (d) => donationStatusChip(context, d),
+      ),
+      OfficeErpColumn(
+        label: 'Branch',
+        flex: 2,
+        hideBelow: 1050,
+        sortValue: (d) => (d.branchName.isNotEmpty ? d.branchName : d.branchId).toLowerCase(),
+        cell: (d) => OfficeErpCell.text(context, d.branchName.isNotEmpty ? d.branchName : d.branchId, muted: true),
+      ),
+      OfficeErpColumn(
+        label: 'Collected by',
+        flex: 2,
+        hideBelow: 1200,
+        sortValue: (d) => d.recordedBy.toLowerCase(),
+        cell: (d) => OfficeErpCell.text(context, d.recordedBy, muted: true),
+      ),
+    ];
   }
 
   void _showAnalyticsDialog() {
@@ -581,76 +702,6 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
     );
   }
 
-  Widget _buildDateHeader(String dateStr) {
-    final t = RoleThemeScope.dataOf(context);
-    final now = DateTime.now();
-    final todayStr = DateFormat('yyyy-MM-dd').format(now);
-    final yesterdayStr =
-        DateFormat('yyyy-MM-dd').format(now.subtract(const Duration(days: 1)));
-
-    final String label;
-    final bool isToday = dateStr == todayStr;
-    final bool isYesterday = dateStr == yesterdayStr;
-
-    if (isToday) {
-      label = 'TODAY';
-    } else if (isYesterday) {
-      label = 'YESTERDAY';
-    } else {
-      final date = DateTime.tryParse(dateStr) ?? DateTime.now();
-      label = DateFormat('EEEE, dd MMM yyyy').format(date).toUpperCase();
-    }
-
-    final Color badgeColor;
-    final Color textColor;
-    
-    if (isToday) {
-      badgeColor = t.accent.withValues(alpha: 0.12);
-      textColor = t.accent;
-    } else if (isYesterday) {
-      badgeColor = t.bgCardAlt;
-      textColor = t.textSecondary;
-    } else {
-      badgeColor = t.bgCardAlt.withValues(alpha: 0.6);
-      textColor = t.textTertiary;
-    }
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            decoration: BoxDecoration(
-              color: badgeColor,
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(
-                color: isToday ? t.accent.withValues(alpha: 0.25) : t.bgRule,
-                width: 1,
-              ),
-            ),
-            child: Text(
-              label,
-              style: TextStyle(
-                fontSize: 10,
-                fontWeight: FontWeight.w900,
-                color: textColor,
-                letterSpacing: 1.2,
-              ),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Divider(
-              color: t.bgRule,
-              thickness: 1.0,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
   // ════════════════════════════════════════════════════════════════════════════
   // REDESIGNED EXPORT DIALOG — Excel + PDF side by side
   // ════════════════════════════════════════════════════════════════════════════
@@ -660,6 +711,7 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
       context: context,
       builder: (ctx) => Dialog(
         insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+        clipBehavior: Clip.antiAlias,
         child: _ExportDialog(
           initialType: type,
           onExport: (selectedType, donations) {
@@ -748,7 +800,7 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
       if (mounted) {
         AppToast.showSnackBar(context, SnackBar(
             content: Text('Report saved to: $outputFile'),
-            backgroundColor: SoftPalette.green400));
+            backgroundColor: context.comfort.success));
       }
     }
   }
@@ -790,7 +842,7 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
         if (mounted) {
           AppToast.showSnackBar(context, SnackBar(
             content: Text('Invalid JSON file format: $e'),
-            backgroundColor: SoftPalette.red400,
+            backgroundColor: context.comfort.danger,
           ));
         }
         return;
@@ -1224,16 +1276,16 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
         if (mounted) {
           AppToast.showSnackBar(context, SnackBar(
             content: Text('Error parsing Excel file: $e'),
-            backgroundColor: SoftPalette.red400,
+            backgroundColor: context.comfort.danger,
           ));
         }
         return;
       }
     } else {
       if (mounted) {
-        AppToast.showSnackBar(context, const SnackBar(
-          content: Text('Unsupported file format. Please upload a JSON or Excel file.'),
-          backgroundColor: SoftPalette.red400,
+        AppToast.showSnackBar(context, SnackBar(
+          content: const Text('Unsupported file format. Please upload a JSON or Excel file.'),
+          backgroundColor: context.comfort.danger,
         ));
       }
       return;
@@ -1242,9 +1294,9 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
     final total = recordsList.length;
     if (total == 0) {
       if (mounted) {
-        AppToast.showSnackBar(context, const SnackBar(
-          content: Text('No records found in selected JSON/Excel file.'),
-          backgroundColor: SoftPalette.amber300,
+        AppToast.showSnackBar(context, SnackBar(
+          content: const Text('No records found in selected JSON/Excel file.'),
+          backgroundColor: context.comfort.warning,
         ));
       }
       return;
@@ -1272,14 +1324,27 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
     if (!mounted) return;
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Import donations?'),
-        content: Text('$total records will be imported into $targetBranchName. '
-            'Rows from earlier imports for this branch are replaced; donations entered by hand are kept.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Import')),
-        ],
+      builder: (ctx) => Dialog(
+        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+        clipBehavior: Clip.antiAlias,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            _dialogHeader(ctx, Icons.file_upload_rounded, 'Import donations?', 'Excel / JSON import'),
+            Padding(
+              padding: const EdgeInsets.all(20),
+              child: Text(
+                '$total records will be imported into $targetBranchName. '
+                'Rows from earlier imports for this branch are replaced; donations entered by hand are kept.',
+                style: GText.body2(ctx.comfort.textPrimary),
+              ),
+            ),
+            _dialogFooter(ctx, [
+              TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
+              FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Import')),
+            ]),
+          ]),
+        ),
       ),
     );
     if (confirmed != true || !mounted) return;
@@ -1300,46 +1365,43 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
             final c = context.comfort;
             return PopScope(
               canPop: false,
-              child: AlertDialog(
-                title: Text('Importing $targetBranchName Donations'),
-                content: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 400),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      LinearProgressIndicator(
-                        value: total > 0 ? (imported + skipped) / total : 0,
-                        backgroundColor: c.surfaceSunken,
-                        color: c.brand,
+              child: Dialog(
+                insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+                clipBehavior: Clip.antiAlias,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 440),
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    _dialogHeader(context, Icons.file_upload_rounded, 'Importing $targetBranchName Donations', '$percent% done', closable: false),
+                    Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          LinearProgressIndicator(
+                            value: total > 0 ? (imported + skipped) / total : 0,
+                            backgroundColor: c.surfaceSunken,
+                            color: c.brand,
+                          ),
+                          const SizedBox(height: Gsp.sp4),
+                          Text('Imported: $imported  •  Skipped: $skipped  of  $total', style: GText.label(c.textPrimary)),
+                          const SizedBox(height: Gsp.sp2),
+                          Text(statusMessage, style: GText.caption(c.textSecondary)),
+                        ],
                       ),
-                      const SizedBox(height: 16),
-                      Text(
-                        'Imported: $imported  •  Skipped: $skipped  of  $total',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                          color: c.textPrimary,
-                        ),
+                    ),
+                    _dialogFooter(context, [
+                      TextButton(
+                        onPressed: () {
+                          importCancelled = true;
+                          progressOpen = false;
+                          Navigator.of(dialogCtx).pop();
+                        },
+                        child: const Text('Cancel Import'),
                       ),
-                      const SizedBox(height: 8),
-                      Text(
-                        statusMessage,
-                        style: TextStyle(fontSize: 12, color: c.textSecondary),
-                      ),
-                    ],
-                  ),
+                    ]),
+                  ]),
                 ),
-                actions: [
-                  TextButton(
-                    onPressed: () {
-                      importCancelled = true;
-                      progressOpen = false;
-                      Navigator.of(dialogCtx).pop();
-                    },
-                    child: const Text('Cancel Import'),
-                  ),
-                ],
               ),
             );
           },
@@ -1427,7 +1489,7 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
         if (progressOpen) Navigator.of(context, rootNavigator: true).pop();
         AppToast.showSnackBar(context, SnackBar(
           content: Text('Import complete! Processed $total records: $imported new, $skipped updated/overwritten in $targetBranchName branch.'),
-          backgroundColor: SoftPalette.green400,
+          backgroundColor: context.comfort.success,
         ));
         setState(() {
           _initStream();
@@ -1436,522 +1498,429 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
     }
   }
 
-  void _showSyncProgress(BuildContext context, String message) {
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (ctx) => AlertDialog(
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            CircularProgressIndicator(color: ctx.comfort.brand),
-            const SizedBox(height: 24),
-            Text(message,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                    fontWeight: FontWeight.w700,
-                    fontSize: 15,
-                    color: ctx.comfort.textPrimary)),
-            const SizedBox(height: 8),
-            Text('Communicating with Firestore...',
-                style: TextStyle(color: ctx.comfort.textSecondary, fontSize: 13)),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildSearchAndFilterBar() {
-    final t = RoleThemeScope.dataOf(context);
+  // ── Toolbar: quick-filter tabs · search · show / hide · filters · actions ──
+  Widget _buildSearchAndFilterBar(DashboardPremiumOverview overview, List<DonationRecord> filtered) {
+    final c = context.comfort;
     final bool hasFilters = _paymentMethodFilter != 'All' ||
         _minAmount != null ||
         _maxAmount != null ||
         _startDate != null ||
         _endDate != null;
 
-    final allCount = _currentDonations.length;
-    final receivedCount = _currentDonations.where((d) => d.status == DonationStatus.received).length;
-    final pendingCount = _currentDonations.where((d) => d.status == DonationStatus.pending).length;
-    final gmwfCount = _currentDonations.where((d) => d.categoryId.toLowerCase().contains('gmwf')).length;
-    final jamiaCount = _currentDonations.where((d) => d.categoryId.toLowerCase().contains('jamia')).length;
-    final boxCount = _currentDonations.where((d) => d.categoryId.toLowerCase().contains('box')).length;
+    // Counts on the quick-filter tabs (same rules as the old pills).
+    final all = _currentDonations;
+    final allCount = all.length;
+    final receivedCount = all.where((d) => d.status == DonationStatus.received).length;
+    final pendingCount = all.where((d) => d.status == DonationStatus.pending).length;
+    final gmwfCount = all.where((d) => d.categoryId.toLowerCase().contains('gmwf')).length;
+    final jamiaCount = all.where((d) => d.categoryId.toLowerCase().contains('jamia')).length;
+    final boxCount = all.where((d) => d.categoryId.toLowerCase().contains('box')).length;
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final isNarrow = constraints.maxWidth < 950;
-        final isMobile = constraints.maxWidth < 600;
+    final isBox = _searchCtrl.text.toLowerCase() == 'box';
+    final int selectedTab;
+    if (isBox) {
+      selectedTab = 5;
+    } else if (_statusFilter == 'Received') {
+      selectedTab = 1;
+    } else if (_statusFilter == 'Pending') {
+      selectedTab = 2;
+    } else if (widget.selectedCategory == DonationCategory.gmwf) {
+      selectedTab = 3;
+    } else if (widget.selectedCategory == DonationCategory.jamia) {
+      selectedTab = 4;
+    } else {
+      selectedTab = 0;
+    }
 
-        final filterPills = SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          physics: const BouncingScrollPhysics(),
-          child: Row(
-            children: [
-              _buildStageTabPill("All Records", allCount, widget.selectedCategory == DonationCategory.all && _statusFilter == 'All', () {
-                setState(() {
-                  _statusFilter = 'All';
-                });
-                widget.onCatChanged(DonationCategory.all);
-              }, SoftPalette.indigo500, t),
-              const SizedBox(width: 8),
-              _buildStageTabPill("Received", receivedCount, _statusFilter == 'Received', () {
-                setState(() {
-                  _statusFilter = 'Received';
-                });
-              }, SoftPalette.emerald350, t),
-              const SizedBox(width: 8),
-              _buildStageTabPill("Pending", pendingCount, _statusFilter == 'Pending', () {
-                setState(() {
-                  _statusFilter = 'Pending';
-                });
-              }, SoftPalette.amber300, t),
-              const SizedBox(width: 8),
-              _buildStageTabPill("GMWF Projects", gmwfCount, widget.selectedCategory == DonationCategory.gmwf, () {
-                widget.onCatChanged(DonationCategory.gmwf);
-              }, SoftPalette.blue500, t),
-              const SizedBox(width: 8),
-              _buildStageTabPill("Jamia / Masjid", jamiaCount, widget.selectedCategory == DonationCategory.jamia, () {
-                widget.onCatChanged(DonationCategory.jamia);
-              }, SoftPalette.violet500, t),
-              const SizedBox(width: 8),
-              _buildStageTabPill("Donation Boxes", boxCount, _searchCtrl.text.toLowerCase() == 'box', () {
-                setState(() {
-                  _searchCtrl.text = _searchCtrl.text.toLowerCase() == 'box' ? '' : 'Box';
-                });
-              }, SoftPalette.teal500, t),
-            ],
+    void onTab(int i) {
+      switch (i) {
+        case 0: // All Records
+          setState(() => _statusFilter = 'All');
+          widget.onCatChanged(DonationCategory.all);
+          break;
+        case 1:
+          setState(() => _statusFilter = 'Received');
+          break;
+        case 2:
+          setState(() => _statusFilter = 'Pending');
+          break;
+        case 3:
+          widget.onCatChanged(DonationCategory.gmwf);
+          break;
+        case 4:
+          widget.onCatChanged(DonationCategory.jamia);
+          break;
+        case 5: // Donation Boxes (search toggle, as before)
+          setState(() => _searchCtrl.text = isBox ? '' : 'Box');
+          break;
+      }
+    }
+
+    // Show / hide options and counts come from the filtered list.
+    final statusCounts = <String, int>{};
+    final categoryCounts = <String, int>{};
+    final collectorCounts = <String, int>{};
+    for (final d in filtered) {
+      statusCounts.update(_statusKey(d), (v) => v + 1, ifAbsent: () => 1);
+      categoryCounts.update(_categoryKey(d), (v) => v + 1, ifAbsent: () => 1);
+      collectorCounts.update(_collectorKey(d), (v) => v + 1, ifAbsent: () => 1);
+    }
+    Map<String, String> opts(Map<String, int> counts, String Function(String) name) {
+      final keys = {...counts.keys}.toList()..sort((a, b) => name(a).toLowerCase().compareTo(name(b).toLowerCase()));
+      return {for (final k in keys) k: name(k)};
+    }
+
+    final actions = overview.actions(context);
+    const primaryLabels = {'Export Excel', 'Analytics Summary'};
+
+    final toolbar = OfficeErpToolbar(
+      search: _searchCtrl,
+      searchHint: 'Search by donor, receipt #, or goods...',
+      filters: [
+        if (statusCounts.isNotEmpty || _hiddenStatus.isNotEmpty)
+          OfficeErpPickFilter(
+            label: 'Status',
+            width: 150,
+            storageKey: _pickStatusKey,
+            options: opts(statusCounts, _statusName),
+            counts: statusCounts,
+            hidden: _hiddenStatus,
+            onChanged: (v) => setState(() => _hiddenStatus = v),
           ),
-        );
-
-        final searchBarAndActions = Row(
-          children: [
-            Expanded(
-              child: Container(
-                height: 44,
-                decoration: BoxDecoration(
-                  color: t.bgCard,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: _searchHasFocus ? t.accent : t.bgRule,
-                    width: _searchHasFocus ? 1.5 : 1.0,
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: _searchHasFocus
-                          ? t.accent.withValues(alpha: 0.08)
-                          : SoftPalette.gray900.withValues(alpha: 0.02),
-                      blurRadius: _searchHasFocus ? 12 : 6,
-                      offset: const Offset(0, 2),
-                    ),
-                  ],
-                ),
-                child: TextField(
-                  controller: _searchCtrl,
-                  focusNode: _searchFocusNode,
-                  style: TextStyle(color: t.textPrimary, fontSize: 13.5),
-                  decoration: InputDecoration(
-                    hintText: 'Search by donor, receipt #, or goods...',
-                    hintStyle: TextStyle(fontSize: 13, color: t.textTertiary),
-                    prefixIcon: Icon(Icons.search_rounded, color: t.textTertiary, size: 18),
-                    suffixIcon: _searchCtrl.text.isNotEmpty
-                        ? IconButton(
-                            icon: Icon(Icons.clear_rounded, size: 16, color: t.textTertiary),
-                            onPressed: () => _searchCtrl.clear())
-                        : null,
-                    border: InputBorder.none,
-                    isDense: true,
-                    contentPadding: const EdgeInsets.symmetric(vertical: 12),
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            _HeaderActionButton(
-              onTap: _showAdvancedFilterDialog,
-              hasFilters: hasFilters,
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(5),
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: hasFilters ? t.accent.withValues(alpha: 0.12) : t.bgCardAlt,
-                    ),
-                    child: Icon(
-                      Icons.tune_rounded,
-                      size: 13,
-                      color: hasFilters ? t.accent : t.textSecondary,
-                    ),
-                  ),
-                  if (!isMobile) ...[
-                    const SizedBox(width: 6),
-                    Text(
-                      'Filters',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: hasFilters ? t.accent : t.textPrimary,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            _HeaderActionButton(
-              onTap: _showSortDialog,
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(5),
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: t.bgCardAlt,
-                    ),
-                    child: Icon(
-                      Icons.swap_vert_rounded,
-                      size: 13,
-                      color: t.textSecondary,
-                    ),
-                  ),
-                  if (!isMobile) ...[
-                    const SizedBox(width: 6),
-                    Text(
-                      'Sort',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: t.textPrimary,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ],
-        );
-
-        if (isNarrow) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              filterPills,
-              const SizedBox(height: 12),
-              searchBarAndActions,
-              const SizedBox(height: 8),
-            ],
-          );
-        }
-
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(child: filterPills),
-                const SizedBox(width: 16),
-                SizedBox(width: 380, child: searchBarAndActions),
-              ],
-            ),
-            const SizedBox(height: 12),
-          ],
-        );
-      },
-    );
-  }
-
-  Widget _buildStageTabPill(String label, int count, bool isSelected, VoidCallback onTap, Color activeColor, RoleThemeData t) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(10),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        decoration: BoxDecoration(
-          color: isSelected ? activeColor.withValues(alpha: 0.12) : t.bgCard,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(
-            color: isSelected ? activeColor.withValues(alpha: 0.5) : t.bgRule,
-            width: isSelected ? 1.5 : 1,
+        if (categoryCounts.isNotEmpty || _hiddenCategory.isNotEmpty)
+          OfficeErpPickFilter(
+            label: 'Category',
+            width: 170,
+            storageKey: _pickCategoryKey,
+            options: opts(categoryCounts, _categoryName),
+            counts: categoryCounts,
+            hidden: _hiddenCategory,
+            onChanged: (v) => setState(() => _hiddenCategory = v),
+          ),
+        if (collectorCounts.isNotEmpty || _hiddenCollector.isNotEmpty)
+          OfficeErpPickFilter(
+            label: 'Collector',
+            width: 180,
+            storageKey: _pickCollectorKey,
+            options: opts(collectorCounts, (k) => k),
+            counts: collectorCounts,
+            hidden: _hiddenCollector,
+            onChanged: (v) => setState(() => _hiddenCollector = v),
+          ),
+        SizedBox(
+          height: 38,
+          child: OutlinedButton.icon(
+            onPressed: _showAdvancedFilterDialog,
+            style: hasFilters
+                ? OutlinedButton.styleFrom(foregroundColor: c.brand, backgroundColor: c.brandSoft, side: BorderSide(color: c.brand))
+                : null,
+            icon: const Icon(Icons.tune_rounded, size: 16),
+            label: const Text('Filters'),
           ),
         ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
-                color: isSelected ? activeColor : t.textSecondary,
-              ),
-            ),
-            const SizedBox(width: 6),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-              decoration: BoxDecoration(
-                color: isSelected ? activeColor.withValues(alpha: 0.2) : t.bgRule.withValues(alpha: 0.5),
-                borderRadius: BorderRadius.circular(6),
-              ),
-              child: Text(
-                "$count",
-                style: TextStyle(
-                  fontSize: 10,
-                  fontWeight: FontWeight.bold,
-                  color: isSelected ? activeColor : t.textTertiary,
-                ),
-              ),
-            ),
-          ],
+        _sortMenu(),
+        ..._buildActiveFilterChips(),
+      ],
+      trailing: [
+        SizedBox(
+          height: 38,
+          child: TextButton.icon(
+            onPressed: () => ref.read(donationPaginationFamily(_fetchConfig).notifier).fetchNextPage(),
+            icon: const Icon(Icons.expand_more_rounded, size: 16),
+            label: const Text('Load more'),
+          ),
         ),
-      ),
+        for (final a in actions)
+          if (primaryLabels.contains(a.label))
+            SizedBox(
+              height: 38,
+              child: OutlinedButton.icon(onPressed: a.onTap, icon: Icon(a.icon, size: 16), label: Text(a.label)),
+            ),
+        if (actions.any((a) => !primaryLabels.contains(a.label)))
+          PopupMenuButton<int>(
+            tooltip: 'More actions',
+            icon: Icon(Icons.more_vert_rounded, color: c.textSecondary),
+            onSelected: (i) => actions[i].onTap?.call(),
+            itemBuilder: (ctx) => [
+              for (final (i, a) in actions.indexed)
+                if (!primaryLabels.contains(a.label))
+                  PopupMenuItem<int>(
+                    value: i,
+                    enabled: a.onTap != null,
+                    child: Tooltip(
+                      message: a.tooltip ?? a.label,
+                      child: Row(children: [
+                        Icon(a.icon, size: 16, color: ctx.comfort.textSecondary),
+                        const SizedBox(width: Gsp.sp3),
+                        Text(a.label, style: GText.body2(ctx.comfort.textPrimary)),
+                      ]),
+                    ),
+                  ),
+            ],
+          ),
+      ],
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        OfficeErpTabs(
+          labels: const ['All Records', 'Received', 'Pending', 'GMWF Projects', 'Jamia / Masjid', 'Donation Boxes'],
+          counts: [allCount, receivedCount, pendingCount, gmwfCount, jamiaCount, boxCount],
+          selected: selectedTab,
+          onChanged: onTab,
+        ),
+        Divider(height: 1, color: c.border),
+        const SizedBox(height: Gsp.sp2),
+        toolbar,
+      ],
     );
   }
 
-  void _showSortDialog() {
-    showModalBottomSheet(
-      context: context,
-      showDragHandle: true,
-      builder: (sheetCtx) => Padding(
-        padding: const EdgeInsets.fromLTRB(24, 0, 24, 32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Sort By',
-                style: TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w700,
-                    color: sheetCtx.comfort.textPrimary)),
-            const SizedBox(height: 16),
-            _sortOption(Icons.arrow_downward_rounded, 'Newest First',
-                () { setState(() => _sortMode = 'newestFirst'); Navigator.pop(context); }, isActive: _sortMode == 'newestFirst'),
-            _sortOption(Icons.arrow_upward_rounded, 'Oldest First',
-                () { setState(() => _sortMode = 'oldestFirst'); Navigator.pop(context); }, isActive: _sortMode == 'oldestFirst'),
-            _sortOption(Icons.attach_money_rounded, 'Highest Amount',
-                () { setState(() => _sortMode = 'highestAmount'); Navigator.pop(context); }, isActive: _sortMode == 'highestAmount'),
-            _sortOption(Icons.money_off_rounded, 'Lowest Amount',
-                () { setState(() => _sortMode = 'lowestAmount'); Navigator.pop(context); }, isActive: _sortMode == 'lowestAmount'),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _sortOption(IconData icon, String label, VoidCallback onTap, {bool isActive = false}) {
+  Widget _sortMenu() {
     final c = context.comfort;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(10),
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
-        decoration: BoxDecoration(
-          color: isActive ? c.brand.withValues(alpha: 0.10) : null,
-          borderRadius: BorderRadius.circular(10),
-        ),
-        child: Row(
-          children: [
-            Icon(icon, size: 20, color: isActive ? c.brand : c.textMuted),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Text(label,
-                  style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
-                      color: isActive ? c.brand : c.textPrimary)),
-            ),
-            if (isActive)
-              Icon(Icons.check_rounded, size: 18, color: c.brand),
-          ],
+    PopupMenuItem<String> item(String value, IconData icon, String label) {
+      final active = _sortMode == value;
+      return PopupMenuItem<String>(
+        value: value,
+        child: Row(children: [
+          Icon(icon, size: 16, color: active ? c.brand : c.textMuted),
+          const SizedBox(width: Gsp.sp3),
+          Expanded(child: Text(label, style: GText.body2(active ? c.brand : c.textPrimary))),
+          if (active) Icon(Icons.check_rounded, size: 16, color: c.brand),
+        ]),
+      );
+    }
+
+    return PopupMenuButton<String>(
+      tooltip: 'Sort By',
+      onSelected: (v) => setState(() => _sortMode = v),
+      itemBuilder: (_) => [
+        item('newestFirst', Icons.arrow_downward_rounded, 'Newest First'),
+        item('oldestFirst', Icons.arrow_upward_rounded, 'Oldest First'),
+        item('highestAmount', Icons.attach_money_rounded, 'Highest Amount'),
+        item('lowestAmount', Icons.money_off_rounded, 'Lowest Amount'),
+      ],
+      child: IgnorePointer(
+        child: SizedBox(
+          height: 38,
+          child: OutlinedButton.icon(
+            onPressed: () {},
+            icon: const Icon(Icons.swap_vert_rounded, size: 16),
+            label: const Text('Sort'),
+          ),
         ),
       ),
     );
   }
 
   void _showAdvancedFilterDialog() {
-    final c = context.comfort;
+    final minCtrl = TextEditingController(text: _minAmount?.toString() ?? '');
+    final maxCtrl = TextEditingController(text: _maxAmount?.toString() ?? '');
     showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setLocalState) => AlertDialog(
-          title: const Text('Filter Records'),
-          content: SingleChildScrollView(
+        builder: (ctx, setLocalState) {
+          final c = ctx.comfort;
+          Widget heading(String t) => Padding(
+                padding: const EdgeInsets.only(top: Gsp.sp4, bottom: Gsp.sp2),
+                child: Text(t, style: GText.label(c.textSecondary)),
+              );
+          return Dialog(
+            insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+            clipBehavior: Clip.antiAlias,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 460, maxHeight: 720),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _dialogHeader(ctx, Icons.tune_rounded, 'Filter Records', 'Narrow the ledger by date, category, status, method and amount.'),
+                  Flexible(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          heading('Date Range'),
+                          InkWell(
+                            borderRadius: BorderRadius.circular(8),
+                            onTap: () async {
+                              final range = await showDateRangePicker(
+                                context: ctx,
+                                firstDate: DateTime(2020),
+                                lastDate: DateTime(2030),
+                                initialDateRange: _startDate != null && _endDate != null
+                                    ? DateTimeRange(start: _startDate!, end: _endDate!)
+                                    : null,
+                              );
+                              if (range != null) {
+                                setLocalState(() {
+                                  _startDate = range.start;
+                                  _endDate = range.end;
+                                });
+                              }
+                            },
+                            child: InputDecorator(
+                              decoration: const InputDecoration(isDense: true, prefixIcon: Icon(Icons.calendar_today_rounded, size: 16)),
+                              child: Text(
+                                _startDate != null
+                                    ? '${DateFormat('MMM d').format(_startDate!)} - ${DateFormat('MMM d').format(_endDate!)}'
+                                    : 'Select Dates',
+                                style: GText.body2(c.textPrimary),
+                              ),
+                            ),
+                          ),
+                          heading('Category'),
+                          // ── FIX: safe dropdown with validated value ────────────────
+                          _dropdownFilter(
+                            value: _safeDropdownValue(
+                              widget.selectedCategory.name,
+                              DonationCategory.values.map((c) => c.name).toList(),
+                              DonationCategory.all.name,
+                            ),
+                            items: DonationCategory.values.map((c) => c.name).toList(),
+                            labels: DonationCategory.values.map((c) => c.label).toList(),
+                            onChanged: (cat) {
+                              if (cat != null) {
+                                final category = DonationCategory.values.firstWhere((e) => e.name == cat);
+                                setLocalState(() => widget.onCatChanged(category));
+                              }
+                            },
+                          ),
+                          heading('Status'),
+                          _dropdownFilter(
+                            value: _safeDropdownValue(_statusFilter, _statusItems, 'All'),
+                            items: _statusItems,
+                            onChanged: (v) => setLocalState(() => _statusFilter = v!),
+                          ),
+                          heading('Payment Method'),
+                          _dropdownFilter(
+                            value: _safeDropdownValue(_paymentMethodFilter, _paymentItems, 'All'),
+                            items: _paymentItems,
+                            onChanged: (v) => setLocalState(() => _paymentMethodFilter = v!),
+                          ),
+                          heading('Donation Entry Type'),
+                          _dropdownFilter(
+                            value: _safeDropdownValue(_entryTypeFilter, const ['All', 'Cash Only', 'Goods Only'], 'All'),
+                            items: const ['All', 'Cash Only', 'Goods Only'],
+                            onChanged: (v) => setLocalState(() => _entryTypeFilter = v!),
+                          ),
+                          heading('Amount Range (PKR)'),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: TextField(
+                                  keyboardType: TextInputType.number,
+                                  decoration: const InputDecoration(labelText: 'Min', isDense: true),
+                                  onChanged: (v) => _minAmount = double.tryParse(v),
+                                  controller: minCtrl,
+                                ),
+                              ),
+                              const SizedBox(width: Gsp.sp3),
+                              Expanded(
+                                child: TextField(
+                                  keyboardType: TextInputType.number,
+                                  decoration: const InputDecoration(labelText: 'Max', isDense: true),
+                                  onChanged: (v) => _maxAmount = double.tryParse(v),
+                                  controller: maxCtrl,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  _dialogFooter(ctx, [
+                    TextButton(
+                      onPressed: () {
+                        setState(() {
+                          _startDate = null;
+                          _endDate = null;
+                          _statusFilter = 'All';
+                          _paymentMethodFilter = 'All';
+                          _entryTypeFilter = 'All';
+                          _minAmount = null;
+                          _maxAmount = null;
+                          widget.onCatChanged(DonationCategory.all);
+                        });
+                        Navigator.pop(ctx);
+                      },
+                      style: TextButton.styleFrom(foregroundColor: c.danger),
+                      child: const Text('Reset'),
+                    ),
+                    FilledButton(
+                      onPressed: () {
+                        setState(() {});
+                        Navigator.pop(ctx);
+                      },
+                      child: const Text('Apply'),
+                    ),
+                  ]),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    ).whenComplete(() {
+      minCtrl.dispose();
+      maxCtrl.dispose();
+    });
+  }
+
+  /// Dialog header of the offboard_dialog.dart shell.
+  Widget _dialogHeader(BuildContext ctx, IconData icon, String title, String subtitle, {bool closable = true}) {
+    final c = ctx.comfort;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(20, 16, 12, 14),
+      decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border))),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 32,
+            height: 32,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(color: c.brandSoft, borderRadius: BorderRadius.circular(8)),
+            child: Icon(icon, color: c.brand, size: 18),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
             child: Column(
-              mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Date Range',
-                    style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: c.textSecondary)),
-                const SizedBox(height: 8),
-                InkWell(
-                  onTap: () async {
-                    final range = await showDateRangePicker(
-                      context: ctx,
-                      firstDate: DateTime(2020),
-                      lastDate: DateTime(2030),
-                      initialDateRange: _startDate != null && _endDate != null
-                          ? DateTimeRange(
-                              start: _startDate!, end: _endDate!)
-                          : null,
-                    );
-                    if (range != null) {
-                      setLocalState(() {
-                        _startDate = range.start;
-                        _endDate = range.end;
-                      });
-                    }
-                  },
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 12, vertical: 10),
-                    decoration: BoxDecoration(
-                        color: c.surfaceSunken,
-                        border: Border.all(color: c.border),
-                        borderRadius: BorderRadius.circular(8)),
-                    child: Row(children: [
-                      Icon(Icons.calendar_today_rounded,
-                          size: 16, color: c.brand),
-                      const SizedBox(width: 8),
-                      Text(
-                        _startDate != null
-                            ? '${DateFormat('MMM d').format(_startDate!)} - ${DateFormat('MMM d').format(_endDate!)}'
-                            : 'Select Dates',
-                        style: TextStyle(fontSize: 13, color: c.textPrimary),
-                      ),
-                    ]),
-                  ),
-                ),
-                const SizedBox(height: 20),
-                Text('Category',
-                    style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: c.textSecondary)),
-                const SizedBox(height: 8),
-                // ── FIX: safe dropdown with validated value ────────────────
-                _dropdownFilter(
-                  value: _safeDropdownValue(
-                    widget.selectedCategory.name,
-                    DonationCategory.values.map((c) => c.name).toList(),
-                    DonationCategory.all.name,
-                  ),
-                  items: DonationCategory.values.map((c) => c.name).toList(),
-                  labels: DonationCategory.values.map((c) => c.label).toList(),
-                  onChanged: (cat) {
-                    if (cat != null) {
-                      final category = DonationCategory.values
-                          .firstWhere((e) => e.name == cat);
-                      setLocalState(() => widget.onCatChanged(category));
-                    }
-                  },
-                ),
-                const SizedBox(height: 20),
-                Text('Status',
-                    style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: c.textSecondary)),
-                const SizedBox(height: 8),
-                // ── FIX: safe dropdown ─────────────────────────────────────
-                _dropdownFilter(
-                  value: _safeDropdownValue(
-                      _statusFilter, _statusItems, 'All'),
-                  items: _statusItems,
-                  onChanged: (v) =>
-                      setLocalState(() => _statusFilter = v!),
-                ),
-                const SizedBox(height: 20),
-                Text('Payment Method',
-                    style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: c.textSecondary)),
-                const SizedBox(height: 8),
-                // ── FIX: safe dropdown ─────────────────────────────────────
-                _dropdownFilter(
-                  value: _safeDropdownValue(
-                      _paymentMethodFilter, _paymentItems, 'All'),
-                  items: _paymentItems,
-                  onChanged: (v) =>
-                      setLocalState(() => _paymentMethodFilter = v!),
-                ),
-                const SizedBox(height: 20),
-                Text('Donation Entry Type',
-                    style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: c.textSecondary)),
-                const SizedBox(height: 8),
-                _dropdownFilter(
-                  value: _safeDropdownValue(
-                      _entryTypeFilter, const ['All', 'Cash Only', 'Goods Only'], 'All'),
-                  items: const ['All', 'Cash Only', 'Goods Only'],
-                  onChanged: (v) =>
-                      setLocalState(() => _entryTypeFilter = v!),
-                ),
-                const SizedBox(height: 20),
-                Text('Amount Range (PKR)',
-                    style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: c.textSecondary)),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                            labelText: 'Min', isDense: true),
-                        onChanged: (v) => _minAmount = double.tryParse(v),
-                        controller: TextEditingController(
-                            text: _minAmount?.toString() ?? ''),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: TextField(
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                            labelText: 'Max', isDense: true),
-                        onChanged: (v) => _maxAmount = double.tryParse(v),
-                        controller: TextEditingController(
-                            text: _maxAmount?.toString() ?? ''),
-                      ),
-                    ),
-                  ],
-                ),
+                Text(title, style: GText.h3(c.textPrimary)),
+                const SizedBox(height: 2),
+                Text(subtitle, style: GText.caption(c.textSecondary)),
               ],
             ),
           ),
-          actions: [
-            TextButton(
-              onPressed: () {
-                setState(() {
-                  _startDate = null;
-                  _endDate = null;
-                  _statusFilter = 'All';
-                  _paymentMethodFilter = 'All';
-                  _entryTypeFilter = 'All';
-                  _minAmount = null;
-                  _maxAmount = null;
-                  widget.onCatChanged(DonationCategory.all);
-                });
-                Navigator.pop(ctx);
-              },
-              child: Text('Reset', style: TextStyle(color: c.danger)),
+          if (closable)
+            IconButton(
+              tooltip: 'Close',
+              onPressed: () => Navigator.pop(ctx),
+              icon: Icon(Icons.close_rounded, color: c.textSecondary),
             ),
-            FilledButton(
-              onPressed: () {
-                setState(() {});
-                Navigator.pop(ctx);
-              },
-              child: const Text('Apply'),
-            ),
-          ],
-        ),
+        ],
+      ),
+    );
+  }
+
+  /// Dialog footer of the offboard_dialog.dart shell.
+  Widget _dialogFooter(BuildContext ctx, List<Widget> buttons) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+      decoration: BoxDecoration(border: Border(top: BorderSide(color: ctx.comfort.border))),
+      child: Wrap(
+        alignment: WrapAlignment.end,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 12,
+        runSpacing: 8,
+        children: buttons,
       ),
     );
   }
@@ -1963,8 +1932,8 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
     return validItems.contains(value) ? value : fallback;
   }
 
-
-  Widget _buildActiveFilterChips() {
+  /// Removable chips for the active filters (shown in the toolbar).
+  List<Widget> _buildActiveFilterChips() {
     final List<Widget> chips = [];
     if (_startDate != null) {
       chips.add(_activeChip('Dates', () => setState(() {
@@ -1994,41 +1963,19 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
             _maxAmount = null;
           })));
     }
-
-    if (chips.isEmpty) return const SizedBox.shrink();
-    return Container(
-      height: 32,
-      margin: const EdgeInsets.only(bottom: 12),
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        children: chips,
-      ),
-    );
+    return chips;
   }
 
   Widget _activeChip(String label, VoidCallback onClear) {
-    return Container(
-      margin: const EdgeInsets.only(right: 8),
-      padding: const EdgeInsets.symmetric(horizontal: 10),
-      decoration: BoxDecoration(
-          color: AppColors.primary.withValues(alpha: 0.1),
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: AppColors.primary.withValues(alpha: 0.3))),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(label,
-              style: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.primary)),
-          const SizedBox(width: 4),
-          InkWell(
-              onTap: onClear,
-              child: const Icon(Icons.close_rounded,
-                  size: 14, color: AppColors.primary)),
-        ],
-      ),
+    final c = context.comfort;
+    return InputChip(
+      label: Text(label, style: GText.caption(c.brandStrong).copyWith(fontWeight: FontWeight.w600)),
+      backgroundColor: c.brandSoft,
+      side: BorderSide(color: c.brand.withValues(alpha: 0.35)),
+      visualDensity: VisualDensity.compact,
+      deleteIcon: Icon(Icons.close_rounded, size: 14, color: c.brandStrong),
+      onDeleted: onClear,
+      deleteButtonTooltipMessage: 'Clear',
     );
   }
 
@@ -2041,38 +1988,32 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
     // Guard: if value not in items, fall back to first item
     final safeValue = items.contains(value) ? value : items.first;
     final c = context.comfort;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      decoration: BoxDecoration(
-        color: c.surfaceSunken,
-        border: Border.all(color: c.border),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: DropdownButtonHideUnderline(
-        child: DropdownButton<String>(
-          value: safeValue,
-          isExpanded: true,
-          icon: const Icon(Icons.arrow_drop_down_rounded),
-          style: TextStyle(fontSize: 14, color: c.textPrimary),
-          onChanged: onChanged,
-          items: List.generate(
-              items.length,
-              (i) => DropdownMenuItem(
-                    value: items[i],
-                    child: Text(labels != null ? labels[i] : items[i]),
-                  )),
-        ),
-      ),
+    return DropdownButtonFormField<String>(
+      key: ValueKey('${items.join('|')}-$safeValue'),
+      initialValue: safeValue,
+      isExpanded: true,
+      isDense: true,
+      style: GText.body2(c.textPrimary),
+      decoration: const InputDecoration(isDense: true),
+      onChanged: onChanged,
+      items: List.generate(
+          items.length,
+          (i) => DropdownMenuItem(
+                value: items[i],
+                child: Text(labels != null ? labels[i] : items[i]),
+              )),
     );
   }
 
+  /// "All Branches" view: received / pending per branch, as a compact table.
   Widget _buildBranchSummary() {
+    final c = context.comfort;
     final Map<String, ({double received, double pending, int count})> branchData = {};
-    
+
     for (var d in _currentDonations) {
       final amt = d.amount > 0 ? d.amount : (d.probableAmount ?? 0.0);
       final isRec = d.status.toLowerCase() == 'received';
-      
+
       final current = branchData[d.branchName] ?? (received: 0.0, pending: 0.0, count: 0);
       branchData[d.branchName] = (
         received: current.received + (isRec ? amt : 0),
@@ -2084,96 +2025,49 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
     if (branchData.isEmpty) return const SizedBox.shrink();
 
     final sortedBranches = branchData.entries.toList()..sort((a, b) => (b.value.received + b.value.pending).compareTo(a.value.received + a.value.pending));
+    final fmt = NumberFormat('#,###');
+    final numStyle = GText.label(c.textPrimary).copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
 
-    return Container(
-      margin: const EdgeInsets.only(top: 24, bottom: 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: EdgeInsets.symmetric(horizontal: 4),
-            child: Text('BRANCH PERFORMANCE SUMMARY',
-                style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w900,
-                    color: context.adapt(AppColors.gray400),
-                    letterSpacing: 1.2)),
+    Widget row(List<Widget> cells, {bool header = false, bool top = false}) => Container(
+          padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: 6),
+          decoration: BoxDecoration(
+            color: header ? c.surfaceSunken : null,
+            border: top ? Border(top: BorderSide(color: c.border)) : null,
           ),
-          const SizedBox(height: 16),
-          SizedBox(
-            height: 160,
-            child: ListView.builder(
-              scrollDirection: Axis.horizontal,
-              itemCount: sortedBranches.length,
-              itemBuilder: (context, index) {
-                final entry = sortedBranches[index];
-                final data = entry.value;
-                return Container(
-                  width: 240,
-                  margin: EdgeInsets.only(right: 16, left: index == 0 ? 4 : 0),
-                  padding: const EdgeInsets.all(20),
-                  decoration: BoxDecoration(
-                    color: context.adapt(SoftPalette.gray50),
-                    borderRadius: BorderRadius.circular(24),
-                    border: Border.all(color: context.adapt(AppColors.gray200)),
-                    boxShadow: [
-                      BoxShadow(color: SoftPalette.gray900.withValues(alpha: 0.03), blurRadius: 15, offset: const Offset(0, 5)),
-                    ],
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(8),
-                            decoration: BoxDecoration(color: AppColors.primary.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(12)),
-                            child: const Icon(Icons.business_rounded, size: 16, color: AppColors.primary),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Text(entry.key.toUpperCase(),
-                                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900, color: context.adapt(AppColors.gray900)),
-                                overflow: TextOverflow.ellipsis),
-                          ),
-                        ],
-                      ),
-                      const Spacer(),
-                      _SummaryRow(label: 'Received', value: data.received, color: AppColors.primary, isBold: true),
-                      const SizedBox(height: 10),
-                      _SummaryRow(label: 'Pending', value: data.pending, color: SoftPalette.amber300, isBold: false),
-                      Divider(height: 24, color: context.adapt(AppColors.gray100)),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text('${data.count} entries', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: context.adapt(AppColors.gray400))),
-                          Text('PKR ${NumberFormat('#,###').format(data.received + data.pending)}', 
-                              style: GoogleFonts.inter(fontFeatures: const [FontFeature.tabularFigures()], fontSize: 11, fontWeight: FontWeight.w900, color: context.adapt(AppColors.gray900))),
-                        ],
-                      ),
-                    ],
-                  ),
-                );
-              },
-            ),
+          child: Row(children: [
+            Expanded(flex: 3, child: cells[0]),
+            for (final cell in cells.skip(1)) Expanded(flex: 2, child: Align(alignment: AlignmentDirectional.centerEnd, child: cell)),
+          ]),
+        );
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: Gsp.sp3),
+      child: OfficeErpCard(
+        expand: false,
+        title: 'Branch Performance Summary',
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 170),
+          child: SingleChildScrollView(
+            child: Column(children: [
+              row([
+                Text('BRANCH', style: GText.overline(c.textMuted)),
+                Text('RECEIVED', style: GText.overline(c.textMuted)),
+                Text('PENDING', style: GText.overline(c.textMuted)),
+                Text('ENTRIES', style: GText.overline(c.textMuted)),
+                Text('TOTAL', style: GText.overline(c.textMuted)),
+              ], header: true),
+              for (final e in sortedBranches)
+                row([
+                  Text(e.key.toUpperCase(), maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.body2Bold(c.textPrimary)),
+                  Text('PKR ${fmt.format(e.value.received)}', style: numStyle),
+                  Text('PKR ${fmt.format(e.value.pending)}', style: numStyle.copyWith(color: e.value.pending > 0 ? c.warning : c.textMuted)),
+                  Text('${e.value.count}', style: GText.caption(c.textMuted)),
+                  Text('PKR ${fmt.format(e.value.received + e.value.pending)}', style: numStyle),
+                ], top: true),
+            ]),
           ),
-        ],
+        ),
       ),
-    );
-  }
-
-  Widget _SummaryRow({required String label, required double value, required Color color, required bool isBold}) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Text(label, style: TextStyle(fontSize: 11, color: context.adapt(AppColors.gray500), fontWeight: FontWeight.w500)),
-        Text('PKR ${NumberFormat('#,###').format(value)}', 
-            style: GoogleFonts.inter(fontFeatures: const [FontFeature.tabularFigures()],
-              fontSize: 12, 
-              fontWeight: isBold ? FontWeight.w900 : FontWeight.w700, 
-              color: isBold ? color : context.adapt(AppColors.gray700),
-            )),
-      ],
     );
   }
 }
@@ -2519,80 +2413,6 @@ class _RangeOption {
     required this.sublabel,
     required this.icon,
   });
-}
-
-class _HeaderActionButton extends StatefulWidget {
-  final VoidCallback onTap;
-  final Widget child;
-  final bool hasFilters;
-  final bool isActive;
-
-  const _HeaderActionButton({
-    required this.onTap,
-    required this.child,
-    this.hasFilters = false,
-    this.isActive = false,
-  });
-
-  @override
-  State<_HeaderActionButton> createState() => _HeaderActionButtonState();
-}
-
-class _HeaderActionButtonState extends State<_HeaderActionButton> {
-  bool _isHovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final hasFilters = widget.hasFilters;
-    final isActive = widget.isActive;
-    
-    return MouseRegion(
-      onEnter: (_) => setState(() => _isHovered = true),
-      onExit: (_) => setState(() => _isHovered = false),
-      cursor: SystemMouseCursors.click,
-      child: ScaleButton(
-        onTap: widget.onTap,
-        child: AnimatedScale(
-          scale: _isHovered ? 1.03 : 1.0,
-          duration: const Duration(milliseconds: 200),
-          curve: Curves.easeOutCubic,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 200),
-            curve: Curves.easeOutCubic,
-            height: 44,
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            decoration: BoxDecoration(
-              color: hasFilters || isActive
-                  ? AppColors.primary.withValues(alpha: _isHovered ? 0.10 : 0.06)
-                  : (_isHovered ? context.adapt(AppColors.gray50) : context.adapt(SoftPalette.gray50)),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: hasFilters || isActive
-                    ? AppColors.primary
-                    : (_isHovered ? context.adapt(AppColors.gray300) : context.adapt(SoftPalette.gray900A4)),
-                width: hasFilters || isActive || _isHovered ? 1.5 : 1.0,
-              ),
-              boxShadow: [
-                if (hasFilters || isActive)
-                  BoxShadow(
-                    color: AppColors.primary.withValues(alpha: _isHovered ? 0.20 : 0.15),
-                    blurRadius: _isHovered ? 14 : 10,
-                    offset: _isHovered ? const Offset(0, 6) : const Offset(0, 4),
-                  )
-                else
-                  BoxShadow(
-                    color: SoftPalette.gray900.withValues(alpha: _isHovered ? 0.04 : 0.02),
-                    blurRadius: _isHovered ? 10 : 6,
-                    offset: _isHovered ? const Offset(0, 4) : const Offset(0, 2),
-                  ),
-              ],
-            ),
-            child: widget.child,
-          ),
-        ),
-      ),
-    );
-  }
 }
 
 String _cleanReceiptForParsing(dynamic receipt) {

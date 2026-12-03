@@ -512,7 +512,7 @@ class _HybridDispensaryScreenState extends State<HybridDispensaryScreen>
       if (mounted) {
         Flushbar(
           message: _online ? 'Full sync completed (LAN & Cloud)' : 'LAN Sync completed (Outbox flushed)',
-          backgroundColor: SoftPalette.green500,
+          backgroundColor: context.comfort.success,
           duration: const Duration(seconds: 2),
         ).show(context);
       }
@@ -520,7 +520,7 @@ class _HybridDispensaryScreenState extends State<HybridDispensaryScreen>
       if (mounted) {
         Flushbar(
           message: 'Sync failed: $e',
-          backgroundColor: SoftPalette.red500,
+          backgroundColor: context.comfort.danger,
           duration: const Duration(seconds: 3),
         ).show(context);
       }
@@ -864,7 +864,7 @@ class _HybridDispensaryScreenState extends State<HybridDispensaryScreen>
         ),
         boxShadow: [
           BoxShadow(
-            color: SoftPalette.gray900.withValues(alpha: isDark ? 0.35 : 0.08),
+            color: Colors.black.withValues(alpha: isDark ? 0.35 : 0.08),
             blurRadius: 10,
             offset: const Offset(0, -2),
           ),

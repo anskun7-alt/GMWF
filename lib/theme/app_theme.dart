@@ -18,11 +18,13 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import 'package:flutter/material.dart';
-import 'package:gmwf/design/tokens/colors.dart';
 import 'package:gmwf/design/tokens/shadows.dart';
 import 'package:gmwf/design/tokens/soft_palette.dart';
 import 'package:gmwf/theme/app_visual_theme.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' as ui show GTheme, GThemeChoice, GComfortColors;
+import 'package:hive/hive.dart';
+
+import 'package:gmwf/services/user_theme_service.dart';
 
 enum RoleTheme {
   chairman,
@@ -122,91 +124,36 @@ class RoleThemeData {
     this.visualTheme = AppVisualTheme.classicRoleLight,
   });
 
-  // Design System v2 surfaces. Every role shares one neutral canvas per mode;
-  // the role identity lives in the accent. Cards sit clearly above the canvas
-  // separated by crisp 1px hairlines and deliberate categorical color contrast.
-  RoleThemeData toDarkMode() {
-    final darkAccent = _liftForDark(accent);
-    return RoleThemeData(
-      roleLabel: roleLabel,
-      bg: SoftPalette.slate900,
-      bgCard: SoftPalette.slate800,
-      bgCardAlt: SoftPalette.slate750,
-      bgRule: SoftPalette.slate700,
-      accent: darkAccent,
-      accentLight: _liftForDark(accentLight),
-      // Light tints glare on a dark canvas: use the accent washed over the card.
-      accentMuted: Color.alphaBlend(darkAccent.withValues(alpha: 0.18), SoftPalette.slate800),
-      accentGradient: LinearGradient(colors: [darkAccent, _liftForDark(accentLight)]),
-      glassTint: darkAccent.withValues(alpha: 0.14),
-      textPrimary: SoftPalette.gray150,
-      textSecondary: SoftPalette.slate300,
-      textTertiary: SoftPalette.slate400,
-      danger: SoftPalette.brightCoral,
-      zakat: SoftPalette.brightMint,
-      nonZakat: SoftPalette.brightCobalt,
-      gmwf: SoftPalette.brightGold,
-      cardFillTokens: darkAccent,
-      cardFillPrescriptions: _liftForDark(cardFillPrescriptions),
-      cardFillDispensary: _liftForDark(cardFillDispensary),
-      chartBar1: darkAccent,
-      chartBar2: SoftPalette.brightMint,
-      chartBar3: SoftPalette.brightCobalt,
-      chartGrid: SoftPalette.slate750,
-      isDarkCanvas: true,
-      sidebarBg: SoftPalette.slate900,
-      sidebarBgSecondary: SoftPalette.slate800,
-      sidebarBorder: SoftPalette.slate700,
-      sidebarText: SoftPalette.slate350,
-      sidebarTextActive: SoftPalette.gray150,
-      sidebarActiveBg: Color.alphaBlend(darkAccent.withValues(alpha: 0.22), SoftPalette.slate800),
-      sidebarActiveLine: darkAccent,
-      isDarkSidebar: true,
-      visualTheme: AppVisualTheme.classicRoleDark,
+  /// The same role in the active theme's dark mode. Since 2026-12-03 every
+  /// colour comes from the user's theme (GMWF / Nexus / Twilight) in the
+  /// shared design system, plus the saved custom accent, like [withVisualTheme].
+  RoleThemeData toDarkMode() => _inActiveTheme(isDark: true);
+
+  /// The same role in the active theme's light mode (see [toDarkMode]).
+  RoleThemeData toLightMode() => _inActiveTheme(isDark: false);
+
+  RoleThemeData _inActiveTheme({required bool isDark}) {
+    final choice = UserThemeService.getThemeChoice();
+    final colors = ui.GTheme.colors(
+      isDark ? Brightness.dark : Brightness.light,
+      family: choice.family,
+      brandOverride: savedCustomAccent(),
     );
+    return withDesignSystem(colors, isDark: isDark, legacyPreset: UserThemeService.legacyPresetFor(choice, isDark));
   }
 
-  static Color _liftForDark(Color c) => GColor.accentOnDark(c);
-
-  RoleThemeData toLightMode() {
-    return RoleThemeData(
-      roleLabel: roleLabel,
-      bg: SoftPalette.slate100,
-      bgCard: SoftPalette.pureWhiteSoft,
-      bgCardAlt: SoftPalette.slate50,
-      bgRule: SoftPalette.slate200,
-      accent: accent,
-      accentLight: accentLight,
-      accentMuted: Color.alphaBlend(accent.withValues(alpha: 0.10), SoftPalette.pureWhiteSoft),
-      accentGradient: accentGradient,
-      glassTint: accent.withValues(alpha: 0.12),
-      textPrimary: SoftPalette.slate900,
-      textSecondary: SoftPalette.slate600,
-      textTertiary: SoftPalette.slate500,
-      danger: SoftPalette.roseCoral,
-      zakat: SoftPalette.jadeEmerald,
-      nonZakat: SoftPalette.cobaltBlue,
-      gmwf: SoftPalette.warmMarigold,
-      cardFillTokens: cardFillTokens,
-      cardFillPrescriptions: cardFillPrescriptions,
-      cardFillDispensary: cardFillDispensary,
-      chartBar1: accent,
-      chartBar2: SoftPalette.jadeEmerald,
-      chartBar3: SoftPalette.cobaltBlue,
-      chartGrid: SoftPalette.slate200,
-      isDarkCanvas: false,
-      sidebarBg: SoftPalette.pureWhiteSoft,
-      sidebarBgSecondary: SoftPalette.slate100,
-      sidebarBorder: SoftPalette.slate200,
-      sidebarText: SoftPalette.slate600,
-      sidebarTextActive: accent,
-      sidebarActiveBg: Color.alphaBlend(accent.withValues(alpha: 0.11), SoftPalette.pureWhiteSoft),
-      sidebarActiveLine: accent,
-      isDarkSidebar: false,
-      visualTheme: AppVisualTheme.classicRoleLight,
-    );
+  /// The custom accent saved in Settings (`app_settings` → `custom_accent_color`), or null.
+  static Color? savedCustomAccent() {
+    try {
+      if (!Hive.isBoxOpen('app_settings')) return null;
+      final raw = Hive.box('app_settings').get('custom_accent_color');
+      final hex = (raw?.toString() ?? '').replaceAll('#', '').trim();
+      if (hex.isEmpty) return null;
+      return Color(int.parse('FF$hex', radix: 16));
+    } catch (_) {
+      return null;
+    }
   }
-
   /// The role's colours for a theme. Since 2026-11-17 the preset only says
   /// which of the three themes (GMWF / Nexus / Twilight) and which mode; every
   /// colour comes from the shared design system (gmwf_ui), the same palette

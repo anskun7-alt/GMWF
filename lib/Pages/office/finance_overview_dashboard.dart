@@ -1,19 +1,20 @@
 // lib/pages/office/finance_overview_dashboard.dart
+//
+// Treasury overview on the Office ERP kit (2026-12-02): slim stat strip, the
+// month's inflow / outflow bars, org bank accounts and the recent journal
+// table. Colours come only from the user's app theme (`context.comfort`).
+// Every figure is read exactly as before from
+// FinanceLedgerStorage.getDashboardMetrics / getOrgBankAccounts /
+// getAllJournalEntries in _loadDashboardData (unchanged).
 
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:gmwf/design/design_system.dart';
+import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
 import 'package:intl/intl.dart';
 import '../../services/finance_ledger_storage.dart';
 import '../../widgets/bank_logo_widget.dart';
+import '../../widgets/erp/office_erp.dart';
 import 'shared_finance_components.dart';
-
-const _kAccent = SoftPalette.emerald350;
-const _kBg = SoftPalette.gray50;
-const _kBgCard = SoftPalette.gray50;
-const _kBorder = SoftPalette.slate150;
-const _kTextPrimary = SoftPalette.slate900;
-const _kTextSecondary = SoftPalette.slate550;
 
 class FinanceOverviewDashboard extends StatefulWidget {
   final String branchId;
@@ -133,130 +134,152 @@ class _FinanceOverviewDashboardState extends State<FinanceOverviewDashboard> {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.comfort;
     if (_isLoading) {
       return Scaffold(
-        backgroundColor: context.adapt(_kBg),
-        body: Center(child: CircularProgressIndicator(color: _kAccent)),
+        backgroundColor: c.background,
+        body: Center(child: CircularProgressIndicator(color: c.brand)),
       );
     }
 
+    final stats = OfficeErpStatStrip([
+      OfficeErpStat(
+        label: 'Total Bank Balance',
+        value: _fmtCurrency(_totalBankBalance),
+        caption: '${_orgAccounts.where((a) => a.accountCode != '1030').length} Active Bank Accounts',
+        icon: GIcons.bank,
+        color: c.info,
+        onTap: () => widget.onNavigateToTab(6), // Reports / Reconcile
+      ),
+      OfficeErpStat(
+        label: 'Cash in Hand (Petty)',
+        value: _fmtCurrency(_cashOnHand),
+        caption: 'Petty Cash Fund (COA: 1030)',
+        icon: GIcons.money,
+        color: c.success,
+        onTap: () => widget.onNavigateToTab(4), // Expenses
+      ),
+      OfficeErpStat(
+        label: 'This Month Outflow',
+        value: _fmtCurrency(_monthOutflow),
+        caption: 'Payroll & Operating Expenses ($_selectedMonth)',
+        icon: GIcons.trendDown,
+        color: c.danger,
+        onTap: () => widget.onNavigateToTab(4), // Expenses
+      ),
+      OfficeErpStat(
+        label: 'Loans Receivable',
+        value: _fmtCurrency(_loansReceivable),
+        caption: 'Active Staff Advances (COA: 1040)',
+        icon: GIcons.salary,
+        color: c.warning,
+        onTap: () => widget.onNavigateToTab(3), // Loans
+      ),
+    ]);
+
     return Scaffold(
-      backgroundColor: context.adapt(_kBg),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
+      backgroundColor: c.background,
+      body: OfficeErpPage(
+        title: 'Treasury & Financial Overview',
+        subtitle: 'Live double-entry general ledger summary & org bank accounts balance',
+        scroll: true,
+        actions: [
+          OutlinedButton.icon(
+            onPressed: widget.onOpenBankAccounts,
+            icon: const Icon(GIcons.bank, size: 16),
+            label: const Text('Manage Org Accounts'),
+          ),
+        ],
+        stats: stats,
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Top Header Bar
-            Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Treasury & Financial Overview',
-                        style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: context.adapt(_kTextPrimary), letterSpacing: -0.5),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Live double-entry general ledger summary & org bank accounts balance',
-                        style: TextStyle(fontSize: 12, color: context.adapt(_kTextSecondary)),
-                      ),
-                    ],
-                  ),
-                ),
-                OutlinedButton.icon(
-                  onPressed: widget.onOpenBankAccounts,
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: _kAccent,
-                    side: const BorderSide(color: _kAccent, width: 1.2),
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                  ),
-                  icon: const Icon(Icons.account_balance_rounded, size: 18),
-                  label: const Text('Manage Org Accounts', style: TextStyle(fontWeight: FontWeight.bold)),
-                ),
-              ],
-            ),
-            const SizedBox(height: 24),
-
-            // Top KPI Cards Grid
-            LayoutBuilder(builder: (ctx, constraints) {
-              final wide = constraints.maxWidth > 900;
-              final crossCount = wide ? 4 : 2;
-              final childRatio = wide ? 1.6 : 1.4;
-
-              return GridView.count(
-                crossAxisCount: crossCount,
-                crossAxisSpacing: 16,
-                mainAxisSpacing: 16,
-                childAspectRatio: childRatio,
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                children: [
-                  _buildKpiCard(
-                    title: 'Total Bank Balance',
-                    value: _fmtCurrency(_totalBankBalance),
-                    subtitle: '${_orgAccounts.where((a) => a.accountCode != '1030').length} Active Bank Accounts',
-                    icon: Icons.account_balance_rounded,
-                    color: SoftPalette.sky500,
-                    onTap: () => widget.onNavigateToTab(6), // Reports / Reconcile
-                  ),
-                  _buildKpiCard(
-                    title: 'Cash in Hand (Petty)',
-                    value: _fmtCurrency(_cashOnHand),
-                    subtitle: 'Petty Cash Fund (COA: 1030)',
-                    icon: Icons.payments_rounded,
-                    color: SoftPalette.emerald350,
-                    onTap: () => widget.onNavigateToTab(4), // Expenses
-                  ),
-                  _buildKpiCard(
-                    title: 'This Month Outflow',
-                    value: _fmtCurrency(_monthOutflow),
-                    subtitle: 'Payroll & Operating Expenses ($_selectedMonth)',
-                    icon: Icons.output_rounded,
-                    color: SoftPalette.red400,
-                    onTap: () => widget.onNavigateToTab(4), // Expenses
-                  ),
-                  _buildKpiCard(
-                    title: 'Loans Receivable',
-                    value: _fmtCurrency(_loansReceivable),
-                    subtitle: 'Active Staff Advances (COA: 1040)',
-                    icon: Icons.credit_card_rounded,
-                    color: SoftPalette.amber300,
-                    onTap: () => widget.onNavigateToTab(3), // Loans
-                  ),
-                ],
-              );
+            LayoutBuilder(builder: (context, box) {
+              final flow = _buildMonthFlowCard(c);
+              final accounts = _buildAccountsCard(c);
+              if (box.maxWidth < 900) {
+                return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  flow,
+                  const SizedBox(height: Gsp.sp3),
+                  accounts,
+                ]);
+              }
+              return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                SizedBox(width: 340, child: flow),
+                const SizedBox(width: Gsp.sp3),
+                Expanded(child: accounts),
+              ]);
             }),
-            const SizedBox(height: 28),
+            const SizedBox(height: Gsp.sp3),
+            _buildJournalCard(c),
+          ],
+        ),
+      ),
+    );
+  }
 
-            // Org Bank Accounts Section
-            Row(
-              children: [
-                const Icon(Icons.account_balance_wallet_rounded, size: 20, color: _kAccent),
-                const SizedBox(width: 8),
-                Text(
-                  'Foundation Bank & Treasury Accounts',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: context.adapt(_kTextPrimary)),
-                ),
-                const Spacer(),
-                TextButton(
-                  onPressed: widget.onOpenBankAccounts,
-                  child: const Text('+ Add Account', style: TextStyle(fontWeight: FontWeight.bold, color: _kAccent)),
-                ),
-              ],
+  // Month inflow vs outflow (both already loaded above), drawn as two bars in
+  // the theme's chart colours.
+  Widget _buildMonthFlowCard(GComfortColors c) {
+    final maxV = [_monthInflow, _monthOutflow, 1.0].reduce((a, b) => a > b ? a : b);
+    Widget bar(String label, double v, Color tone) => Padding(
+          padding: const EdgeInsets.only(bottom: Gsp.sp3),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Row(children: [
+              Container(width: 8, height: 8, decoration: BoxDecoration(color: tone, borderRadius: BorderRadius.circular(2))),
+              const SizedBox(width: Gsp.sp2),
+              Expanded(child: Text(label, style: GText.caption(c.textSecondary))),
+              Text(_fmtCurrency(v),
+                  style: GText.label(c.textPrimary).copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
+            ]),
+            const SizedBox(height: Gsp.sp1),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(3),
+              child: LinearProgressIndicator(
+                value: (v / maxV).clamp(0.0, 1.0),
+                minHeight: 8,
+                color: tone,
+                backgroundColor: c.surfaceSunken,
+              ),
             ),
-            const SizedBox(height: 12),
+          ]),
+        );
+    return OfficeErpCard(
+      title: 'This month',
+      subtitle: _selectedMonth,
+      expand: false,
+      padding: const EdgeInsets.fromLTRB(Gsp.sp4, Gsp.sp3, Gsp.sp4, 0),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        bar('Inflow', _monthInflow, c.chart1),
+        bar('Outflow', _monthOutflow, c.chart2),
+      ]),
+    );
+  }
 
-            GridView.builder(
+  Widget _buildAccountsCard(GComfortColors c) {
+    return OfficeErpCard(
+      title: 'Foundation Bank & Treasury Accounts',
+      expand: false,
+      actions: [
+        TextButton(
+          onPressed: widget.onOpenBankAccounts,
+          child: const Text('+ Add Account'),
+        ),
+      ],
+      padding: const EdgeInsets.all(Gsp.sp3),
+      child: _orgAccounts.isEmpty
+          ? Padding(
+              padding: const EdgeInsets.all(Gsp.sp4),
+              child: Center(child: Text('No accounts yet.', style: GText.body2(c.textMuted))),
+            )
+          : GridView.builder(
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
               gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                maxCrossAxisExtent: 320,
-                mainAxisExtent: 90,
-                crossAxisSpacing: 14,
-                mainAxisSpacing: 14,
+                maxCrossAxisExtent: 300,
+                mainAxisExtent: 60,
+                crossAxisSpacing: Gsp.sp2,
+                mainAxisSpacing: Gsp.sp2,
               ),
               itemCount: _orgAccounts.length,
               itemBuilder: (context, idx) {
@@ -265,34 +288,28 @@ class _FinanceOverviewDashboardState extends State<FinanceOverviewDashboard> {
                 final balStr = _fmtCurrency(balPaisa / 100.0);
 
                 return Container(
-                  padding: const EdgeInsets.all(14),
+                  padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: Gsp.sp2),
                   decoration: BoxDecoration(
-                    color: context.adapt(_kBgCard),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: context.adapt(_kBorder)),
-                    boxShadow: [
-                      BoxShadow(color: SoftPalette.gray900.withOpacity(0.02), blurRadius: 6, offset: const Offset(0, 2)),
-                    ],
+                    color: c.surface,
+                    borderRadius: OfficeErp.radius,
+                    border: Border.all(color: c.border),
                   ),
                   child: Row(
                     children: [
-                      BankLogoWidget(bankName: acc.bankName, size: 36),
-                      const SizedBox(width: 12),
+                      BankLogoWidget(bankName: acc.bankName, size: 30),
+                      const SizedBox(width: Gsp.sp3),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            Text(
-                              acc.accountTitle,
-                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: context.adapt(_kTextPrimary)),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              balStr,
-                              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: _kAccent),
-                            ),
+                            Text(acc.accountTitle,
+                                maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.caption(c.textSecondary)),
+                            Text(balStr,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: GText.body2Bold(c.textPrimary)
+                                    .copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
                           ],
                         ),
                       ),
@@ -301,138 +318,71 @@ class _FinanceOverviewDashboardState extends State<FinanceOverviewDashboard> {
                 );
               },
             ),
-            const SizedBox(height: 28),
-
-            // Recent Double-Entry Journal Feed
-            Row(
-              children: [
-                const Icon(Icons.history_rounded, size: 20, color: _kAccent),
-                const SizedBox(width: 8),
-                Text(
-                  'Recent Double-Entry Journal Feed',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: context.adapt(_kTextPrimary)),
-                ),
-                const Spacer(),
-                TextButton(
-                  onPressed: () => widget.onNavigateToTab(6), // Reports & Audit
-                  child: const Text('View All Ledger Entries ➔', style: TextStyle(fontWeight: FontWeight.bold, color: _kAccent)),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-
-            Container(
-              decoration: BoxDecoration(
-                color: context.adapt(_kBgCard),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: context.adapt(_kBorder)),
-              ),
-              child: _recentEntries.isEmpty
-                  ? Padding(
-                      padding: EdgeInsets.all(32),
-                      child: Center(child: Text('No journal entries posted yet.', style: TextStyle(color: context.adapt(_kTextSecondary)))),
-                    )
-                  : ListView.separated(
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      itemCount: _recentEntries.length,
-                      separatorBuilder: (_, __) => Divider(height: 1, color: context.adapt(_kBorder)),
-                      itemBuilder: (context, idx) {
-                        final entry = _recentEntries[idx];
-                        final dept = entry.departmentId ?? 'ADMIN';
-
-
-                        return ListTile(
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                          leading: CircleAvatar(
-                            backgroundColor: context.adapt(SoftPalette.slate100),
-                            child: Text(
-                              entry.sourceType.substring(0, 2),
-                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: context.adapt(_kTextPrimary)),
-                            ),
-                          ),
-                          title: Row(
-                            children: [
-                              Text(entry.sourceType, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12, color: context.adapt(_kTextPrimary))),
-                              const SizedBox(width: 8),
-                              DepartmentChip(department: dept),
-                              const SizedBox(width: 8),
-                              BranchChip(branchId: entry.branchId),
-                            ],
-                          ),
-                          subtitle: Text(
-                            '${entry.description} • Posted by ${entry.createdBy} on ${entry.date}',
-                            style: TextStyle(fontSize: 11, color: context.adapt(_kTextSecondary)),
-                          ),
-                          trailing: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: [
-                              Text(
-                                _fmtCurrency(entry.totalDebits / 100.0),
-                                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: context.adapt(_kTextPrimary)),
-                              ),
-                              const Text('Balanced Dr = Cr', style: TextStyle(fontSize: 9, color: _kAccent, fontWeight: FontWeight.bold)),
-                            ],
-                          ),
-                        );
-                      },
-                    ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 
-  Widget _buildKpiCard({
-    required String title,
-    required String value,
-    required String subtitle,
-    required IconData icon,
-    required Color color,
-    required VoidCallback onTap,
-  }) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(14),
-      child: Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: context.adapt(_kBgCard),
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: context.adapt(_kBorder)),
-          boxShadow: [
-            BoxShadow(color: SoftPalette.gray900.withOpacity(0.02), blurRadius: 6, offset: const Offset(0, 2)),
-          ],
+  Widget _buildJournalCard(GComfortColors c) {
+    final rows = _recentEntries;
+    // A fixed height for the (at most 10) rows, so the table can sit inside
+    // the scrolling page.
+    final tableHeight = OfficeErp.headerHeight + (rows.isEmpty ? 3 : rows.length) * OfficeErp.rowHeight + 40;
+    return OfficeErpCard(
+      title: 'Recent Double-Entry Journal Feed',
+      expand: false,
+      actions: [
+        TextButton(
+          onPressed: () => widget.onNavigateToTab(6), // Reports & Audit
+          child: const Text('View All Ledger Entries ➔'),
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: color.withOpacity(0.12),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Icon(icon, size: 20, color: color),
-                ),
-                const Spacer(),
-                Icon(Icons.arrow_forward_ios_rounded, size: 12, color: context.adapt(_kTextSecondary)),
-              ],
+      ],
+      child: SizedBox(
+        height: tableHeight,
+        child: OfficeErpTable<JournalEntry>(
+          rows: rows,
+          rowKey: (e) => e.id,
+          minWidth: 760,
+          pageSizes: const [10, 25],
+          empty: const AppEmptyState(icon: GIcons.ledger, title: 'No journal entries posted yet.', compact: true),
+          columns: [
+            OfficeErpColumn(
+              label: 'Source',
+              flex: 4,
+              sortValue: (e) => e.sourceType,
+              cell: (e) => OfficeErpCell.primary(context, e.sourceType, sub: e.description),
             ),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title, style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: context.adapt(_kTextSecondary))),
-                const SizedBox(height: 4),
-                Text(value, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: color, letterSpacing: -0.5)),
-                const SizedBox(height: 2),
-                Text(subtitle, style: TextStyle(fontSize: 10, color: context.adapt(SoftPalette.slate350))),
-              ],
+            OfficeErpColumn(
+              label: 'Department',
+              flex: 2,
+              hideBelow: 900,
+              sortValue: (e) => e.departmentId ?? 'ADMIN',
+              cell: (e) => DepartmentChip(department: e.departmentId ?? 'ADMIN'),
+            ),
+            OfficeErpColumn(
+              label: 'Branch',
+              flex: 2,
+              hideBelow: 1000,
+              sortValue: (e) => e.branchId,
+              cell: (e) => BranchChip(branchId: e.branchId),
+            ),
+            OfficeErpColumn(
+              label: 'Posted',
+              flex: 3,
+              sortValue: (e) => e.date,
+              cell: (e) => OfficeErpCell.primary(context, e.date, sub: 'Posted by ${e.createdBy}'),
+            ),
+            OfficeErpColumn(
+              label: 'Amount',
+              flex: 2,
+              numeric: true,
+              sortValue: (e) => e.totalDebits,
+              cell: (e) => Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  OfficeErpCell.mono(context, _fmtCurrency(e.totalDebits / 100.0)),
+                  Text('Balanced Dr = Cr', style: GText.caption(c.success).copyWith(fontSize: 10)),
+                ],
+              ),
             ),
           ],
         ),

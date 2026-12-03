@@ -1,6 +1,5 @@
 // lib/widgets/media_upload_tile.dart
 import 'dart:io';
-import 'package:gmwf/design/tokens/soft_palette.dart';
 import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
@@ -119,7 +118,7 @@ class _MediaUploadTileState extends State<MediaUploadTile> {
 
   Widget _buildPreviewImage() {
     if (_currentValue == null || _currentValue!.isEmpty) {
-      return Icon(widget.icon, size: 28, color: context.adapt(SoftPalette.teal600));
+      return Icon(widget.icon, size: 28, color: context.comfort.brand);
     }
 
     final val = _currentValue!;
@@ -133,7 +132,7 @@ class _MediaUploadTileState extends State<MediaUploadTile> {
           width: 50,
           height: 50,
           fit: BoxFit.cover,
-          errorBuilder: (_, __, ___) => Icon(Icons.broken_image_rounded, color: context.adapt(SoftPalette.gray350)),
+          errorBuilder: (_, __, ___) => Icon(Icons.broken_image_rounded, color: context.comfort.textMuted),
         ),
       );
     }
@@ -148,7 +147,7 @@ class _MediaUploadTileState extends State<MediaUploadTile> {
           width: 50,
           height: 50,
           fit: BoxFit.cover,
-          errorBuilder: (_, __, ___) => Icon(Icons.insert_drive_file_rounded, color: context.adapt(SoftPalette.blue400)),
+          errorBuilder: (_, __, ___) => Icon(Icons.insert_drive_file_rounded, color: context.comfort.info),
         ),
       );
     }
@@ -164,33 +163,27 @@ class _MediaUploadTileState extends State<MediaUploadTile> {
             width: 50,
             height: 50,
             fit: BoxFit.cover,
-            errorBuilder: (_, __, ___) => Icon(Icons.insert_drive_file_rounded, color: context.adapt(SoftPalette.blue400)),
+            errorBuilder: (_, __, ___) => Icon(Icons.insert_drive_file_rounded, color: context.comfort.info),
           ),
         );
       }
     } catch (_) {}
 
-    return Icon(widget.icon, size: 28, color: context.adapt(SoftPalette.teal600));
+    return Icon(widget.icon, size: 28, color: context.comfort.brand);
   }
 
   @override
   Widget build(BuildContext context) {
     final hasValue = _currentValue != null && _currentValue!.isNotEmpty;
+    final c = context.comfort;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
-        color: context.adapt(SoftPalette.gray50),
+        color: c.surface,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: hasValue ? context.adapt(SoftPalette.teal350) : context.adapt(SoftPalette.gray100)),
-        boxShadow: [
-          BoxShadow(
-            color: SoftPalette.gray900.withValues(alpha: 0.02),
-            blurRadius: 6,
-            offset: const Offset(0, 2),
-          ),
-        ],
+        border: Border.all(color: hasValue ? c.brand.withValues(alpha: 0.5) : c.border),
       ),
       child: Row(
         children: [
@@ -198,7 +191,7 @@ class _MediaUploadTileState extends State<MediaUploadTile> {
             width: 42,
             height: 42,
             decoration: BoxDecoration(
-              color: context.adapt(SoftPalette.teal600).withValues(alpha: 0.08),
+              color: c.brand.withValues(alpha: 0.08),
               borderRadius: BorderRadius.circular(10),
             ),
             child: Center(
@@ -206,7 +199,7 @@ class _MediaUploadTileState extends State<MediaUploadTile> {
                   ? SizedBox(
                       width: 18,
                       height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2, color: context.adapt(SoftPalette.teal600)),
+                      child: CircularProgressIndicator(strokeWidth: 2, color: c.brand),
                     )
                   : _buildPreviewImage(),
             ),
@@ -224,7 +217,7 @@ class _MediaUploadTileState extends State<MediaUploadTile> {
                   style: TextStyle(
                     fontWeight: FontWeight.bold,
                     fontSize: 12,
-                    color: context.adapt(SoftPalette.slate800),
+                    color: c.textPrimary,
                     height: 1.15,
                   ),
                 ),
@@ -235,7 +228,7 @@ class _MediaUploadTileState extends State<MediaUploadTile> {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 10,
-                    color: hasValue ? context.adapt(SoftPalette.teal550) : context.adapt(SoftPalette.gray350),
+                    color: hasValue ? c.success : c.textMuted,
                     fontWeight: hasValue ? FontWeight.w600 : FontWeight.normal,
                   ),
                 ),
@@ -248,20 +241,20 @@ class _MediaUploadTileState extends State<MediaUploadTile> {
               IconButton(
                 padding: EdgeInsets.zero,
                 constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-                icon: Icon(Icons.visibility_rounded, color: context.adapt(SoftPalette.teal600), size: 18),
+                icon: Icon(Icons.visibility_rounded, color: c.brand, size: 18),
                 onPressed: _showDocumentPreview,
                 tooltip: 'Preview Document',
               )
             else
               Padding(
                 padding: EdgeInsets.symmetric(horizontal: 4),
-                child: Text('Not Uploaded', style: TextStyle(fontSize: 10, color: context.adapt(SoftPalette.gray350))),
+                child: Text('Not Uploaded', style: TextStyle(fontSize: 10, color: context.comfort.textMuted)),
               )
           else if (hasValue)
             IconButton(
               padding: EdgeInsets.zero,
               constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-              icon: Icon(Icons.close_rounded, color: context.adapt(SoftPalette.red400), size: 18),
+              icon: Icon(Icons.close_rounded, color: c.danger, size: 18),
               onPressed: _clearValue,
               tooltip: 'Remove',
             )
@@ -269,7 +262,7 @@ class _MediaUploadTileState extends State<MediaUploadTile> {
             IconButton(
               padding: EdgeInsets.zero,
               constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-              icon: Icon(Icons.camera_alt_outlined, color: context.adapt(SoftPalette.teal600), size: 18),
+              icon: Icon(Icons.camera_alt_outlined, color: c.brand, size: 18),
               onPressed: _pickFromCamera,
               tooltip: 'Take Photo',
             ),
@@ -277,7 +270,7 @@ class _MediaUploadTileState extends State<MediaUploadTile> {
             IconButton(
               padding: EdgeInsets.zero,
               constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-              icon: Icon(Icons.folder_open_rounded, color: context.adapt(SoftPalette.teal600), size: 18),
+              icon: Icon(Icons.folder_open_rounded, color: c.brand, size: 18),
               onPressed: _pickFromGallery,
               tooltip: 'Choose File',
             ),

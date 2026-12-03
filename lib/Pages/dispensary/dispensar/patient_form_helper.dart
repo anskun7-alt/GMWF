@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:gmwf/design/tokens/soft_palette.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:pdf/pdf.dart';
@@ -174,21 +173,19 @@ class PatientFormHelper {
     return text;
   }
 
-  // ====================== COLORS ======================
-  static const Color primaryGreen = SoftPalette.green400;
-  static const Color primaryRed = SoftPalette.red400;
-  static const Color textBlack = SoftPalette.gray900A87;
-
   // ====================== TEXT STYLES (Flutter UI) ======================
-  static TextStyle robotoRegular({double size = 16, Color color = textBlack}) =>
+  // No fixed colour: with [color] left null the text takes the theme's
+  // text colour (light and dark). The unused primaryGreen / primaryRed /
+  // textBlack constants were removed in the 2026-12-03 theme pass.
+  static TextStyle robotoRegular({double size = 16, Color? color}) =>
       TextStyle(fontFamily: 'Roboto', fontSize: size, color: color);
-  static TextStyle robotoBold({double size = 16, Color color = textBlack}) =>
+  static TextStyle robotoBold({double size = 16, Color? color}) =>
       TextStyle(
           fontFamily: 'Roboto',
           fontSize: size,
           color: color,
           fontWeight: FontWeight.bold);
-  static TextStyle nooriRegular({double size = 16, Color color = textBlack}) =>
+  static TextStyle nooriRegular({double size = 16, Color? color}) =>
       TextStyle(fontFamily: 'Noori', fontSize: size, color: color);
 
   // ====================== TIMING & MEDICINE HELPERS ======================

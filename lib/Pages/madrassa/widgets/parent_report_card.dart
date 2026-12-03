@@ -55,6 +55,11 @@ class ParentReportCard extends StatefulWidget {
   final VoidCallback? onBackToSummary;
   final bool isParentView;
 
+  /// Shown in this card's own top bar instead of a second bar above it (user, 2026-12-02:
+  /// no empty rows). The admin preview passes "Viewing: <name>" and a Switch button here.
+  final Widget? headerTitle;
+  final List<Widget> headerActions;
+
   static const Color primaryColor = SoftPalette.teal600;  // Deep emerald teal
   static const Color accentColor = SoftPalette.amber300;
   static const Color surfaceColor = SoftPalette.gray100;
@@ -77,6 +82,8 @@ class ParentReportCard extends StatefulWidget {
     required this.onStudentChanged,
     this.onBackToSummary,
     this.isParentView = false,
+    this.headerTitle,
+    this.headerActions = const [],
   });
 
   @override
@@ -117,7 +124,7 @@ class _ParentReportCardState extends State<ParentReportCard> {
         AppToast.showSnackBar(context, 
           SnackBar(
             content: Text(context.isUrdu ? 'مقامی ڈیٹا پہلے ہی تازہ ترین ہے' : 'Showing up-to-date data from local storage'),
-            backgroundColor: SoftPalette.teal550,
+            backgroundColor: context.comfort.brand,
             behavior: SnackBarBehavior.floating,
             duration: const Duration(seconds: 2),
           ),
@@ -141,24 +148,27 @@ class _ParentReportCardState extends State<ParentReportCard> {
             .timeout(const Duration(seconds: 5), onTimeout: () {});
       }
       await SyncService().triggerUpload().timeout(const Duration(seconds: 5), onTimeout: () {});
-    } catch (_) {}
-
-    if (mounted) {
-      setState(() => _isSyncing = false);
-      AppToast.showSnackBar(context, 
-        SnackBar(
-          content: Row(
-            children: [
-              const Icon(Icons.cloud_done_rounded, color: SoftPalette.gray50, size: 20),
-              const SizedBox(width: 8),
-              Text(context.isUrdu ? 'کلاؤڈ سے تازہ ترین معلومات حاصل کر لی گئیں' : 'Latest records downloaded from Cloud'),
-            ],
+      if (mounted) {
+        AppToast.showSnackBar(context, 
+          SnackBar(
+            content: Row(
+              children: [
+                Icon(Icons.cloud_done_rounded, color: context.comfort.onBrand, size: 20),
+                const SizedBox(width: 8),
+                Text(context.isUrdu ? 'کلاؤڈ سے تازہ ترین معلومات حاصل کر لی گئیں' : 'Latest records downloaded from Cloud'),
+              ],
+            ),
+            backgroundColor: context.comfort.brand,
+            behavior: SnackBarBehavior.floating,
+            duration: const Duration(seconds: 2),
           ),
-          backgroundColor: SoftPalette.teal550,
-          behavior: SnackBarBehavior.floating,
-          duration: const Duration(seconds: 2),
-        ),
-      );
+        );
+      }
+    } catch (_) {
+    } finally {
+      if (mounted) {
+        setState(() => _isSyncing = false);
+      }
     }
   }
 
@@ -166,18 +176,6 @@ class _ParentReportCardState extends State<ParentReportCard> {
 
   /// Signed-in Firebase user, or null when Firebase is not set up (offline preview / tests).
   static User? get _fbUser => Firebase.apps.isEmpty ? null : FirebaseAuth.instance.currentUser;
-
-  String get _currentUserKey {
-    final email = _fbUser?.email;
-    if (email != null && email.isNotEmpty) return email;
-    final gEmail = studentData['guardianEmail']?.toString();
-    if (gEmail != null && gEmail.isNotEmpty) return gEmail;
-    final phone = studentData['contactPhone']?.toString();
-    if (phone != null && phone.isNotEmpty) return phone;
-    final gName = studentData['guardianName']?.toString();
-    if (gName != null && gName.isNotEmpty) return gName;
-    return widget.studentId;
-  }
 
   DateTime? get _studentJoinDate {
     final raw = studentData['joinDate'] ?? studentData['admissionDate'] ?? studentData['enrollmentDate'] ?? studentData['createdDate'] ?? studentData['createdAt'];
@@ -190,7 +188,7 @@ class _ParentReportCardState extends State<ParentReportCard> {
     return null;
   }
 
-  bool get isDarkMode => UserThemeService.isDarkMode(_currentUserKey);
+  bool get isDarkMode => UserThemeService.isDarkMode();
 
   // Theme colours (GMWF / Nexus / Twilight, light or dark) for every card on this screen.
   Color get cardBg => context.comfort.surface;
@@ -286,24 +284,15 @@ class _ParentReportCardState extends State<ParentReportCard> {
   @override
   void didUpdateWidget(covariant ParentReportCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    bool shouldReinit = false;
     if (widget.studentId != oldWidget.studentId) {
       _liveStudentData = null;
       _initStreams();
-      shouldReinit = true;
-    }
-    if (widget.year != oldWidget.year || widget.month != oldWidget.month) {
+    } else if (widget.year != oldWidget.year || widget.month != oldWidget.month) {
       _selectedYear = widget.year ?? DateTime.now().year;
       _selectedMonth = widget.month ?? DateTime.now().month;
       _initStreams();
-      shouldReinit = true;
-    }
-    if (widget.branchId != oldWidget.branchId) {
+    } else if (widget.branchId != oldWidget.branchId) {
       _initStreams();
-      shouldReinit = true;
-    }
-    if (shouldReinit) {
-      setState(() {});
     }
   }
 
@@ -3150,11 +3139,11 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
                 return Container(
                   width: 250,
                   height: 250,
-                  color: SoftPalette.teal550,
+                  color: context.comfort.brand,
                   alignment: Alignment.center,
                   child: Text(
                     name.isNotEmpty ? name[0] : '?',
-                    style: const TextStyle(color: SoftPalette.gray50, fontSize: 80, fontWeight: FontWeight.bold),
+                    style: TextStyle(color: context.comfort.onBrand, fontSize: 80, fontWeight: FontWeight.bold),
                   ),
                 );
               }(),
@@ -3240,14 +3229,14 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
                 ),
                 ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: SoftPalette.teal550,
-                    foregroundColor: SoftPalette.gray50,
+                    backgroundColor: context.comfort.brand,
+                    foregroundColor: context.comfort.onBrand,
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                   ),
                   onPressed: () {
                     Navigator.pop(ctx);
                     AppToast.showSnackBar(context, 
-                      SnackBar(content: Text(context.t('Preparing your PDF report...')), backgroundColor: SoftPalette.teal550),
+                      SnackBar(content: Text(context.t('Preparing your PDF report...')), backgroundColor: context.comfort.brand),
                     );
                     MadrassaReportHelper.exportIndividualPdf(
                       config: displayConfig,
@@ -3425,7 +3414,7 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
               const SizedBox(height: 16),
               Row(
                 children: [
-                  Icon(Icons.settings_rounded, color: isDarkMode ? SoftPalette.teal300 : SoftPalette.teal550),
+                  Icon(Icons.settings_rounded, color: context.comfort.brand),
                   const SizedBox(width: 12),
                   Text(
                     context.isUrdu ? 'اکاؤنٹس اور خصوصیات' : 'Accounts & Settings',
@@ -3460,12 +3449,12 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
                       final selected = i == widget.selectedIndex;
                       return ChoiceChip(
                         selected: selected,
-                        selectedColor: isDarkMode ? SoftPalette.teal600 : SoftPalette.teal550,
+                        selectedColor: context.comfort.brand,
                         backgroundColor: isDarkMode ? SoftPalette.slate800 : null,
                         side: BorderSide(color: isDarkMode ? borderColor : SoftPalette.gray150),
                         label: Text(
                           d['name'] ?? 'Student ${i + 1}',
-                          style: TextStyle(color: selected ? SoftPalette.gray50 : textPrimary),
+                          style: TextStyle(color: selected ? context.comfort.onBrand : textPrimary),
                         ),
                         onSelected: (_) {
                           Navigator.pop(ctx);
@@ -3478,7 +3467,7 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
                 Divider(height: 24, color: dividerColor),
               ],
               ListTile(
-                leading: Icon(Icons.edit_note_rounded, color: isDarkMode ? SoftPalette.teal300 : SoftPalette.teal550),
+                leading: Icon(Icons.edit_note_rounded, color: context.comfort.brand),
                 title: Text(context.t('Edit Account Details'), style: TextStyle(color: textPrimary)),
                 onTap: () {
                   Navigator.pop(ctx);
@@ -3486,7 +3475,7 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
                 },
               ),
               ListTile(
-                leading: Icon(Icons.lock_reset_rounded, color: isDarkMode ? SoftPalette.teal300 : SoftPalette.teal550),
+                leading: Icon(Icons.lock_reset_rounded, color: context.comfort.brand),
                 title: Text(context.t('Change Password'), style: TextStyle(color: textPrimary)),
                 onTap: () {
                   Navigator.pop(ctx);
@@ -3494,7 +3483,7 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
                 },
               ),
               ListTile(
-                leading: Icon(Icons.language_rounded, color: isDarkMode ? SoftPalette.teal300 : SoftPalette.teal550),
+                leading: Icon(Icons.language_rounded, color: context.comfort.brand),
                 title: Text(context.isUrdu ? 'English میں تبدیل کریں' : 'اردو میں تبدیل کریں', style: TextStyle(color: textPrimary)),
                 onTap: () {
                   Navigator.pop(ctx);
@@ -4333,45 +4322,49 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
     const gap = SizedBox(height: 12);
 
     if (isDesktop || isTablet) {
-      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        header,
-        gap,
-        nearingBanner,
-        ?congratsCard,
-        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Expanded(
-            flex: 5,
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              today,
-              gap,
-              newsWidget,
-              gap,
-              details,
-            ]),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            flex: 5,
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              embeddedCalendarCard,
-              gap,
-              clickableQuranCard,
-              if (fees != null) ...[gap, fees],
-            ]),
-          ),
-        ]),
-      ]);
+      // Desktop (user, 2026-12-02): columns of similar height, so no column ends early and
+      // leaves a large empty area. Wide: three columns; medium: two, with the day details
+      // across the bottom.
+      Widget col(List<Widget> items) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            for (var i = 0; i < items.length; i++) ...[if (i > 0) gap, items[i]],
+          ]);
+      return LayoutBuilder(builder: (context, box) {
+        final three = box.maxWidth >= 1080;
+        // The Quran card comes first (user, 2026-12-02): top of the first column.
+        final body = three
+            ? Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Expanded(child: col([clickableQuranCard, today])),
+                const SizedBox(width: 12),
+                Expanded(child: col([embeddedCalendarCard, newsWidget])),
+                const SizedBox(width: 12),
+                Expanded(child: col([details, ?fees])),
+              ])
+            // Two columns: the day details fill the left column under Today (user,
+            // 2026-12-02: no empty space beside the fee card).
+            : Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Expanded(child: col([clickableQuranCard, today, newsWidget, details])),
+                const SizedBox(width: 12),
+                Expanded(child: col([embeddedCalendarCard, ?fees])),
+              ]);
+        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          header,
+          gap,
+          nearingBanner,
+          ?congratsCard,
+          body,
+        ]);
+      });
     }
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       header,
+      gap,
+      clickableQuranCard, // first thing a parent sees (user, 2026-12-02)
       gap,
       today,
       gap,
       newsWidget,
       gap,
       embeddedCalendarCard,
-      gap,
-      clickableQuranCard,
       if (fees != null) ...[gap, fees],
       gap,
       details,
@@ -5138,14 +5131,14 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
       ]),
     );
 
-    final currentThemeChoice = UserThemeService.getThemeChoice(_currentUserKey);
+    final currentThemeChoice = UserThemeService.getThemeChoice();
 
     final settingsCard = MadrassaCard(
       icon: Icons.palette_outlined,
       title: urdu ? 'تھیم اور ظاہری شکل' : 'Theme & Appearance',
       trailing: TextButton.icon(
         style: TextButton.styleFrom(foregroundColor: c.brand, visualDensity: VisualDensity.compact),
-        onPressed: () => AppearanceDialog.show(context, userKey: _currentUserKey),
+        onPressed: () => AppearanceDialog.show(context),
         icon: const Icon(Icons.tune_rounded, size: 15),
         label: Text(urdu ? 'ترمیم' : 'Customize', style: TextStyle(fontFamily: noori)),
       ),
@@ -5163,7 +5156,7 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
               child: InkWell(
                 borderRadius: MadrassaErp.radius,
                 onTap: () async {
-                  await UserThemeService.setThemeChoice(choice, explicitUserKey: _currentUserKey);
+                  await UserThemeService.setThemeChoice(choice);
                   if (mounted) setState(() {});
                 },
                 child: Container(
@@ -5520,12 +5513,15 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
       padding: const EdgeInsets.only(bottom: 12),
       child: Row(
         children: [
-          IconButton(
-            tooltip: context.isUrdu ? 'واپس' : 'Back',
-            onPressed: () => setState(() => _selectedTab = 0),
-            icon: Icon(Icons.arrow_back_rounded, color: context.comfort.textPrimary),
-          ),
-          const SizedBox(width: 4),
+          // Desktop has the side menu; the back arrow is for phones / tablets.
+          if (!isDesktop) ...[
+            IconButton(
+              tooltip: context.isUrdu ? 'واپس' : 'Back',
+              onPressed: () => setState(() => _selectedTab = 0),
+              icon: Icon(Icons.arrow_back_rounded, color: context.comfort.textPrimary),
+            ),
+            const SizedBox(width: 4),
+          ],
           Expanded(
             child: Text(
               pageTitle,
@@ -6316,13 +6312,21 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
       _liveStudentData = cachedStudent;
     }
 
+    final effBranch = _effectiveBranch;
+    final initialLogs = MadrassaLocalStorage.getLogsForMonthCached(effBranch, _selectedYear, _selectedMonth);
+    final initialConfig = MadrassaLocalStorage.getConfigCached(effBranch) ??
+        MadrassaConfig(id: 'current', year: _selectedYear, month: _selectedMonth);
+    final initialHolidays = MadrassaLocalStorage.getHolidaysCached(effBranch);
+
     return StreamBuilder<List<Map<String, dynamic>>>(
       stream: _logsStream,
+      initialData: initialLogs,
       builder: (context, logSnap) {
         if (logSnap.hasError) return _ErrorView('Logs Error: ${logSnap.error}');
         
         return StreamBuilder<MadrassaConfig>(
           stream: _configStream,
+          initialData: initialConfig,
           builder: (context, configSnap) {
             if (configSnap.hasError) {
               debugPrint('[ParentReportCard] Config error handled gracefully: ${configSnap.error}');
@@ -6330,12 +6334,13 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
             
             return StreamBuilder<List<Map<String, dynamic>>>(
               stream: _holidaysStream,
+              initialData: initialHolidays,
               builder: (context, holidaySnap) {
                 if (holidaySnap.hasError) return _ErrorView('Holidays Error: ${holidaySnap.error}');
 
-                if (logSnap.connectionState == ConnectionState.waiting ||
+                if ((logSnap.connectionState == ConnectionState.waiting && !logSnap.hasData) ||
                     (configSnap.connectionState == ConnectionState.waiting && !configSnap.hasData && !configSnap.hasError) ||
-                    holidaySnap.connectionState == ConnectionState.waiting) {
+                    (holidaySnap.connectionState == ConnectionState.waiting && !holidaySnap.hasData)) {
                   return ColoredBox(
                     color: context.adapt(ParentReportCard.surfaceColor),
                     child: Center(child: CircularProgressIndicator(color: ParentReportCard.primaryColor)),
@@ -6473,16 +6478,16 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
                 final userThemeKey = guardianUsername.isNotEmpty ? guardianUsername : widget.studentId;
 
                 return ValueListenableBuilder(
-                  valueListenable: UserThemeService.listenable(userThemeKey),
+                  valueListenable: UserThemeService.listenable(),
                   builder: (context, Box box, _) {
-                    final isDark = UserThemeService.isDarkMode(userThemeKey);
+                    final isDark = UserThemeService.isDarkMode();
 
                     // Inside the executive shell its header already shows the
                     // title, sync and dark mode. Keep only what is unique here
                     // (back to family, child switcher, Accounts) in a slim bar.
                     final hosted = HomeModuleHost.isModuleRoot(context);
 
-                    return MadrassaThemeScope(userKey: userThemeKey, child: _urduSafe(Builder(builder: (context) {
+                    return MadrassaThemeScope(child: _urduSafe(Builder(builder: (context) {
                     // Read inside the theme scope so the chosen theme / dark mode applies.
                     final appBarBg = context.comfort.surface;
                     final barFg = context.comfort.textPrimary;
@@ -6509,8 +6514,28 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
                                     padding: const EdgeInsets.all(8.0),
                                     child: Image.asset('assets/logo/gmwf-1.webp', fit: BoxFit.contain),
                                   ),
-                        title: hosted && widget.allDocs.length <= 1
-                            ? null
+                        titleSpacing: hosted && widget.onBackToSummary == null ? 16 : null,
+                        // One bar only: inside the shell (one child) it names the child, so
+                        // the bar is never an empty strip with just ⋮ on it.
+                        title: widget.headerTitle ??
+                            (hosted && widget.allDocs.length <= 1
+                            ? Row(children: [
+                                _homeAvatar(context, studentData, 28),
+                                const SizedBox(width: 10),
+                                Flexible(
+                                  child: Text(
+                                    (studentData['name'] ?? '').toString(),
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 14.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: barFg,
+                                      fontFamily: context.isUrdu ? 'Noori' : null,
+                                      fontFamilyFallback: const ['Noori'],
+                                    ),
+                                  ),
+                                ),
+                              ])
                             : widget.allDocs.length <= 1
                             ? Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -6582,8 +6607,9 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
                                     }
                                   },
                                 ),
-                              ),
+                              )),
                         actions: [
+                          ...widget.headerActions,
                           // One ⋮ menu: refresh, language, theme, account, sign out.
                           _parentMenu(context, userThemeKey: userThemeKey),
                           const SizedBox(width: 4),
@@ -6656,7 +6682,7 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
             await Provider.of<MadrassaLanguageProvider>(context, listen: false).setLanguage(v.substring(5));
           } catch (_) {}
         } else if (v == 'appearance') {
-          await AppearanceDialog.show(context, userKey: userThemeKey);
+          await AppearanceDialog.show(context);
         } else if (v == 'account') {
           setState(() => _selectedTab = _selectedTab == 4 ? 0 : 4);
         } else if (v == 'logout') {
@@ -6727,7 +6753,7 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
                               final isDesktop = constraints.maxWidth > 900;
                               final isTablet = constraints.maxWidth >= 600 && constraints.maxWidth <= 900;
 
-                              return RefreshIndicator(
+                              final page = RefreshIndicator(
                                 onRefresh: () => _syncLatestData(context),
                                 color: ParentReportCard.primaryColor,
                                 child: SingleChildScrollView(
@@ -6738,7 +6764,8 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
                                   ),
                                   child: Center(
                                     child: Container(
-                                      constraints: const BoxConstraints(maxWidth: 1200),
+                                      // Wider on desktop for the three-column home.
+                                      constraints: BoxConstraints(maxWidth: isDesktop ? 1440 : 1200),
                                     child: _buildTabContent(
                                       _selectedTab,
                                       isDesktop: isDesktop,
@@ -6772,10 +6799,99 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
                                 ),
                               ),
                             );
+                              // Desktop (user, 2026-12-02): a side menu for the sections instead
+                              // of opening each one as a phone-style page with a back button.
+                              if (!isDesktop) return page;
+                              return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                                _sectionMenu(context, showFees: displayConfig.enableFees && !isNazraStudent),
+                                Expanded(child: page),
+                              ]);
                           },
                           ),
                         ],
                       );
+  }
+
+  /// Desktop side menu of the guardian portal's sections.
+  Widget _sectionMenu(BuildContext context, {required bool showFees}) {
+    final c = context.comfort;
+    final urdu = context.isUrdu;
+    final items = <(int, IconData, String)>[
+      (0, Icons.home_rounded, urdu ? 'ہوم' : 'Home'),
+      (1, Icons.event_available_rounded, urdu ? 'حاضری' : 'Attendance'),
+      (2, Icons.menu_book_rounded, isNazraStudent ? (urdu ? 'ناظرہ کی پیشرفت' : 'Nazra progress') : (urdu ? 'حفظ کی پیشرفت' : 'Hifz progress')),
+      if (showFees) (3, Icons.payments_rounded, urdu ? 'فیس' : 'Fees'),
+      (4, Icons.account_circle_rounded, urdu ? 'میرا اکاؤنٹ' : 'My account'),
+    ];
+    return Container(
+      width: 220,
+      decoration: BoxDecoration(
+        color: c.surface,
+        border: BorderDirectional(end: BorderSide(color: c.border)),
+      ),
+      padding: const EdgeInsets.fromLTRB(10, 14, 10, 14),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(8, 0, 8, 12),
+          child: Row(children: [
+            _homeAvatar(context, studentData, 36),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(
+                  (studentData['name'] ?? '').toString(),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: c.textPrimary, fontFamilyFallback: const ['Noori']),
+                ),
+                Text(
+                  [
+                    if ((studentData['rollNumber'] ?? '').toString().isNotEmpty)
+                      '${urdu ? 'رول نمبر' : 'Roll'} ${studentData['rollNumber']}',
+                    isNazraStudent ? (urdu ? 'ناظرہ' : 'Nazra') : (urdu ? 'حفظ' : 'Hifz'),
+                  ].join(' · '),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11.5, color: c.textMuted, fontFamily: urdu ? 'Noori' : null),
+                ),
+              ]),
+            ),
+          ]),
+        ),
+        Divider(height: 1, color: c.border),
+        const SizedBox(height: 8),
+        for (final (tab, icon, label) in items)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 2),
+            child: Material(
+              color: _selectedTab == tab ? c.brandSoft : Colors.transparent,
+              borderRadius: BorderRadius.circular(8),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(8),
+                onTap: () => _selectedTab == tab ? null : _changeTab(tab),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                  child: Row(children: [
+                    Icon(icon, size: 19, color: _selectedTab == tab ? c.brand : c.textSecondary),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        label,
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: _selectedTab == tab ? FontWeight.w700 : FontWeight.w500,
+                          color: _selectedTab == tab ? c.brandStrong : c.textPrimary,
+                          fontFamily: urdu ? 'Noori' : null,
+                        ),
+                      ),
+                    ),
+                  ]),
+                ),
+              ),
+            ),
+          ),
+      ]),
+    );
   }
 }
 
@@ -6965,14 +7081,16 @@ class _AttendanceCalendar extends StatelessWidget {
                 .toList(),
           ),
           const SizedBox(height: 8),
-          GridView.builder(
+          LayoutBuilder(builder: (context, box) => GridView.builder(
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
               crossAxisCount: 7,
               mainAxisSpacing: 6,
               crossAxisSpacing: 6,
-              childAspectRatio: 1,
+              // Square on phones; on wide screens the boxes stay 46 px tall instead of
+              // growing into large tiles (user, 2026-12-02: desktop layout).
+              mainAxisExtent: (((box.maxWidth - 36) / 7).clamp(28.0, 46.0)).toDouble(),
             ),
             itemCount: daysInMonth + (firstWeekday - 1),
             itemBuilder: (context, index) {
@@ -7120,7 +7238,7 @@ class _AttendanceCalendar extends StatelessWidget {
                 child: hint == null ? cell : Tooltip(message: hint, child: cell),
               );
             },
-          ),
+          )),
         ],
       ),
     );

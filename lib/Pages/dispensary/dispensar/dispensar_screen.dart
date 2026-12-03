@@ -1,7 +1,7 @@
 // lib/pages/dispensary/dispensar/dispensar_screen.dart
 
 import 'dart:async';
-import 'package:gmwf/design/tokens/soft_palette.dart';
+
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
@@ -411,7 +411,7 @@ class _DispensarScreenState extends State<DispensarScreen> with AutomaticKeepAli
           SnackBar(
             content: Row(
               children: [
-                const Icon(Icons.warning_amber_rounded, color: SoftPalette.yellow200, size: 28),
+                Icon(Icons.warning_amber_rounded, color: context.comfort.onBrand, size: 28),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
@@ -420,23 +420,23 @@ class _DispensarScreenState extends State<DispensarScreen> with AutomaticKeepAli
                     children: [
                       Text(
                         'RESTOCK ALERT: $medName',
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: SoftPalette.gray50),
+                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: context.comfort.onBrand),
                       ),
                       Text(
                         '$doctor reported low stock (Current: $currentQty). Please restock soon!${notes.isNotEmpty ? ' ($notes)' : ''}',
-                        style: const TextStyle(fontSize: 12, color: SoftPalette.gray50A70),
+                        style: TextStyle(fontSize: 12, color: context.comfort.onBrand.withValues(alpha: 0.85)),
                       ),
                     ],
                   ),
                 ),
               ],
             ),
-            backgroundColor: SoftPalette.red550,
+            backgroundColor: context.comfort.danger,
             behavior: SnackBarBehavior.floating,
             duration: const Duration(seconds: 8),
             action: SnackBarAction(
               label: 'OPEN INVENTORY',
-              textColor: SoftPalette.yellow200,
+              textColor: context.comfort.onBrand,
               onPressed: () {
                 Navigator.push(
                   context,
@@ -598,7 +598,7 @@ class _DispensarScreenState extends State<DispensarScreen> with AutomaticKeepAli
             if (mounted) {
               Flushbar(
                 message: '💊 Prescription ready for #$serial',
-                backgroundColor: SoftPalette.blue500,
+                backgroundColor: context.comfort.info,
                 duration: const Duration(seconds: 5),
               ).show(context);
             }
@@ -625,7 +625,7 @@ class _DispensarScreenState extends State<DispensarScreen> with AutomaticKeepAli
             if (mounted) {
               Flushbar(
                 message: '🎟️ New token: #$serial',
-                backgroundColor: SoftPalette.green500,
+                backgroundColor: context.comfort.success,
                 duration: const Duration(seconds: 4),
               ).show(context);
             }
@@ -707,7 +707,7 @@ class _DispensarScreenState extends State<DispensarScreen> with AutomaticKeepAli
           if (mounted) {
             Flushbar(
               message: isOnline ? 'Internet restored — syncing...' : 'Offline (LAN still works)',
-              backgroundColor: isOnline ? SoftPalette.green500 : SoftPalette.orange350,
+              backgroundColor: isOnline ? context.comfort.success : context.comfort.warning,
               duration: const Duration(seconds: 4),
             ).show(context);
           }
@@ -739,7 +739,7 @@ class _DispensarScreenState extends State<DispensarScreen> with AutomaticKeepAli
         if (mounted) {
           Flushbar(
             message: _online ? 'Full sync completed (LAN & Cloud)' : 'LAN Sync completed (Outbox flushed)',
-            backgroundColor: SoftPalette.green500,
+            backgroundColor: context.comfort.success,
             duration: const Duration(seconds: 4),
           ).show(context);
         }
@@ -747,7 +747,7 @@ class _DispensarScreenState extends State<DispensarScreen> with AutomaticKeepAli
     } catch (e) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
-          Flushbar(message: 'Sync failed: $e', backgroundColor: SoftPalette.red500, duration: const Duration(seconds: 5)).show(context);
+          Flushbar(message: 'Sync failed: $e', backgroundColor: context.comfort.danger, duration: const Duration(seconds: 5)).show(context);
         }
       });
     } finally {
@@ -808,15 +808,6 @@ class _DispensarScreenState extends State<DispensarScreen> with AutomaticKeepAli
     );
   }
 
-  bool get _isDark {
-    try {
-      if (Hive.isBoxOpen('app_settings')) {
-        return Hive.box('app_settings').get('is_dark_mode', defaultValue: false) == true;
-      }
-    } catch (_) {}
-    return false;
-  }
-
   @override
   Widget build(BuildContext context) {
     super.build(context);
@@ -850,12 +841,12 @@ class _DispensarScreenState extends State<DispensarScreen> with AutomaticKeepAli
           final fg = context.comfort.brand;
           return Column(children: [
             Material(
-              color: isDark ? SoftPalette.slate800 : SoftPalette.gray50,
+              color: context.comfort.surface,
               child: Container(
                 height: 44,
                 padding: const EdgeInsets.symmetric(horizontal: 8),
                 decoration: BoxDecoration(
-                  border: Border(bottom: BorderSide(color: isDark ? SoftPalette.slate700 : SoftPalette.slate150)),
+                  border: Border(bottom: BorderSide(color: context.comfort.border)),
                 ),
                 child: Row(children: [
                   const Spacer(),
@@ -900,24 +891,24 @@ class _DispensarScreenState extends State<DispensarScreen> with AutomaticKeepAli
     if (_showingForm && _selectedQueueEntry != null) {
       return Column(children: [
         Container(
-          color: _isDark ? SoftPalette.slate800 : SoftPalette.gray50,
+          color: context.comfort.surface,
           child: Row(children: [
             TextButton.icon(
               onPressed: () => setState(() { _showingForm = false; }),
-              icon: Icon(Icons.arrow_back, color: _isDark ? SoftPalette.sky350 : _teal),
-              label: Text('Queue', style: TextStyle(color: _isDark ? SoftPalette.sky350 : _teal)),
+              icon: Icon(Icons.arrow_back, color: _teal),
+              label: Text('Queue', style: TextStyle(color: _teal)),
             ),
             const Spacer(),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12),
               child: Text(
                 '#${_selectedQueueEntry!['serial'] ?? ''}',
-                style: TextStyle(fontWeight: FontWeight.bold, color: _isDark ? SoftPalette.gray50 : _teal),
+                style: TextStyle(fontWeight: FontWeight.bold, color: _teal),
               ),
             ),
           ]),
         ),
-        Divider(height: 1, color: _isDark ? SoftPalette.slate700 : null),
+        Divider(height: 1, color: context.comfort.border),
         Expanded(
           child: PatientForm(
             key: ValueKey(_selectedQueueEntry!['serial'] ?? _selectedQueueEntry!['id']),
@@ -976,7 +967,10 @@ class _DispensarScreenState extends State<DispensarScreen> with AutomaticKeepAli
                 isDispenseBusy: _isDispenseBusy,
                 onPatientSelected: (e) {
                   if (mounted) {
-                    setState(() => _selectedQueueEntry = e);
+                    // The queue sends {} when nobody is waiting any more: that means "no
+                    // patient", so the "Select a patient" placeholder shows instead of an
+                    // empty form saying "No prescription found yet".
+                    setState(() => _selectedQueueEntry = e.isEmpty ? null : e);
                   }
                 },
               ),
@@ -1070,9 +1064,7 @@ class _DispensarScreenState extends State<DispensarScreen> with AutomaticKeepAli
                                           style: TextStyle(
                                             fontSize: 16,
                                             fontWeight: FontWeight.w600,
-                                            color: _isDark
-                                                ? SoftPalette.slate350
-                                                : SoftPalette.slate600,
+                                            color: context.comfort.textSecondary,
                                           ),
                                           textAlign: TextAlign.center,
                                         ),
@@ -1233,12 +1225,12 @@ class _DispensarScreenState extends State<DispensarScreen> with AutomaticKeepAli
       margin: const EdgeInsets.fromLTRB(16, 10, 16, 0),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
-        color: isDark ? SoftPalette.orange800 : SoftPalette.yellow50m,
+        color: context.comfort.warningBg,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: SoftPalette.amber300, width: 1.2),
+        border: Border.all(color: context.comfort.warning.withValues(alpha: 0.55), width: 1.2),
         boxShadow: [
           BoxShadow(
-            color: SoftPalette.gray900.withValues(alpha: 0.05),
+            color: Colors.black.withValues(alpha: 0.05),
             blurRadius: 4,
             offset: const Offset(0, 2),
           ),
@@ -1246,7 +1238,7 @@ class _DispensarScreenState extends State<DispensarScreen> with AutomaticKeepAli
       ),
       child: Row(
         children: [
-          const Icon(Icons.warning_amber_rounded, color: SoftPalette.orange400, size: 24),
+          Icon(Icons.warning_amber_rounded, color: context.comfort.warning, size: 24),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
@@ -1260,14 +1252,14 @@ class _DispensarScreenState extends State<DispensarScreen> with AutomaticKeepAli
                   style: TextStyle(
                     fontWeight: FontWeight.bold,
                     fontSize: 13,
-                    color: isDark ? SoftPalette.yellow150 : SoftPalette.orange600,
+                    color: context.comfort.warning,
                   ),
                 ),
                 Text(
                   '$doctor reported stock is running low. Please restock soon.',
                   style: TextStyle(
                     fontSize: 11.5,
-                    color: isDark ? SoftPalette.slate200 : SoftPalette.orange700,
+                    color: context.comfort.textSecondary,
                   ),
                 ),
               ],
@@ -1287,8 +1279,8 @@ class _DispensarScreenState extends State<DispensarScreen> with AutomaticKeepAli
               );
             },
             style: TextButton.styleFrom(
-              backgroundColor: SoftPalette.orange400,
-              foregroundColor: SoftPalette.gray50,
+              backgroundColor: context.comfort.warning,
+              foregroundColor: context.comfort.onBrand,
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
             ),
@@ -1297,7 +1289,7 @@ class _DispensarScreenState extends State<DispensarScreen> with AutomaticKeepAli
           const SizedBox(width: 4),
           IconButton(
             icon: const Icon(Icons.close, size: 18),
-            color: isDark ? SoftPalette.gray50A70 : SoftPalette.gray900A54,
+            color: context.comfort.textSecondary,
             tooltip: 'Dismiss alert',
             onPressed: () {
               final id = first['id']?.toString();

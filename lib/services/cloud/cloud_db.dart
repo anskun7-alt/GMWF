@@ -430,6 +430,42 @@ class CloudDb {
     ..connectionTimeout = const Duration(seconds: 15)
     ..idleTimeout = const Duration(seconds: 30);
 
+  /// Whether the document at [path] lists [id] in its string array [field], read over REST
+  /// (the transport the uploads use). Returns null when REST cannot answer (web, API
+  /// blocked, network or auth trouble) so the caller can fall back to the SDK.
+  ///
+  /// Why: on PCs where the Firestore SDK is offline (a LAN-linked desk has its SDK network
+  /// switched off) or its server read times out, an upload that first had to read through
+  /// the SDK was retried for ever and never went up, although the REST write would work.
+  Future<bool?> _restListHas(String path, String field, String id) async {
+    if (kIsWeb || _restDisabledReason != null) return null;
+    try {
+      for (var attempt = 0; attempt < 2; attempt++) {
+        final headers = await _authHeaders(forceRefresh: attempt > 0);
+        final query = <String>[
+          'mask.fieldPaths=${Uri.encodeQueryComponent(field)}',
+          if (headers.isEmpty) 'key=${Uri.encodeQueryComponent(sdk.app.options.apiKey)}',
+        ].join('&');
+        final docPath = path.split('/').map(Uri.encodeComponent).join('/');
+        final uri = Uri.parse('https://firestore.googleapis.com/v1/$_documentsRoot/$docPath?$query');
+        final req = await _http.getUrl(uri).timeout(const Duration(seconds: 15));
+        headers.forEach(req.headers.set);
+        final resp = await req.close().timeout(const Duration(seconds: 20));
+        final body = await resp.transform(utf8.decoder).join().timeout(const Duration(seconds: 20));
+        if (resp.statusCode == 404) return false; // no such document yet
+        if (resp.statusCode == 401 && attempt == 0 && headers.isNotEmpty) continue;
+        if (resp.statusCode != 200) return null;
+        final decoded = jsonDecode(body);
+        final fields = decoded is Map ? decoded['fields'] : null;
+        final arr = fields is Map ? fields[field] : null;
+        final values = arr is Map && arr['arrayValue'] is Map ? (arr['arrayValue'] as Map)['values'] : null;
+        if (values is! List) return false;
+        return values.any((v) => v is Map && v['stringValue']?.toString() == id);
+      }
+    } catch (_) {}
+    return null;
+  }
+
   Future<void> _commit(List<Map<String, dynamic>> writes) async {
     for (var attempt = 0; attempt < 2; attempt++) {
       final headers = await _authHeaders(forceRefresh: attempt > 0);
@@ -617,6 +653,9 @@ class CloudDoc {
   CloudCollection collection(String collectionPath) => CloudCollection._(_db, '$path/$collectionPath');
 
   Future<DocumentSnapshot<Map<String, dynamic>>> get([GetOptions? options]) => sdkRef.get(options);
+
+  /// See [CloudDb._restListHas]. null = REST could not answer; use [get] instead.
+  Future<bool?> restListHas(String field, String id) => _db._restListHas(path, field, id);
 
   Future<void> set(Map<String, dynamic> data, [SetOptions? options]) =>
       _db._send([_Write.fromSet(path, data, options)], fingerprint: true);

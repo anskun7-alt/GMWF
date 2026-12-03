@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:gmwf/services/photo_thumb_cache.dart';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:async';
@@ -887,20 +888,11 @@ class _StudentManagementViewState extends ConsumerState<StudentManagementView> {
         height: size,
         child: Padding(padding: const EdgeInsets.all(8), child: CircularProgressIndicator(strokeWidth: 2, color: c.brand)),
       );
+    } else if (PhotoThumbCache.isPhoto(raw)) {
+      // Small copy kept on the phone (user 2026-12-02: photos were slow to load).
+      img = PhotoThumb(source: raw!, size: size, placeholder: letter);
     } else {
-      final bytes = ImageUploadService.decodeBase64ToBytes(raw);
-      if (bytes != null) {
-        img = ClipOval(
-          child: Image.memory(bytes, width: size, height: size, fit: BoxFit.cover, cacheWidth: 96, gaplessPlayback: true,
-              errorBuilder: (_, _, _) => letter),
-        );
-      } else if (raw != null && (raw.startsWith('http://') || raw.startsWith('https://'))) {
-        img = ClipOval(
-          child: Image.network(raw, width: size, height: size, fit: BoxFit.cover, cacheWidth: 96, errorBuilder: (_, _, _) => letter),
-        );
-      } else {
-        img = letter;
-      }
+      img = letter;
     }
     return Tooltip(
       message: context.isUrdu ? 'تصویر تبدیل کریں' : 'Update photo',

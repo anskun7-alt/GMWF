@@ -1,7 +1,6 @@
 // lib/widgets/device_badge_widget.dart
 
 import 'package:flutter/material.dart';
-import 'package:gmwf/design/tokens/soft_palette.dart';
 import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 
@@ -32,92 +31,61 @@ class DeviceBadgeWidget extends StatelessWidget {
     final isOnline = deviceInfo!['isOnline'] as bool? ?? false;
 
     IconData icon = FontAwesomeIcons.desktop;
-    Color iconColor = context.adapt(SoftPalette.blue500);
-    Color bgColor = context.adapt(SoftPalette.slate100);
-    Color borderColor = context.adapt(SoftPalette.sky300);
+    // Quiet, theme-coloured chip (the platform icon tells the devices apart).
+    final c = context.comfort;
+    final Color iconColor = c.textSecondary;
+    final Color bgColor = c.surfaceSunken;
+    final Color borderColor = c.border;
     String label = '$platform $browser';
 
     switch (iconType.toLowerCase()) {
       case 'chrome':
         icon = FontAwesomeIcons.chrome;
-        iconColor = context.adapt(SoftPalette.blue400); // Google Blue
-        bgColor = context.adapt(SoftPalette.slate100);
-        borderColor = context.adapt(SoftPalette.blue200);
         label = 'Chrome ($os)';
         break;
       case 'edge':
         icon = FontAwesomeIcons.edge;
-        iconColor = context.adapt(SoftPalette.blue500); // Edge Blue/Teal
-        bgColor = context.adapt(SoftPalette.slate100);
-        borderColor = context.adapt(SoftPalette.sky300);
         label = 'Edge ($os)';
         break;
       case 'firefox':
         icon = FontAwesomeIcons.firefoxBrowser;
-        iconColor = context.adapt(SoftPalette.orange350); // Firefox Orange
-        bgColor = context.adapt(SoftPalette.orange100m);
-        borderColor = context.adapt(SoftPalette.orange200);
         label = 'Firefox ($os)';
         break;
       case 'safari':
         icon = FontAwesomeIcons.safari;
-        iconColor = context.adapt(SoftPalette.blue550); // Safari Compass Blue
-        bgColor = context.adapt(SoftPalette.slate100);
-        borderColor = context.adapt(SoftPalette.blue300);
         label = 'Safari ($os)';
         break;
       case 'windows':
         icon = FontAwesomeIcons.windows;
-        iconColor = context.adapt(SoftPalette.sky350); // Windows Blue
-        bgColor = context.adapt(SoftPalette.slate100);
-        borderColor = context.adapt(SoftPalette.sky200);
         label = (deviceName.isNotEmpty && deviceName != 'Windows PC')
             ? '$deviceName ($os)'
             : (os.isNotEmpty ? os : 'Windows PC');
         break;
       case 'android':
         icon = FontAwesomeIcons.android;
-        iconColor = context.adapt(SoftPalette.green300); // Android Green
-        bgColor = context.adapt(SoftPalette.emerald100m);
-        borderColor = context.adapt(SoftPalette.emerald200);
         label = deviceModel.isNotEmpty ? deviceModel : 'Android';
         break;
       case 'ios':
         icon = FontAwesomeIcons.apple;
-        iconColor = context.adapt(SoftPalette.gray750); // Apple Dark
-        bgColor = context.adapt(SoftPalette.gray100);
-        borderColor = context.adapt(SoftPalette.gray200);
         label = os.isNotEmpty ? os : 'iOS Device';
         break;
 
       case 'macos':
         icon = FontAwesomeIcons.apple;
-        iconColor = context.adapt(SoftPalette.gray750);
-        bgColor = context.adapt(SoftPalette.gray100);
-        borderColor = context.adapt(SoftPalette.gray200);
         label = 'macOS';
         break;
 
       case 'linux':
         icon = FontAwesomeIcons.linux;
-        iconColor = context.adapt(SoftPalette.yellow200);
-        bgColor = context.adapt(SoftPalette.yellow50m);
-        borderColor = context.adapt(SoftPalette.yellow150);
         label = 'Linux';
         break;
 
       default:
         if (platform.toLowerCase() == 'web') {
           icon = FontAwesomeIcons.globe;
-          iconColor = context.adapt(SoftPalette.teal500);
-          bgColor = context.adapt(SoftPalette.teal100m);
-          borderColor = context.adapt(SoftPalette.teal300);
           label = 'Web Browser';
         } else {
           icon = FontAwesomeIcons.mobileScreenButton;
-          iconColor = context.adapt(SoftPalette.indigo600);
-          bgColor = context.adapt(SoftPalette.slate150);
-          borderColor = context.adapt(SoftPalette.indigo350);
           label = platform;
         }
     }
@@ -217,8 +185,8 @@ class DeviceBadgeWidget extends StatelessWidget {
             Container(
               width: 7,
               height: 7,
-              decoration: const BoxDecoration(
-                color: SoftPalette.green400,
+              decoration: BoxDecoration(
+                color: c.success,
                 shape: BoxShape.circle,
               ),
             ),

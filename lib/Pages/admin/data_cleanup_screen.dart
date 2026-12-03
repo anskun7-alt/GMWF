@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:gmwf/design/tokens/comfort_colors.dart';
-import 'package:gmwf/design/tokens/soft_palette.dart';
+import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
 import 'package:gmwf/design/components/app_toast.dart';
+import 'package:gmwf/widgets/erp/office_erp.dart';
+import '../home/home_module_host.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:intl/intl.dart';
 import 'package:hive_flutter/hive_flutter.dart';
@@ -9,7 +10,6 @@ import 'package:gmwf/services/local_storage_service.dart';
 import 'package:gmwf/services/sync_service.dart';
 import 'package:gmwf/utils/branch_labels.dart';
 import 'package:gmwf/tools/firestore_structure_sanitizer.dart';
-import '../../constants/colors.dart';
 
 class DataCleanupScreen extends StatefulWidget {
   const DataCleanupScreen({super.key});
@@ -169,7 +169,7 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
         });
         AppToast.showSnackBar(context, SnackBar(
           content: Text("✅ Removed registration for $name. Medical history preserved intact."),
-          backgroundColor: SoftPalette.teal500,
+          backgroundColor: context.comfort.success,
         ));
       }
       _log("✨ Registration $hiveKey deleted locally and queued for background Firestore sync.");
@@ -198,7 +198,7 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
         });
         AppToast.showSnackBar(context, SnackBar(
           content: Text("✅ Migrated $name to canonical ID: $newId"),
-          backgroundColor: SoftPalette.emerald350,
+          backgroundColor: context.comfort.success,
         ));
       }
       _log("✨ Migrated $hiveKey to $newId and scheduled background sync.");
@@ -212,17 +212,19 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
     if (_childParentConflicts.isEmpty) return;
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text("Delete Conflicted Registrations?"),
-        content: Text(
+      builder: (ctx) => _CleanupDialog(
+        icon: Icons.delete_sweep_rounded,
+        tone: ctx.comfort.danger,
+        title: "Delete Conflicted Registrations?",
+        body: Text(
           "This will remove ${_childParentConflicts.length} corrupted patient registration(s) from the patient list.\n\n"
           "✅ ALL clinical visit history, prescriptions, and dispensary logs will remain 100% intact.",
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text("Cancel")),
-          ElevatedButton(
+          FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
-            style: ElevatedButton.styleFrom(backgroundColor: SoftPalette.red400, foregroundColor: SoftPalette.gray50),
+            style: FilledButton.styleFrom(backgroundColor: ctx.comfort.danger, foregroundColor: ctx.comfort.onBrand),
             child: const Text("Delete Registrations"),
           ),
         ],
@@ -254,7 +256,7 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
       });
       AppToast.showSnackBar(context, SnackBar(
         content: Text("✅ Cleaned $count patient registrations. Medical history preserved."),
-        backgroundColor: SoftPalette.teal500,
+        backgroundColor: context.comfort.success,
       ));
     }
     _log("✨ Batch clean complete: Deleted $count corrupted registrations, medical history intact.");
@@ -284,7 +286,7 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
       });
       AppToast.showSnackBar(context, SnackBar(
         content: Text("✅ Migrated $count records to canonical child IDs."),
-        backgroundColor: SoftPalette.emerald350,
+        backgroundColor: context.comfort.success,
       ));
     }
     _log("✨ Batch migration complete: Converted $count child records to canonical format.");
@@ -311,7 +313,7 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
         setState(() => _isProcessing = false);
         AppToast.showSnackBar(context, SnackBar(
           content: Text("✅ Standardized $localUpdated local & $remoteUpdated remote patients. Merged $localMerged local & $remoteMerged remote duplicates (purged $remoteDeleted docs)."),
-          backgroundColor: SoftPalette.teal500,
+          backgroundColor: context.comfort.success,
         ));
       }
       _log("✨ Completed CNIC standardization & deduplication: Local: (updated=$localUpdated, merged=$localMerged), Firestore: (updated=$remoteUpdated, merged=$remoteMerged, purged=$remoteDeleted).");
@@ -340,7 +342,7 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
         setState(() => _isProcessing = false);
         AppToast.showSnackBar(context, SnackBar(
           content: Text("✅ Deep repair complete: $pCount patients, $eCount visits, $prCount prescriptions updated."),
-          backgroundColor: SoftPalette.teal500,
+          backgroundColor: context.comfort.success,
         ));
       }
       _log("🎉 Deep repair complete: Patients=$pCount, Visits=$eCount, Prescriptions=$prCount.");
@@ -474,26 +476,16 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
         if (previewItems.isEmpty) {
           showDialog(
             context: context,
-            builder: (ctx) => AlertDialog(
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-              title: const Row(
-                children: [
-                  Icon(Icons.check_circle_rounded, color: SoftPalette.green400, size: 28),
-                  SizedBox(width: 10),
-                  Text("All Records Clean"),
-                ],
-              ),
-              content: const Text(
+            builder: (ctx) => _CleanupDialog(
+              icon: Icons.check_circle_rounded,
+              tone: ctx.comfort.success,
+              title: "All Records Clean",
+              body: const Text(
                 "All local patient profiles, token entries, and prescriptions have valid individual Patient IDs and schema flags.\n\nNo repair action is needed.",
-                style: TextStyle(fontSize: 14, height: 1.4),
               ),
               actions: [
-                ElevatedButton(
+                FilledButton(
                   onPressed: () => Navigator.pop(ctx),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primary,
-                    foregroundColor: SoftPalette.gray50,
-                  ),
                   child: const Text("OK"),
                 ),
               ],
@@ -614,7 +606,7 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
         AppToast.showSnackBar(context, 
           SnackBar(
             content: Text("Successfully repaired $fixedLocal patient records and scheduled sync!"),
-            backgroundColor: AppColors.primary,
+            backgroundColor: context.comfort.success,
           ),
         );
       }
@@ -760,26 +752,16 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
         if (previewItems.isEmpty) {
           showDialog(
             context: context,
-            builder: (ctx) => AlertDialog(
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-              title: const Row(
-                children: [
-                  Icon(Icons.check_circle_rounded, color: SoftPalette.green400, size: 28),
-                  SizedBox(width: 10),
-                  Text("Serials In Sync"),
-                ],
-              ),
-              content: const Text(
+            builder: (ctx) => _CleanupDialog(
+              icon: Icons.check_circle_rounded,
+              tone: ctx.comfort.success,
+              title: "Serials In Sync",
+              body: const Text(
                 "All serials and dispensary records are completely in sync and marked as dispensed.\n\nNo reconciliation needed.",
-                style: TextStyle(fontSize: 14, height: 1.4),
               ),
               actions: [
-                ElevatedButton(
+                FilledButton(
                   onPressed: () => Navigator.pop(ctx),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primary,
-                    foregroundColor: SoftPalette.gray50,
-                  ),
                   child: const Text("OK"),
                 ),
               ],
@@ -1024,7 +1006,7 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
         AppToast.showSnackBar(context, 
           SnackBar(
             content: Text("Reconciliation complete: Merged ${selectedItems.length} records and enqueued for sync."),
-            backgroundColor: SoftPalette.green400,
+            backgroundColor: context.comfort.success,
           ),
         );
       }
@@ -1114,7 +1096,7 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
         AppToast.showSnackBar(context, 
           SnackBar(
             content: Text("✅ Schema Heal Complete! $totalHealed legacy records fixed."),
-            backgroundColor: SoftPalette.green400,
+            backgroundColor: context.comfort.success,
           ),
         );
       }
@@ -1127,15 +1109,12 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
   Future<void> _runStructureSanitizer() async {
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Row(
-          children: [
-            Icon(Icons.warning_amber_rounded, color: SoftPalette.red400),
-            SizedBox(width: 8),
-            Text("Purge Bogus Branches & Bloat?"),
-          ],
-        ),
-        content: const Text(
+      builder: (ctx) => _CleanupDialog(
+        icon: GIcons.warning,
+        tone: ctx.comfort.danger,
+        title: "Purge Bogus Branches & Bloat?",
+        maxWidth: 600,
+        body: const Text(
           "This action will:\n\n"
           "1. 🗑️ Delete bogus branch docs in Firestore ('all', 'global', and numeric CNICs) and reparent any data to real branches.\n"
           "2. 📦 Clean root-level collections ('employees', 'biometric_devices', etc.) so all branch data strictly resides in branches/{branchId}/.\n"
@@ -1144,9 +1123,9 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text("Cancel")),
-          ElevatedButton(
+          FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
-            style: ElevatedButton.styleFrom(backgroundColor: SoftPalette.red400, foregroundColor: SoftPalette.gray50),
+            style: FilledButton.styleFrom(backgroundColor: ctx.comfort.danger, foregroundColor: ctx.comfort.onBrand),
             child: const Text("Start Structure Purge"),
           ),
         ],
@@ -1171,9 +1150,9 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
       setState(() => _progress = 1.0);
       if (mounted) {
         AppToast.showSnackBar(context, 
-          const SnackBar(
-            content: Text("✅ Structure Sanitization completed successfully!"),
-            backgroundColor: SoftPalette.emerald350,
+          SnackBar(
+            content: const Text("✅ Structure Sanitization completed successfully!"),
+            backgroundColor: context.comfort.success,
           ),
         );
       }
@@ -1754,19 +1733,13 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
   Widget _buildMergeProgressPanel() {
     if (!_isProcessing && _mergingGroupKeys.isEmpty) return const SizedBox.shrink();
 
+    final c = context.comfort;
     final latestLog = _logs.isNotEmpty ? _logs.first : "Preparing merge...";
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.symmetric(horizontal: Gsp.sp5, vertical: Gsp.sp3),
       decoration: BoxDecoration(
-        color: context.adapt(SoftPalette.gray50),
-        border: Border(top: BorderSide(color: AppColors.gray200)),
-        boxShadow: [
-          BoxShadow(
-            color: SoftPalette.gray900.withValues(alpha: 0.05),
-            blurRadius: 10,
-            offset: const Offset(0, -4),
-          )
-        ],
+        color: c.surface,
+        border: Border(top: BorderSide(color: c.border)),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -1774,40 +1747,36 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
         children: [
           Row(
             children: [
-              const SizedBox(
-                width: 16,
-                height: 16,
-                child: CircularProgressIndicator(strokeWidth: 2.5, color: AppColors.primary),
+              SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(strokeWidth: 2, color: c.brand),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: Gsp.sp3),
               Expanded(
                 child: Text(
                   _isProcessing ? "Performing Batch Merge..." : "Merging Selected Patient Group...",
-                  style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.navy),
+                  style: GText.body2Bold(c.textPrimary),
                 ),
               ),
               Text(
                 "${(_progress * 100).toStringAsFixed(0)}%",
-                style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.primary),
+                style: GText.body2Bold(c.brand).copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
               ),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: Gsp.sp2),
           LinearProgressIndicator(
             value: _progress,
-            backgroundColor: AppColors.gray200,
-            color: AppColors.primary,
-            minHeight: 6,
-            borderRadius: BorderRadius.circular(3),
+            backgroundColor: c.surfaceSunken,
+            color: c.brand,
+            minHeight: 4,
+            borderRadius: BorderRadius.circular(2),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: Gsp.sp2),
           Text(
             latestLog,
-            style: TextStyle(
-              fontFamily: 'monospace',
-              fontSize: 11,
-              color: latestLog.contains("❌") ? SoftPalette.red400 : AppColors.gray600,
-            ),
+            style: _mono(size: 11, color: latestLog.contains("❌") ? c.danger : c.textSecondary),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
@@ -2229,7 +2198,7 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
         AppToast.showSnackBar(context, 
           SnackBar(
             content: Text("Error: $e"),
-            backgroundColor: SoftPalette.red400,
+            backgroundColor: context.comfort.danger,
           ),
         );
       }
@@ -2245,18 +2214,20 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
 
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text("Bulk Merge & Clean Prescriptions"),
-        content: Text("Are you sure you want to merge and delete all ${pending.length} prescription documents locally? "
+      builder: (ctx) => _CleanupDialog(
+        icon: Icons.cleaning_services_rounded,
+        tone: ctx.comfort.danger,
+        title: "Bulk Merge & Clean Prescriptions",
+        body: Text("Are you sure you want to merge and delete all ${pending.length} prescription documents locally? "
             "Orphaned prescriptions will be automatically re-created in local visits to preserve patient history, and all updates will be queued for sync."),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
             child: const Text("Cancel"),
           ),
-          ElevatedButton(
+          FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
-            style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary),
+            style: FilledButton.styleFrom(backgroundColor: ctx.comfort.danger, foregroundColor: ctx.comfort.onBrand),
             child: const Text("Merge & Clean All"),
           ),
         ],
@@ -2296,9 +2267,9 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
 
     if (mounted) {
       AppToast.showSnackBar(context, 
-        const SnackBar(
-          content: Text("Bulk local prescription cleanup completed! Background sync queued."),
-          backgroundColor: SoftPalette.green400,
+        SnackBar(
+          content: const Text("Bulk local prescription cleanup completed! Background sync queued."),
+          backgroundColor: context.comfort.success,
         ),
       );
     }
@@ -2307,15 +2278,12 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
   Future<void> _unifyAllBranchesSerialsDispensary() async {
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Row(
-          children: [
-            Icon(Icons.hub_rounded, color: SoftPalette.teal500),
-            SizedBox(width: 8),
-            Text("Unify All Branches"),
-          ],
-        ),
-        content: const Text(
+      builder: (ctx) => _CleanupDialog(
+        icon: Icons.hub_rounded,
+        tone: ctx.comfort.brand,
+        title: "Unify All Branches",
+        maxWidth: 640,
+        body: const Text(
           "This operation reconciles data across ALL branches in local Hive storage:\n\n"
           "• Prescriptions & dispensary records are merged directly into EACH BRANCH'S OWN serial visit entries (e.g. branches/khi_01/serials/..., branches/saddar/serials/...). Each branch's data stays in its own separate branch.\n"
           "• Re-creates canonical visit entries for any orphaned prescriptions or dispensary records in their respective branch.\n"
@@ -2329,12 +2297,8 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
             onPressed: () => Navigator.pop(ctx, false),
             child: const Text("Cancel"),
           ),
-          ElevatedButton(
+          FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: SoftPalette.teal500,
-              foregroundColor: SoftPalette.gray50,
-            ),
             child: const Text("Unify All Branches"),
           ),
         ],
@@ -2362,7 +2326,7 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
         });
         AppToast.showSnackBar(context, SnackBar(
           content: Text("✅ Unified $count records across all branches! Duplicates purged and sync queued."),
-          backgroundColor: SoftPalette.teal500,
+          backgroundColor: context.comfort.success,
           duration: const Duration(seconds: 4),
         ));
       }
@@ -2554,10 +2518,10 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
       
       if (!mounted) return;
       AppToast.showSnackBar(context, 
-        const SnackBar(
-          content: Text("Group merged locally! Sync queued."),
-          backgroundColor: SoftPalette.green400,
-          duration: Duration(seconds: 2),
+        SnackBar(
+          content: const Text("Group merged locally! Sync queued."),
+          backgroundColor: context.comfort.success,
+          duration: const Duration(seconds: 2),
         ),
       );
 
@@ -2578,7 +2542,7 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
       AppToast.showSnackBar(context, 
         SnackBar(
           content: Text("Merge failed: $e"),
-          backgroundColor: SoftPalette.red400,
+          backgroundColor: context.comfort.danger,
         ),
       );
     }
@@ -2611,17 +2575,18 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
 
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text("Merge All under '$letter'"),
-        content: Text("Are you sure you want to merge all ${groups.length} duplicate groups under the letter '$letter' locally using the currently selected masters?"),
+      builder: (ctx) => _CleanupDialog(
+        icon: Icons.merge_type_rounded,
+        tone: ctx.comfort.brand,
+        title: "Merge All under '$letter'",
+        body: Text("Are you sure you want to merge all ${groups.length} duplicate groups under the letter '$letter' locally using the currently selected masters?"),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
             child: const Text("Cancel"),
           ),
-          ElevatedButton(
+          FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
-            style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary),
             child: const Text("Merge All"),
           ),
         ],
@@ -2689,7 +2654,7 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
     AppToast.showSnackBar(context, 
       SnackBar(
         content: Text("Finished merging duplicates locally under letter '$letter'. Background sync queued."),
-        backgroundColor: AppColors.primary,
+        backgroundColor: context.comfort.success,
       ),
     );
   }
@@ -2735,69 +2700,40 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
     return _childParentConflicts;
   }
 
-  Widget _buildKpiCard({
-    required String label,
-    required String value,
-    required IconData icon,
-    required Color color,
-    VoidCallback? onTap,
-  }) {
-    return Expanded(
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          decoration: BoxDecoration(
-            color: context.adapt(SoftPalette.gray50),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: AppColors.gray200),
-            boxShadow: [
-              BoxShadow(
-                color: SoftPalette.gray900.withValues(alpha: 0.02),
-                blurRadius: 4,
-                offset: const Offset(0, 2),
-              ),
-            ],
-          ),
-          child: Row(
+  /// Compact buttons for toolbars and table cells (ERP density).
+  ButtonStyle get _compactOutlined => OutlinedButton.styleFrom(
+        minimumSize: const Size(0, 34),
+        padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3),
+        visualDensity: VisualDensity.compact,
+      );
+
+  ButtonStyle _compactFilled({Color? background, Color? foreground}) => FilledButton.styleFrom(
+        minimumSize: const Size(0, 34),
+        padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3),
+        visualDensity: VisualDensity.compact,
+        backgroundColor: background,
+        foregroundColor: foreground,
+      );
+
+  /// "Scanning…" state inside a tab.
+  Widget _buildScanningState(String title, String subtitle) {
+    final c = context.comfort;
+    return OfficeErpCard(
+      child: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(Gsp.sp6),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(icon, color: color, size: 20),
+              SizedBox(
+                width: 28,
+                height: 28,
+                child: CircularProgressIndicator(strokeWidth: 2.5, color: c.brand),
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      value,
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                        color: color,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      label,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.gray600,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
-                ),
-              ),
+              const SizedBox(height: Gsp.sp4),
+              Text(title, textAlign: TextAlign.center, style: GText.body1Bold(c.textPrimary)),
+              const SizedBox(height: Gsp.sp1),
+              Text(subtitle, textAlign: TextAlign.center, style: GText.caption(c.textSecondary)),
             ],
           ),
         ),
@@ -2805,75 +2741,93 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
     );
   }
 
-  Widget _buildTabButton({
-    required int index,
-    required String title,
+  /// Intro ("not scanned yet") and "nothing found" states inside a tab.
+  Widget _buildTabMessage({
     required IconData icon,
-    int? count,
-    Color? badgeColor,
+    required Color tone,
+    required String title,
+    required String text,
+    required Widget action,
+    double maxWidth = 520,
   }) {
-    final isSelected = _activeTab == index;
-    return Expanded(
-      child: GestureDetector(
-        onTap: () => setState(() => _activeTab = index),
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
-          decoration: BoxDecoration(
-            color: isSelected ? context.adapt(SoftPalette.gray50) : Colors.transparent,
-            borderRadius: BorderRadius.circular(10),
-            boxShadow: isSelected
-                ? [
-                    BoxShadow(
-                      color: SoftPalette.gray900.withValues(alpha: 0.05),
-                      blurRadius: 4,
-                      offset: const Offset(0, 2),
-                    ),
-                  ]
-                : null,
-          ),
-          alignment: Alignment.center,
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                icon,
-                size: 16,
-                color: isSelected ? AppColors.primary : AppColors.gray600,
-              ),
-              const SizedBox(width: 6),
-              Flexible(
-                child: Text(
-                  title,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                    color: isSelected ? AppColors.primary : AppColors.gray600,
-                  ),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              if (count != null && count > 0) ...[
-                const SizedBox(width: 6),
+    final c = context.comfort;
+    return OfficeErpCard(
+      child: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(Gsp.sp6),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: maxWidth),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  width: 48,
+                  height: 48,
+                  alignment: Alignment.center,
                   decoration: BoxDecoration(
-                    color: badgeColor ?? (isSelected ? AppColors.primary : AppColors.gray400),
+                    color: tone.withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(10),
                   ),
-                  child: Text(
-                    count > 999 ? '999+' : count.toString(),
-                    style: const TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.bold,
-                      color: SoftPalette.gray50,
-                    ),
-                  ),
+                  child: Icon(icon, color: tone, size: 24),
                 ),
+                const SizedBox(height: Gsp.sp4),
+                Text(title, textAlign: TextAlign.center, style: GText.h3(c.textPrimary)),
+                const SizedBox(height: Gsp.sp2),
+                Text(text, textAlign: TextAlign.center, style: GText.body2(c.textSecondary).copyWith(height: 1.5)),
+                const SizedBox(height: Gsp.sp5),
+                action,
               ],
-            ],
+            ),
           ),
         ),
+      ),
+    );
+  }
+
+  /// One bordered bar with the four repair tools that apply to every tab.
+  Widget _buildQuickRepairsBar() {
+    final c = context.comfort;
+    return Container(
+      padding: const EdgeInsetsDirectional.fromSTEB(Gsp.sp3, Gsp.sp2, Gsp.sp2, Gsp.sp2),
+      decoration: BoxDecoration(
+        color: c.surface,
+        borderRadius: OfficeErp.radius,
+        border: Border.all(color: c.border),
+      ),
+      child: Wrap(
+        spacing: Gsp.sp2,
+        runSpacing: Gsp.sp2,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Padding(
+            padding: const EdgeInsetsDirectional.only(end: Gsp.sp2),
+            child: Text("Quick repairs", style: GText.label(c.textSecondary)),
+          ),
+          OutlinedButton.icon(
+            onPressed: _isProcessing ? null : _scanAndPreviewPatientRepairs,
+            icon: const Icon(Icons.preview_rounded, size: 16),
+            label: const Text('Preview & Repair Patient IDs'),
+            style: _compactOutlined,
+          ),
+          OutlinedButton.icon(
+            onPressed: _isProcessing ? null : _formatAllPatientCnics,
+            icon: const Icon(Icons.badge_outlined, size: 16),
+            label: const Text('Format CNICs (xxxxx-xxxxxxx-x)'),
+            style: _compactOutlined,
+          ),
+          OutlinedButton.icon(
+            onPressed: _isProcessing ? null : _scanAndPreviewSerialsDispensary,
+            icon: const Icon(Icons.compare_arrows_rounded, size: 16),
+            label: const Text('Preview & Fix Serials/Dispensary'),
+            style: _compactOutlined,
+          ),
+          OutlinedButton.icon(
+            onPressed: _isProcessing ? null : _unifyAllBranchesSerialsDispensary,
+            icon: const Icon(Icons.hub_rounded, size: 16),
+            label: const Text('Unify All Branches (Rx/Disp/Serials)'),
+            style: _compactOutlined,
+          ),
+        ],
       ),
     );
   }
@@ -2882,293 +2836,145 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.comfort;
+    final hosted = HomeModuleHost.isModuleRoot(context);
     final conflictsCount = _childParentConflicts.length;
     final duplicatesCount = _totalDuplicateGroups;
     final prescriptionsCount = _prescriptionMigrationItems.length;
 
-    return Scaffold(
-      backgroundColor: AppColors.gray50,
-      appBar: AppBar(
-        title: const Text(
-          "Data Integrity & Cleanup",
-          style: TextStyle(fontWeight: FontWeight.bold),
-        ),
-        backgroundColor: context.adapt(SoftPalette.gray50),
-        elevation: 0,
-        centerTitle: true,
+    // One header (CLAUDE.md §4b): inside the executive shell OfficeErpPage
+    // draws no title row, only the tabs (and the Back button when pushed).
+    final page = OfficeErpPage(
+      title: "Data Integrity & Cleanup",
+      icon: Icons.cleaning_services_rounded,
+      breadcrumbs: const ['Admin'],
+      actions: [
+        if (!hosted && Navigator.of(context).canPop())
+          OutlinedButton.icon(
+            onPressed: () => Navigator.maybePop(context),
+            icon: const Icon(GIcons.back, size: 16),
+            label: const Text('Back'),
+          ),
+      ],
+      tabs: OfficeErpTabs(
+        labels: const [
+          "Child & Parent Conflicts",
+          "Manual Review (A-Z)",
+          "Prescription Cleanups",
+          "Automated Global Run",
+        ],
+        icons: const [
+          Icons.child_care_rounded,
+          Icons.people_outline_rounded,
+          Icons.medication_outlined,
+          Icons.bolt_rounded,
+        ],
+        counts: [
+          conflictsCount > 0 ? conflictsCount : null,
+          duplicatesCount > 0 ? duplicatesCount : null,
+          prescriptionsCount > 0 ? prescriptionsCount : null,
+          null,
+        ],
+        selected: _activeTab,
+        onChanged: (i) => setState(() => _activeTab = i),
       ),
-      body: Column(
+      stats: Column(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Executive KPI HUD Row
-          Padding(
-            padding: const EdgeInsets.fromLTRB(24, 16, 24, 4),
-            child: Row(
-              children: [
-                _buildKpiCard(
-                  label: "Local Patients",
-                  value: _localPatientsCount.toString(),
-                  icon: Icons.people_alt_rounded,
-                  color: SoftPalette.teal500,
-                  onTap: _scanAndPreviewPatientRepairs,
-                ),
-                const SizedBox(width: 12),
-                _buildKpiCard(
-                  label: "Child/Parent Conflicts",
-                  value: conflictsCount.toString(),
-                  icon: Icons.family_restroom_rounded,
-                  color: SoftPalette.red500,
-                  onTap: () => setState(() => _activeTab = 0),
-                ),
-                const SizedBox(width: 12),
-                _buildKpiCard(
-                  label: "Duplicates (A-Z)",
-                  value: duplicatesCount.toString(),
-                  icon: Icons.copy_rounded,
-                  color: AppColors.primary,
-                  onTap: () => setState(() => _activeTab = 1),
-                ),
-                const SizedBox(width: 12),
-                _buildKpiCard(
-                  label: "Sync Queue Pending",
-                  value: _syncQueuePendingCount.toString(),
-                  icon: Icons.cloud_sync_rounded,
-                  color: SoftPalette.violet550,
-                  onTap: null,
-                ),
-              ],
+          OfficeErpStatStrip([
+            OfficeErpStat(
+              label: "Local Patients",
+              value: _localPatientsCount.toString(),
+              icon: GIcons.users,
+              color: c.brand,
+              onTap: _scanAndPreviewPatientRepairs,
             ),
-          ),
-
-          // Custom Tab Selector (4 Modern Tabs)
-          Container(
-            color: Colors.transparent,
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 10),
-            child: Container(
-              decoration: BoxDecoration(
-                color: AppColors.gray100,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              padding: const EdgeInsets.all(4),
-              child: Row(
-                children: [
-                  _buildTabButton(
-                    index: 0,
-                    title: "Child & Parent Conflicts",
-                    icon: Icons.child_care_rounded,
-                    count: conflictsCount,
-                    badgeColor: SoftPalette.red500,
-                  ),
-                  _buildTabButton(
-                    index: 1,
-                    title: "Manual Review (A-Z)",
-                    icon: Icons.people_outline_rounded,
-                    count: duplicatesCount,
-                    badgeColor: AppColors.primary,
-                  ),
-                  _buildTabButton(
-                    index: 2,
-                    title: "Prescription Cleanups",
-                    icon: Icons.medication_outlined,
-                    count: prescriptionsCount,
-                    badgeColor: SoftPalette.emerald350,
-                  ),
-                  _buildTabButton(
-                    index: 3,
-                    title: "Automated Global Run",
-                    icon: Icons.bolt_rounded,
-                  ),
-                ],
-              ),
+            OfficeErpStat(
+              label: "Child/Parent Conflicts",
+              value: conflictsCount.toString(),
+              icon: Icons.family_restroom_rounded,
+              color: conflictsCount > 0 ? c.danger : c.success,
+              onTap: () => setState(() => _activeTab = 0),
             ),
-          ),
-
-          // Quick Diagnostics Actions
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 4),
-            child: Row(
-              children: [
-                Expanded(
-                  child: ElevatedButton.icon(
-                    onPressed: _isProcessing ? null : _scanAndPreviewPatientRepairs,
-                    icon: const Icon(Icons.preview_rounded, size: 18),
-                    label: const Text('Preview & Repair Patient IDs'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: SoftPalette.teal500,
-                      foregroundColor: SoftPalette.gray50,
-                      padding: const EdgeInsets.symmetric(vertical: 13),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                      elevation: 0,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: ElevatedButton.icon(
-                    onPressed: _isProcessing ? null : _formatAllPatientCnics,
-                    icon: const Icon(Icons.badge_outlined, size: 18),
-                    label: const Text('Format CNICs (xxxxx-xxxxxxx-x)'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: SoftPalette.sky500,
-                      foregroundColor: SoftPalette.gray50,
-                      padding: const EdgeInsets.symmetric(vertical: 13),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                      elevation: 0,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: ElevatedButton.icon(
-                    onPressed: _isProcessing ? null : _scanAndPreviewSerialsDispensary,
-                    icon: const Icon(Icons.compare_arrows_rounded, size: 18),
-                    label: const Text('Preview & Fix Serials/Dispensary'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: SoftPalette.violet550,
-                      foregroundColor: SoftPalette.gray50,
-                      padding: const EdgeInsets.symmetric(vertical: 13),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                      elevation: 0,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: ElevatedButton.icon(
-                    onPressed: _isProcessing ? null : _unifyAllBranchesSerialsDispensary,
-                    icon: const Icon(Icons.hub_rounded, size: 18),
-                    label: const Text('Unify All Branches (Rx/Disp/Serials)'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: SoftPalette.teal500,
-                      foregroundColor: SoftPalette.gray50,
-                      padding: const EdgeInsets.symmetric(vertical: 13),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                      elevation: 0,
-                    ),
-                  ),
-                ),
-              ],
+            OfficeErpStat(
+              label: "Duplicates (A-Z)",
+              value: duplicatesCount.toString(),
+              icon: GIcons.copy,
+              color: duplicatesCount > 0 ? c.warning : c.success,
+              onTap: () => setState(() => _activeTab = 1),
             ),
-          ),
-          
-          Expanded(
-            child: _activeTab == 0
-                ? _buildChildParentConflictsTab()
-                : _activeTab == 1
-                    ? _buildManualReviewTab()
-                    : _activeTab == 2
-                        ? _buildPrescriptionCleanupsTab()
-                        : _buildAutomatedTab(),
-          ),
-          _buildMergeProgressPanel(),
+            OfficeErpStat(
+              label: "Sync Queue Pending",
+              value: _syncQueuePendingCount.toString(),
+              icon: GIcons.sync,
+              color: c.info,
+            ),
+          ]),
+          const SizedBox(height: Gsp.sp2),
+          _buildQuickRepairsBar(),
         ],
+      ),
+      child: _activeTab == 0
+          ? _buildChildParentConflictsTab()
+          : _activeTab == 1
+              ? _buildManualReviewTab()
+              : _activeTab == 2
+                  ? _buildPrescriptionCleanupsTab()
+                  : _buildAutomatedTab(),
+    );
+
+    return Scaffold(
+      backgroundColor: c.background,
+      body: SafeArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(child: page),
+            _buildMergeProgressPanel(),
+          ],
+        ),
       ),
     );
   }
 
   Widget _buildChildParentConflictsTab() {
+    final c = context.comfort;
     if (_isScanningConflicts) {
-      return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const CircularProgressIndicator(color: SoftPalette.red500),
-            const SizedBox(height: 20),
-            const Text(
-              "Scanning patient registry for child & parent conflicts...",
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.gray800),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              "Checking CNICs, guardian fields, and verifying linked clinical history...",
-              style: TextStyle(fontSize: 13, color: AppColors.gray500),
-            ),
-          ],
-        ),
+      return _buildScanningState(
+        "Scanning patient registry for child & parent conflicts...",
+        "Checking CNICs, guardian fields, and verifying linked clinical history...",
       );
     }
 
     if (!_hasScannedConflicts) {
-      return Padding(
-        padding: const EdgeInsets.all(24.0),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.family_restroom_rounded, size: 72, color: SoftPalette.red500.withValues(alpha: 0.8)),
-            const SizedBox(height: 24),
-            const Text(
-              "Child & Parent CNIC Conflict Resolution",
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppColors.navy),
-            ),
-            const SizedBox(height: 12),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 550),
-              child: Text(
-                "Detect child patients registered directly under an adult's raw CNIC before the adult existed, "
-                "or records sharing the same CNIC without child designations. "
-                "Cleaning conflicted registrations removes token issuance collisions between parent and child on the same day.\n\n"
-                "✅ All clinical visit histories, prescriptions, and dispensary logs remain 100% preserved.",
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 13.5, color: AppColors.gray600, height: 1.5),
-              ),
-            ),
-            const SizedBox(height: 32),
-            ElevatedButton.icon(
-              onPressed: _scanChildParentConflicts,
-              icon: const Icon(Icons.search_rounded),
-              label: const Text("Scan for Child / Parent Conflicts"),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: SoftPalette.red500,
-                foregroundColor: SoftPalette.gray50,
-                padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 18),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                elevation: 0,
-              ),
-            ),
-          ],
+      return _buildTabMessage(
+        icon: Icons.family_restroom_rounded,
+        tone: c.danger,
+        title: "Child & Parent CNIC Conflict Resolution",
+        maxWidth: 550,
+        text: "Detect child patients registered directly under an adult's raw CNIC before the adult existed, "
+            "or records sharing the same CNIC without child designations. "
+            "Cleaning conflicted registrations removes token issuance collisions between parent and child on the same day.\n\n"
+            "✅ All clinical visit histories, prescriptions, and dispensary logs remain 100% preserved.",
+        action: FilledButton.icon(
+          onPressed: _scanChildParentConflicts,
+          icon: const Icon(GIcons.search, size: 18),
+          label: const Text("Scan for Child / Parent Conflicts"),
         ),
       );
     }
 
     if (_childParentConflicts.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(32.0),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  color: SoftPalette.emerald350.withValues(alpha: 0.1),
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(Icons.verified_user_rounded, size: 64, color: SoftPalette.emerald350),
-              ),
-              const SizedBox(height: 24),
-              const Text(
-                "No Child/Parent Conflicts Found!",
-                style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: AppColors.navy),
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                "All child and adult profiles are cleanly partitioned with zero token collision risk.",
-                style: TextStyle(fontSize: 14, color: AppColors.gray600),
-              ),
-              const SizedBox(height: 32),
-              OutlinedButton.icon(
-                onPressed: _scanChildParentConflicts,
-                icon: const Icon(Icons.refresh_rounded),
-                label: const Text("Scan Again"),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: SoftPalette.emerald350,
-                  side: const BorderSide(color: SoftPalette.emerald350, width: 2),
-                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                ),
-              ),
-            ],
-          ),
+      return _buildTabMessage(
+        icon: Icons.verified_user_rounded,
+        tone: c.success,
+        title: "No Child/Parent Conflicts Found!",
+        text: "All child and adult profiles are cleanly partitioned with zero token collision risk.",
+        action: OutlinedButton.icon(
+          onPressed: _scanChildParentConflicts,
+          icon: const Icon(GIcons.refresh, size: 18),
+          label: const Text("Scan Again"),
         ),
       );
     }
@@ -3177,472 +2983,248 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
     final rawCnicCount = _childParentConflicts.where((c) => c['isRawCnicChild'] == true).length;
     final sharedCnicCount = _childParentConflicts.where((c) => c['hasCnicCollision'] == true).length;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        // Filter & Batch Actions Bar
-        Container(
-          decoration: BoxDecoration(
-            color: context.adapt(SoftPalette.gray50),
-            border: Border(bottom: BorderSide(color: AppColors.gray200)),
-          ),
-          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 24),
-          child: Wrap(
-            spacing: 12,
-            runSpacing: 10,
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              // Filter Chips
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  ChoiceChip(
-                    label: Text("All (${_childParentConflicts.length})"),
-                    selected: _conflictFilter == 'all',
-                    onSelected: (_) => setState(() => _conflictFilter = 'all'),
-                    selectedColor: SoftPalette.red500.withValues(alpha: 0.15),
-                    labelStyle: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 12,
-                      color: _conflictFilter == 'all' ? SoftPalette.red500 : AppColors.gray700,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  ChoiceChip(
-                    label: Text("Raw CNIC ($rawCnicCount)"),
-                    selected: _conflictFilter == 'raw_cnic',
-                    onSelected: (_) => setState(() => _conflictFilter = 'raw_cnic'),
-                    selectedColor: SoftPalette.amber300.withValues(alpha: 0.15),
-                    labelStyle: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 12,
-                      color: _conflictFilter == 'raw_cnic' ? SoftPalette.orange400 : AppColors.gray700,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  ChoiceChip(
-                    label: Text("Shared CNIC ($sharedCnicCount)"),
-                    selected: _conflictFilter == 'shared_cnic',
-                    onSelected: (_) => setState(() => _conflictFilter = 'shared_cnic'),
-                    selectedColor: SoftPalette.purple550.withValues(alpha: 0.15),
-                    labelStyle: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 12,
-                      color: _conflictFilter == 'shared_cnic' ? context.adapt(SoftPalette.purple600) : AppColors.gray700,
-                    ),
-                  ),
-                ],
-              ),
+    String keyOf(Map<String, dynamic> item) => (item['hiveKey'] ?? item['patientId']).toString();
 
-              // Batch Action Buttons
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  OutlinedButton.icon(
-                    onPressed: _isProcessing ? null : _scanChildParentConflicts,
-                    icon: const Icon(Icons.refresh_rounded, size: 16),
-                    label: const Text("Re-scan"),
-                    style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  ElevatedButton.icon(
-                    onPressed: _isProcessing ? null : _deepRepairAllPatientHistories,
-                    icon: const Icon(Icons.healing_rounded, size: 16),
-                    label: const Text("Deep Repair Histories"),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: SoftPalette.teal500,
-                      foregroundColor: SoftPalette.gray50,
-                      elevation: 0,
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  ElevatedButton.icon(
-                    onPressed: _isProcessing ? null : _batchMigrateAllConflicts,
-                    icon: const Icon(Icons.drive_file_rename_outline_rounded, size: 16),
-                    label: const Text("Migrate All to Canonical IDs"),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: SoftPalette.emerald350,
-                      foregroundColor: SoftPalette.gray50,
-                      elevation: 0,
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  ElevatedButton.icon(
-                    onPressed: _isProcessing ? null : _batchDeleteAllConflicts,
-                    icon: const Icon(Icons.delete_sweep_rounded, size: 16),
-                    label: const Text("Delete Conflicted Registrations (Preserve History)"),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: SoftPalette.red500,
-                      foregroundColor: SoftPalette.gray50,
-                      elevation: 0,
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                    ),
-                  ),
-                ],
-              ),
-            ],
+    return OfficeErpCard(
+      toolbar: OfficeErpToolbar(
+        filters: [
+          // Filter (was three choice chips): same three choices, same counts.
+          OfficeErpFilter<String>(
+            label: 'Conflict type',
+            width: 200,
+            value: _conflictFilter,
+            options: {
+              'all': "All (${_childParentConflicts.length})",
+              'raw_cnic': "Raw CNIC ($rawCnicCount)",
+              'shared_cnic': "Shared CNIC ($sharedCnicCount)",
+            },
+            onChanged: (v) => setState(() => _conflictFilter = v),
+          ),
+          // Batch actions
+          OutlinedButton.icon(
+            onPressed: _isProcessing ? null : _scanChildParentConflicts,
+            icon: const Icon(GIcons.refresh, size: 16),
+            label: const Text("Re-scan"),
+            style: _compactOutlined,
+          ),
+          OutlinedButton.icon(
+            onPressed: _isProcessing ? null : _deepRepairAllPatientHistories,
+            icon: const Icon(Icons.healing_rounded, size: 16),
+            label: const Text("Deep Repair Histories"),
+            style: _compactOutlined,
+          ),
+          FilledButton.icon(
+            onPressed: _isProcessing ? null : _batchMigrateAllConflicts,
+            icon: const Icon(Icons.drive_file_rename_outline_rounded, size: 16),
+            label: const Text("Migrate All to Canonical IDs"),
+            style: _compactFilled(),
+          ),
+          FilledButton.icon(
+            onPressed: _isProcessing ? null : _batchDeleteAllConflicts,
+            icon: const Icon(Icons.delete_sweep_rounded, size: 16),
+            label: const Text("Delete Conflicted Registrations (Preserve History)"),
+            style: _compactFilled(background: c.danger, foreground: c.onBrand),
+          ),
+        ],
+      ),
+      child: OfficeErpTable<Map<String, dynamic>>(
+        rows: filtered,
+        rowKey: keyOf,
+        rowHeight: 52,
+        minWidth: 1240,
+        empty: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(Gsp.sp5),
+            child: Text(
+              "No conflict records match the selected filter.",
+              style: GText.body2(c.textMuted),
+            ),
           ),
         ),
-
-        // Conflicts List
-        Expanded(
-          child: filtered.isEmpty
-              ? Center(
-                  child: Text(
-                    "No conflict records match the selected filter.",
-                    style: TextStyle(color: context.adapt(SoftPalette.gray500)),
+        columns: [
+          OfficeErpColumn<Map<String, dynamic>>(
+            label: 'Patient',
+            flex: 3,
+            sortValue: (item) => (item['patientName'] ?? 'Unknown').toString().toLowerCase(),
+            cell: (item) {
+              final name = (item['patientName'] ?? 'Unknown').toString();
+              final isChild = item['isChild'] == true;
+              return Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GText.body2Bold(c.textPrimary),
+                    ),
                   ),
-                )
-              : ListView.builder(
-                  padding: const EdgeInsets.all(24),
-                  itemCount: filtered.length,
-                  itemBuilder: (context, index) {
-                    final item = filtered[index];
-                    final hiveKey = (item['hiveKey'] ?? item['patientId']).toString();
-                    final name = (item['patientName'] ?? 'Unknown').toString();
-                    final cnic = (item['cnic'] ?? '').toString();
-                    final guardianCnic = (item['guardianCnic'] ?? '').toString();
-                    final branchId = (item['branchId'] ?? '').toString();
-                    final isChild = item['isChild'] == true;
-                    final isRawCnicChild = item['isRawCnicChild'] == true;
-                    final hasCnicCollision = item['hasCnicCollision'] == true;
-                    final linkedVisits = (item['linkedVisitsCount'] ?? 0) as int;
-                    final linkedPrescriptions = (item['linkedPrescriptionsCount'] ?? 0) as int;
-                    final isProcessingThis = _processingConflictKeys.contains(hiveKey);
-
-                    return Card(
-                      margin: const EdgeInsets.only(bottom: 14),
-                      elevation: 0,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
-                        side: BorderSide(color: AppColors.gray200, width: 1),
+                  const SizedBox(width: Gsp.sp2),
+                  OfficeErpChip(
+                    isChild ? "Child Patient" : "Adult Patient",
+                    color: isChild ? c.warning : c.info,
+                  ),
+                ],
+              );
+            },
+          ),
+          OfficeErpColumn<Map<String, dynamic>>(
+            label: 'CNIC / Key',
+            flex: 2,
+            cell: (item) {
+              final cnic = (item['cnic'] ?? '').toString();
+              return Text(
+                cnic.isNotEmpty ? cnic : keyOf(item),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: _mono(size: 12, weight: FontWeight.w600, color: c.textPrimary),
+              );
+            },
+          ),
+          OfficeErpColumn<Map<String, dynamic>>(
+            label: 'Guardian CNIC',
+            flex: 2,
+            cell: (item) {
+              final guardianCnic = (item['guardianCnic'] ?? '').toString();
+              return Text(
+                guardianCnic.isNotEmpty ? guardianCnic : '—',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: _mono(size: 12, weight: FontWeight.w600, color: guardianCnic.isNotEmpty ? c.textPrimary : c.textMuted),
+              );
+            },
+          ),
+          OfficeErpColumn<Map<String, dynamic>>(
+            label: 'Branch',
+            width: 96,
+            sortValue: (item) => (item['branchId'] ?? '').toString(),
+            cell: (item) {
+              final branchId = (item['branchId'] ?? '').toString();
+              return Text(
+                branchId.isNotEmpty ? branchId.toUpperCase() : '—',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: GText.caption(c.textSecondary),
+              );
+            },
+          ),
+          OfficeErpColumn<Map<String, dynamic>>(
+            label: 'Conflict',
+            flex: 3,
+            cell: (item) {
+              final isRawCnicChild = item['isRawCnicChild'] == true;
+              final hasCnicCollision = item['hasCnicCollision'] == true;
+              return Wrap(
+                spacing: Gsp.sp1,
+                runSpacing: 2,
+                children: [
+                  if (isRawCnicChild) OfficeErpChip("Raw Parent CNIC", color: c.warning, icon: GIcons.warning),
+                  if (hasCnicCollision) OfficeErpChip("CNIC Shared with Other Profile", color: c.info, icon: Icons.bolt_rounded),
+                ],
+              );
+            },
+          ),
+          OfficeErpColumn<Map<String, dynamic>>(
+            label: 'History Preserved',
+            flex: 2,
+            cell: (item) {
+              final linkedVisits = (item['linkedVisitsCount'] ?? 0) as int;
+              final linkedPrescriptions = (item['linkedPrescriptionsCount'] ?? 0) as int;
+              return Row(
+                children: [
+                  Icon(GIcons.shield, size: 14, color: c.success),
+                  const SizedBox(width: Gsp.sp1),
+                  Flexible(
+                    child: Text(
+                      "$linkedVisits Visits • $linkedPrescriptions Prescriptions",
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GText.caption(c.textSecondary),
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+          OfficeErpColumn<Map<String, dynamic>>(
+            label: 'Actions',
+            width: 430,
+            cell: (item) {
+              final isProcessingThis = _processingConflictKeys.contains(keyOf(item));
+              if (isProcessingThis) {
+                return SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2, color: c.danger),
+                );
+              }
+              return FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: AlignmentDirectional.centerStart,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextButton.icon(
+                      onPressed: () => _deleteConflictRegistration(item),
+                      icon: const Icon(GIcons.delete, size: 16),
+                      label: const Text("Delete Registration (Keep History)"),
+                      style: TextButton.styleFrom(
+                        foregroundColor: c.danger,
+                        visualDensity: VisualDensity.compact,
                       ),
-                      child: Padding(
-                        padding: const EdgeInsets.all(16.0),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                // Avatar Icon
-                                Container(
-                                  width: 44,
-                                  height: 44,
-                                  decoration: BoxDecoration(
-                                    color: isChild
-                                        ? context.adapt(SoftPalette.yellow100)
-                                        : context.adapt(SoftPalette.slate150),
-                                    shape: BoxShape.circle,
-                                  ),
-                                  alignment: Alignment.center,
-                                  child: Text(
-                                    isChild ? "👶" : "👤",
-                                    style: const TextStyle(fontSize: 22),
-                                  ),
-                                ),
-                                const SizedBox(width: 14),
-
-                                // Profile Details
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Row(
-                                        children: [
-                                          Text(
-                                            name,
-                                            style: const TextStyle(
-                                              fontSize: 16,
-                                              fontWeight: FontWeight.bold,
-                                              color: AppColors.navy,
-                                            ),
-                                          ),
-                                          const SizedBox(width: 8),
-                                          Container(
-                                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                            decoration: BoxDecoration(
-                                              color: isChild
-                                                  ? context.adapt(SoftPalette.yellow100)
-                                                  : context.adapt(SoftPalette.slate150),
-                                              borderRadius: BorderRadius.circular(6),
-                                            ),
-                                            child: Text(
-                                              isChild ? "Child Patient" : "Adult Patient",
-                                              style: TextStyle(
-                                                fontSize: 11,
-                                                fontWeight: FontWeight.bold,
-                                                color: isChild
-                                                    ? context.adapt(SoftPalette.orange600)
-                                                    : context.adapt(SoftPalette.blue600),
-                                              ),
-                                            ),
-                                          ),
-                                          if (branchId.isNotEmpty) ...[
-                                            const SizedBox(width: 6),
-                                            Container(
-                                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                              decoration: BoxDecoration(
-                                                color: AppColors.gray100,
-                                                borderRadius: BorderRadius.circular(6),
-                                              ),
-                                              child: Text(
-                                                "Branch: ${branchId.toUpperCase()}",
-                                                style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: AppColors.gray700),
-                                              ),
-                                            ),
-                                          ],
-                                        ],
-                                      ),
-                                      const SizedBox(height: 6),
-                                      Row(
-                                        children: [
-                                          Text("CNIC / Key: ", style: TextStyle(fontSize: 12, color: context.adapt(SoftPalette.gray500))),
-                                          Text(
-                                            cnic.isNotEmpty ? cnic : hiveKey,
-                                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, fontFamily: 'monospace'),
-                                          ),
-                                          if (guardianCnic.isNotEmpty) ...[
-                                            const SizedBox(width: 14),
-                                            Text("Guardian CNIC: ", style: TextStyle(fontSize: 12, color: context.adapt(SoftPalette.gray500))),
-                                            Text(
-                                              guardianCnic,
-                                              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, fontFamily: 'monospace'),
-                                            ),
-                                          ],
-                                        ],
-                                      ),
-                                    ],
-                                  ),
-                                ),
-
-                                // Conflict Badges
-                                Column(
-                                  crossAxisAlignment: CrossAxisAlignment.end,
-                                  children: [
-                                    if (isRawCnicChild)
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                        decoration: BoxDecoration(
-                                          color: context.adapt(SoftPalette.amber100m),
-                                          borderRadius: BorderRadius.circular(6),
-                                          border: Border.all(color: context.adapt(SoftPalette.amber200)),
-                                        ),
-                                        child: Text(
-                                          "⚠️ Raw Parent CNIC",
-                                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: SoftPalette.orange400),
-                                        ),
-                                      ),
-                                    if (hasCnicCollision) ...[
-                                      const SizedBox(height: 4),
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                        decoration: BoxDecoration(
-                                          color: context.adapt(SoftPalette.purple150m),
-                                          borderRadius: BorderRadius.circular(6),
-                                          border: Border.all(color: SoftPalette.purple350),
-                                        ),
-                                        child: Text(
-                                          "⚡ CNIC Shared with Other Profile",
-                                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: context.adapt(SoftPalette.violet700)),
-                                        ),
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                              ],
-                            ),
-
-                            const SizedBox(height: 12),
-                            Divider(height: 1, color: AppColors.gray200),
-                            const SizedBox(height: 10),
-
-                            // Medical History Preservation & Resolution Actions
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                // History preservation badge
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                  decoration: BoxDecoration(
-                                    color: SoftPalette.teal500.withValues(alpha: 0.1),
-                                    borderRadius: BorderRadius.circular(6),
-                                    border: Border.all(color: SoftPalette.teal500.withValues(alpha: 0.3)),
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      const Icon(Icons.shield_outlined, size: 14, color: SoftPalette.teal500),
-                                      const SizedBox(width: 6),
-                                      Text(
-                                        "History Preserved: $linkedVisits Visits • $linkedPrescriptions Prescriptions",
-                                        style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: SoftPalette.teal500),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-
-                                // Actions
-                                if (isProcessingThis)
-                                  const SizedBox(
-                                    width: 20,
-                                    height: 20,
-                                    child: CircularProgressIndicator(strokeWidth: 2, color: SoftPalette.red500),
-                                  )
-                                else
-                                  Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      OutlinedButton.icon(
-                                        onPressed: () => _deleteConflictRegistration(item),
-                                        icon: const Icon(Icons.delete_outline_rounded, size: 16),
-                                        label: const Text("Delete Registration (Keep History)"),
-                                        style: OutlinedButton.styleFrom(
-                                          foregroundColor: SoftPalette.red500,
-                                          side: const BorderSide(color: SoftPalette.red500),
-                                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      ElevatedButton.icon(
-                                        onPressed: () => _migrateConflictToChildId(item),
-                                        icon: const Icon(Icons.drive_file_rename_outline_rounded, size: 16),
-                                        label: const Text("Migrate to Child ID"),
-                                        style: ElevatedButton.styleFrom(
-                                          backgroundColor: SoftPalette.emerald350,
-                                          foregroundColor: SoftPalette.gray50,
-                                          elevation: 0,
-                                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                    );
-                  },
+                    ),
+                    const SizedBox(width: Gsp.sp1),
+                    FilledButton.tonalIcon(
+                      onPressed: () => _migrateConflictToChildId(item),
+                      icon: const Icon(Icons.drive_file_rename_outline_rounded, size: 16),
+                      label: const Text("Migrate to Child ID"),
+                      style: _compactFilled(),
+                    ),
+                  ],
                 ),
-        ),
-      ],
+              );
+            },
+          ),
+        ],
+      ),
     );
   }
 
   Widget _buildManualReviewTab() {
+    final c = context.comfort;
     if (_isScanning) {
-      return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const CircularProgressIndicator(color: AppColors.primary),
-            const SizedBox(height: 20),
-            const Text(
-              "Scanning all patient documents...",
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.gray800),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              "This scans branches and local lists to build indexes.",
-              style: TextStyle(fontSize: 13, color: AppColors.gray500),
-            ),
-          ],
-        ),
+      return _buildScanningState(
+        "Scanning all patient documents...",
+        "This scans branches and local lists to build indexes.",
       );
     }
 
     if (!_hasScanned) {
-      return Padding(
-        padding: const EdgeInsets.all(24.0),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.manage_search_rounded, size: 72, color: AppColors.primary.withValues(alpha: 0.8)),
-            const SizedBox(height: 24),
-            const Text(
-              "Interactive Duplicate Resolution",
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppColors.navy),
-            ),
-            const SizedBox(height: 12),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 500),
-              child: Text(
-                "Scan the database to search for patients with duplicate accounts. "
-                "You can inspect patient data side-by-side grouped by name (A to Z), "
-                "elect which record is the correct version, and merge them cleanly.",
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 14, color: AppColors.gray600, height: 1.5),
-              ),
-            ),
-            const SizedBox(height: 32),
-            ElevatedButton.icon(
-              onPressed: _scanForDuplicates,
-              icon: const Icon(Icons.search),
-              label: const Text("Scan Database for Duplicates"),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primary,
-                foregroundColor: SoftPalette.gray50,
-                padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 18),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                elevation: 0,
-              ),
-            ),
-          ],
+      return _buildTabMessage(
+        icon: Icons.manage_search_rounded,
+        tone: c.brand,
+        title: "Interactive Duplicate Resolution",
+        text: "Scan the database to search for patients with duplicate accounts. "
+            "You can inspect patient data side-by-side grouped by name (A to Z), "
+            "elect which record is the correct version, and merge them cleanly.",
+        action: FilledButton.icon(
+          onPressed: _scanForDuplicates,
+          icon: const Icon(GIcons.search, size: 18),
+          label: const Text("Scan Database for Duplicates"),
         ),
       );
     }
 
     if (_duplicatesByLetter.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(32.0),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  color: AppColors.primaryLight,
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(Icons.done_all_rounded, size: 64, color: AppColors.primary),
-              ),
-              const SizedBox(height: 24),
-              const Text(
-                "No Duplicates Found!",
-                style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: AppColors.navy),
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                "Your patient database contains no duplicate profiles.",
-                style: TextStyle(fontSize: 14, color: AppColors.gray600),
-              ),
-              const SizedBox(height: 32),
-              OutlinedButton.icon(
-                onPressed: _scanForDuplicates,
-                icon: const Icon(Icons.refresh),
-                label: const Text("Scan Again"),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: AppColors.primary,
-                  side: const BorderSide(color: AppColors.primary, width: 2),
-                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                ),
-              ),
-            ],
-          ),
+      return _buildTabMessage(
+        icon: Icons.done_all_rounded,
+        tone: c.success,
+        title: "No Duplicates Found!",
+        text: "Your patient database contains no duplicate profiles.",
+        action: OutlinedButton.icon(
+          onPressed: _scanForDuplicates,
+          icon: const Icon(GIcons.refresh, size: 18),
+          label: const Text("Scan Again"),
         ),
       );
     }
@@ -3659,132 +3241,74 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
       }
     });
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        // A-Z Horizontal Chip Bar
-        Container(
-          decoration: BoxDecoration(
-            color: context.adapt(SoftPalette.gray50),
-            border: Border(bottom: BorderSide(color: AppColors.gray200)),
-          ),
-          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    "Select Patient First Letter:",
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.gray500),
-                  ),
-                  Text(
-                    "Total Duplicates: $totalGroups groups ($totalDocs profiles)",
-                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.primary),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: letters.map((letter) {
-                    final isSelected = _selectedLetter == letter;
-                    final count = _duplicatesByLetter[letter]?.length ?? 0;
-                    return Padding(
-                      padding: const EdgeInsets.only(right: 8.0),
-                      child: GestureDetector(
-                        onTap: () => setState(() => _selectedLetter = letter),
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 200),
-                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                          decoration: BoxDecoration(
-                            color: isSelected ? AppColors.primary : AppColors.gray100,
-                            borderRadius: BorderRadius.circular(20),
-                            border: Border.all(
-                              color: isSelected ? AppColors.primaryDark : AppColors.gray200,
-                            ),
-                          ),
-                          child: Row(
-                            children: [
-                              Text(
-                                letter,
-                                style: TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  color: isSelected ? SoftPalette.gray50 : AppColors.gray800,
-                                ),
-                              ),
-                              const SizedBox(width: 6),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color: isSelected ? SoftPalette.gray50.withValues(alpha: 0.2) : AppColors.gray300,
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: Text(
-                                  count.toString(),
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.bold,
-                                    color: isSelected ? SoftPalette.gray50 : AppColors.gray700,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    );
-                  }).toList(),
-                ),
-              ),
-            ],
-          ),
-        ),
-
-        // Letter header options
-        Padding(
-          padding: const EdgeInsets.fromLTRB(24, 16, 24, 8),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                "Duplicates under '$_selectedLetter' (${currentLetterGroups.length} group(s))",
-                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.navy),
-              ),
-              ElevatedButton.icon(
-                onPressed: _isProcessing ? null : _mergeAllUnderSelectedLetter,
-                icon: const Icon(Icons.merge_type_rounded, size: 18),
-                label: Text("Merge All under '$_selectedLetter'"),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primaryLight,
-                  foregroundColor: AppColors.primary,
-                  elevation: 0,
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                ),
-              ),
-            ],
-          ),
-        ),
-
-        // Scrollable list of duplicate groups
-        Expanded(
-          child: ListView.builder(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
-            itemCount: currentLetterGroups.length,
-            itemBuilder: (context, index) {
-              final groupKey = currentLetterGroups.keys.elementAt(index);
-              final docs = currentLetterGroups[groupKey]!;
-              return _buildDuplicateGroupCard(groupKey, docs);
-            },
-          ),
+    return OfficeErpCard(
+      title: "Duplicates under '$_selectedLetter' (${currentLetterGroups.length} group(s))",
+      subtitle: "Total Duplicates: $totalGroups groups ($totalDocs profiles)",
+      actions: [
+        FilledButton.tonalIcon(
+          onPressed: _isProcessing ? null : _mergeAllUnderSelectedLetter,
+          icon: const Icon(Icons.merge_type_rounded, size: 16),
+          label: Text("Merge All under '$_selectedLetter'"),
+          style: _compactFilled(),
         ),
       ],
+      // A–Z letter bar
+      toolbar: Row(
+        children: [
+          Text("Select Patient First Letter:", style: GText.caption(c.textSecondary)),
+          const SizedBox(width: Gsp.sp2),
+          Expanded(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: letters.map((letter) {
+                  final isSelected = _selectedLetter == letter;
+                  final count = _duplicatesByLetter[letter]?.length ?? 0;
+                  return Padding(
+                    padding: const EdgeInsetsDirectional.only(end: 6),
+                    child: InkWell(
+                      onTap: () => setState(() => _selectedLetter = letter),
+                      borderRadius: BorderRadius.circular(6),
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 150),
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: isSelected ? c.brandSoft : c.surfaceSunken,
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(color: isSelected ? c.brand : c.border),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(letter, style: GText.body2Bold(isSelected ? c.brand : c.textPrimary)),
+                            const SizedBox(width: 6),
+                            Text(count.toString(), style: GText.caption(isSelected ? c.brand : c.textMuted)),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                }).toList(),
+              ),
+            ),
+          ),
+        ],
+      ),
+      // Scrollable list of duplicate groups
+      child: ListView.builder(
+        padding: const EdgeInsets.all(Gsp.sp3),
+        itemCount: currentLetterGroups.length,
+        itemBuilder: (context, index) {
+          final groupKey = currentLetterGroups.keys.elementAt(index);
+          final docs = currentLetterGroups[groupKey]!;
+          return _buildDuplicateGroupCard(groupKey, docs);
+        },
+      ),
     );
   }
+
   Widget _buildDuplicateGroupCard(String groupKey, List<_LocalDocItem> docs) {
+    final c = context.comfort;
     final firstDoc = docs.first;
     final firstData = firstDoc.data() as Map<String, dynamic>? ?? {};
     final patientName = firstData['name'] ?? 'Unknown';
@@ -3813,100 +3337,88 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
                 );
               },
               child: isMerged
-                  ? Card(
+                  ? Container(
                       key: ValueKey("merged_$groupKey"),
-                      margin: const EdgeInsets.only(bottom: 24),
-                      elevation: 0,
-                      color: context.adapt(SoftPalette.green100m),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16),
-                        side: BorderSide(color: SoftPalette.green300, width: 1.5),
+                      margin: const EdgeInsets.only(bottom: Gsp.sp3),
+                      padding: const EdgeInsets.symmetric(horizontal: Gsp.sp4, vertical: Gsp.sp3),
+                      decoration: BoxDecoration(
+                        color: c.success.withValues(alpha: 0.08),
+                        borderRadius: OfficeErp.radius,
+                        border: Border.all(color: c.success.withValues(alpha: 0.35)),
                       ),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 20.0),
-                        child: Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(8),
-                              decoration: BoxDecoration(
-                                color: context.adapt(SoftPalette.green200),
-                                shape: BoxShape.circle,
-                              ),
-                              child: Icon(
-                                Icons.check_circle_rounded,
-                                color: SoftPalette.green500,
-                                size: 28,
-                              ),
+                      child: Row(
+                        children: [
+                          Icon(GIcons.checkCircle, color: c.success, size: 22),
+                          const SizedBox(width: Gsp.sp3),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  "$patientName Merged Successfully",
+                                  style: GText.body2Bold(c.success),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  "Database references and prescriptions updated live.",
+                                  style: GText.caption(c.textSecondary),
+                                ),
+                              ],
                             ),
-                            const SizedBox(width: 16),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    "$patientName Merged Successfully",
-                                    style: TextStyle(
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.bold,
-                                      color: context.adapt(SoftPalette.green600),
-                                    ),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    "Database references and prescriptions updated live.",
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: SoftPalette.green500,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
                     )
-                  : Card(
+                  : Container(
                       key: ValueKey("normal_$groupKey"),
-                      margin: const EdgeInsets.only(bottom: 24),
-                      elevation: 0,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16),
-                        side: BorderSide(color: AppColors.gray200, width: 1),
+                      margin: const EdgeInsets.only(bottom: Gsp.sp3),
+                      decoration: BoxDecoration(
+                        color: c.surface,
+                        borderRadius: OfficeErp.radius,
+                        border: Border.all(color: c.border),
                       ),
-                      child: Padding(
-                        padding: const EdgeInsets.all(20.0),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            // Group Header
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          // Group header
+                          Padding(
+                            padding: const EdgeInsetsDirectional.fromSTEB(Gsp.sp4, Gsp.sp3, Gsp.sp2, Gsp.sp3),
+                            child: Row(
                               children: [
                                 Expanded(
                                   child: Column(
                                     crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
                                       Text(
-                                        patientName,
-                                        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.navy),
+                                        "$patientName",
+                                        style: GText.body1Bold(c.textPrimary),
                                       ),
-                                      const SizedBox(height: 4),
-                                      Row(
+                                      const SizedBox(height: 2),
+                                      Wrap(
+                                        spacing: Gsp.sp3,
+                                        runSpacing: 2,
                                         children: [
-                                          Icon(Icons.location_on_outlined, size: 14, color: AppColors.gray500),
-                                          const SizedBox(width: 4),
-                                          Text(
-                                            "Branch: ${branchId.toUpperCase()}",
-                                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.gray500),
+                                          Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Icon(GIcons.location, size: 13, color: c.textMuted),
+                                              const SizedBox(width: 4),
+                                              Text(
+                                                "Branch: ${branchId.toUpperCase()}",
+                                                style: GText.caption(c.textSecondary),
+                                              ),
+                                            ],
                                           ),
-                                          const SizedBox(width: 16),
-                                          Icon(Icons.copy_all_outlined, size: 14, color: AppColors.gray500),
-                                          const SizedBox(width: 4),
-                                          Text(
-                                            "${docs.length} Duplicate Records",
-                                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.gray500),
+                                          Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Icon(GIcons.copy, size: 13, color: c.textMuted),
+                                              const SizedBox(width: 4),
+                                              Text(
+                                                "${docs.length} Duplicate Records",
+                                                style: GText.caption(c.textSecondary),
+                                              ),
+                                            ],
                                           ),
                                         ],
                                       ),
@@ -3915,27 +3427,29 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
                                 ),
                                 TextButton.icon(
                                   onPressed: isMerging ? null : () => _ignoreGroup(groupKey),
-                                  icon: const Icon(Icons.visibility_off_outlined, size: 16),
+                                  icon: const Icon(GIcons.visibilityOff, size: 16),
                                   label: const Text("Ignore Group"),
                                   style: TextButton.styleFrom(
-                                    foregroundColor: AppColors.gray500,
+                                    foregroundColor: c.textSecondary,
+                                    visualDensity: VisualDensity.compact,
                                   ),
                                 ),
                               ],
                             ),
-                            const SizedBox(height: 16),
-                            Divider(color: AppColors.gray200, height: 1),
-                            const SizedBox(height: 16),
+                          ),
+                          Divider(height: 1, color: c.border),
 
-                            // Responsive Layout Builder using Wrap for side-by-side or multi-row card layouts
-                            LayoutBuilder(
+                          // Records side by side (wrap to more rows when narrow)
+                          Padding(
+                            padding: const EdgeInsets.all(Gsp.sp3),
+                            child: LayoutBuilder(
                               builder: (context, constraints) {
                                 final cardWidth = 280.0;
                                 final singleCardFullWidth = constraints.maxWidth < cardWidth;
-                                
+
                                 return Wrap(
-                                  spacing: 12,
-                                  runSpacing: 12,
+                                  spacing: Gsp.sp3,
+                                  runSpacing: Gsp.sp3,
                                   children: docs.map((doc) {
                                     return SizedBox(
                                       width: singleCardFullWidth ? constraints.maxWidth : cardWidth,
@@ -3945,55 +3459,56 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
                                 );
                               },
                             ),
+                          ),
 
-                            const SizedBox(height: 20),
-                            
-                            // Resolve Actions row
-                            Row(
+                          // Resolve action
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: Gsp.sp2),
+                            decoration: BoxDecoration(
+                              color: c.surfaceSunken,
+                              border: Border(top: BorderSide(color: c.border)),
+                            ),
+                            child: Row(
                               mainAxisAlignment: MainAxisAlignment.end,
                               children: [
                                 if (isMerging)
                                   Row(
                                     children: [
-                                      const SizedBox(
-                                        width: 20,
-                                        height: 20,
-                                        child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.primary),
+                                      SizedBox(
+                                        width: 16,
+                                        height: 16,
+                                        child: CircularProgressIndicator(strokeWidth: 2, color: c.brand),
                                       ),
-                                      const SizedBox(width: 12),
+                                      const SizedBox(width: Gsp.sp3),
                                       Text(
                                         "Merging records...",
-                                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppColors.gray600),
+                                        style: GText.body2Bold(c.textSecondary),
                                       ),
                                     ],
                                   )
                                 else
-                                  ElevatedButton.icon(
+                                  FilledButton.icon(
                                     onPressed: () => _mergeSingleGroup(groupKey, branchId, docs),
-                                    icon: const Icon(Icons.check_circle_outline),
+                                    icon: const Icon(GIcons.checkCircle, size: 16),
                                     label: const Text("Merge Group Now"),
-                                    style: ElevatedButton.styleFrom(
-                                      backgroundColor: AppColors.primary,
-                                      foregroundColor: SoftPalette.gray50,
-                                      elevation: 0,
-                                      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
-                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                                    ),
+                                    style: _compactFilled(),
                                   ),
                               ],
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
                     ),
             ),
     );
   }
+
   Widget _buildDocDetailCard(String groupKey, _LocalDocItem doc, List<_LocalDocItem> allDocs) {
+    final c = context.comfort;
     final data = doc.data() as Map<String, dynamic>? ?? {};
     final selectedMasterId = _electedMasterIds[groupKey];
     final isSelected = selectedMasterId == doc.id;
-    
+
     // Determine the recommended master
     final bestMaster = allDocs.reduce((a, b) {
       final scoreA = _scoreDoc(a);
@@ -4004,6 +3519,7 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
 
     // Check if ID is authoritative (exactly 13 digit CNIC or child composite id)
     final idIsAuthoritative = RegExp(r'^\d{13}$').hasMatch(doc.id) || RegExp(r'^\d{13}_child_.+$').hasMatch(doc.id);
+    final idTone = idIsAuthoritative ? c.info : c.textMuted;
 
     final status = data['status']?.toString() ?? 'N/A';
     final docId = doc.id;
@@ -4019,89 +3535,64 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
 
     return InkWell(
       onTap: () => setState(() => _electedMasterIds[groupKey] = doc.id),
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: OfficeErp.radius,
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
+        duration: const Duration(milliseconds: 150),
         decoration: BoxDecoration(
-          color: isSelected ? AppColors.primaryLight.withValues(alpha: 0.5) : context.adapt(SoftPalette.gray50),
-          borderRadius: BorderRadius.circular(12),
+          color: isSelected ? c.brandSoft : c.surface,
+          borderRadius: OfficeErp.radius,
           border: Border.all(
-            color: isSelected ? AppColors.primary : AppColors.gray200,
-            width: isSelected ? 2.5 : 1,
+            color: isSelected ? c.brand : c.border,
+            width: isSelected ? 2 : 1,
           ),
-          boxShadow: isSelected
-              ? [BoxShadow(color: AppColors.primary.withValues(alpha: 0.1), blurRadius: 8, offset: const Offset(0, 4))]
-              : null,
         ),
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(Gsp.sp3),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Top Selection State & Badges
+            // Selection state & badge
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Row(
-                  children: [
-                    Icon(
-                      isSelected ? Icons.radio_button_checked : Icons.radio_button_off,
-                      color: isSelected ? AppColors.primary : AppColors.gray400,
-                      size: 20,
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      isSelected ? "Keep as Master" : "Select Master",
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.bold,
-                        color: isSelected ? AppColors.primary : AppColors.gray600,
-                      ),
-                    ),
-                  ],
+                Icon(
+                  isSelected ? Icons.radio_button_checked : Icons.radio_button_off,
+                  color: isSelected ? c.brand : c.textMuted,
+                  size: 18,
                 ),
-                if (isRecommended)
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: AppColors.amberLight,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: AppColors.amber.withValues(alpha: 0.3)),
-                    ),
-                    child: const Text(
-                      "RECOMMENDED",
-                      style: TextStyle(fontSize: 9, fontWeight: FontWeight.w800, color: AppColors.amber),
-                    ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    isSelected ? "Keep as Master" : "Select Master",
+                    style: GText.label(isSelected ? c.brand : c.textSecondary),
                   ),
+                ),
+                if (isRecommended) OfficeErpChip("RECOMMENDED", color: c.warning),
               ],
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: Gsp.sp2),
 
-            // Document ID Badge
+            // Document ID
             Container(
-              padding: const EdgeInsets.all(8),
+              padding: const EdgeInsets.symmetric(horizontal: Gsp.sp2, vertical: 6),
               decoration: BoxDecoration(
-                color: idIsAuthoritative ? context.adapt(SoftPalette.purple150m) : AppColors.gray100,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(
-                  color: idIsAuthoritative ? SoftPalette.purple350 : AppColors.gray300,
-                ),
+                color: idTone.withValues(alpha: 0.10),
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: idTone.withValues(alpha: 0.30)),
               ),
               child: Row(
                 children: [
                   Icon(
-                    idIsAuthoritative ? Icons.check_circle : Icons.help_outline,
+                    idIsAuthoritative ? GIcons.checkCircle : Icons.help_outline_rounded,
                     size: 14,
-                    color: idIsAuthoritative ? context.adapt(SoftPalette.purple600) : AppColors.gray500,
+                    color: idTone,
                   ),
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
                       docId,
-                      style: TextStyle(
-                        fontFamily: 'monospace',
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
-                        color: idIsAuthoritative ? context.adapt(SoftPalette.purple600) : AppColors.gray800,
+                      style: _mono(
+                        size: 11,
+                        weight: FontWeight.w600,
+                        color: idIsAuthoritative ? c.info : c.textPrimary,
                       ),
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -4109,9 +3600,9 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
                 ],
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: Gsp.sp2),
 
-            // Properties list
+            // Properties
             _buildPropRow("Name", name, isBold: true),
             _buildPropRow("CNIC", cnic),
             if (gCnic != 'N/A' && gCnic.isNotEmpty) _buildPropRow("Guard. CNIC", gCnic),
@@ -4119,32 +3610,15 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
             _buildPropRow("Age / Gender", "$age / $gender"),
             _buildPropRow("Date of Birth", dob),
             _buildPropRow("Joined", created),
-            
-            const SizedBox(height: 8),
+
+            const SizedBox(height: Gsp.sp1),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                // Status Chip
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: _getStatusColor(status).withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Text(
-                    status,
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w900,
-                      color: _getStatusColor(status),
-                    ),
-                  ),
-                ),
-                
-                // Richness Score
+                OfficeErpChip(status, color: _getStatusColor(status)),
                 Text(
                   "Data Score: $score",
-                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.gray500),
+                  style: GText.caption(c.textMuted),
                 ),
               ],
             ),
@@ -4155,25 +3629,21 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
   }
 
   Widget _buildPropRow(String label, String value, {bool isBold = false}) {
+    final c = context.comfort;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 6.0),
+      padding: const EdgeInsets.only(bottom: 4.0),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
-            width: 80,
-            child: Text(
-              label,
-              style: TextStyle(fontSize: 11, color: AppColors.gray500, fontWeight: FontWeight.w500),
-            ),
+            width: 84,
+            child: Text(label, style: GText.caption(c.textMuted)),
           ),
           Expanded(
             child: Text(
               value,
-              style: TextStyle(
-                fontSize: 11,
-                color: AppColors.gray800,
-                fontWeight: isBold ? FontWeight.bold : FontWeight.w600,
+              style: GText.caption(c.textPrimary).copyWith(
+                fontWeight: isBold ? FontWeight.w700 : FontWeight.w500,
               ),
             ),
           ),
@@ -4183,146 +3653,123 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
   }
 
   Color _getStatusColor(String status) {
+    final c = context.comfort;
     switch (status.trim().toLowerCase()) {
       case 'zakat':
-        return SoftPalette.blue550;
+        return c.info;
       case 'non-zakat':
-        return SoftPalette.purple600;
+        return c.brandStrong;
       case 'gmwf':
-        return SoftPalette.green550;
+        return c.success;
       default:
-        return AppColors.gray500;
+        return c.textMuted;
     }
   }
 
   Widget _buildAutomatedTab() {
-    return Padding(
-      padding: const EdgeInsets.all(24.0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _buildInfoCard(),
-          const SizedBox(height: 24),
-          if (_isProcessing) ...[
-            Text(
-              "Processing: $_currentBranch",
-              style: const TextStyle(fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: 8),
-            LinearProgressIndicator(
-              value: _progress,
-              backgroundColor: AppColors.gray200,
-              color: AppColors.primary,
-              minHeight: 10,
-              borderRadius: BorderRadius.circular(5),
-            ),
-            const SizedBox(height: 24),
-          ],
-          Expanded(
-            child: Container(
-              decoration: BoxDecoration(
-                color: context.adapt(SoftPalette.gray900).withValues(alpha: 0.05),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: AppColors.gray200),
-              ),
+    final c = context.comfort;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _buildInfoCard(),
+        const SizedBox(height: Gsp.sp3),
+        if (_isProcessing) ...[
+          Text(
+            "Processing: $_currentBranch",
+            style: GText.body2Bold(c.textPrimary),
+          ),
+          const SizedBox(height: Gsp.sp2),
+          LinearProgressIndicator(
+            value: _progress,
+            backgroundColor: c.surfaceSunken,
+            color: c.brand,
+            minHeight: 6,
+            borderRadius: BorderRadius.circular(3),
+          ),
+          const SizedBox(height: Gsp.sp3),
+        ],
+        Expanded(
+          child: OfficeErpCard(
+            title: "Run log",
+            child: ColoredBox(
+              color: c.surfaceSunken,
               child: ListView.builder(
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.all(Gsp.sp3),
                 itemCount: _logs.length,
                 itemBuilder: (context, index) {
                   final log = _logs[index];
-                  Color textColor = AppColors.gray800;
-                  if (log.contains("❌")) textColor = SoftPalette.red400;
-                  if (log.contains("✨")) textColor = SoftPalette.green400;
-                  if (log.contains("🔧")) textColor = SoftPalette.orange350;
+                  Color textColor = c.textPrimary;
+                  if (log.contains("❌")) textColor = c.danger;
+                  if (log.contains("✨")) textColor = c.success;
+                  if (log.contains("🔧")) textColor = c.warning;
                   return Padding(
                     padding: const EdgeInsets.only(bottom: 4),
                     child: Text(
                       log,
-                      style: TextStyle(
-                        fontFamily: 'monospace',
-                        fontSize: 13,
-                        color: textColor,
-                      ),
+                      style: _mono(size: 12.5, color: textColor),
                     ),
                   );
                 },
               ),
             ),
           ),
-          const SizedBox(height: 24),
-          Row(
-            children: [
-              Expanded(
-                child: ElevatedButton.icon(
-                  onPressed: _isProcessing ? null : _startCleanup,
-                  icon: const Icon(Icons.cleaning_services),
-                  label: Text(
-                    _isProcessing ? "Cleaning..." : "Start Deep Deduplication",
-                  ),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primary,
-                    padding: const EdgeInsets.symmetric(vertical: 16),
-                  ),
-                ),
+        ),
+        const SizedBox(height: Gsp.sp3),
+        Wrap(
+          alignment: WrapAlignment.end,
+          spacing: Gsp.sp2,
+          runSpacing: Gsp.sp2,
+          children: [
+            FilledButton.icon(
+              onPressed: _isProcessing ? null : _runStructureSanitizer,
+              icon: const Icon(Icons.delete_sweep_rounded, size: 18),
+              label: Text(
+                _isProcessing ? "Sanitizing Structure..." : "Purge Bogus Branches & Root Bloat",
               ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: ElevatedButton.icon(
-                  onPressed: _isProcessing ? null : _fixAllLegacyDataSchema,
-                  icon: const Icon(Icons.auto_fix_high),
-                  label: Text(
-                    _isProcessing ? "Processing..." : "Fix & Heal All Legacy Data",
-                  ),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: SoftPalette.emerald350,
-                    foregroundColor: SoftPalette.gray50,
-                    padding: const EdgeInsets.symmetric(vertical: 16),
-                  ),
-                ),
+              style: FilledButton.styleFrom(backgroundColor: c.danger, foregroundColor: c.onBrand),
+            ),
+            OutlinedButton.icon(
+              onPressed: _isProcessing ? null : _fixAllLegacyDataSchema,
+              icon: const Icon(Icons.auto_fix_high_rounded, size: 18),
+              label: Text(
+                _isProcessing ? "Processing..." : "Fix & Heal All Legacy Data",
               ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          ElevatedButton.icon(
-            onPressed: _isProcessing ? null : _runStructureSanitizer,
-            icon: const Icon(Icons.delete_sweep_rounded),
-            label: Text(
-              _isProcessing ? "Sanitizing Structure..." : "Purge Bogus Branches & Root Bloat",
-              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
             ),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: SoftPalette.red500,
-              foregroundColor: SoftPalette.gray50,
-              padding: const EdgeInsets.symmetric(vertical: 16),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            FilledButton.icon(
+              onPressed: _isProcessing ? null : _startCleanup,
+              icon: const Icon(Icons.cleaning_services_rounded, size: 18),
+              label: Text(
+                _isProcessing ? "Cleaning..." : "Start Deep Deduplication",
+              ),
             ),
-          ),
-        ],
-      ),
+          ],
+        ),
+      ],
     );
   }
 
   Widget _buildInfoCard() {
+    final c = context.comfort;
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: Gsp.sp2 + 2),
       decoration: BoxDecoration(
-        color: context.adapt(SoftPalette.slate100),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: SoftPalette.sky300),
+        color: c.info.withValues(alpha: 0.08),
+        borderRadius: OfficeErp.radius,
+        border: Border.all(color: c.info.withValues(alpha: 0.30)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(Icons.info_outline, color: SoftPalette.blue500),
-          const SizedBox(width: 16),
-          const Expanded(
+          Icon(GIcons.info, color: c.info, size: 18),
+          const SizedBox(width: Gsp.sp3),
+          Expanded(
             child: Text(
               "Performs a global scan across all branches and collections. "
               "Identifies duplicates to merge and single patients with non-canonical IDs (e.g. formatted CNICs) to fix. "
               "Correctly saved single patients are ignored. "
               "Prescriptions, serials, and dispensary records are re-pointed using high-speed global queries. "
               "CNIC and ID normalization is enforced across all linked documents.",
-              style: TextStyle(fontSize: 13),
+              style: GText.body2(c.textSecondary),
             ),
           ),
         ],
@@ -4331,108 +3778,41 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
   }
 
   Widget _buildPrescriptionCleanupsTab() {
+    final c = context.comfort;
     if (_isScanningPrescriptions) {
-      return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const CircularProgressIndicator(color: AppColors.primary),
-            const SizedBox(height: 20),
-            const Text(
-              "Scanning local prescription documents in Hive...",
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.gray800),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              "Matching local serial entries and checking prescription data...",
-              style: TextStyle(fontSize: 13, color: AppColors.gray500),
-            ),
-          ],
-        ),
+      return _buildScanningState(
+        "Scanning local prescription documents in Hive...",
+        "Matching local serial entries and checking prescription data...",
       );
     }
 
     if (!_hasScannedPrescriptions) {
-      return Padding(
-        padding: const EdgeInsets.all(24.0),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.assignment_turned_in_outlined, size: 72, color: AppColors.primary.withValues(alpha: 0.8)),
-            const SizedBox(height: 24),
-            const Text(
-              "Prescription Data Cleanups",
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppColors.navy),
-            ),
-            const SizedBox(height: 12),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 500),
-              child: Text(
-                "Scan local Hive storage to identify prescription documents needing consolidation. "
-                "The tool will locate their corresponding daily serial entries, "
-                "merge the prescription data inside them, and delete the redundant "
-                "local records before syncing all changes in the background.",
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 14, color: AppColors.gray600, height: 1.5),
-              ),
-            ),
-            const SizedBox(height: 32),
-            ElevatedButton.icon(
-              onPressed: _scanPrescriptions,
-              icon: const Icon(Icons.search),
-              label: const Text("Scan Local Prescriptions"),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primary,
-                foregroundColor: SoftPalette.gray50,
-                padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 18),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                elevation: 0,
-              ),
-            ),
-          ],
+      return _buildTabMessage(
+        icon: Icons.assignment_turned_in_outlined,
+        tone: c.brand,
+        title: "Prescription Data Cleanups",
+        text: "Scan local Hive storage to identify prescription documents needing consolidation. "
+            "The tool will locate their corresponding daily serial entries, "
+            "merge the prescription data inside them, and delete the redundant "
+            "local records before syncing all changes in the background.",
+        action: FilledButton.icon(
+          onPressed: _scanPrescriptions,
+          icon: const Icon(GIcons.search, size: 18),
+          label: const Text("Scan Local Prescriptions"),
         ),
       );
     }
 
     if (_prescriptionMigrationItems.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(32.0),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  color: context.adapt(SoftPalette.green100m),
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(Icons.done_all_rounded, size: 64, color: SoftPalette.green400),
-              ),
-              const SizedBox(height: 24),
-              const Text(
-                "No Redundant Prescriptions Found!",
-                style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: AppColors.navy),
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                "All prescription documents have been successfully consolidated into local visit entries.",
-                style: TextStyle(fontSize: 14, color: AppColors.gray600),
-              ),
-              const SizedBox(height: 32),
-              OutlinedButton.icon(
-                onPressed: _scanPrescriptions,
-                icon: const Icon(Icons.refresh),
-                label: const Text("Scan Again"),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: AppColors.primary,
-                  side: const BorderSide(color: AppColors.primary, width: 2),
-                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                ),
-              ),
-            ],
-          ),
+      return _buildTabMessage(
+        icon: Icons.done_all_rounded,
+        tone: c.success,
+        title: "No Redundant Prescriptions Found!",
+        text: "All prescription documents have been successfully consolidated into local visit entries.",
+        action: OutlinedButton.icon(
+          onPressed: _scanPrescriptions,
+          icon: const Icon(GIcons.refresh, size: 18),
+          label: const Text("Scan Again"),
         ),
       );
     }
@@ -4442,259 +3822,488 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
     final nonZakatCount = items.where((i) => i['queueType'] == 'non-zakat').length;
     final otherCount = items.length - zakatCount - nonZakatCount;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        // Prescription Summary Panel
-        Container(
-          decoration: BoxDecoration(
-            color: context.adapt(SoftPalette.gray50),
-            border: Border(bottom: BorderSide(color: AppColors.gray200)),
-          ),
-          padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 24),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      "Pending Cleanups: ${items.length} prescriptions",
-                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.navy),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      BranchLabels.text("Zakat: $zakatCount | Non-Zakat: $nonZakatCount | Others: $otherCount"),
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.gray500),
-                    ),
-                  ],
-                ),
-              ),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  OutlinedButton.icon(
-                    onPressed: _isProcessing ? null : _unifyAllBranchesSerialsDispensary,
-                    icon: const Icon(Icons.hub_rounded, size: 16),
-                    label: const Text("Unify All Branches"),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: SoftPalette.teal500,
-                      side: const BorderSide(color: SoftPalette.teal500, width: 1.5),
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  ElevatedButton.icon(
-                    onPressed: _isProcessing ? null : _mergeAndCleanAllPrescriptions,
-                    icon: const Icon(Icons.cleaning_services),
-                    label: const Text("Bulk Merge & Clean All"),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.primary,
-                      foregroundColor: SoftPalette.gray50,
-                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                      elevation: 0,
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
+    return OfficeErpCard(
+      title: "Pending Cleanups: ${items.length} prescriptions",
+      subtitle: BranchLabels.text("Zakat: $zakatCount | Non-Zakat: $nonZakatCount | Others: $otherCount"),
+      actions: [
+        OutlinedButton.icon(
+          onPressed: _isProcessing ? null : _unifyAllBranchesSerialsDispensary,
+          icon: const Icon(Icons.hub_rounded, size: 16),
+          label: const Text("Unify All Branches"),
+          style: _compactOutlined,
         ),
-
-        // Prescription list
-        Expanded(
-          child: ListView.builder(
-            padding: const EdgeInsets.all(24),
-            itemCount: items.length,
-            itemBuilder: (context, index) {
-              final item = items[index];
-              return _buildPrescriptionCard(item);
-            },
-          ),
+        const SizedBox(width: Gsp.sp2),
+        FilledButton.icon(
+          onPressed: _isProcessing ? null : _mergeAndCleanAllPrescriptions,
+          icon: const Icon(Icons.cleaning_services_rounded, size: 16),
+          label: const Text("Bulk Merge & Clean All"),
+          style: _compactFilled(),
         ),
       ],
+      child: OfficeErpTable<Map<String, dynamic>>(
+        rows: items,
+        rowKey: (item) => item['key'] as String,
+        rowHeight: 52,
+        minWidth: 1320,
+        columns: [
+          OfficeErpColumn<Map<String, dynamic>>(
+            label: 'Patient',
+            flex: 3,
+            sortValue: (item) => (item['patientName'] as String).toLowerCase(),
+            cell: (item) => Text(
+              item['patientName'] as String,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: GText.body2Bold(c.textPrimary),
+            ),
+          ),
+          OfficeErpColumn<Map<String, dynamic>>(
+            label: 'Branch',
+            width: 96,
+            sortValue: (item) => item['branchId'] as String,
+            cell: (item) => Text(
+              (item['branchId'] as String).toUpperCase(),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: GText.caption(c.textSecondary),
+            ),
+          ),
+          OfficeErpColumn<Map<String, dynamic>>(
+            label: 'Serial',
+            width: 96,
+            sortValue: (item) => item['serial'] as String,
+            cell: (item) => Text(
+              item['serial'] as String,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: _mono(size: 12, color: c.textPrimary),
+            ),
+          ),
+          OfficeErpColumn<Map<String, dynamic>>(
+            label: 'Date',
+            width: 104,
+            sortValue: (item) => item['dateKey'] as String,
+            cell: (item) => Text(
+              item['dateKey'] as String,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: GText.caption(c.textSecondary),
+            ),
+          ),
+          OfficeErpColumn<Map<String, dynamic>>(
+            label: 'Queue',
+            width: 96,
+            sortValue: (item) => item['queueType'] as String,
+            cell: (item) => Text(
+              item['queueType'] as String,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: GText.caption(c.textSecondary),
+            ),
+          ),
+          OfficeErpColumn<Map<String, dynamic>>(
+            label: 'Status',
+            flex: 2,
+            sortValue: (item) => item['status'] as String,
+            cell: (item) {
+              final (statusColor, statusLabel, statusIcon) = _prescriptionStatusLook(item['status'] as String);
+              return OfficeErpChip(statusLabel, color: statusColor, icon: statusIcon);
+            },
+          ),
+          OfficeErpColumn<Map<String, dynamic>>(
+            label: 'Prescribed Medicines',
+            flex: 3,
+            cell: (item) {
+              final medicines = item['medicines'] as List<dynamic>;
+              if (medicines.isEmpty) {
+                return Text(
+                  "No medicines in this prescription.",
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GText.caption(c.textMuted),
+                );
+              }
+              final list = medicines.map((med) {
+                final name = med['name'] ?? 'Unknown Medicine';
+                final qty = med['quantity'] ?? 1;
+                return "$name (x$qty)";
+              }).toList();
+              return Tooltip(
+                message: list.join('\n'),
+                child: Text(
+                  list.join(', '),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: GText.caption(c.textPrimary),
+                ),
+              );
+            },
+          ),
+          OfficeErpColumn<Map<String, dynamic>>(
+            label: 'Actions',
+            width: 360,
+            cell: (item) => _buildPrescriptionActions(item),
+          ),
+        ],
+      ),
     );
   }
 
-  Widget _buildPrescriptionCard(Map<String, dynamic> item) {
+  /// Colour, label and icon for a prescription clean-up status.
+  (Color, String, IconData) _prescriptionStatusLook(String status) {
+    final c = context.comfort;
+    if (status == 'already_merged') {
+      return (c.success, "Already Merged (Clean)", GIcons.checkCircle);
+    } else if (status == 'needs_merge') {
+      return (c.warning, "Needs Merge", GIcons.sync);
+    } else {
+      return (c.danger, "Orphaned (No Serial Visit)", GIcons.warning);
+    }
+  }
+
+  Widget _buildPrescriptionActions(Map<String, dynamic> item) {
+    final c = context.comfort;
     final key = item['key'] as String;
-    final patientName = item['patientName'] as String;
-    final serial = item['serial'] as String;
-    final branchId = item['branchId'] as String;
-    final dateKey = item['dateKey'] as String;
-    final queueType = item['queueType'] as String;
     final status = item['status'] as String;
-    final medicines = item['medicines'] as List<dynamic>;
     final isProcessing = _processingPrescriptionKeys.contains(key);
 
-    Color statusColor;
-    String statusLabel;
-    IconData statusIcon;
-
-    if (status == 'already_merged') {
-      statusColor = SoftPalette.green400;
-      statusLabel = "Already Merged (Clean)";
-      statusIcon = Icons.check_circle_outline;
+    final Widget actions;
+    if (isProcessing) {
+      actions = SizedBox(
+        width: 18,
+        height: 18,
+        child: CircularProgressIndicator(strokeWidth: 2, color: c.brand),
+      );
+    } else if (status == 'orphaned') {
+      actions = Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextButton(
+            onPressed: () => _mergeAndCleanPrescription(key, forceRecreateSerial: false),
+            style: TextButton.styleFrom(foregroundColor: c.danger, visualDensity: VisualDensity.compact),
+            child: const Text("Delete Prescription Only"),
+          ),
+          const SizedBox(width: Gsp.sp1),
+          FilledButton(
+            onPressed: () => _mergeAndCleanPrescription(key, forceRecreateSerial: true),
+            style: _compactFilled(),
+            child: const Text("Re-create Serial & Clean"),
+          ),
+        ],
+      );
     } else if (status == 'needs_merge') {
-      statusColor = SoftPalette.amber300;
-      statusLabel = "Needs Merge";
-      statusIcon = Icons.sync;
+      actions = FilledButton(
+        onPressed: () => _mergeAndCleanPrescription(key, forceRecreateSerial: false),
+        style: _compactFilled(),
+        child: const Text("Merge & Clean"),
+      );
     } else {
-      statusColor = SoftPalette.red400;
-      statusLabel = "Orphaned (No Serial Visit)";
-      statusIcon = Icons.warning_amber_rounded;
+      // already_merged
+      actions = FilledButton.tonal(
+        onPressed: () => _mergeAndCleanPrescription(key, forceRecreateSerial: false),
+        style: _compactFilled(),
+        child: const Text("Delete Prescription (Safe)"),
+      );
     }
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: AlignmentDirectional.centerStart,
+      child: actions,
+    );
+  }
+}
 
-    return Card(
-      margin: const EdgeInsets.only(bottom: 16),
-      elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: AppColors.gray200, width: 1),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(16.0),
+/// Monospace style for ids, CNICs, serials and the run log.
+TextStyle _mono({double size = 13, FontWeight weight = FontWeight.w500, Color? color}) =>
+    TextStyle(fontFamily: 'monospace', fontSize: size, fontWeight: weight, color: color);
+
+// ─── Dialog shell ─────────────────────────────────────────────────────────────
+
+/// The app's dialog shell (as in office/offboard_dialog.dart): a tinted icon
+/// tile, title, optional subtitle and close button on top; a scrolling body;
+/// the actions in a footer aligned to the end. Closing with × returns null,
+/// the same as Cancel.
+class _CleanupDialog extends StatelessWidget {
+  const _CleanupDialog({
+    required this.icon,
+    required this.tone,
+    required this.title,
+    required this.body,
+    required this.actions,
+    this.maxWidth = 520,
+  });
+
+  final IconData icon;
+  final Color tone;
+  final String title;
+  final Widget body;
+  final List<Widget> actions;
+  final double maxWidth;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.comfort;
+    return Dialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      clipBehavior: Clip.antiAlias,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: maxWidth),
         child: Column(
+          mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Row 1: Header info & Status Badge
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        patientName,
-                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.navy),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        "Branch: ${branchId.toUpperCase()} | Serial: $serial | Date: $dateKey | Queue: $queueType",
-                        style: TextStyle(fontSize: 12, color: AppColors.gray600),
-                      ),
-                    ],
+            // Header
+            Container(
+              padding: const EdgeInsetsDirectional.fromSTEB(20, 16, 12, 14),
+              decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border))),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 32,
+                    height: 32,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: tone.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Icon(icon, color: tone, size: 18),
                   ),
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: statusColor.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: statusColor.withValues(alpha: 0.3)),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(statusIcon, color: statusColor, size: 14),
-                      const SizedBox(width: 4),
-                      Text(
-                        statusLabel,
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
-                          color: statusColor,
-                        ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        title,
+                        style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: c.textPrimary),
                       ),
-                    ],
+                    ),
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Divider(color: AppColors.gray200, height: 1),
-            const SizedBox(height: 12),
-
-            // Row 2: Medicines List
-            const Text(
-              "Prescribed Medicines:",
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.navy),
-            ),
-            const SizedBox(height: 8),
-            if (medicines.isEmpty)
-              const Text("No medicines in this prescription.", style: TextStyle(fontSize: 12, color: SoftPalette.gray350))
-            else
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: medicines.map<Widget>((med) {
-                  final name = med['name'] ?? 'Unknown Medicine';
-                  final qty = med['quantity'] ?? 1;
-                  return Chip(
-                    label: Text("$name (x$qty)"),
-                    backgroundColor: AppColors.gray100,
-                    labelStyle: const TextStyle(fontSize: 11, color: AppColors.gray800),
-                    visualDensity: VisualDensity.compact,
-                  );
-                }).toList(),
+                  IconButton(
+                    tooltip: 'Close',
+                    onPressed: () => Navigator.pop(context),
+                    icon: Icon(GIcons.close, color: c.textSecondary),
+                  ),
+                ],
               ),
+            ),
 
-            const SizedBox(height: 16),
-            
-            // Row 3: Action Buttons
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                if (isProcessing)
-                  const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.primary),
-                  )
-                else if (status == 'orphaned')
-                  Row(
-                    children: [
-                      TextButton(
-                        onPressed: () => _mergeAndCleanPrescription(key, forceRecreateSerial: false),
-                        style: TextButton.styleFrom(foregroundColor: SoftPalette.red400),
-                        child: const Text("Delete Prescription Only"),
-                      ),
-                      const SizedBox(width: 12),
-                      ElevatedButton(
-                        onPressed: () => _mergeAndCleanPrescription(key, forceRecreateSerial: true),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: SoftPalette.green400,
-                          foregroundColor: SoftPalette.gray50,
-                          elevation: 0,
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                        ),
-                        child: const Text("Re-create Serial & Clean"),
-                      ),
-                    ],
-                  )
-                else if (status == 'needs_merge')
-                  ElevatedButton(
-                    onPressed: () => _mergeAndCleanPrescription(key, forceRecreateSerial: false),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.primary,
-                      foregroundColor: SoftPalette.gray50,
-                      elevation: 0,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                    ),
-                    child: const Text("Merge & Clean"),
-                  )
-                else // already_merged
-                  ElevatedButton(
-                    onPressed: () => _mergeAndCleanPrescription(key, forceRecreateSerial: false),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: SoftPalette.green400,
-                      foregroundColor: SoftPalette.gray50,
-                      elevation: 0,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                    ),
-                    child: const Text("Delete Prescription (Safe)"),
-                  ),
-              ],
+            // Body
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(20),
+                child: DefaultTextStyle.merge(
+                  style: GText.body2(c.textPrimary).copyWith(height: 1.45),
+                  child: body,
+                ),
+              ),
+            ),
+
+            // Footer
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+              decoration: BoxDecoration(border: Border(top: BorderSide(color: c.border))),
+              child: Wrap(
+                alignment: WrapAlignment.end,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 12,
+                runSpacing: 8,
+                children: actions,
+              ),
             ),
           ],
         ),
       ),
     );
   }
+}
+
+/// Header of the two preview dialogs (same shell as [_CleanupDialog]).
+class _PreviewDialogHeader extends StatelessWidget {
+  const _PreviewDialogHeader({required this.icon, required this.tone, required this.title, required this.subtitle});
+  final IconData icon;
+  final Color tone;
+  final String title;
+  final String subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.comfort;
+    return Container(
+      padding: const EdgeInsetsDirectional.fromSTEB(20, 16, 12, 14),
+      decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border))),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 32,
+            height: 32,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: tone.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Icon(icon, color: tone, size: 18),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: c.textPrimary),
+                ),
+                const SizedBox(height: 2),
+                Text(subtitle, style: GText.caption(c.textSecondary)),
+              ],
+            ),
+          ),
+          IconButton(
+            tooltip: 'Close',
+            icon: Icon(GIcons.close, color: c.textSecondary),
+            onPressed: () => Navigator.pop(context),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// "Current → proposed" line inside a preview row. The arrow follows the
+/// reading direction (GIcons.forward mirrors in Urdu).
+class _PreviewDiff extends StatelessWidget {
+  const _PreviewDiff({
+    required this.fromLabel,
+    required this.fromValue,
+    required this.fromColor,
+    required this.toLabel,
+    required this.toValue,
+    required this.toColor,
+    this.trailing,
+  });
+  final String fromLabel;
+  final String fromValue;
+  final Color fromColor;
+  final String toLabel;
+  final String toValue;
+  final Color toColor;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.comfort;
+    Widget part(String label, String value, Color color) => Expanded(
+          child: Text.rich(
+            TextSpan(children: [
+              TextSpan(text: label, style: GText.caption(c.textMuted)),
+              TextSpan(text: value, style: GText.caption(color).copyWith(fontWeight: FontWeight.w700)),
+            ]),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+        );
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: Gsp.sp2, vertical: 6),
+      decoration: BoxDecoration(
+        color: c.surfaceSunken,
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Row(
+        children: [
+          part(fromLabel, fromValue, fromColor),
+          Icon(GIcons.forward, size: 14, color: c.textMuted),
+          const SizedBox(width: Gsp.sp2),
+          part(toLabel, toValue, toColor),
+          if (trailing != null) trailing!,
+        ],
+      ),
+    );
+  }
+}
+
+/// Search box + Select all, and the counter line, shared by both previews.
+Widget _previewControls(
+  BuildContext context, {
+  required String hint,
+  required ValueChanged<String> onSearch,
+  required bool selectAll,
+  required ValueChanged<bool> onSelectAll,
+  required String counter,
+}) {
+  final c = context.comfort;
+  return Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Row(
+        children: [
+          Expanded(
+            child: SizedBox(
+              height: 38,
+              child: TextField(
+                style: GText.body2(c.textPrimary),
+                decoration: InputDecoration(
+                  hintText: hint,
+                  prefixIcon: const Icon(GIcons.search, size: 18),
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(vertical: 8),
+                ),
+                onChanged: onSearch,
+              ),
+            ),
+          ),
+          const SizedBox(width: Gsp.sp3),
+          FilterChip(
+            label: Text(selectAll ? "Deselect All" : "Select All"),
+            selected: selectAll,
+            onSelected: onSelectAll,
+          ),
+        ],
+      ),
+      const SizedBox(height: Gsp.sp3),
+      Container(
+        padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: Gsp.sp2),
+        decoration: BoxDecoration(
+          color: c.surfaceSunken,
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(color: c.border),
+        ),
+        child: Row(
+          children: [
+            Icon(GIcons.info, size: 16, color: c.info),
+            const SizedBox(width: Gsp.sp2),
+            Expanded(child: Text(counter, style: GText.caption(c.textSecondary).copyWith(fontWeight: FontWeight.w600))),
+          ],
+        ),
+      ),
+    ],
+  );
+}
+
+/// Footer of both previews: Cancel + the apply button (disabled at 0 selected).
+Widget _previewFooter(BuildContext context, {required String applyLabel, required VoidCallback? onApply}) {
+  final c = context.comfort;
+  return Container(
+    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+    decoration: BoxDecoration(border: Border(top: BorderSide(color: c.border))),
+    child: Wrap(
+      alignment: WrapAlignment.end,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 12,
+      runSpacing: 8,
+      children: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text("Cancel"),
+        ),
+        FilledButton.icon(
+          onPressed: onApply,
+          icon: const Icon(GIcons.checkCircle, size: 18),
+          label: Text(applyLabel),
+        ),
+      ],
+    ),
+  );
 }
 
 // ─── Diagnostic Preview Model & Interactive Review Modal ──────────────────────
@@ -4771,283 +4380,140 @@ class _PatientRepairPreviewModalState extends State<_PatientRepairPreviewModal> 
   @override
   Widget build(BuildContext context) {
     final filtered = _filteredItems;
-    final theme = Theme.of(context);
+    final c = context.comfort;
 
     return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
-      child: Container(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      clipBehavior: Clip.antiAlias,
+      child: SizedBox(
         width: 850,
         height: 650,
-        padding: const EdgeInsets.all(24),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Header Row
-            Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: SoftPalette.teal500.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: const Icon(Icons.fact_check_rounded, color: SoftPalette.teal500, size: 28),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        "Patient ID & Schema Repair Preview",
-                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppColors.navy),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        "Review proposed individual IDs and schema updates before applying changes.",
-                        style: TextStyle(fontSize: 12.5, color: context.adapt(SoftPalette.gray500)),
-                      ),
-                    ],
-                  ),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.close_rounded),
-                  onPressed: () => Navigator.pop(context),
-                ),
-              ],
+            _PreviewDialogHeader(
+              icon: Icons.fact_check_rounded,
+              tone: c.brand,
+              title: "Patient ID & Schema Repair Preview",
+              subtitle: "Review proposed individual IDs and schema updates before applying changes.",
             ),
-            const SizedBox(height: 16),
-            const Divider(height: 1),
-            const SizedBox(height: 14),
 
-            // Search Bar & Filter Controls
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    decoration: InputDecoration(
-                      hintText: "Search patient name, CNIC, or ID...",
-                      prefixIcon: const Icon(Icons.search, size: 20),
-                      isDense: true,
-                      filled: true,
-                      fillColor: AppColors.gray50,
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        borderSide: BorderSide(color: AppColors.gray300),
-                      ),
-                    ),
-                    onChanged: (val) => setState(() => _searchQuery = val),
-                  ),
-                ),
-                const SizedBox(width: 14),
-                FilterChip(
-                  label: Text(_selectAll ? "Deselect All" : "Select All"),
-                  selected: _selectAll,
-                  onSelected: (val) {
-                    setState(() {
-                      _selectAll = val;
-                      for (final it in _items) {
-                        it.isSelected = val;
-                      }
-                    });
-                  },
-                ),
-              ],
-            ),
-            const SizedBox(height: 14),
-
-            // Diagnostic Summary Counter
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              decoration: BoxDecoration(
-                color: context.adapt(SoftPalette.emerald50m),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: context.adapt(SoftPalette.emerald150)),
-              ),
-              child: Row(
-                children: [
-                  const Icon(Icons.info_outline, size: 16, color: SoftPalette.green400),
-                  const SizedBox(width: 8),
-                  Text(
-                    "Total Detected: ${_items.length} records  •  Selected for Fix: $_selectedCount records",
-                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: context.adapt(SoftPalette.green550)),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 12),
-
-            // List of Review Cards
+            // Body
             Expanded(
-              child: filtered.isEmpty
-                  ? Center(
-                      child: Text(
-                        _searchQuery.isEmpty ? "No records require repair." : "No matching records found for '$_searchQuery'",
-                        style: TextStyle(color: context.adapt(SoftPalette.gray500)),
-                      ),
-                    )
-                  : ListView.builder(
-                      itemCount: filtered.length,
-                      itemBuilder: (ctx, idx) {
-                        final item = filtered[idx];
-                        return Card(
-                          margin: const EdgeInsets.only(bottom: 10),
-                          elevation: 0,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10),
-                            side: BorderSide(
-                              color: item.isSelected ? SoftPalette.teal500 : AppColors.gray200,
-                              width: item.isSelected ? 1.5 : 1.0,
-                            ),
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.all(12),
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Checkbox(
-                                  value: item.isSelected,
-                                  activeColor: SoftPalette.teal500,
-                                  onChanged: (val) {
-                                    setState(() {
-                                      item.isSelected = val ?? false;
-                                      _selectAll = _items.every((i) => i.isSelected);
-                                    });
-                                  },
-                                ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Row(
-                                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                        children: [
-                                          Text(
-                                            item.patientName,
-                                            style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.bold, color: AppColors.navy),
-                                          ),
-                                          Container(
-                                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                            decoration: BoxDecoration(
-                                              color: AppColors.gray100,
-                                              borderRadius: BorderRadius.circular(6),
-                                            ),
-                                            child: Text(
-                                              item.recordType,
-                                              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.gray700),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                      const SizedBox(height: 6),
-                                      Row(
-                                        children: [
-                                          if (item.cnic.isNotEmpty)
-                                            Text(
-                                              "CNIC: ${item.cnic}  ",
-                                              style: TextStyle(fontSize: 12, color: ctx.adapt(SoftPalette.gray550)),
-                                            ),
-                                          if (item.guardianCnic.isNotEmpty)
-                                            Text(
-                                              "Guardian: ${item.guardianCnic}  ",
-                                              style: TextStyle(fontSize: 12, color: ctx.adapt(SoftPalette.gray550)),
-                                            ),
-                                        ],
-                                      ),
-                                      const SizedBox(height: 8),
-                                      // Diff Chip Box
-                                      Container(
-                                        padding: const EdgeInsets.all(8),
-                                        decoration: BoxDecoration(
-                                          color: AppColors.gray50,
-                                          borderRadius: BorderRadius.circular(6),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _previewControls(
+                      context,
+                      hint: "Search patient name, CNIC, or ID...",
+                      onSearch: (val) => setState(() => _searchQuery = val),
+                      selectAll: _selectAll,
+                      onSelectAll: (val) {
+                        setState(() {
+                          _selectAll = val;
+                          for (final it in _items) {
+                            it.isSelected = val;
+                          }
+                        });
+                      },
+                      counter: "Total Detected: ${_items.length} records  •  Selected for Fix: $_selectedCount records",
+                    ),
+                    const SizedBox(height: Gsp.sp2),
+
+                    // Review rows
+                    Expanded(
+                      child: filtered.isEmpty
+                          ? Center(
+                              child: Text(
+                                _searchQuery.isEmpty ? "No records require repair." : "No matching records found for '$_searchQuery'",
+                                style: GText.body2(c.textMuted),
+                              ),
+                            )
+                          : ListView.builder(
+                              itemCount: filtered.length,
+                              itemBuilder: (ctx, idx) {
+                                final item = filtered[idx];
+                                final c = ctx.comfort;
+                                return DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    border: Border(bottom: BorderSide(color: c.border)),
+                                  ),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(vertical: Gsp.sp2),
+                                    child: Row(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Checkbox(
+                                          value: item.isSelected,
+                                          onChanged: (val) {
+                                            setState(() {
+                                              item.isSelected = val ?? false;
+                                              _selectAll = _items.every((i) => i.isSelected);
+                                            });
+                                          },
                                         ),
-                                        child: Row(
-                                          children: [
-                                            Expanded(
-                                              child: Row(
+                                        const SizedBox(width: Gsp.sp2),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            children: [
+                                              Row(
                                                 children: [
-                                                  const Text("Current ID: ", style: TextStyle(fontSize: 11.5, color: SoftPalette.gray350)),
-                                                  Text(
-                                                    item.currentPatientId,
-                                                    style: const TextStyle(fontSize: 11.5, color: SoftPalette.red400, fontWeight: FontWeight.bold),
+                                                  Expanded(
+                                                    child: Text(
+                                                      item.patientName,
+                                                      style: GText.body2Bold(c.textPrimary),
+                                                    ),
                                                   ),
+                                                  OfficeErpChip(item.recordType),
                                                 ],
                                               ),
-                                            ),
-                                            const Icon(Icons.arrow_forward_rounded, size: 14, color: SoftPalette.gray350),
-                                            const SizedBox(width: 8),
-                                            Expanded(
-                                              child: Row(
-                                                children: [
-                                                  const Text("Proposed Clean ID: ", style: TextStyle(fontSize: 11.5, color: SoftPalette.gray350)),
-                                                  Text(
-                                                    item.proposedPatientId,
-                                                    style: const TextStyle(fontSize: 11.5, color: SoftPalette.teal500, fontWeight: FontWeight.bold),
-                                                  ),
-                                                ],
-                                              ),
-                                            ),
-                                            Container(
-                                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                              decoration: BoxDecoration(
-                                                color: item.proposedIsAdult ? ctx.adapt(SoftPalette.slate150) : ctx.adapt(SoftPalette.yellow100),
-                                                borderRadius: BorderRadius.circular(4),
-                                              ),
-                                              child: Text(
-                                                item.proposedIsAdult ? "Adult" : "Child",
-                                                style: TextStyle(
-                                                  fontSize: 10.5,
-                                                  fontWeight: FontWeight.bold,
-                                                  color: item.proposedIsAdult ? ctx.adapt(SoftPalette.blue600) : ctx.adapt(SoftPalette.orange600),
+                                              if (item.cnic.isNotEmpty || item.guardianCnic.isNotEmpty) ...[
+                                                const SizedBox(height: 2),
+                                                Text(
+                                                  [
+                                                    if (item.cnic.isNotEmpty) "CNIC: ${item.cnic}",
+                                                    if (item.guardianCnic.isNotEmpty) "Guardian: ${item.guardianCnic}",
+                                                  ].join('   '),
+                                                  style: GText.caption(c.textSecondary),
+                                                ),
+                                              ],
+                                              const SizedBox(height: 6),
+                                              _PreviewDiff(
+                                                fromLabel: "Current ID: ",
+                                                fromValue: item.currentPatientId,
+                                                fromColor: c.danger,
+                                                toLabel: "Proposed Clean ID: ",
+                                                toValue: item.proposedPatientId,
+                                                toColor: c.brand,
+                                                trailing: OfficeErpChip(
+                                                  item.proposedIsAdult ? "Adult" : "Child",
+                                                  color: item.proposedIsAdult ? c.info : c.warning,
                                                 ),
                                               ),
-                                            ),
-                                          ],
+                                            ],
+                                          ),
                                         ),
-                                      ),
-                                    ],
+                                      ],
+                                    ),
                                   ),
-                                ),
-                              ],
+                                );
+                              },
                             ),
-                          ),
-                        );
-                      },
                     ),
+                  ],
+                ),
+              ),
             ),
-            const SizedBox(height: 16),
 
-            // Footer Actions
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                OutlinedButton(
-                  onPressed: () => Navigator.pop(context),
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                  ),
-                  child: const Text("Cancel"),
-                ),
-                const SizedBox(width: 12),
-                ElevatedButton.icon(
-                  onPressed: _selectedCount == 0
-                      ? null
-                      : () => widget.onApplyFixes(_items.where((i) => i.isSelected).toList()),
-                  icon: const Icon(Icons.check_circle_outline, size: 18),
-                  label: Text("Apply Fixes to Selected ($_selectedCount)"),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: SoftPalette.teal500,
-                    foregroundColor: SoftPalette.gray50,
-                    padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                  ),
-                ),
-              ],
+            _previewFooter(
+              context,
+              applyLabel: "Apply Fixes to Selected ($_selectedCount)",
+              onApply: _selectedCount == 0
+                  ? null
+                  : () => widget.onApplyFixes(_items.where((i) => i.isSelected).toList()),
             ),
           ],
         ),
@@ -5132,277 +4598,134 @@ class _SerialsDispensaryPreviewModalState extends State<_SerialsDispensaryPrevie
   @override
   Widget build(BuildContext context) {
     final filtered = _filteredItems;
+    final c = context.comfort;
 
     return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
-      child: Container(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      clipBehavior: Clip.antiAlias,
+      child: SizedBox(
         width: 850,
         height: 650,
-        padding: const EdgeInsets.all(24),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Header Row
-            Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: SoftPalette.violet550.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Icon(Icons.compare_arrows_rounded, color: context.adapt(SoftPalette.violet550), size: 28),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        "Serials ↔ Dispensary Reconciliation Preview",
-                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppColors.navy),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        "Review clinical data merges and legacy dispensary document cleanup before applying.",
-                        style: TextStyle(fontSize: 12.5, color: context.adapt(SoftPalette.gray500)),
-                      ),
-                    ],
-                  ),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.close_rounded),
-                  onPressed: () => Navigator.pop(context),
-                ),
-              ],
+            _PreviewDialogHeader(
+              icon: Icons.compare_arrows_rounded,
+              tone: c.info,
+              title: "Serials ↔ Dispensary Reconciliation Preview",
+              subtitle: "Review clinical data merges and legacy dispensary document cleanup before applying.",
             ),
-            const SizedBox(height: 16),
-            const Divider(height: 1),
-            const SizedBox(height: 14),
 
-            // Search Bar & Filter Controls
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    decoration: InputDecoration(
-                      hintText: "Search serial, patient name, or branch...",
-                      prefixIcon: const Icon(Icons.search, size: 20),
-                      isDense: true,
-                      filled: true,
-                      fillColor: AppColors.gray50,
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        borderSide: BorderSide(color: AppColors.gray300),
-                      ),
-                    ),
-                    onChanged: (val) => setState(() => _searchQuery = val),
-                  ),
-                ),
-                const SizedBox(width: 14),
-                FilterChip(
-                  label: Text(_selectAll ? "Deselect All" : "Select All"),
-                  selected: _selectAll,
-                  onSelected: (val) {
-                    setState(() {
-                      _selectAll = val;
-                      for (final it in _items) {
-                        it.isSelected = val;
-                      }
-                    });
-                  },
-                ),
-              ],
-            ),
-            const SizedBox(height: 14),
-
-            // Counter Panel
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              decoration: BoxDecoration(
-                color: context.adapt(SoftPalette.violet100m),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: context.adapt(SoftPalette.violet200)),
-              ),
-              child: Row(
-                children: [
-                  Icon(Icons.info_outline, size: 16, color: context.adapt(SoftPalette.violet550)),
-                  const SizedBox(width: 8),
-                  Text(
-                    "Total Discrepancies: ${_items.length} records  •  Selected to Fix: $_selectedCount records",
-                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: context.adapt(SoftPalette.violet550)),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 12),
-
-            // List of Review Cards
+            // Body
             Expanded(
-              child: filtered.isEmpty
-                  ? Center(
-                      child: Text(
-                        _searchQuery.isEmpty ? "No discrepancies found." : "No matching records found for '$_searchQuery'",
-                        style: TextStyle(color: context.adapt(SoftPalette.gray500)),
-                      ),
-                    )
-                  : ListView.builder(
-                      itemCount: filtered.length,
-                      itemBuilder: (ctx, idx) {
-                        final item = filtered[idx];
-                        return Card(
-                          margin: const EdgeInsets.only(bottom: 10),
-                          elevation: 0,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10),
-                            side: BorderSide(
-                              color: item.isSelected ? ctx.adapt(SoftPalette.violet550) : AppColors.gray200,
-                              width: item.isSelected ? 1.5 : 1.0,
-                            ),
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.all(12),
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Checkbox(
-                                  value: item.isSelected,
-                                  activeColor: SoftPalette.violet550,
-                                  onChanged: (val) {
-                                    setState(() {
-                                      item.isSelected = val ?? false;
-                                      _selectAll = _items.every((i) => i.isSelected);
-                                    });
-                                  },
-                                ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Row(
-                                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                        children: [
-                                          Text(
-                                            "Serial: ${item.serial}",
-                                            style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.bold, color: AppColors.navy),
-                                          ),
-                                          Container(
-                                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                            decoration: BoxDecoration(
-                                              color: AppColors.gray100,
-                                              borderRadius: BorderRadius.circular(6),
-                                            ),
-                                            child: Text(
-                                              "Branch: ${item.branchId.toUpperCase()} • Date: ${item.dateKey}",
-                                              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.gray700),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                      const SizedBox(height: 4),
-                                      Text(
-                                        "Patient: ${item.patientName}",
-                                        style: TextStyle(fontSize: 12.5, color: ctx.adapt(SoftPalette.gray550)),
-                                      ),
-                                      const SizedBox(height: 8),
-                                      // Diff / Action Box
-                                      Container(
-                                        padding: const EdgeInsets.all(8),
-                                        decoration: BoxDecoration(
-                                          color: AppColors.gray50,
-                                          borderRadius: BorderRadius.circular(6),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _previewControls(
+                      context,
+                      hint: "Search serial, patient name, or branch...",
+                      onSearch: (val) => setState(() => _searchQuery = val),
+                      selectAll: _selectAll,
+                      onSelectAll: (val) {
+                        setState(() {
+                          _selectAll = val;
+                          for (final it in _items) {
+                            it.isSelected = val;
+                          }
+                        });
+                      },
+                      counter: "Total Discrepancies: ${_items.length} records  •  Selected to Fix: $_selectedCount records",
+                    ),
+                    const SizedBox(height: Gsp.sp2),
+
+                    // Review rows
+                    Expanded(
+                      child: filtered.isEmpty
+                          ? Center(
+                              child: Text(
+                                _searchQuery.isEmpty ? "No discrepancies found." : "No matching records found for '$_searchQuery'",
+                                style: GText.body2(c.textMuted),
+                              ),
+                            )
+                          : ListView.builder(
+                              itemCount: filtered.length,
+                              itemBuilder: (ctx, idx) {
+                                final item = filtered[idx];
+                                final c = ctx.comfort;
+                                return DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    border: Border(bottom: BorderSide(color: c.border)),
+                                  ),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(vertical: Gsp.sp2),
+                                    child: Row(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Checkbox(
+                                          value: item.isSelected,
+                                          onChanged: (val) {
+                                            setState(() {
+                                              item.isSelected = val ?? false;
+                                              _selectAll = _items.every((i) => i.isSelected);
+                                            });
+                                          },
                                         ),
-                                        child: Row(
-                                          children: [
-                                            Expanded(
-                                              child: Row(
+                                        const SizedBox(width: Gsp.sp2),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            children: [
+                                              Row(
                                                 children: [
-                                                  const Text("Current Status: ", style: TextStyle(fontSize: 11.5, color: SoftPalette.gray350)),
-                                                  Text(
-                                                    item.currentStatus,
-                                                    style: TextStyle(
-                                                      fontSize: 11.5,
-                                                      color: item.currentStatus == 'dispensed' ? SoftPalette.green400 : SoftPalette.orange400,
-                                                      fontWeight: FontWeight.bold,
+                                                  Expanded(
+                                                    child: Text(
+                                                      "Serial: ${item.serial}",
+                                                      style: GText.body2Bold(c.textPrimary),
                                                     ),
                                                   ),
+                                                  OfficeErpChip("Branch: ${item.branchId.toUpperCase()} • Date: ${item.dateKey}"),
                                                 ],
                                               ),
-                                            ),
-                                            const Icon(Icons.arrow_forward_rounded, size: 14, color: SoftPalette.gray350),
-                                            const SizedBox(width: 8),
-                                            Expanded(
-                                              child: Row(
-                                                children: [
-                                                  const Text("Target Status: ", style: TextStyle(fontSize: 11.5, color: SoftPalette.gray350)),
-                                                  Text(
-                                                    item.proposedStatus,
-                                                    style: TextStyle(fontSize: 11.5, color: ctx.adapt(SoftPalette.violet550), fontWeight: FontWeight.bold),
-                                                  ),
-                                                ],
+                                              const SizedBox(height: 2),
+                                              Text(
+                                                "Patient: ${item.patientName}",
+                                                style: GText.caption(c.textSecondary),
                                               ),
-                                            ),
-                                            if (item.hasPrescriptionMerge)
-                                              Container(
-                                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                                decoration: BoxDecoration(
-                                                  color: ctx.adapt(SoftPalette.emerald100),
-                                                  borderRadius: BorderRadius.circular(4),
-                                                ),
-                                                child: Text(
-                                                  "+ Prescription",
-                                                  style: TextStyle(
-                                                    fontSize: 10.5,
-                                                    fontWeight: FontWeight.bold,
-                                                    color: ctx.adapt(SoftPalette.emerald600),
-                                                  ),
-                                                ),
+                                              const SizedBox(height: 6),
+                                              _PreviewDiff(
+                                                fromLabel: "Current Status: ",
+                                                fromValue: item.currentStatus,
+                                                fromColor: item.currentStatus == 'dispensed' ? c.success : c.warning,
+                                                toLabel: "Target Status: ",
+                                                toValue: item.proposedStatus,
+                                                toColor: c.info,
+                                                trailing: item.hasPrescriptionMerge
+                                                    ? OfficeErpChip("+ Prescription", color: c.success)
+                                                    : null,
                                               ),
-                                          ],
+                                            ],
+                                          ),
                                         ),
-                                      ),
-                                    ],
+                                      ],
+                                    ),
                                   ),
-                                ),
-                              ],
+                                );
+                              },
                             ),
-                          ),
-                        );
-                      },
                     ),
+                  ],
+                ),
+              ),
             ),
-            const SizedBox(height: 16),
 
-            // Footer Actions
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                OutlinedButton(
-                  onPressed: () => Navigator.pop(context),
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                  ),
-                  child: const Text("Cancel"),
-                ),
-                const SizedBox(width: 12),
-                ElevatedButton.icon(
-                  onPressed: _selectedCount == 0
-                      ? null
-                      : () => widget.onApplyFixes(_items.where((i) => i.isSelected).toList()),
-                  icon: const Icon(Icons.check_circle_outline, size: 18),
-                  label: Text("Apply Reconciliation to Selected ($_selectedCount)"),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: SoftPalette.violet550,
-                    foregroundColor: SoftPalette.gray50,
-                    padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                  ),
-                ),
-              ],
+            _previewFooter(
+              context,
+              applyLabel: "Apply Reconciliation to Selected ($_selectedCount)",
+              onApply: _selectedCount == 0
+                  ? null
+                  : () => widget.onApplyFixes(_items.where((i) => i.isSelected).toList()),
             ),
           ],
         ),

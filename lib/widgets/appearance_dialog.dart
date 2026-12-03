@@ -10,6 +10,7 @@ import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' as ui show GTheme, GThemeChoice;
 import 'package:hive_flutter/hive_flutter.dart';
 
+import '../pages/dispensary/widgets/medicine_icon_badge.dart' show MedicineTypeIcon;
 import '../services/user_theme_service.dart';
 
 abstract final class AppearanceDialog {
@@ -118,6 +119,57 @@ abstract final class AppearanceDialog {
                       },
                     ),
                   ]),
+                ),
+                const SizedBox(height: 12),
+                Text('MEDICINE ICONS', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 0.8, color: muted)),
+                const SizedBox(height: 6),
+                Container(
+                  padding: const EdgeInsets.all(4),
+                  decoration: BoxDecoration(
+                    color: tk.surfaceSunken,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: rule),
+                  ),
+                  child: Row(
+                    children: [('new', 'New (drawn)'), ('classic', 'Classic (Font Awesome)')].map((opt) {
+                      final stored = Hive.isBoxOpen('app_settings')
+                          ? Hive.box('app_settings').get(MedicineTypeIcon.styleKey, defaultValue: 'new')
+                          : 'new';
+                      final selected = stored == opt.$1;
+                      return Expanded(
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(7),
+                          onTap: () async {
+                            if (Hive.isBoxOpen('app_settings')) {
+                              await Hive.box('app_settings').put(MedicineTypeIcon.styleKey, opt.$1);
+                              UserThemeService.notifyThemeChanged();
+                              setState(() {});
+                            }
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(vertical: 8),
+                            decoration: BoxDecoration(
+                              color: selected ? activeColors.brand.withValues(alpha: dark ? 0.28 : 0.12) : Colors.transparent,
+                              borderRadius: BorderRadius.circular(7),
+                              border: selected ? Border.all(color: activeColors.brand, width: 1.2) : null,
+                            ),
+                            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                              opt.$1 == 'classic'
+                                  ? Icon(Icons.medication_rounded, size: 16, color: selected ? activeColors.brand : muted)
+                                  : Icon(Icons.draw_rounded, size: 16, color: selected ? activeColors.brand : muted),
+                              const SizedBox(width: 6),
+                              Text(opt.$2,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                                    color: selected ? (dark ? strong : activeColors.brand) : muted,
+                                  )),
+                            ]),
+                          ),
+                        ),
+                      );
+                    }).toList(),
+                  ),
                 ),
                 const SizedBox(height: 12),
                 Text('TEXT SIZE', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 0.8, color: muted)),

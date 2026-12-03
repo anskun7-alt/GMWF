@@ -2,7 +2,6 @@
 // Note: excel package aliased as 'xl' to avoid Border conflict with Flutter
 
 import 'dart:convert';
-import 'package:gmwf/design/tokens/soft_palette.dart';
 import 'dart:io';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -10,6 +9,9 @@ import 'package:excel/excel.dart' as xl;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
+import 'package:gmwf/design/components/app_toast.dart';
+import 'package:gmwf/widgets/erp/office_erp.dart';
 import 'package:gmwf/pages/home/home_module_host.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
@@ -18,9 +20,6 @@ import '../services/local_storage_service.dart';
 import '../services/finance_local_storage.dart';
 import '../services/donations_local_storage.dart';
 import 'school/utils/school_local_storage.dart';
-import '../theme/role_theme_provider.dart';
-import '../theme/app_theme.dart';
-import '../design/design_system.dart';
 import '../widgets/file_action_helper.dart';
 
 // ─── Date Filter Mode ────────────────────────────────────────────────────────
@@ -80,14 +79,14 @@ class _DownloadScreenState extends State<DownloadScreen>
   bool _isLoadingBranches = true;
 
   final List<Map<String, dynamic>> _categoryDef = [
-    {'id': 'dispensary', 'label': 'Dispensary', 'icon': Icons.medication_outlined, 'color': SoftPalette.teal500},
-    {'id': 'dasterkhwaan', 'label': 'Dasterkhwaan & Food Stock', 'icon': Icons.restaurant_rounded, 'color': SoftPalette.orange400},
-    {'id': 'madrassa', 'label': 'Madrassa Module', 'icon': Icons.menu_book_rounded, 'color': SoftPalette.indigo550},
-    {'id': 'school', 'label': 'School System (TWT)', 'icon': Icons.school_rounded, 'color': SoftPalette.indigo500},
-    {'id': 'donations', 'label': 'Donations & Credit', 'icon': Icons.volunteer_activism_outlined, 'color': SoftPalette.pink550},
-    {'id': 'officeboy', 'label': 'Food Tokens (Dasterkhwaan)', 'icon': Icons.confirmation_number_rounded, 'color': SoftPalette.amber300},
-    {'id': 'finance', 'label': 'Finance, Loans & Expenses', 'icon': Icons.account_balance_wallet_rounded, 'color': SoftPalette.emerald350},
-    {'id': 'hr', 'label': 'HR & Staff Payroll', 'icon': Icons.badge_rounded, 'color': SoftPalette.sky500},
+    {'id': 'dispensary', 'label': 'Dispensary', 'icon': Icons.medication_outlined},
+    {'id': 'dasterkhwaan', 'label': 'Dasterkhwaan & Food Stock', 'icon': Icons.restaurant_rounded},
+    {'id': 'madrassa', 'label': 'Madrassa Module', 'icon': Icons.menu_book_rounded},
+    {'id': 'school', 'label': 'School System (TWT)', 'icon': Icons.school_rounded},
+    {'id': 'donations', 'label': 'Donations & Credit', 'icon': Icons.volunteer_activism_outlined},
+    {'id': 'officeboy', 'label': 'Food Tokens (Dasterkhwaan)', 'icon': Icons.confirmation_number_rounded},
+    {'id': 'finance', 'label': 'Finance, Loans & Expenses', 'icon': Icons.account_balance_wallet_rounded},
+    {'id': 'hr', 'label': 'HR & Staff Payroll', 'icon': Icons.badge_rounded},
   ];
 
   @override
@@ -248,18 +247,18 @@ class _DownloadScreenState extends State<DownloadScreen>
   }
 
   // ─── Date pickers ────────────────────────────────────────────────────────────
-  Future<void> _pickSingleDate(RoleThemeData t) async {
+  Future<void> _pickSingleDate() async {
     final picked = await showDatePicker(
       context: context,
       initialDate: _singleDate ?? DateTime.now(),
       firstDate: DateTime(2020),
       lastDate: DateTime.now(),
-      builder: (ctx, child) => _datePickerTheme(ctx, child, t),
+      builder: (ctx, child) => _datePickerTheme(ctx, child),
     );
     if (picked != null) setState(() => _singleDate = picked);
   }
 
-  Future<void> _pickDateRange(RoleThemeData t) async {
+  Future<void> _pickDateRange() async {
     final picked = await showDateRangePicker(
       context: context,
       initialDateRange: (_rangeStart != null && _rangeEnd != null)
@@ -267,7 +266,7 @@ class _DownloadScreenState extends State<DownloadScreen>
           : null,
       firstDate: DateTime(2020),
       lastDate: DateTime.now(),
-      builder: (ctx, child) => _datePickerTheme(ctx, child, t),
+      builder: (ctx, child) => _datePickerTheme(ctx, child),
     );
     if (picked != null) {
       setState(() {
@@ -278,15 +277,16 @@ class _DownloadScreenState extends State<DownloadScreen>
   }
 
   Widget _datePickerTheme(
-      BuildContext ctx, Widget? child, RoleThemeData t) {
+      BuildContext ctx, Widget? child) {
+    final c = ctx.comfort;
     return Theme(
       data: Theme.of(ctx).copyWith(
-        colorScheme: ColorScheme.dark(
-          primary: t.accent,
-          onPrimary: SoftPalette.gray50,
-          surface: t.bgCard,
-          onSurface: t.textPrimary,
-        ), dialogTheme: DialogThemeData(backgroundColor: t.bgCard),
+        colorScheme: Theme.of(ctx).colorScheme.copyWith(
+          primary: c.brand,
+          onPrimary: c.onBrand,
+          surface: c.surface,
+          onSurface: c.textPrimary,
+        ), dialogTheme: DialogThemeData(backgroundColor: c.surface),
       ),
       child: child!,
     );
@@ -1064,7 +1064,8 @@ class _DownloadScreenState extends State<DownloadScreen>
   }
 
   // ─── Download handlers ───────────────────────────────────────────────────────
-  Future<void> _downloadJson(RoleThemeData t) async {
+  Future<void> _downloadJson() async {
+    final c = context.comfort;
     setState(() {
       _isDownloadingJson = true;
       _statusMessage = 'Fetching records…';
@@ -1160,7 +1161,7 @@ class _DownloadScreenState extends State<DownloadScreen>
         // Web: saveFile with bytes starts the download and returns null; there
         // is no temp directory, so getTempFilePath would throw "JSON failed".
         if (mounted) {
-          _showSnack('✓ JSON Backup downloaded — $totalRecords total records', color: t.accent);
+          _showSnack('✓ JSON Backup downloaded — $totalRecords total records', color: c.brand);
         }
         return;
       } else {
@@ -1171,7 +1172,7 @@ class _DownloadScreenState extends State<DownloadScreen>
         Clipboard.setData(ClipboardData(text: savePath));
         _showSnack(
             '✓ JSON Backup saved — $totalRecords total records across ${_selectedCategories.length} modules\n$savePath',
-            color: t.accent);
+            color: c.brand);
         FileActionHelper.showFileOptions(
           context,
           filePath: savePath,
@@ -1181,7 +1182,7 @@ class _DownloadScreenState extends State<DownloadScreen>
         );
       }
     } catch (e) {
-      _showSnack('JSON failed: $e', color: t.danger);
+      _showSnack('JSON failed: $e', color: c.danger);
     } finally {
       setState(() {
         _isDownloadingJson = false;
@@ -1190,7 +1191,8 @@ class _DownloadScreenState extends State<DownloadScreen>
     }
   }
 
-  Future<void> _downloadExcel(RoleThemeData t) async {
+  Future<void> _downloadExcel() async {
+    final c = context.comfort;
     setState(() {
       _isDownloadingExcel = true;
       _statusMessage = 'Fetching records…';
@@ -1289,7 +1291,7 @@ class _DownloadScreenState extends State<DownloadScreen>
         Clipboard.setData(ClipboardData(text: savePath));
         _showSnack(
             '✓ Excel Backup saved — ${data.length} sheets, $totalRecords total rows\n$savePath',
-            color: SoftPalette.green550);
+            color: c.success);
         FileActionHelper.showFileOptions(
           context,
           filePath: savePath,
@@ -1299,7 +1301,7 @@ class _DownloadScreenState extends State<DownloadScreen>
         );
       }
     } catch (e) {
-      _showSnack('Excel failed: $e', color: SoftPalette.red400);
+      _showSnack('Excel failed: $e', color: c.danger);
     } finally {
       setState(() {
         _isDownloadingExcel = false;
@@ -1353,7 +1355,7 @@ class _DownloadScreenState extends State<DownloadScreen>
           RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       action: SnackBarAction(
         label: 'Close',
-        textColor: SoftPalette.gray50,
+        textColor: context.comfort.onBrand,
         onPressed: () =>
             AppToast.hideCurrent(),
       ),
@@ -1363,42 +1365,76 @@ class _DownloadScreenState extends State<DownloadScreen>
   // ─── Build ───────────────────────────────────────────────────────────────────
   @override
   Widget build(BuildContext context) {
-    final t = RoleThemeScope.dataOf(context);
+    final c = context.comfort;
+    final hosted = HomeModuleHost.isModuleRoot(context);
     final bool isBusy = _isDownloadingJson || _isDownloadingExcel;
     final bool canDownload =
         _selectedBranch != null && _isDateFilterValid();
 
+    const gap = SizedBox(height: Gsp.sp3);
+    final setup = <Widget>[
+      _buildBranchCard(isBusy),
+      gap,
+      _buildCategoryCard(isBusy),
+      gap,
+      _buildDateFilterCard(isBusy),
+    ];
+    final result = <Widget>[
+      if (isBusy) _buildProgressCard(),
+      if (!isBusy && canDownload) ...[
+        _buildStatsCard(),
+        gap,
+        _buildDownloadCard(),
+      ],
+      if (!isBusy && !canDownload) _buildEmptyState(),
+    ];
+
     return Scaffold(
-      backgroundColor: t.bg,
-      // Inside the executive shell its header already names the page.
-      appBar: HomeModuleHost.isModuleRoot(context) ? null : _buildAppBar(t),
-      body: FadeTransition(
-        opacity: _cardFade,
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(
-                horizontal: 20, vertical: 28),
-            child: Container(
-              constraints: const BoxConstraints(maxWidth: 840),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _buildHeaderCard(t),
-                  const SizedBox(height: 16),
-                  _buildBranchCard(t, isBusy),
-                  const SizedBox(height: 16),
-                  _buildCategoryCard(t, isBusy),
-                  const SizedBox(height: 16),
-                  _buildDateFilterCard(t, isBusy),
-                  const SizedBox(height: 16),
-                  if (isBusy) _buildProgressCard(t),
-                  if (!isBusy && canDownload) ...[
-                    _buildStatsCard(t),
-                    const SizedBox(height: 16),
-                    _buildDownloadCard(t),
+      backgroundColor: c.background,
+      body: SafeArea(
+        child: FadeTransition(
+          opacity: _cardFade,
+          child: OfficeErpPage(
+            title: 'Download Backup',
+            subtitle: 'Export records by branch & range',
+            icon: Icons.cloud_download_rounded,
+            breadcrumbs: const ['Administration'],
+            // Inside the executive shell its header already names the page.
+            actions: [
+              if (!hosted && Navigator.of(context).canPop())
+                OutlinedButton.icon(
+                  onPressed: () => Navigator.maybePop(context),
+                  icon: const Icon(GIcons.back, size: 16),
+                  label: const Text('Back'),
+                ),
+            ],
+            scroll: true,
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 1200),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _buildHeaderCard(),
+                    gap,
+                    LayoutBuilder(builder: (context, box) {
+                      if (box.maxWidth < 900) {
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [...setup, gap, ...result],
+                        );
+                      }
+                      return Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: setup)),
+                          const SizedBox(width: Gsp.sp4),
+                          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: result)),
+                        ],
+                      );
+                    }),
                   ],
-                  if (!isBusy && !canDownload) _buildEmptyState(t),
-                ],
+                ),
               ),
             ),
           ),
@@ -1418,500 +1454,361 @@ class _DownloadScreenState extends State<DownloadScreen>
     }
   }
 
-  // ─── AppBar ──────────────────────────────────────────────────────────────────
-  PreferredSizeWidget _buildAppBar(RoleThemeData t) => AppBar(
-        title: Text('Download Backup',
-            style: TextStyle(
-                color: t.textPrimary, fontWeight: FontWeight.w700)),
-        backgroundColor: t.bgCard,
-        elevation: 0,
-        surfaceTintColor: Colors.transparent,
-        iconTheme: IconThemeData(color: t.textSecondary),
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(1),
-          child: Container(height: 1, color: t.bgRule),
-        ),
-      );
-
-  Widget _buildHeaderCard(RoleThemeData t) {
-    final isMobile = GBreakpoint.isMobile(context);
+  // ─── Intro row (was the big header card) ────────────────────────────────────
+  Widget _buildHeaderCard() {
+    final c = context.comfort;
     return Container(
-      padding: EdgeInsets.symmetric(horizontal: isMobile ? 20 : 24, vertical: 20),
-      decoration: _cardDecor(t),
-      child: Column(
-        children: [
-          Row(children: [
-            Container(
-              padding: EdgeInsets.all(isMobile ? 10 : 14),
-              decoration: BoxDecoration(color: t.accentMuted, borderRadius: BorderRadius.circular(16)),
-              child: Icon(Icons.cloud_download_rounded, color: t.accent, size: isMobile ? 20 : 30),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Clinic Data Backup',
-                      style: TextStyle(fontSize: isMobile ? 16 : 20, fontWeight: FontWeight.w800, color: t.textPrimary, letterSpacing: -0.3)),
-                  const SizedBox(height: 2),
-                  Text('Export records by branch & range',
-                      style: TextStyle(fontSize: isMobile ? 11 : 12, color: t.textSecondary)),
-                ],
-              ),
-            ),
-            if (!isMobile) ...[
-              _buildFormatBadge('JSON', t.accent, t),
-              const SizedBox(width: 8),
-              _buildFormatBadge('XLSX', t.accentLight, t),
+      padding: const EdgeInsets.symmetric(horizontal: Gsp.sp4, vertical: Gsp.sp3),
+      decoration: _cardDecor(),
+      child: Row(children: [
+        Icon(Icons.cloud_download_rounded, color: c.textSecondary, size: 20),
+        const SizedBox(width: Gsp.sp3),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Clinic Data Backup', style: GText.body1Bold(c.textPrimary)),
+              Text('Export records by branch & range', style: GText.caption(c.textMuted)),
             ],
-          ]),
-          if (isMobile) ...[
-            const SizedBox(height: 16),
-            Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-              _buildFormatBadge('JSON', t.accent, t),
-              const SizedBox(width: 8),
-              _buildFormatBadge('XLSX', t.accentLight, t),
-            ]),
-          ],
-        ],
-      ),
+          ),
+        ),
+        _buildFormatBadge('JSON'),
+        const SizedBox(width: Gsp.sp2),
+        _buildFormatBadge('XLSX'),
+      ]),
     );
   }
 
-  Widget _buildFormatBadge(String label, Color color, RoleThemeData t) =>
-      Container(
-        padding:
-            const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: color.withValues(alpha: 0.35)),
-        ),
-        child: Text(label,
-            style: TextStyle(
-                color: color,
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 0.5)),
-      );
+  Widget _buildFormatBadge(String label) => OfficeErpChip(label, color: context.comfort.textSecondary);
 
   // ─── Branch card ─────────────────────────────────────────────────────────────
-  Widget _buildBranchCard(RoleThemeData t, bool isBusy) {
-    // ── Branch-locked mode: show read-only pill, no dropdown ─────────────
+  Widget _buildBranchCard(bool isBusy) {
+    final c = context.comfort;
+    // ── Branch-locked mode: show read-only row, no dropdown ─────────────
     final isLocked = widget.lockedBranchId != null && widget.lockedBranchId!.isNotEmpty;
     if (isLocked) {
       final branchName = _availableBranches.isNotEmpty
           ? (_availableBranches.first['name'] ?? widget.lockedBranchId!)
           : widget.lockedBranchId!;
-      return Container(
-        padding: const EdgeInsets.all(20),
-        decoration: _cardDecor(t),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _sectionLabel(Icons.account_tree_outlined, 'Branch', t),
-            const SizedBox(height: 14),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              decoration: BoxDecoration(
-                color: t.accent.withValues(alpha: 0.07),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: t.accent.withValues(alpha: 0.25)),
-              ),
-              child: Row(children: [
-                Icon(Icons.lock_outline_rounded, color: t.accent, size: 16),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    branchName,
-                    style: TextStyle(
-                        color: t.textPrimary,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700),
-                  ),
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: t.accent.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Text('Your Branch',
-                      style: TextStyle(
-                          color: t.accent,
-                          fontSize: 10,
-                          fontWeight: FontWeight.w700)),
-                ),
-              ]),
-            ),
-          ],
+      return _group(
+        Icons.account_tree_outlined,
+        'Branch',
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: Gsp.sp2 + 2),
+          decoration: BoxDecoration(
+            color: c.surfaceSunken,
+            borderRadius: OfficeErp.radius,
+            border: Border.all(color: c.border),
+          ),
+          child: Row(children: [
+            Icon(Icons.lock_outline_rounded, color: c.textMuted, size: 16),
+            const SizedBox(width: Gsp.sp2),
+            Expanded(child: Text(branchName, style: GText.body2Bold(c.textPrimary))),
+            OfficeErpChip('Your Branch', color: c.brand),
+          ]),
         ),
       );
     }
     // ── Global roles: full branch selector ───────────────────────────────
-    return Container(
-        padding: const EdgeInsets.all(20),
-        decoration: _cardDecor(t),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _sectionLabel(Icons.account_tree_outlined, 'Branch', t),
-            const SizedBox(height: 14),
-            if (_isLoadingBranches)
-              const LinearProgressIndicator()
-            else
-              DropdownButtonFormField<String>(
-                initialValue: _selectedBranch,
-                dropdownColor: t.bgCard,
-                decoration: _inputDecor(
-                    'Select Branch', Icons.business_outlined, t),
-                items: _availableBranches
-                    .map((e) => DropdownMenuItem(
-                        value: e['id'],
-                        child: Row(children: [
-                          Icon(
-                              e['id'] == 'all'
-                                  ? Icons.hub_outlined
-                                  : Icons.location_on_outlined,
-                              size: 16,
-                              color: t.textTertiary),
-                          const SizedBox(width: 8),
-                          Text(e['name'] ?? '',
-                              style: TextStyle(
-                                  fontSize: 14, color: t.textPrimary)),
-                        ])))
-                    .toList(),
-                onChanged: isBusy
-                    ? null
-                    : (v) => setState(() => _selectedBranch = v),
-              ),
-          ],
-        ),
-      );
+    return _group(
+      Icons.account_tree_outlined,
+      'Branch',
+      child: _isLoadingBranches
+          ? const LinearProgressIndicator()
+          : DropdownButtonFormField<String>(
+              initialValue: _selectedBranch,
+              isExpanded: true,
+              decoration: _inputDecor('Select Branch', Icons.business_outlined),
+              items: _availableBranches
+                  .map((e) => DropdownMenuItem(
+                      value: e['id'],
+                      child: Row(children: [
+                        Icon(
+                            e['id'] == 'all'
+                                ? Icons.hub_outlined
+                                : Icons.location_on_outlined,
+                            size: 16,
+                            color: c.textMuted),
+                        const SizedBox(width: Gsp.sp2),
+                        Flexible(child: Text(e['name'] ?? '', overflow: TextOverflow.ellipsis, style: GText.body2(c.textPrimary))),
+                      ])))
+                  .toList(),
+              onChanged: isBusy
+                  ? null
+                  : (v) => setState(() => _selectedBranch = v),
+            ),
+    );
   }
 
   // ─── Category card ──────────────────────────────────────────────────────────
-  Widget _buildCategoryCard(RoleThemeData t, bool isBusy) => Container(
-        padding: const EdgeInsets.all(20),
-        decoration: _cardDecor(t),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                _sectionLabel(Icons.category_outlined, 'Data Categories', t),
-                Row(
-                  children: [
-                    TextButton(
-                      onPressed: isBusy
-                          ? null
-                          : () {
-                              setState(() {
-                                _selectedCategories.addAll(_categoryDef.map((c) => c['id'].toString()));
-                              });
-                            },
-                      child: const Text('Select All', style: TextStyle(fontSize: 12)),
-                    ),
-                    Text('•', style: TextStyle(color: t.textTertiary, fontSize: 12)),
-                    TextButton(
-                      onPressed: isBusy
-                          ? null
-                          : () {
-                              setState(() {
-                                _selectedCategories.clear();
-                                _selectedCategories.add(_categoryDef.first['id'].toString());
-                              });
-                            },
-                      child: const Text('Clear', style: TextStyle(fontSize: 12)),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              children: _categoryDef.map((cat) {
-                final selected = _selectedCategories.contains(cat['id']);
-                final color = cat['color'] as Color;
-                return FilterChip(
-                  label: Text(cat['label']),
-                  selected: selected,
-                  selectedColor: color.withValues(alpha: 0.2),
-                  checkmarkColor: color,
-                  labelStyle: TextStyle(
-                    color: selected ? color : t.textSecondary,
-                    fontWeight: selected ? FontWeight.bold : FontWeight.normal,
-                    fontSize: 13,
-                  ),
-                  avatar: Icon(cat['icon'], size: 16, color: selected ? color : t.textTertiary),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    side: BorderSide(color: selected ? color : t.bgRule),
-                  ),
-                  onSelected: isBusy ? null : (v) {
+  Widget _buildCategoryCard(bool isBusy) {
+    final c = context.comfort;
+    return _group(
+      Icons.category_outlined,
+      'Data Categories',
+      padding: EdgeInsets.zero,
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextButton(
+            onPressed: isBusy
+                ? null
+                : () {
                     setState(() {
-                      if (v) {
-                        _selectedCategories.add(cat['id']);
-                      } else if (_selectedCategories.length > 1) {
-                        _selectedCategories.remove(cat['id']);
-                      }
+                      _selectedCategories.addAll(_categoryDef.map((c) => c['id'].toString()));
                     });
                   },
-                );
-              }).toList(),
-            ),
-          ],
-        ),
-      );
-
-  // ─── Date filter card ────────────────────────────────────────────────────────
-  Widget _buildDateFilterCard(RoleThemeData t, bool isBusy) => Container(
-        padding: const EdgeInsets.all(20),
-        decoration: _cardDecor(t),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+            child: const Text('Select All'),
+          ),
+          Text('•', style: GText.caption(c.textMuted)),
+          TextButton(
+            onPressed: isBusy
+                ? null
+                : () {
+                    setState(() {
+                      _selectedCategories.clear();
+                      _selectedCategories.add(_categoryDef.first['id'].toString());
+                    });
+                  },
+            child: const Text('Clear'),
+          ),
+        ],
+      ),
+      child: LayoutBuilder(builder: (context, box) {
+        final cols = box.maxWidth >= 520 ? 2 : 1;
+        final w = (box.maxWidth / cols).floorToDouble();
+        return Wrap(
           children: [
-            _sectionLabel(Icons.date_range_outlined, 'Date Filter', t),
-            const SizedBox(height: 14),
-
-            // Mode toggle tabs
-            Container(
-              padding: const EdgeInsets.all(4),
-              decoration: BoxDecoration(
-                color: t.bg,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: t.bgRule),
-              ),
-              child: Row(children: [
-                _modeTab('All Time', DateFilterMode.allTime,
-                    Icons.all_inclusive_rounded, t, isBusy),
-                _modeTab('Single Day', DateFilterMode.singleDay,
-                    Icons.today_rounded, t, isBusy),
-                _modeTab('Date Range', DateFilterMode.dateRange,
-                    Icons.date_range_rounded, t, isBusy),
-              ]),
-            ),
-
-            const SizedBox(height: 16),
-
-            // Date picker trigger
-            if (_dateMode != DateFilterMode.allTime)
-              AnimatedSwitcher(
-                duration: const Duration(milliseconds: 260),
-                child: _buildDatePickerTrigger(t, isBusy),
-              ),
-
-            if (_dateMode == DateFilterMode.allTime)
-              Container(
-                padding: const EdgeInsets.symmetric(
-                    horizontal: 14, vertical: 12),
-                decoration: BoxDecoration(
-                  color: t.accentMuted.withValues(alpha: 0.5),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(
-                      color: t.accent.withValues(alpha: 0.2)),
-                ),
-                child: Row(children: [
-                  Icon(Icons.info_outline,
-                      size: 16, color: t.accent),
-                  const SizedBox(width: 10),
-                  Text('All records across every date will be exported',
-                      style: TextStyle(
-                          fontSize: 13, color: t.textSecondary)),
-                ]),
+            for (final (i, cat) in _categoryDef.indexed)
+              SizedBox(
+                width: w,
+                child: _categoryRow(cat, isBusy, lastRow: i ~/ cols == (_categoryDef.length - 1) ~/ cols),
               ),
           ],
-        ),
-      );
+        );
+      }),
+    );
+  }
 
-  Widget _modeTab(String label, DateFilterMode mode, IconData icon,
-      RoleThemeData t, bool isBusy) {
-    final active = _dateMode == mode;
-    return Expanded(
-      child: GestureDetector(
-        onTap: isBusy ? null : () => setState(() => _dateMode = mode),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
-          padding: const EdgeInsets.symmetric(vertical: 10),
-          decoration: BoxDecoration(
-            color: active ? t.accent : Colors.transparent,
-            borderRadius: BorderRadius.circular(9),
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(icon,
-                  size: 14,
-                  color: active ? SoftPalette.gray50 : t.textTertiary),
-              const SizedBox(width: 5),
-              Text(label,
-                  style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: active
-                          ? FontWeight.w700
-                          : FontWeight.w500,
-                      color: active ? SoftPalette.gray50 : t.textTertiary)),
-            ],
-          ),
+  Widget _categoryRow(Map<String, dynamic> cat, bool isBusy, {required bool lastRow}) {
+    final c = context.comfort;
+    final selected = _selectedCategories.contains(cat['id']);
+    void toggle(bool v) {
+      setState(() {
+        if (v) {
+          _selectedCategories.add(cat['id']);
+        } else if (_selectedCategories.length > 1) {
+          _selectedCategories.remove(cat['id']);
+        }
+      });
+    }
+
+    return InkWell(
+      onTap: isBusy ? null : () => toggle(!selected),
+      child: Container(
+        height: 44,
+        padding: const EdgeInsetsDirectional.only(start: Gsp.sp1, end: Gsp.sp3),
+        decoration: BoxDecoration(
+          color: selected ? c.brandSoft.withValues(alpha: 0.5) : null,
+          border: lastRow ? null : Border(bottom: BorderSide(color: c.border)),
         ),
+        child: Row(children: [
+          Checkbox(
+            value: selected,
+            visualDensity: VisualDensity.compact,
+            onChanged: isBusy ? null : (v) => toggle(v ?? false),
+          ),
+          Icon(cat['icon'] as IconData, size: 16, color: selected ? c.brand : c.textMuted),
+          const SizedBox(width: Gsp.sp2),
+          Expanded(
+            child: Text(
+              cat['label'] as String,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: selected ? GText.body2Bold(c.textPrimary) : GText.body2(c.textSecondary),
+            ),
+          ),
+        ]),
       ),
     );
   }
 
-  Widget _buildDatePickerTrigger(RoleThemeData t, bool isBusy) {
+  // ─── Date filter card ────────────────────────────────────────────────────────
+  Widget _buildDateFilterCard(bool isBusy) {
+    final c = context.comfort;
+    return _group(
+      Icons.date_range_outlined,
+      'Date Filter',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Mode toggle
+          SegmentedButton<DateFilterMode>(
+            showSelectedIcon: false,
+            style: const ButtonStyle(visualDensity: VisualDensity.compact),
+            segments: const [
+              ButtonSegment(value: DateFilterMode.allTime, icon: Icon(Icons.all_inclusive_rounded, size: 14), label: Text('All Time')),
+              ButtonSegment(value: DateFilterMode.singleDay, icon: Icon(Icons.today_rounded, size: 14), label: Text('Single Day')),
+              ButtonSegment(value: DateFilterMode.dateRange, icon: Icon(Icons.date_range_rounded, size: 14), label: Text('Date Range')),
+            ],
+            selected: {_dateMode},
+            onSelectionChanged: isBusy ? null : (s) => setState(() => _dateMode = s.first),
+          ),
+
+          const SizedBox(height: Gsp.sp3),
+
+          // Date picker trigger
+          if (_dateMode != DateFilterMode.allTime)
+            AnimatedSwitcher(
+              duration: const Duration(milliseconds: 260),
+              child: _buildDatePickerTrigger(isBusy),
+            ),
+
+          if (_dateMode == DateFilterMode.allTime)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: Gsp.sp2 + 2),
+              decoration: BoxDecoration(
+                color: c.info.withValues(alpha: 0.08),
+                borderRadius: OfficeErp.radius,
+                border: Border.all(color: c.info.withValues(alpha: 0.30)),
+              ),
+              child: Row(children: [
+                Icon(Icons.info_outline, size: 16, color: c.info),
+                const SizedBox(width: Gsp.sp2),
+                Expanded(
+                  child: Text('All records across every date will be exported', style: GText.body2(c.textSecondary)),
+                ),
+              ]),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDatePickerTrigger(bool isBusy) {
+    final c = context.comfort;
     if (_dateMode == DateFilterMode.singleDay) {
-      return GestureDetector(
+      return InkWell(
         key: const ValueKey('single'),
-        onTap: isBusy ? null : () => _pickSingleDate(t),
+        borderRadius: OfficeErp.radius,
+        onTap: isBusy ? null : _pickSingleDate,
         child: _dateChip(
           _singleDate != null
               ? DateFormat('EEEE, dd MMMM yyyy').format(_singleDate!)
               : 'Tap to pick a date',
           Icons.today_rounded,
           _singleDate != null,
-          t,
         ),
       );
     }
     // Date range
     return Column(
       key: const ValueKey('range'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Row(children: [
           Expanded(
-            child: GestureDetector(
-              onTap: isBusy ? null : () => _pickDateRange(t),
+            child: InkWell(
+              borderRadius: OfficeErp.radius,
+              onTap: isBusy ? null : _pickDateRange,
               child: _dateChip(
                 _rangeStart != null
                     ? 'From: ${DateFormat('dd MMM yyyy').format(_rangeStart!)}'
                     : 'From date',
                 Icons.calendar_today_rounded,
                 _rangeStart != null,
-                t,
               ),
             ),
           ),
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            child: Icon(Icons.arrow_forward_rounded,
-                size: 18, color: t.textTertiary),
+            padding: const EdgeInsets.symmetric(horizontal: Gsp.sp2),
+            child: Icon(GIcons.forward, size: 18, color: c.textMuted),
           ),
           Expanded(
-            child: GestureDetector(
-              onTap: isBusy ? null : () => _pickDateRange(t),
+            child: InkWell(
+              borderRadius: OfficeErp.radius,
+              onTap: isBusy ? null : _pickDateRange,
               child: _dateChip(
                 _rangeEnd != null
                     ? 'To: ${DateFormat('dd MMM yyyy').format(_rangeEnd!)}'
                     : 'To date',
                 Icons.event_rounded,
                 _rangeEnd != null,
-                t,
               ),
             ),
           ),
         ]),
         if (_rangeStart != null && _rangeEnd != null) ...[
-          const SizedBox(height: 10),
-          Container(
-            padding: const EdgeInsets.symmetric(
-                horizontal: 12, vertical: 8),
-            decoration: BoxDecoration(
-              color: t.accentMuted.withValues(alpha: 0.5),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(Icons.timelapse_rounded,
-                    size: 14, color: t.accent),
-                const SizedBox(width: 6),
-                Text(
-                  '${_rangeEnd!.difference(_rangeStart!).inDays + 1} days selected',
-                  style: TextStyle(
-                      fontSize: 12,
-                      color: t.accent,
-                      fontWeight: FontWeight.w600),
-                ),
-              ],
-            ),
+          const SizedBox(height: Gsp.sp2),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.timelapse_rounded, size: 14, color: c.textMuted),
+              const SizedBox(width: 6),
+              Text(
+                '${_rangeEnd!.difference(_rangeStart!).inDays + 1} days selected',
+                style: GText.caption(c.textSecondary).copyWith(fontWeight: FontWeight.w600),
+              ),
+            ],
           ),
         ]
       ],
     );
   }
 
-  Widget _dateChip(
-      String label, IconData icon, bool hasValue, RoleThemeData t) =>
-      Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-        decoration: BoxDecoration(
-          color: hasValue ? t.accentMuted : t.bg,
-          borderRadius: BorderRadius.circular(11),
-          border: Border.all(
-              color: hasValue
-                  ? t.accent.withValues(alpha: 0.4)
-                  : t.bgRule),
-        ),
-        child: Row(children: [
-          Icon(icon,
-              size: 16,
-              color: hasValue ? t.accent : t.textTertiary),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(label,
-                style: TextStyle(
-                    fontSize: 13,
-                    color: hasValue ? t.textPrimary : t.textTertiary,
-                    fontWeight: hasValue
-                        ? FontWeight.w600
-                        : FontWeight.w400)),
+  Widget _dateChip(String label, IconData icon, bool hasValue) {
+    final c = context.comfort;
+    return Container(
+      height: 42,
+      padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3),
+      decoration: BoxDecoration(
+        color: c.surface,
+        borderRadius: OfficeErp.radius,
+        border: Border.all(color: hasValue ? c.borderStrong : c.border),
+      ),
+      child: Row(children: [
+        Icon(icon, size: 16, color: hasValue ? c.textSecondary : c.textMuted),
+        const SizedBox(width: Gsp.sp2),
+        Expanded(
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: hasValue ? GText.body2Bold(c.textPrimary) : GText.body2(c.textMuted),
           ),
-          Icon(Icons.edit_calendar_rounded,
-              size: 15,
-              color: hasValue ? t.accent : t.textTertiary),
-        ]),
-      );
+        ),
+        Icon(Icons.edit_calendar_rounded, size: 15, color: c.textMuted),
+      ]),
+    );
+  }
 
   // ─── Progress card ───────────────────────────────────────────────────────────
-  Widget _buildProgressCard(RoleThemeData t) => Container(
-        margin: const EdgeInsets.only(bottom: 16),
-        padding: const EdgeInsets.all(20),
-        decoration: _cardDecor(t),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(children: [
-              SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(
-                      color: t.accent, strokeWidth: 2.5)),
-              const SizedBox(width: 14),
-              Text(_statusMessage,
-                  style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                      color: t.textPrimary)),
-            ]),
-            const SizedBox(height: 14),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(4),
-              child: LinearProgressIndicator(
-                color: t.accent,
-                backgroundColor: t.accentMuted,
-                minHeight: 6,
-              ),
-            ),
-            const SizedBox(height: 14),
-            _buildLiveCountRow(t),
-          ],
-        ),
-      );
+  Widget _buildProgressCard() {
+    final c = context.comfort;
+    return _group(
+      Icons.downloading_rounded,
+      'Progress',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(children: [
+            SizedBox(width: 18, height: 18, child: CircularProgressIndicator(color: c.brand, strokeWidth: 2.5)),
+            const SizedBox(width: Gsp.sp3),
+            Expanded(child: Text(_statusMessage, style: GText.body2Bold(c.textPrimary))),
+          ]),
+          const SizedBox(height: Gsp.sp3),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(4),
+            child: LinearProgressIndicator(color: c.brand, backgroundColor: c.brandSoft, minHeight: 6),
+          ),
+          const SizedBox(height: Gsp.sp3),
+          _buildLiveCountRow(),
+        ],
+      ),
+    );
+  }
 
-  Widget _buildLiveCountRow(RoleThemeData t) {
+  Widget _buildLiveCountRow() {
     final hasDispensary = _selectedCategories.contains('dispensary');
     final hasDasterkhwaan = _selectedCategories.contains('dasterkhwaan');
     final hasDonations = _selectedCategories.contains('donations');
@@ -1921,104 +1818,76 @@ class _DownloadScreenState extends State<DownloadScreen>
     final hasFinance = _selectedCategories.contains('finance');
     final hasHR = _selectedCategories.contains('hr');
 
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        children: [
-          if (hasDispensary) ...[
-            _miniStat('Patients', _totalPatients, Icons.people_outline, t),
-            const SizedBox(width: 16),
-            _miniStat('Tokens', _totalTokens, Icons.confirmation_number_outlined, t),
-            const SizedBox(width: 16),
-            _miniStat('Rx', _totalPrescriptions, Icons.medication_outlined, t),
-            const SizedBox(width: 16),
-            _miniStat('Rx Stock', _totalDispensary, Icons.inventory_2_outlined, t),
-            const SizedBox(width: 16),
-          ],
-          if (hasDonations) ...[
-            _miniStat('Donations', _totalDonations, Icons.volunteer_activism_outlined, t),
-            const SizedBox(width: 16),
-            _miniStat('Credits', _totalCredits, Icons.payments_outlined, t),
-            const SizedBox(width: 16),
-          ],
-          if (hasDasterkhwaan) ...[
-            _miniStat('Food Tokens', _totalFood, Icons.restaurant_outlined, t),
-            const SizedBox(width: 16),
-            _miniStat('Food Stock', _totalFoodStock, Icons.kitchen_outlined, t),
-            const SizedBox(width: 16),
-            _miniStat('Food Audit', _totalFoodLogs, Icons.history_rounded, t),
-            const SizedBox(width: 16),
-          ],
-          if (hasMadrassa) ...[
-            _miniStat('Madrassa Std', _totalMadrassaS, Icons.school_outlined, t),
-            const SizedBox(width: 16),
-            _miniStat('Madrassa Logs', _totalMadrassaL, Icons.history_edu_rounded, t),
-            const SizedBox(width: 16),
-          ],
-          if (hasSchool) ...[
-            _miniStat('Students', _totalSchoolStudents, Icons.groups_outlined, t),
-            const SizedBox(width: 16),
-            _miniStat('Teachers', _totalSchoolTeachers, Icons.record_voice_over_outlined, t),
-            const SizedBox(width: 16),
-            _miniStat('Attendance', _totalSchoolLogs, Icons.how_to_reg_outlined, t),
-            const SizedBox(width: 16),
-            _miniStat('Books', _totalSchoolBooks, Icons.local_library_outlined, t),
-            const SizedBox(width: 16),
-            _miniStat('Book Loans', _totalSchoolBookLoans, Icons.auto_stories_outlined, t),
-            const SizedBox(width: 16),
-            _miniStat('Grades', _totalSchoolGrades, Icons.grade_outlined, t),
-            const SizedBox(width: 16),
-            _miniStat('School Audit', _totalSchoolAudit, Icons.security_outlined, t),
-            const SizedBox(width: 16),
-          ],
-          if (hasOfficeBoy) ...[
-            _miniStat('OB Tasks', _totalOfficeBoyTasks, Icons.cleaning_services_outlined, t),
-            const SizedBox(width: 16),
-            _miniStat('OB Logs', _totalOfficeBoyLogs, Icons.task_alt_outlined, t),
-            const SizedBox(width: 16),
-          ],
-          if (hasFinance) ...[
-            _miniStat('Loans', _totalFinanceLoans, Icons.account_balance_wallet_outlined, t),
-            const SizedBox(width: 16),
-            _miniStat('Expenses', _totalExpenses, Icons.receipt_long_outlined, t),
-            const SizedBox(width: 16),
-          ],
-          if (hasHR) ...[
-            _miniStat('Employees', _totalEmployees, Icons.badge_outlined, t),
-            const SizedBox(width: 16),
-            _miniStat('Payroll', _totalSalaryHistory, Icons.monetization_on_outlined, t),
-            const SizedBox(width: 16),
-          ],
+    return Wrap(
+      spacing: Gsp.sp2,
+      runSpacing: Gsp.sp2,
+      children: [
+        if (hasDispensary) ...[
+          _miniStat('Patients', _totalPatients, Icons.people_outline),
+          _miniStat('Tokens', _totalTokens, Icons.confirmation_number_outlined),
+          _miniStat('Rx', _totalPrescriptions, Icons.medication_outlined),
+          _miniStat('Rx Stock', _totalDispensary, Icons.inventory_2_outlined),
         ],
-      ),
+        if (hasDonations) ...[
+          _miniStat('Donations', _totalDonations, Icons.volunteer_activism_outlined),
+          _miniStat('Credits', _totalCredits, Icons.payments_outlined),
+        ],
+        if (hasDasterkhwaan) ...[
+          _miniStat('Food Tokens', _totalFood, Icons.restaurant_outlined),
+          _miniStat('Food Stock', _totalFoodStock, Icons.kitchen_outlined),
+          _miniStat('Food Audit', _totalFoodLogs, Icons.history_rounded),
+        ],
+        if (hasMadrassa) ...[
+          _miniStat('Madrassa Std', _totalMadrassaS, Icons.school_outlined),
+          _miniStat('Madrassa Logs', _totalMadrassaL, Icons.history_edu_rounded),
+        ],
+        if (hasSchool) ...[
+          _miniStat('Students', _totalSchoolStudents, Icons.groups_outlined),
+          _miniStat('Teachers', _totalSchoolTeachers, Icons.record_voice_over_outlined),
+          _miniStat('Attendance', _totalSchoolLogs, Icons.how_to_reg_outlined),
+          _miniStat('Books', _totalSchoolBooks, Icons.local_library_outlined),
+          _miniStat('Book Loans', _totalSchoolBookLoans, Icons.auto_stories_outlined),
+          _miniStat('Grades', _totalSchoolGrades, Icons.grade_outlined),
+          _miniStat('School Audit', _totalSchoolAudit, Icons.security_outlined),
+        ],
+        if (hasOfficeBoy) ...[
+          _miniStat('OB Tasks', _totalOfficeBoyTasks, Icons.cleaning_services_outlined),
+          _miniStat('OB Logs', _totalOfficeBoyLogs, Icons.task_alt_outlined),
+        ],
+        if (hasFinance) ...[
+          _miniStat('Loans', _totalFinanceLoans, Icons.account_balance_wallet_outlined),
+          _miniStat('Expenses', _totalExpenses, Icons.receipt_long_outlined),
+        ],
+        if (hasHR) ...[
+          _miniStat('Employees', _totalEmployees, Icons.badge_outlined),
+          _miniStat('Payroll', _totalSalaryHistory, Icons.monetization_on_outlined),
+        ],
+      ],
     );
   }
 
-  Widget _miniStat(
-      String label, int value, IconData icon, RoleThemeData t) =>
-      Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        decoration: BoxDecoration(
-          color: t.bg,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: t.bgRule),
-        ),
-        child: Column(children: [
-          Icon(icon, size: 15, color: t.textTertiary),
-          const SizedBox(height: 3),
-          Text('$value',
-              style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w800,
-                  color: t.textPrimary)),
-          Text(label,
-              style:
-                  TextStyle(fontSize: 10, color: t.textTertiary)),
-        ]),
-      );
+  Widget _miniStat(String label, int value, IconData icon) {
+    final c = context.comfort;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: Gsp.sp2 + 2, vertical: Gsp.sp1 + 2),
+      decoration: BoxDecoration(
+        color: c.surfaceSunken,
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: c.border),
+      ),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(icon, size: 14, color: c.textMuted),
+        const SizedBox(width: 6),
+        Text('$value', style: GText.body2Bold(c.textPrimary).copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
+        const SizedBox(width: 4),
+        Text(label, style: GText.caption(c.textMuted)),
+      ]),
+    );
+  }
 
   // ─── Stats card ──────────────────────────────────────────────────────────────
-  Widget _buildStatsCard(RoleThemeData t) {
+  Widget _buildStatsCard() {
+    final c = context.comfort;
     final total = _totalPatients +
         _totalTokens +
         _totalPrescriptions +
@@ -2045,59 +1914,37 @@ class _DownloadScreenState extends State<DownloadScreen>
         _totalSalaryHistory;
     if (total == 0) return const SizedBox.shrink();
 
+    final rows = _previewRows();
     return FadeTransition(
       opacity: _statsFade,
-      child: Container(
-        padding: const EdgeInsets.all(20),
-        decoration: _cardDecor(t),
+      child: _group(
+        Icons.bar_chart_rounded,
+        'Records Preview',
+        padding: EdgeInsets.zero,
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _sectionLabel(Icons.bar_chart_rounded, 'Records Preview', t),
-            const SizedBox(height: 16),
-            GridView.count(
-              crossAxisCount: 2,
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              mainAxisSpacing: 10,
-              crossAxisSpacing: 10,
-              childAspectRatio: 2.2,
-              children: [
-                if (_totalPatients > 0) _statTile('Patients', _totalPatients, Icons.people_rounded, SoftPalette.green400, total, t),
-                if (_totalTokens > 0) _statTile('Tokens', _totalTokens, Icons.confirmation_number_rounded, SoftPalette.blue400, total, t),
-                if (_totalPrescriptions > 0) _statTile('Prescriptions', _totalPrescriptions, Icons.medication_rounded, SoftPalette.amber300, total, t),
-                if (_totalDispensary > 0) _statTile('Medicine Stock', _totalDispensary, Icons.inventory_2_rounded, SoftPalette.purple550, total, t),
-                if (_totalDonations > 0) _statTile('Donations', _totalDonations, Icons.volunteer_activism_rounded, SoftPalette.red500, total, t),
-                if (_totalFood > 0) _statTile('Food Tokens', _totalFood, Icons.restaurant_rounded, SoftPalette.orange600m, total, t),
-                if (_totalFoodStock > 0) _statTile('Food Stock Items', _totalFoodStock, Icons.kitchen_rounded, SoftPalette.orange400, total, t),
-                if (_totalFoodLogs > 0) _statTile('Food Audit Logs', _totalFoodLogs, Icons.history_rounded, SoftPalette.orange500, total, t),
-                if (_totalCredits > 0) _statTile('Credits', _totalCredits, Icons.payments_rounded, SoftPalette.teal500, total, t),
-                if (_totalMadrassaS > 0) _statTile('Madrassa Students', _totalMadrassaS, Icons.school_rounded, SoftPalette.indigo550, total, t),
-                if (_totalMadrassaL > 0) _statTile('Madrassa Logs', _totalMadrassaL, Icons.menu_book_rounded, SoftPalette.indigo600, total, t),
-                if (_totalSchoolStudents > 0) _statTile('School Students', _totalSchoolStudents, Icons.groups_rounded, SoftPalette.indigo500, total, t),
-                if (_totalSchoolTeachers > 0) _statTile('School Faculty', _totalSchoolTeachers, Icons.record_voice_over_rounded, SoftPalette.emerald350, total, t),
-                if (_totalSchoolLogs > 0) _statTile('School Attendance', _totalSchoolLogs, Icons.how_to_reg_rounded, SoftPalette.sky500, total, t),
-                if (_totalSchoolBooks > 0) _statTile('Library Books', _totalSchoolBooks, Icons.local_library_rounded, SoftPalette.violet500, total, t),
-                if (_totalSchoolBookLoans > 0) _statTile('Book Loans', _totalSchoolBookLoans, Icons.auto_stories_rounded, SoftPalette.violet400, total, t),
-                if (_totalSchoolGrades > 0) _statTile('Exam Grades', _totalSchoolGrades, Icons.grade_rounded, SoftPalette.pink400, total, t),
-                if (_totalSchoolAudit > 0) _statTile('School Audit Logs', _totalSchoolAudit, Icons.security_rounded, SoftPalette.slate550, total, t),
-                if (_totalOfficeBoyTasks > 0) _statTile('Office Boy Tasks', _totalOfficeBoyTasks, Icons.cleaning_services_rounded, SoftPalette.amber300, total, t),
-                if (_totalOfficeBoyLogs > 0) _statTile('Office Boy Logs', _totalOfficeBoyLogs, Icons.task_alt_rounded, SoftPalette.orange400, total, t),
-                if (_totalFinanceLoans > 0) _statTile('Finance Loans', _totalFinanceLoans, Icons.account_balance_wallet_rounded, SoftPalette.emerald500, total, t),
-                if (_totalExpenses > 0) _statTile('Expenses', _totalExpenses, Icons.receipt_long_rounded, SoftPalette.green400, total, t),
-                if (_totalEmployees > 0) _statTile('Staff Employees', _totalEmployees, Icons.badge_rounded, SoftPalette.sky500, total, t),
-                if (_totalSalaryHistory > 0) _statTile('Salary Payroll', _totalSalaryHistory, Icons.monetization_on_rounded, SoftPalette.sky550, total, t),
-              ],
+            // Column heads
+            Container(
+              height: OfficeErp.headerHeight,
+              color: c.surfaceSunken,
+              padding: const EdgeInsets.symmetric(horizontal: Gsp.sp4),
+              child: Row(children: [
+                Expanded(child: Text('RECORDS', style: GText.overline(c.textMuted))),
+                SizedBox(width: 80, child: Text('COUNT', textAlign: TextAlign.end, style: GText.overline(c.textMuted))),
+                SizedBox(width: 56, child: Text('SHARE', textAlign: TextAlign.end, style: GText.overline(c.textMuted))),
+              ]),
             ),
-            const SizedBox(height: 16),
+            for (final (i, r) in rows.indexed) _statTile(r.$1, r.$2, r.$3, _segmentColor(i), total),
             // Proportional bar
-            if (total > 0) _buildProportionBar(total, t),
-            const SizedBox(height: 12),
-            Center(
-              child: Text(
-                '$total total records · sorted newest first',
-                style: TextStyle(
-                    fontSize: 12, color: t.textTertiary),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(Gsp.sp4, Gsp.sp3, Gsp.sp4, Gsp.sp2),
+              child: _buildProportionBar(total, rows),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(bottom: Gsp.sp3),
+              child: Center(
+                child: Text('$total total records · sorted newest first', style: GText.caption(c.textMuted)),
               ),
             ),
           ],
@@ -2106,250 +1953,218 @@ class _DownloadScreenState extends State<DownloadScreen>
     );
   }
 
-  Widget _statTile(String label, int value, IconData icon,
-      Color color, int total, RoleThemeData t) {
+  /// The non-zero record groups, in the order the old preview listed them.
+  List<(String, int, IconData)> _previewRows() => [
+        if (_totalPatients > 0) ('Patients', _totalPatients, Icons.people_rounded),
+        if (_totalTokens > 0) ('Tokens', _totalTokens, Icons.confirmation_number_rounded),
+        if (_totalPrescriptions > 0) ('Prescriptions', _totalPrescriptions, Icons.medication_rounded),
+        if (_totalDispensary > 0) ('Medicine Stock', _totalDispensary, Icons.inventory_2_rounded),
+        if (_totalDonations > 0) ('Donations', _totalDonations, Icons.volunteer_activism_rounded),
+        if (_totalFood > 0) ('Food Tokens', _totalFood, Icons.restaurant_rounded),
+        if (_totalFoodStock > 0) ('Food Stock Items', _totalFoodStock, Icons.kitchen_rounded),
+        if (_totalFoodLogs > 0) ('Food Audit Logs', _totalFoodLogs, Icons.history_rounded),
+        if (_totalCredits > 0) ('Credits', _totalCredits, Icons.payments_rounded),
+        if (_totalMadrassaS > 0) ('Madrassa Students', _totalMadrassaS, Icons.school_rounded),
+        if (_totalMadrassaL > 0) ('Madrassa Logs', _totalMadrassaL, Icons.menu_book_rounded),
+        if (_totalSchoolStudents > 0) ('School Students', _totalSchoolStudents, Icons.groups_rounded),
+        if (_totalSchoolTeachers > 0) ('School Faculty', _totalSchoolTeachers, Icons.record_voice_over_rounded),
+        if (_totalSchoolLogs > 0) ('School Attendance', _totalSchoolLogs, Icons.how_to_reg_rounded),
+        if (_totalSchoolBooks > 0) ('Library Books', _totalSchoolBooks, Icons.local_library_rounded),
+        if (_totalSchoolBookLoans > 0) ('Book Loans', _totalSchoolBookLoans, Icons.auto_stories_rounded),
+        if (_totalSchoolGrades > 0) ('Exam Grades', _totalSchoolGrades, Icons.grade_rounded),
+        if (_totalSchoolAudit > 0) ('School Audit Logs', _totalSchoolAudit, Icons.security_rounded),
+        if (_totalOfficeBoyTasks > 0) ('Office Boy Tasks', _totalOfficeBoyTasks, Icons.cleaning_services_rounded),
+        if (_totalOfficeBoyLogs > 0) ('Office Boy Logs', _totalOfficeBoyLogs, Icons.task_alt_rounded),
+        if (_totalFinanceLoans > 0) ('Finance Loans', _totalFinanceLoans, Icons.account_balance_wallet_rounded),
+        if (_totalExpenses > 0) ('Expenses', _totalExpenses, Icons.receipt_long_rounded),
+        if (_totalEmployees > 0) ('Staff Employees', _totalEmployees, Icons.badge_rounded),
+        if (_totalSalaryHistory > 0) ('Salary Payroll', _totalSalaryHistory, Icons.monetization_on_rounded),
+      ];
+
+  /// Theme chart colours, repeated, so the bar segments can be told apart.
+  Color _segmentColor(int i) {
+    final c = context.comfort;
+    final palette = [c.chart1, c.chart2, c.chart3, c.chart4, c.info, c.warning];
+    return palette[i % palette.length];
+  }
+
+  Widget _statTile(String label, int value, IconData icon, Color swatch, int total) {
+    final c = context.comfort;
     final pct = total > 0 ? (value / total * 100).round() : 0;
     return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.07),
-        borderRadius: BorderRadius.circular(12),
-        border:
-            Border.all(color: color.withValues(alpha: 0.18)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(children: [
-            Icon(icon, size: 18, color: color),
-            const Spacer(),
-            Text('$pct%',
-                style: TextStyle(
-                    fontSize: 11,
-                    color: color,
-                    fontWeight: FontWeight.w700)),
-          ]),
-          const SizedBox(height: 8),
-          Text('$value',
-              style: TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w800,
-                  color: t.textPrimary)),
-          Text(label,
-              style: TextStyle(
-                  fontSize: 11, color: t.textSecondary)),
-        ],
-      ),
+      height: 36,
+      padding: const EdgeInsets.symmetric(horizontal: Gsp.sp4),
+      decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border))),
+      child: Row(children: [
+        Container(width: 8, height: 8, decoration: BoxDecoration(color: swatch, borderRadius: BorderRadius.circular(2))),
+        const SizedBox(width: Gsp.sp2),
+        Icon(icon, size: 15, color: c.textMuted),
+        const SizedBox(width: Gsp.sp2),
+        Expanded(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.body2(c.textSecondary))),
+        SizedBox(
+          width: 80,
+          child: Text('$value',
+              textAlign: TextAlign.end,
+              style: GText.body2Bold(c.textPrimary).copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
+        ),
+        SizedBox(width: 56, child: Text('$pct%', textAlign: TextAlign.end, style: GText.caption(c.textMuted))),
+      ]),
     );
   }
 
-  Widget _buildProportionBar(int total, RoleThemeData t) {
-    final segments = [
-      (_totalPatients / total, SoftPalette.green400),
-      (_totalTokens / total, SoftPalette.blue400),
-      (_totalPrescriptions / total, SoftPalette.amber300),
-      (_totalDispensary / total, SoftPalette.purple550),
-      (_totalDonations / total, SoftPalette.red500),
-      (_totalFood / total, SoftPalette.orange600m),
-      (_totalFoodStock / total, SoftPalette.orange400),
-      (_totalFoodLogs / total, SoftPalette.orange500),
-      (_totalCredits / total, SoftPalette.teal500),
-      (_totalMadrassaS / total, SoftPalette.indigo550),
-      (_totalMadrassaL / total, SoftPalette.indigo600),
-      (_totalSchoolStudents / total, SoftPalette.indigo500),
-      (_totalSchoolTeachers / total, SoftPalette.emerald350),
-      (_totalSchoolLogs / total, SoftPalette.sky500),
-      (_totalSchoolBooks / total, SoftPalette.violet500),
-      (_totalSchoolBookLoans / total, SoftPalette.violet400),
-      (_totalSchoolGrades / total, SoftPalette.pink400),
-      (_totalSchoolAudit / total, SoftPalette.slate550),
-      (_totalOfficeBoyTasks / total, SoftPalette.amber300),
-      (_totalOfficeBoyLogs / total, SoftPalette.orange400),
-      (_totalFinanceLoans / total, SoftPalette.emerald500),
-      (_totalExpenses / total, SoftPalette.green400),
-      (_totalEmployees / total, SoftPalette.sky500),
-      (_totalSalaryHistory / total, SoftPalette.sky550),
-    ];
+  Widget _buildProportionBar(int total, List<(String, int, IconData)> rows) {
+    final c = context.comfort;
     return ClipRRect(
-      borderRadius: BorderRadius.circular(6),
-      child: SizedBox(
-        height: 10,
+      borderRadius: BorderRadius.circular(4),
+      child: Container(
+        height: 8,
+        color: c.surfaceSunken,
         child: Row(
-          children: segments
-              .where((s) => s.$1 > 0)
-              .map((s) => Flexible(
-                    flex: (s.$1 * 1000).round(),
-                    child: Container(color: s.$2),
-                  ))
-              .toList(),
+          children: [
+            for (final (i, r) in rows.indexed)
+              Flexible(
+                flex: (r.$2 / total * 1000).round(),
+                child: Container(color: _segmentColor(i)),
+              ),
+          ],
         ),
       ),
     );
   }
 
   // ─── Download card ───────────────────────────────────────────────────────────
-  Widget _buildDownloadCard(RoleThemeData t) => Container(
-        padding: const EdgeInsets.all(20),
-        decoration: _cardDecor(t),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _sectionLabel(
-                Icons.download_rounded, 'Export', t),
-            const SizedBox(height: 6),
-            // Summary chip
-            Container(
-              margin: const EdgeInsets.only(bottom: 16),
-              padding: const EdgeInsets.symmetric(
-                  horizontal: 12, vertical: 9),
-              decoration: BoxDecoration(
-                color: t.bg,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: t.bgRule),
-              ),
-              child: Row(children: [
-                Icon(Icons.filter_list_rounded,
-                    size: 15, color: t.textTertiary),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    '${_availableBranches.firstWhere((b) => b['id'] == _selectedBranch, orElse: () => {'name': _selectedBranch ?? 'Unknown'})['name']}  ·  $_dateLabel',
-                    style: TextStyle(
-                        fontSize: 12,
-                        color: t.textSecondary,
-                        fontWeight: FontWeight.w500),
-                  ),
-                ),
-              ]),
+  Widget _buildDownloadCard() {
+    final c = context.comfort;
+    return _group(
+      Icons.download_rounded,
+      'Export',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Summary row
+          Container(
+            margin: const EdgeInsets.only(bottom: Gsp.sp3),
+            padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: Gsp.sp2),
+            decoration: BoxDecoration(
+              color: c.surfaceSunken,
+              borderRadius: OfficeErp.radius,
+              border: Border.all(color: c.border),
             ),
-            Row(children: [
+            child: Row(children: [
+              Icon(Icons.filter_list_rounded, size: 15, color: c.textMuted),
+              const SizedBox(width: Gsp.sp2),
               Expanded(
-                  child: _downloadButton(
+                child: Text(
+                  '${_availableBranches.firstWhere((b) => b['id'] == _selectedBranch, orElse: () => {'name': _selectedBranch ?? 'Unknown'})['name']}  ·  $_dateLabel',
+                  style: GText.body2(c.textSecondary),
+                ),
+              ),
+            ]),
+          ),
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(
+              child: _downloadButton(
                 'Download JSON',
                 Icons.data_object_rounded,
-                t.accent,
-                _isDownloadingExcel ? null : () => _downloadJson(t),
+                _isDownloadingExcel ? null : _downloadJson,
                 'Structured · nested · machine-readable',
-                t,
-              )),
-              const SizedBox(width: 14),
-              Expanded(
-                  child: _downloadButton(
+                primary: true,
+              ),
+            ),
+            const SizedBox(width: Gsp.sp3),
+            Expanded(
+              child: _downloadButton(
                 'Download Excel',
                 Icons.table_chart_rounded,
-                t.accentLight,
-                _isDownloadingJson ? null : () => _downloadExcel(t),
+                _isDownloadingJson ? null : _downloadExcel,
                 '${_selectedCategories.length + 3} sheets · sorted · human-readable',
-                t,
-              )),
-            ]),
-          ],
-        ),
-      );
+              ),
+            ),
+          ]),
+        ],
+      ),
+    );
+  }
 
-  Widget _downloadButton(String label, IconData icon, Color color,
-      VoidCallback? onTap, String subtitle, RoleThemeData t) =>
-      GestureDetector(
-        onTap: onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(
-            color:
-                onTap != null ? color : color.withValues(alpha: 0.3),
-            borderRadius: BorderRadius.circular(14),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(icon, color: SoftPalette.gray50, size: 24),
-              const SizedBox(height: 10),
-              Text(label,
-                  style: const TextStyle(
-                      color: SoftPalette.gray50,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w800)),
-              const SizedBox(height: 3),
-              Text(subtitle,
-                  style: TextStyle(
-                      color: SoftPalette.gray50.withValues(alpha: 0.7),
-                      fontSize: 11)),
-            ],
-          ),
-        ),
-      );
+  Widget _downloadButton(String label, IconData icon, VoidCallback? onTap, String subtitle, {bool primary = false}) {
+    final c = context.comfort;
+    final button = primary
+        ? FilledButton.icon(onPressed: onTap, icon: Icon(icon, size: 18), label: Text(label))
+        : OutlinedButton.icon(onPressed: onTap, icon: Icon(icon, size: 18), label: Text(label));
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SizedBox(height: 42, child: button),
+        const SizedBox(height: Gsp.sp1),
+        Text(subtitle, textAlign: TextAlign.center, style: GText.caption(c.textMuted)),
+      ],
+    );
+  }
 
   // ─── Empty state ─────────────────────────────────────────────────────────────
-  Widget _buildEmptyState(RoleThemeData t) => Container(
-        padding: const EdgeInsets.symmetric(
-            vertical: 40, horizontal: 24),
-        decoration: _cardDecor(t),
-        child: Column(children: [
-          const GEmptyIllustration(
-            GEmptyIllustrationKind.general,
-            size: 136,
-            fallbackIcon: Icons.tune_rounded,
-          ),
-          const SizedBox(height: 14),
-          Text(
-            _selectedBranch == null
-                ? 'Select a branch to continue'
-                : 'Complete the date filter to continue',
-            style: TextStyle(
-                fontSize: 15, color: t.textSecondary),
-            textAlign: TextAlign.center,
-          ),
-        ]),
-      );
+  Widget _buildEmptyState() {
+    final c = context.comfort;
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: Gsp.sp6, horizontal: Gsp.sp5),
+      decoration: _cardDecor(),
+      child: Column(children: [
+        const GEmptyIllustration(
+          GEmptyIllustrationKind.general,
+          size: 120,
+          fallbackIcon: Icons.tune_rounded,
+        ),
+        const SizedBox(height: Gsp.sp3),
+        Text(
+          _selectedBranch == null
+              ? 'Select a branch to continue'
+              : 'Complete the date filter to continue',
+          style: GText.body2(c.textSecondary),
+          textAlign: TextAlign.center,
+        ),
+      ]),
+    );
+  }
 
   // ─── Shared helpers ──────────────────────────────────────────────────────────
-  BoxDecoration _cardDecor(RoleThemeData t) => BoxDecoration(
-        color: t.bgCard,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: t.bgRule),
-        boxShadow: [
-          BoxShadow(
-              color: SoftPalette.gray900.withValues(alpha: 0.05),
-              blurRadius: 16,
-              offset: const Offset(0, 4)),
+  BoxDecoration _cardDecor() {
+    final c = context.comfort;
+    return BoxDecoration(
+      color: c.surface,
+      borderRadius: OfficeErp.radius,
+      border: Border.all(color: c.border),
+    );
+  }
+
+  /// A bordered group with a slim title bar (same as the Users screens).
+  Widget _group(IconData icon, String title,
+      {required Widget child, Widget? trailing, EdgeInsetsGeometry padding = const EdgeInsets.all(Gsp.sp4)}) {
+    final c = context.comfort;
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: _cardDecor(),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            constraints: const BoxConstraints(minHeight: 44),
+            padding: const EdgeInsetsDirectional.fromSTEB(Gsp.sp4, Gsp.sp1, Gsp.sp2, Gsp.sp1),
+            child: Row(children: [
+              Icon(icon, size: 16, color: c.textSecondary),
+              const SizedBox(width: Gsp.sp2),
+              Expanded(child: Text(title, style: GText.body1Bold(c.textPrimary))),
+              ?trailing,
+            ]),
+          ),
+          Divider(height: 1, color: c.border),
+          Padding(padding: padding, child: child),
         ],
-      );
+      ),
+    );
+  }
 
-  Widget _sectionLabel(IconData icon, String label, RoleThemeData t) =>
-      Row(children: [
-        Icon(icon, size: 16, color: t.accent),
-        const SizedBox(width: 7),
-        Text(label,
-            style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
-                color: t.textSecondary,
-                letterSpacing: 0.3)),
-      ]);
-
-  InputDecoration _inputDecor(
-          String label, IconData icon, RoleThemeData t) =>
-      InputDecoration(
+  InputDecoration _inputDecor(String label, IconData icon) => InputDecoration(
+        isDense: true,
         labelText: label,
-        labelStyle: TextStyle(color: t.textTertiary, fontSize: 13),
-        floatingLabelStyle: TextStyle(
-            color: t.accent,
-            fontSize: 12,
-            fontWeight: FontWeight.w600),
-        prefixIcon:
-            Icon(icon, color: t.textTertiary, size: 18),
-        filled: true,
-        fillColor: t.bg,
-        contentPadding: const EdgeInsets.symmetric(
-            horizontal: 16, vertical: 14),
-        border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: BorderSide(color: t.bgRule)),
-        enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: BorderSide(color: t.bgRule)),
-        focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: BorderSide(color: t.accent, width: 2)),
+        prefixIcon: Icon(icon, size: 18),
       );
 }

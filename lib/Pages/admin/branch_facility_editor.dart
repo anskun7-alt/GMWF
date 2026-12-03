@@ -1,8 +1,10 @@
 // lib/pages/admin/branch_facility_editor.dart
+//
+// Look restyled 2026-12-02 (Office ERP): offboard_dialog shell, dense bordered
+// groups, theme colours only (context.comfort). Logic unchanged.
 
 import 'dart:async';
-import 'package:gmwf/design/tokens/comfort_colors.dart';
-import 'package:gmwf/design/tokens/soft_palette.dart';
+import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
 import 'package:flutter/material.dart';
 import 'package:gmwf/design/components/app_toast.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -651,67 +653,324 @@ class _BranchFacilityEditorDialogState
     }
   }
 
+  // ── Look (Office ERP, 2026-12-02) ──────────────────────────────────────────
+  // Dialog on the offboard_dialog shell; each department is one dense bordered
+  // group. Colours from the theme only (context.comfort). Every control and
+  // handler below is the same as before; only the look changed.
+
+  static const _sessionKeysDisp = [
+    {'key': 'morning', 'label': 'Morning', 'icon': Icons.wb_sunny_rounded},
+    {'key': 'evening', 'label': 'Evening', 'icon': Icons.nights_stay_rounded},
+    {'key': 'night',   'label': 'Night',   'icon': Icons.dark_mode_rounded},
+  ];
+
+  /// A titled, bordered group (header strip + body).
+  Widget _group({
+    required String title,
+    String? subtitle,
+    IconData? icon,
+    List<Widget> trailing = const [],
+    required List<Widget> children,
+  }) {
+    final c = context.comfort;
+    return Container(
+      decoration: BoxDecoration(
+        color: c.surface,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: c.border),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            color: c.surfaceSunken,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (icon != null) ...[
+                  Padding(padding: const EdgeInsets.only(top: 1), child: Icon(icon, size: 18, color: c.textSecondary)),
+                  const SizedBox(width: 8),
+                ],
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(title, style: GText.body2Bold(c.textPrimary)),
+                      if (subtitle != null) Text(subtitle, style: GText.caption(c.textMuted)),
+                    ],
+                  ),
+                ),
+                ...trailing,
+              ],
+            ),
+          ),
+          Divider(height: 1, color: c.border),
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Small caps label inside a group.
+  Widget _label(String text) {
+    final c = context.comfort;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Text(text.toUpperCase(), style: GText.overline(c.textMuted)),
+    );
+  }
+
+  /// Bordered list: rows split by hairlines.
+  Widget _rows(List<Widget> rows) {
+    final c = context.comfort;
+    return Container(
+      decoration: BoxDecoration(borderRadius: BorderRadius.circular(8), border: Border.all(color: c.border)),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final (i, r) in rows.indexed)
+            DecoratedBox(
+              decoration: BoxDecoration(border: i == 0 ? null : Border(top: BorderSide(color: c.border))),
+              child: r,
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _pill(String text, Color tone) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(color: tone.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(6)),
+      child: Text(text, style: GText.caption(tone).copyWith(fontWeight: FontWeight.w600, fontSize: 10.5)),
+    );
+  }
+
+  /// A policy row: icon, title + state pill, description, switch.
+  Widget _switchRow({
+    required IconData icon,
+    required String title,
+    required String state,
+    required Color stateTone,
+    required String description,
+    required bool value,
+    required ValueChanged<bool>? onChanged,
+  }) {
+    final c = context.comfort;
+    return Padding(
+      padding: const EdgeInsetsDirectional.fromSTEB(12, 8, 4, 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(padding: const EdgeInsets.only(top: 2), child: Icon(icon, size: 18, color: c.textSecondary)),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(title, style: GText.body2Bold(c.textPrimary)),
+                    _pill(state, stateTone),
+                  ],
+                ),
+                const SizedBox(height: 2),
+                Text(description, style: GText.caption(c.textSecondary)),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          Switch(value: value, onChanged: onChanged),
+        ],
+      ),
+    );
+  }
+
+  /// One option of a single-choice list (radio look).
+  Widget _choiceRow({
+    required bool selected,
+    required IconData icon,
+    required String title,
+    required String urdu,
+    required String badge,
+    required String description,
+    required VoidCallback onTap,
+    Widget? trailing,
+  }) {
+    final c = context.comfort;
+    return Material(
+      color: selected ? c.brandSoft : Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(
+                selected ? Icons.radio_button_checked_rounded : Icons.radio_button_unchecked_rounded,
+                color: selected ? c.brand : c.textMuted,
+                size: 18,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Icon(icon, size: 15, color: c.textSecondary),
+                        Text(title, style: GText.body2Bold(c.textPrimary)),
+                        Text('($urdu)', style: GText.caption(c.textSecondary)),
+                        _pill(badge, selected ? c.brand : c.textMuted),
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Text(description, style: GText.caption(c.textSecondary)),
+                  ],
+                ),
+              ),
+              ?trailing,
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Quiet selectable chip (sessions, departments).
+  Widget _toggleChip({required Widget label, required bool selected, required ValueChanged<bool> onSelected}) {
+    final c = context.comfort;
+    return FilterChip(
+      label: label,
+      selected: selected,
+      showCheckmark: true,
+      visualDensity: VisualDensity.compact,
+      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      selectedColor: c.brandSoft,
+      checkmarkColor: c.brand,
+      backgroundColor: c.surface,
+      labelStyle: GText.caption(selected ? c.brandStrong : c.textSecondary)
+          .copyWith(fontWeight: selected ? FontWeight.w600 : FontWeight.w500),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+      side: BorderSide(color: selected ? c.brand : c.border),
+      onSelected: onSelected,
+    );
+  }
+
+  /// Small bordered "Open: 8:00 AM" button.
+  Widget _timeButton(String text, VoidCallback onTap) {
+    final c = context.comfort;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(6),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: BoxDecoration(
+          color: c.surface,
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(color: c.border),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(text, style: GText.caption(c.textPrimary).copyWith(fontWeight: FontWeight.w600)),
+            const SizedBox(width: 4),
+            Icon(Icons.edit_calendar_rounded, size: 12, color: c.textMuted),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Text field + add button on one line.
+  Widget _addLine({
+    required TextEditingController ctrl,
+    required String hint,
+    required VoidCallback onAdd,
+    required String buttonLabel,
+    required IconData buttonIcon,
+  }) {
+    return Row(
+      children: [
+        Expanded(
+          child: TextField(
+            controller: ctrl,
+            style: GText.body2(context.comfort.textPrimary),
+            decoration: InputDecoration(isDense: true, hintText: hint),
+            onSubmitted: (_) => onAdd(),
+          ),
+        ),
+        const SizedBox(width: 8),
+        OutlinedButton.icon(
+          onPressed: onAdd,
+          icon: Icon(buttonIcon, size: 16),
+          label: Text(buttonLabel),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bgDialog = isDark ? SoftPalette.slate800 : SoftPalette.gray50;
-    final textColor = isDark ? SoftPalette.gray50 : SoftPalette.slate900;
-    final subtextColor = isDark ? SoftPalette.slate350 : SoftPalette.slate550;
-    final borderColor = isDark ? SoftPalette.slate700 : SoftPalette.slate150;
-    final inputBg = isDark ? SoftPalette.slate900 : SoftPalette.gray50;
-    const teal = SoftPalette.teal600;
+    final c = context.comfort;
 
     return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      backgroundColor: bgDialog,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-      child: Container(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      clipBehavior: Clip.antiAlias,
+      child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 820, maxHeight: 920),
         child: Column(
           children: [
             // Header
             Container(
-              padding: const EdgeInsets.fromLTRB(24, 20, 20, 18),
+              padding: const EdgeInsetsDirectional.fromSTEB(20, 16, 12, 14),
               decoration: BoxDecoration(
-                border: Border(bottom: BorderSide(color: borderColor)),
+                border: Border(bottom: BorderSide(color: c.border)),
               ),
               child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Container(
-                    padding: const EdgeInsets.all(10),
+                    width: 32,
+                    height: 32,
+                    alignment: Alignment.center,
                     decoration: BoxDecoration(
-                      color: teal.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(12),
+                      color: c.brand.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(8),
                     ),
-                    child: const Icon(Icons.hub_rounded, color: teal, size: 24),
+                    child: Icon(GIcons.branch, color: c.brand, size: 18),
                   ),
-                  const SizedBox(width: 14),
+                  const SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          'Branch Facilities & Operational Schedules',
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.bold,
-                            color: textColor,
-                          ),
-                        ),
+                        Text('Branch Facilities & Operational Schedules', style: GText.h3(c.textPrimary)),
                         const SizedBox(height: 2),
                         Text(
                           'Configure separate operational timings, shift windows & facilities for ${widget.currentBranchName} (${widget.branchId})',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: subtextColor,
-                          ),
+                          style: GText.caption(c.textSecondary),
                         ),
                       ],
                     ),
                   ),
                   IconButton(
+                    tooltip: 'Close',
                     onPressed: () => Navigator.pop(context),
-                    icon: Icon(Icons.close_rounded, color: subtextColor),
+                    icon: Icon(GIcons.close, color: c.textSecondary),
                   ),
                 ],
               ),
@@ -720,137 +979,96 @@ class _BranchFacilityEditorDialogState
             // Form Body
             Expanded(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.all(24),
+                padding: const EdgeInsets.all(20),
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     // Branch Name
-                    Text(
-                      'Branch Name',
-                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: textColor),
-                    ),
-                    const SizedBox(height: 6),
                     TextField(
                       controller: _nameController,
-                      style: TextStyle(color: textColor, fontSize: 14, fontWeight: FontWeight.w600),
-                      decoration: InputDecoration(
-                        prefixIcon: Icon(Icons.store_rounded, color: subtextColor, size: 20),
-                        filled: true,
-                        fillColor: inputBg,
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: borderColor)),
-                        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: borderColor)),
+                      style: GText.body2(c.textPrimary).copyWith(fontWeight: FontWeight.w600),
+                      decoration: const InputDecoration(
+                        isDense: true,
+                        labelText: 'Branch Name',
+                        prefixIcon: Icon(GIcons.branch, size: 18),
                       ),
                     ),
-                    const SizedBox(height: 24),
+                    const SizedBox(height: 16),
 
                     // ── Section 0: Camps & Field Sub-Locations ──
-                    _buildCampsCard(
-                      isDark: isDark,
-                      textColor: textColor,
-                      subtextColor: subtextColor,
-                      borderColor: borderColor,
-                      inputBg: inputBg,
-                    ),
-                    const SizedBox(height: 24),
+                    _buildCampsCard(),
+                    const SizedBox(height: 16),
 
                     // ── Section 1: Dispensary Camps & Separate Shift Timings ──
                     _buildFacilityCard(
                       deptKey: 'dispensary',
                       title: 'Dispensary Camps / Desks (${_dispensaries.length})',
                       subtitle: 'Medical clinical consultations, patient registration & medicine dispensing',
-                      icon: Icons.local_hospital_rounded,
-                      color: SoftPalette.teal500,
+                      icon: GIcons.dispensary,
                       ctrl: _dispensaryInputCtrl,
                       hint: 'e.g. Saddar Dispensary, Haji Camp',
                       onAdd: _addDispensary,
                       items: _dispensaries,
-                      sessionOptions: const [
-                        {'key': 'morning', 'label': '☀️ Morning', 'icon': Icons.wb_sunny_rounded, 'color': SoftPalette.amber300},
-                        {'key': 'evening', 'label': '🌅 Evening', 'icon': Icons.nights_stay_rounded, 'color': SoftPalette.blue500},
-                        {'key': 'night',   'label': '🌙 Night',   'icon': Icons.dark_mode_rounded,   'color': SoftPalette.violet500},
-                      ],
+                      sessionOptions: _sessionKeysDisp,
                       onDelete: (id) => setState(() => _dispensaries.removeWhere((i) => i['id'] == id)),
-                      isDark: isDark,
-                      textColor: textColor,
-                      subtextColor: subtextColor,
-                      borderColor: borderColor,
-                      inputBg: inputBg,
                     ),
-                    const SizedBox(height: 24),
+                    const SizedBox(height: 16),
 
                     // ── Section 2: Dasterkhwaan Meal Desks & Separate Shift Timings ──
                     _buildFacilityCard(
                       deptKey: 'dasterkhwaan',
                       title: 'Dasterkhwaan Meal Units & Desks (${_dasterkhwaans.length})',
                       subtitle: 'Kitchen food distribution, breakfast, lunch, dinner & special meal shifts',
-                      icon: Icons.restaurant_rounded,
-                      color: SoftPalette.orange400,
+                      icon: GIcons.food,
                       ctrl: _dasterkhwaanInputCtrl,
                       hint: 'e.g. Unit 1 - Main Dasterkhwaan, Camp 2 Desks',
                       onAdd: _addDasterkhwaan,
                       items: _dasterkhwaans,
                       sessionOptions: const [
-                        {'key': 'evening', 'label': '🌅 Evening / Dinner (شام)', 'icon': Icons.wb_sunny_rounded,    'color': SoftPalette.orange400},
-                        {'key': 'night',   'label': '🌙 Night / Sehri (رات)',     'icon': Icons.dark_mode_rounded,   'color': SoftPalette.violet500},
-                        {'key': 'morning', 'label': '☀️ Morning / Breakfast',     'icon': Icons.free_breakfast_rounded, 'color': SoftPalette.amber300},
-                        {'key': 'lunch',   'label': '🍲 Lunch / Afternoon',       'icon': Icons.lunch_dining_rounded,   'color': SoftPalette.emerald350},
+                        {'key': 'evening', 'label': 'Evening / Dinner (شام)', 'icon': Icons.wb_sunny_rounded},
+                        {'key': 'night',   'label': 'Night / Sehri (رات)',     'icon': Icons.dark_mode_rounded},
+                        {'key': 'morning', 'label': 'Morning / Breakfast',     'icon': Icons.free_breakfast_rounded},
+                        {'key': 'lunch',   'label': 'Lunch / Afternoon',       'icon': Icons.lunch_dining_rounded},
                       ],
                       onDelete: (id) => setState(() => _dasterkhwaans.removeWhere((i) => i['id'] == id)),
-                      isDark: isDark,
-                      textColor: textColor,
-                      subtextColor: subtextColor,
-                      borderColor: borderColor,
-                      inputBg: inputBg,
                     ),
-                    const SizedBox(height: 24),
+                    const SizedBox(height: 16),
 
                     // ── Section 3: Madrassa Campuses & Separate Shift Timings ──
                     _buildFacilityCard(
                       deptKey: 'madrassa',
                       title: 'Madrassa Campuses (${_madrassas.length})',
                       subtitle: 'Quranic education, student attendance, Hifz & Nazra classes',
-                      icon: Icons.menu_book_rounded,
-                      color: SoftPalette.emerald500,
+                      icon: GIcons.quran,
                       ctrl: _madrassaInputCtrl,
                       hint: 'e.g. Main Madrassa, Hifz Section',
                       onAdd: _addMadrassa,
                       items: _madrassas,
                       sessionOptions: const [
-                        {'key': 'morning', 'label': '☀️ Morning / Day', 'icon': Icons.wb_sunny_rounded, 'color': SoftPalette.amber300},
-                        {'key': 'evening', 'label': '🌅 Evening',       'icon': Icons.nights_stay_rounded, 'color': SoftPalette.blue500},
-                        {'key': 'night',   'label': '🌙 Night',         'icon': Icons.dark_mode_rounded,   'color': SoftPalette.violet500},
+                        {'key': 'morning', 'label': 'Morning / Day', 'icon': Icons.wb_sunny_rounded},
+                        {'key': 'evening', 'label': 'Evening',       'icon': Icons.nights_stay_rounded},
+                        {'key': 'night',   'label': 'Night',         'icon': Icons.dark_mode_rounded},
                       ],
                       onDelete: (id) => setState(() => _madrassas.removeWhere((i) => i['id'] == id)),
-                      isDark: isDark,
-                      textColor: textColor,
-                      subtextColor: subtextColor,
-                      borderColor: borderColor,
-                      inputBg: inputBg,
                     ),
-                    const SizedBox(height: 24),
+                    const SizedBox(height: 16),
 
                     // ── Section 4: School Wings & Separate Shift Timings ──
                     _buildFacilityCard(
                       deptKey: 'school',
                       title: 'School Wings / Campus (${_schools.length})',
                       subtitle: 'Taleem-wa-Tarbiyat academic classes, faculty & student schedules',
-                      icon: Icons.school_rounded,
-                      color: SoftPalette.indigo550,
+                      icon: GIcons.student,
                       ctrl: _schoolInputCtrl,
                       hint: 'e.g. Primary Wing, Girls Section',
                       onAdd: _addSchool,
                       items: _schools,
                       sessionOptions: const [
-                        {'key': 'morning', 'label': '☀️ Morning / Day Shift',        'icon': Icons.wb_sunny_rounded, 'color': SoftPalette.amber300},
-                        {'key': 'evening', 'label': '🌅 Evening / Afternoon Shift',  'icon': Icons.nights_stay_rounded, 'color': SoftPalette.blue500},
-                        {'key': 'night',   'label': '🌙 Night Shift',                'icon': Icons.dark_mode_rounded,   'color': SoftPalette.violet500},
+                        {'key': 'morning', 'label': 'Morning / Day Shift',        'icon': Icons.wb_sunny_rounded},
+                        {'key': 'evening', 'label': 'Evening / Afternoon Shift',  'icon': Icons.nights_stay_rounded},
+                        {'key': 'night',   'label': 'Night Shift',                'icon': Icons.dark_mode_rounded},
                       ],
                       onDelete: (id) => setState(() => _schools.removeWhere((i) => i['id'] == id)),
-                      isDark: isDark,
-                      textColor: textColor,
-                      subtextColor: subtextColor,
-                      borderColor: borderColor,
-                      inputBg: inputBg,
                     ),
                   ],
                 ),
@@ -859,31 +1077,24 @@ class _BranchFacilityEditorDialogState
 
             // Footer Actions
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
               decoration: BoxDecoration(
-                border: Border(top: BorderSide(color: borderColor)),
+                border: Border(top: BorderSide(color: c.border)),
               ),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
                   TextButton(
                     onPressed: _isSaving ? null : () => Navigator.pop(context),
-                    child: Text('Cancel', style: TextStyle(color: subtextColor, fontWeight: FontWeight.w600)),
+                    child: const Text('Cancel'),
                   ),
-                  const SizedBox(width: 14),
-                  ElevatedButton.icon(
+                  const SizedBox(width: 8),
+                  FilledButton.icon(
                     onPressed: _isSaving ? null : _saveBranchData,
                     icon: _isSaving
-                        ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: SoftPalette.gray50))
-                        : const Icon(Icons.check_circle_rounded, size: 18),
+                        ? SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: c.onBrand))
+                        : const Icon(GIcons.checkCircle, size: 18),
                     label: Text(_isSaving ? 'Saving Configurations...' : 'Save & Sync All Schedules'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: teal,
-                      foregroundColor: SoftPalette.gray50,
-                      padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 13),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                      elevation: 1,
-                    ),
                   ),
                 ],
               ),
@@ -899,703 +1110,283 @@ class _BranchFacilityEditorDialogState
     required String title,
     required String subtitle,
     required IconData icon,
-    required Color color,
     required TextEditingController ctrl,
     required String hint,
     required VoidCallback onAdd,
     required List<Map<String, dynamic>> items,
     required List<Map<String, dynamic>> sessionOptions,
     required Function(String id) onDelete,
-    required bool isDark,
-    required Color textColor,
-    required Color subtextColor,
-    required Color borderColor,
-    required Color inputBg,
   }) {
+    final c = context.comfort;
     final deptConf = _sessionsConfig[deptKey] as Map<String, dynamic>? ?? {};
 
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: isDark ? SoftPalette.slate900 : SoftPalette.gray50,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: borderColor),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Department Header
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(icon, color: color, size: 20),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+    return _group(
+      title: title,
+      subtitle: subtitle,
+      icon: icon,
+      children: [
+        // ── Department Dedicated Shift Timings & Allowance Panel ──
+        _label('Operational Hours & Shift Timings · Department Specific'),
+        _rows([
+          for (final opt in sessionOptions)
+            Builder(builder: (_) {
+              final sKey = opt['key'] as String;
+              final sLabel = opt['label'] as String;
+              final sIcon = opt['icon'] as IconData? ?? Icons.schedule_rounded;
+
+              final sConf = deptConf[sKey] as Map<String, dynamic>? ?? {
+                'enabled': sKey != 'night',
+                'openTime': '08:00',
+                'closeTime': '14:00',
+              };
+              final isEnabled = sConf['enabled'] == true;
+              final openTime = sConf['openTime']?.toString() ?? '08:00';
+              final closeTime = sConf['closeTime']?.toString() ?? '14:00';
+
+              return Padding(
+                padding: const EdgeInsetsDirectional.fromSTEB(12, 4, 8, 4),
+                child: Row(
                   children: [
-                    Text(
-                      title,
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.bold,
-                        color: isDark ? SoftPalette.gray50 : SoftPalette.slate800,
+                    Icon(sIcon, size: 16, color: isEnabled ? c.textSecondary : c.textMuted),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      flex: 2,
+                      child: Text(sLabel, style: GText.body2(isEnabled ? c.textPrimary : c.textMuted)),
+                    ),
+
+                    // Allowed Switch
+                    Transform.scale(
+                      scale: 0.75,
+                      child: Switch(
+                        value: isEnabled,
+                        onChanged: (val) {
+                          setState(() {
+                            if (deptConf[sKey] is! Map) {
+                              deptConf[sKey] = <String, dynamic>{};
+                            }
+                            (deptConf[sKey] as Map)['enabled'] = val;
+                            if (deptKey == 'dispensary') {
+                              if (_sessionsConfig[sKey] is Map) {
+                                (_sessionsConfig[sKey] as Map)['enabled'] = val;
+                              }
+                            }
+                          });
+                        },
                       ),
                     ),
-                    Text(
-                      subtitle,
-                      style: TextStyle(fontSize: 11, color: subtextColor),
-                    ),
+
+                    if (isEnabled) ...[
+                      const SizedBox(width: 8),
+                      // Open Time Picker
+                      _timeButton('Open: ${_formatTimeStr(openTime)}', () => _pickDeptTime(context, deptKey, sKey, 'openTime')),
+                      const SizedBox(width: 6),
+                      Text('-', style: GText.caption(c.textMuted)),
+                      const SizedBox(width: 6),
+                      // Close Time Picker
+                      _timeButton('Close: ${_formatTimeStr(closeTime)}', () => _pickDeptTime(context, deptKey, sKey, 'closeTime')),
+                    ] else ...[
+                      const SizedBox(width: 12),
+                      _pill('DISALLOWED / CLOSED', c.danger),
+                    ],
                   ],
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
+              );
+            }),
+        ]),
 
-          // ── Department Dedicated Shift Timings & Allowance Panel ──
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: isDark ? SoftPalette.slate800 : SoftPalette.gray50,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: color.withValues(alpha: 0.25)),
+        if (deptKey == 'dispensary') ...[
+          const SizedBox(height: 12),
+          _label('Policies'),
+          _rows([
+            _buildVitalsTokenToggle(),
+            _buildDoctorInventoryApprovalToggle(),
+          ]),
+        ],
+
+        if (deptKey == 'dasterkhwaan') ...[
+          const SizedBox(height: 12),
+          _buildDasterkhwaanFoodDetailsPolicySelector(),
+        ],
+
+        if (deptKey == 'madrassa') ...[
+          const SizedBox(height: 12),
+          _buildMadrassaSessionPresets(deptConf: deptConf),
+          const SizedBox(height: 12),
+          _buildMadrassaProgramModeSelector(),
+          const SizedBox(height: 12),
+          _rows([_buildMadrassaMoneyFactorToggle()]),
+        ],
+
+        const SizedBox(height: 12),
+
+        // ── Registered Facility Desks & Individual Schedule Overrides ──
+        _label('Registered Units & Sub-Facility Desks'),
+        _addLine(ctrl: ctrl, hint: hint, onAdd: onAdd, buttonLabel: 'Add Desk/Unit', buttonIcon: GIcons.add),
+        const SizedBox(height: 8),
+
+        // Facility Items List
+        if (items.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Text(
+              'No units or desks registered for this department yet.',
+              style: GText.caption(c.textMuted).copyWith(fontStyle: FontStyle.italic),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Icon(Icons.schedule_rounded, size: 16, color: color),
-                    const SizedBox(width: 6),
-                    Text(
-                      'Operational Hours & Shift Timings',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                        color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
-                        letterSpacing: 0.3,
-                      ),
-                    ),
-                    const Spacer(),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: color.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        'Department Specific',
-                        style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: color),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
+          )
+        else
+          _rows([
+            for (final facility in items)
+              Builder(builder: (_) {
+                final id = facility['id']?.toString() ?? '';
+                final name = facility['name']?.toString() ?? id;
+                final activeSessions = (facility['sessions'] as List<dynamic>?)?.map((e) => e.toString()).toList() ?? [];
+                final customTimings = facility['sessionTimings'] as Map<String, dynamic>? ?? {};
 
-                ...sessionOptions.map((opt) {
-                  final sKey = opt['key'] as String;
-                  final sLabel = opt['label'] as String;
-                  final sIcon = opt['icon'] as IconData? ?? Icons.schedule_rounded;
-                  final sColor = opt['color'] as Color? ?? color;
-
-                  final sConf = deptConf[sKey] as Map<String, dynamic>? ?? {
-                    'enabled': sKey != 'night',
-                    'openTime': '08:00',
-                    'closeTime': '14:00',
-                  };
-                  final isEnabled = sConf['enabled'] == true;
-                  final openTime = sConf['openTime']?.toString() ?? '08:00';
-                  final closeTime = sConf['closeTime']?.toString() ?? '14:00';
-
-                  return Container(
-                    margin: const EdgeInsets.only(bottom: 8),
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: isDark ? SoftPalette.slate900 : SoftPalette.gray50,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(
-                        color: isEnabled ? sColor.withValues(alpha: 0.35) : borderColor,
-                        width: isEnabled ? 1.0 : 0.6,
-                      ),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(sIcon, size: 16, color: sColor),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          flex: 2,
-                          child: Text(
-                            sLabel,
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.bold,
-                              color: isDark ? SoftPalette.gray50 : textColor,
-                            ),
-                          ),
-                        ),
-
-                        // Allowed Switch
-                        Transform.scale(
-                          scale: 0.75,
-                          child: Switch(
-                            value: isEnabled,
-                            activeTrackColor: sColor.withValues(alpha: 0.5),
-                            activeThumbColor: sColor,
-                            onChanged: (val) {
-                              setState(() {
-                                if (deptConf[sKey] is! Map) {
-                                  deptConf[sKey] = <String, dynamic>{};
-                                }
-                                (deptConf[sKey] as Map)['enabled'] = val;
-                                if (deptKey == 'dispensary') {
-                                  if (_sessionsConfig[sKey] is Map) {
-                                    (_sessionsConfig[sKey] as Map)['enabled'] = val;
-                                  }
-                                }
-                              });
-                            },
-                          ),
-                        ),
-
-                        if (isEnabled) ...[
+                return Padding(
+                  padding: const EdgeInsetsDirectional.fromSTEB(12, 6, 4, 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Flexible(child: Text(name, style: GText.body2Bold(c.textPrimary))),
                           const SizedBox(width: 8),
-                          // Open Time Picker
-                          InkWell(
-                            onTap: () => _pickDeptTime(context, deptKey, sKey, 'openTime'),
-                            borderRadius: BorderRadius.circular(6),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                              decoration: BoxDecoration(
-                                color: isDark ? SoftPalette.slate800 : SoftPalette.gray50,
-                                borderRadius: BorderRadius.circular(6),
-                                border: Border.all(color: borderColor),
-                              ),
-                              child: Row(
-                                children: [
-                                  Text(
-                                    'Open: ${_formatTimeStr(openTime)}',
-                                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: textColor),
-                                  ),
-                                  const SizedBox(width: 4),
-                                  Icon(Icons.edit_calendar_rounded, size: 12, color: sColor),
-                                ],
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          Text('-', style: TextStyle(color: subtextColor, fontWeight: FontWeight.bold)),
-                          const SizedBox(width: 6),
-
-                          // Close Time Picker
-                          InkWell(
-                            onTap: () => _pickDeptTime(context, deptKey, sKey, 'closeTime'),
-                            borderRadius: BorderRadius.circular(6),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                              decoration: BoxDecoration(
-                                color: isDark ? SoftPalette.slate800 : SoftPalette.gray50,
-                                borderRadius: BorderRadius.circular(6),
-                                border: Border.all(color: borderColor),
-                              ),
-                              child: Row(
-                                children: [
-                                  Text(
-                                    'Close: ${_formatTimeStr(closeTime)}',
-                                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: textColor),
-                                  ),
-                                  const SizedBox(width: 4),
-                                  Icon(Icons.edit_calendar_rounded, size: 12, color: sColor),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ] else ...[
-                          const SizedBox(width: 12),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                            decoration: BoxDecoration(
-                              color: SoftPalette.red400.withValues(alpha: 0.1),
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: const Text(
-                              'DISALLOWED / CLOSED',
-                              style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: SoftPalette.red400),
-                            ),
+                          Text('ID: $id', style: GText.caption(c.textMuted)),
+                          const Spacer(),
+                          IconButton(
+                            icon: Icon(GIcons.delete, color: c.danger, size: 18),
+                            tooltip: 'Remove unit',
+                            visualDensity: VisualDensity.compact,
+                            onPressed: () => onDelete(id),
                           ),
                         ],
-                      ],
-                    ),
-                  );
-                }),
-              ],
-            ),
-          ),
-
-          if (deptKey == 'dispensary') ...[
-            const SizedBox(height: 14),
-            _buildVitalsTokenToggle(
-              isDark: isDark,
-              borderColor: borderColor,
-              subtextColor: subtextColor,
-            ),
-            const SizedBox(height: 14),
-            _buildDoctorInventoryApprovalToggle(
-              isDark: isDark,
-              borderColor: borderColor,
-              subtextColor: subtextColor,
-            ),
-          ],
-
-          if (deptKey == 'dasterkhwaan') ...[
-            const SizedBox(height: 14),
-            _buildDasterkhwaanFoodDetailsPolicySelector(
-              isDark: isDark,
-              borderColor: borderColor,
-              subtextColor: subtextColor,
-            ),
-          ],
-
-          if (deptKey == 'madrassa') ...[
-            const SizedBox(height: 14),
-            _buildMadrassaSessionPresets(
-              isDark: isDark,
-              borderColor: borderColor,
-              subtextColor: subtextColor,
-              deptConf: deptConf,
-            ),
-            const SizedBox(height: 14),
-            _buildMadrassaProgramModeSelector(
-              isDark: isDark,
-              borderColor: borderColor,
-              subtextColor: subtextColor,
-            ),
-            const SizedBox(height: 14),
-            _buildMadrassaMoneyFactorToggle(
-              isDark: isDark,
-              borderColor: borderColor,
-              subtextColor: subtextColor,
-            ),
-          ],
-
-          const SizedBox(height: 16),
-
-          // ── Registered Facility Desks & Individual Schedule Overrides ──
-          Text(
-            'Registered Units & Sub-Facility Desks',
-            style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: textColor),
-          ),
-          const SizedBox(height: 8),
-
-          // Input Row
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: ctrl,
-                  style: TextStyle(color: textColor, fontSize: 13),
-                  decoration: InputDecoration(
-                    hintText: hint,
-                    hintStyle: TextStyle(color: subtextColor, fontSize: 12),
-                    filled: true,
-                    fillColor: isDark ? SoftPalette.slate800 : SoftPalette.gray50,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: borderColor)),
-                    enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: borderColor)),
-                  ),
-                  onSubmitted: (_) => onAdd(),
-                ),
-              ),
-              const SizedBox(width: 8),
-              ElevatedButton.icon(
-                onPressed: onAdd,
-                icon: const Icon(Icons.add_rounded, size: 16),
-                label: const Text('Add Desk/Unit'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: color,
-                  foregroundColor: SoftPalette.gray50,
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                  elevation: 0,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-
-          // Facility Items List
-          if (items.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Text(
-                'No units or desks registered for this department yet.',
-                style: TextStyle(fontSize: 12, color: subtextColor, fontStyle: FontStyle.italic),
-              ),
-            )
-          else
-            ...items.map((facility) {
-              final id = facility['id']?.toString() ?? '';
-              final name = facility['name']?.toString() ?? id;
-              final activeSessions = (facility['sessions'] as List<dynamic>?)?.map((e) => e.toString()).toList() ?? [];
-              final customTimings = facility['sessionTimings'] as Map<String, dynamic>? ?? {};
-
-              return Container(
-                margin: const EdgeInsets.only(bottom: 8),
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: isDark ? SoftPalette.slate800 : SoftPalette.gray50,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: borderColor),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: color.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(color: color.withValues(alpha: 0.3)),
+                      ),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.only(top: 6),
+                            child: Text('Active Sessions: ', style: GText.caption(c.textMuted)),
                           ),
-                          child: Text(
-                            name,
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.bold,
-                              color: isDark ? SoftPalette.gray50 : color,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          'ID: $id',
-                          style: TextStyle(fontSize: 11, color: subtextColor),
-                        ),
-                        const Spacer(),
-                        IconButton(
-                          icon: const Icon(Icons.delete_outline_rounded, color: SoftPalette.red400, size: 18),
-                          tooltip: 'Remove unit',
-                          onPressed: () => onDelete(id),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.only(top: 6),
-                          child: Text(
-                            'Active Sessions: ',
-                            style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: subtextColor),
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Wrap(
-                            spacing: 6,
-                            runSpacing: 6,
-                            children: sessionOptions.map((opt) {
-                              final sKey = opt['key'] as String;
-                              final sLabel = opt['label'] as String;
-                              final isSelected = activeSessions.contains(sKey);
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: sessionOptions.map((opt) {
+                                final sKey = opt['key'] as String;
+                                final sLabel = opt['label'] as String;
+                                final isSelected = activeSessions.contains(sKey);
 
-                              // Effective timing for this session
-                              final deptSessConf = deptConf[sKey] as Map<String, dynamic>? ?? {};
-                              final defaultOpen = deptSessConf['openTime']?.toString() ?? '08:00';
-                              final defaultClose = deptSessConf['closeTime']?.toString() ?? '14:00';
+                                // Effective timing for this session
+                                final deptSessConf = deptConf[sKey] as Map<String, dynamic>? ?? {};
+                                final defaultOpen = deptSessConf['openTime']?.toString() ?? '08:00';
+                                final defaultClose = deptSessConf['closeTime']?.toString() ?? '14:00';
 
-                              final customSess = customTimings[sKey] as Map<String, dynamic>? ?? {};
-                              final effOpen = customSess['openTime']?.toString() ?? defaultOpen;
-                              final effClose = customSess['closeTime']?.toString() ?? defaultClose;
+                                final customSess = customTimings[sKey] as Map<String, dynamic>? ?? {};
+                                final effOpen = customSess['openTime']?.toString() ?? defaultOpen;
+                                final effClose = customSess['closeTime']?.toString() ?? defaultClose;
 
-                              return FilterChip(
-                                label: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Text(sLabel),
-                                    if (isSelected) ...[
-                                      const SizedBox(width: 6),
-                                      InkWell(
-                                        onTap: () async {
-                                          await _pickFacilityCustomTime(context, facility, sKey, 'openTime', defaultOpen);
-                                          if (mounted) {
-                                            await _pickFacilityCustomTime(context, facility, sKey, 'closeTime', defaultClose);
-                                          }
-                                        },
-                                        child: Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                                          decoration: BoxDecoration(
-                                            color: color.withValues(alpha: 0.15),
-                                            borderRadius: BorderRadius.circular(4),
-                                          ),
+                                return _toggleChip(
+                                  selected: isSelected,
+                                  onSelected: (_) => _toggleSession(facility, sKey),
+                                  label: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(sLabel),
+                                      if (isSelected) ...[
+                                        const SizedBox(width: 6),
+                                        InkWell(
+                                          onTap: () async {
+                                            await _pickFacilityCustomTime(context, facility, sKey, 'openTime', defaultOpen);
+                                            if (mounted) {
+                                              await _pickFacilityCustomTime(context, facility, sKey, 'closeTime', defaultClose);
+                                            }
+                                          },
                                           child: Row(
                                             mainAxisSize: MainAxisSize.min,
                                             children: [
                                               Text(
                                                 '${_formatTimeStr(effOpen)} - ${_formatTimeStr(effClose)}',
-                                                style: TextStyle(
-                                                  fontSize: 10,
-                                                  fontWeight: FontWeight.bold,
-                                                  color: isDark ? SoftPalette.gray50A70 : color,
-                                                ),
+                                                style: GText.caption(c.textSecondary).copyWith(fontSize: 10, fontWeight: FontWeight.w600),
                                               ),
                                               const SizedBox(width: 3),
-                                              Icon(Icons.edit_rounded, size: 10, color: isDark ? SoftPalette.gray50A70 : color),
+                                              Icon(GIcons.edit, size: 10, color: c.textSecondary),
                                             ],
                                           ),
                                         ),
-                                      ),
+                                      ],
                                     ],
-                                  ],
-                                ),
-                                selected: isSelected,
-                                selectedColor: color.withValues(alpha: 0.25),
-                                checkmarkColor: isDark ? SoftPalette.gray50 : color,
-                                labelStyle: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-                                  color: isSelected
-                                      ? (isDark ? SoftPalette.gray50 : color)
-                                      : subtextColor,
-                                ),
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                                side: BorderSide(
-                                  color: isSelected ? color : borderColor,
-                                  width: isSelected ? 1.2 : 0.8,
-                                ),
-                                backgroundColor: isDark ? SoftPalette.slate900 : SoftPalette.slate100,
-                                onSelected: (_) => _toggleSession(facility, sKey),
-                              );
-                            }).toList(),
+                                  ),
+                                );
+                              }).toList(),
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              );
-            }),
-        ],
-      ),
+                        ],
+                      ),
+                    ],
+                  ),
+                );
+              }),
+          ]),
+      ],
     );
   }
 
-  Widget _buildVitalsTokenToggle({
-    required bool isDark,
-    required Color borderColor,
-    required Color subtextColor,
-  }) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: _allowVitalsToken
-            ? (isDark ? SoftPalette.emerald700.withValues(alpha: 0.35) : SoftPalette.emerald50)
-            : (isDark ? SoftPalette.red800.withValues(alpha: 0.35) : SoftPalette.red100t),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: _allowVitalsToken ? SoftPalette.emerald350 : SoftPalette.red400,
-          width: 1.5,
-        ),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: _allowVitalsToken ? SoftPalette.emerald350 : SoftPalette.red400,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Icon(
-              _allowVitalsToken ? Icons.monitor_heart : Icons.heart_broken_rounded,
-              color: SoftPalette.gray50,
-              size: 20,
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Text(
-                      'Dual Token Feasibility (Vitals + Doctor)',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.bold,
-                        color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: _allowVitalsToken
-                            ? SoftPalette.emerald350.withValues(alpha: 0.15)
-                            : SoftPalette.red400.withValues(alpha: 0.15),
-                      ),
-                      child: Text(
-                        _allowVitalsToken ? 'DUAL TOKEN ALLOWED 🟢' : 'SINGLE TOKEN ONLY 🔴',
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold,
-                          color: _allowVitalsToken ? SoftPalette.emerald500 : SoftPalette.red500,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  _allowVitalsToken
-                      ? 'Dual Token Allowed: Receptionist can issue both Vitals-Only and Regular Consultation tokens for the same patient in one day.'
-                      : 'Single Token Only: Strict limit of 1 token per patient per day. Once any token is issued today, no further tokens can be issued without Doctor approval.',
-                  style: TextStyle(fontSize: 11, color: subtextColor),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          Switch(
-            value: _allowVitalsToken,
-            activeColor: SoftPalette.emerald350,
-            inactiveThumbColor: SoftPalette.red400,
-            inactiveTrackColor: context.adapt(SoftPalette.red200),
-            onChanged: (val) {
-              setState(() {
-                _allowVitalsToken = val;
-                if (_sessionsConfig['dispensary'] is Map) {
-                  (_sessionsConfig['dispensary'] as Map)['allowVitalsToken'] = val;
-                }
-                _sessionsConfig['allowVitalsToken'] = val;
-              });
-            },
-          ),
-        ],
-      ),
+  Widget _buildVitalsTokenToggle() {
+    final c = context.comfort;
+    return _switchRow(
+      icon: _allowVitalsToken ? Icons.monitor_heart : Icons.heart_broken_rounded,
+      title: 'Dual Token Feasibility (Vitals + Doctor)',
+      state: _allowVitalsToken ? 'DUAL TOKEN ALLOWED' : 'SINGLE TOKEN ONLY',
+      stateTone: _allowVitalsToken ? c.success : c.danger,
+      description: _allowVitalsToken
+          ? 'Dual Token Allowed: Receptionist can issue both Vitals-Only and Regular Consultation tokens for the same patient in one day.'
+          : 'Single Token Only: Strict limit of 1 token per patient per day. Once any token is issued today, no further tokens can be issued without Doctor approval.',
+      value: _allowVitalsToken,
+      onChanged: (val) {
+        setState(() {
+          _allowVitalsToken = val;
+          if (_sessionsConfig['dispensary'] is Map) {
+            (_sessionsConfig['dispensary'] as Map)['allowVitalsToken'] = val;
+          }
+          _sessionsConfig['allowVitalsToken'] = val;
+        });
+      },
     );
   }
 
-  Widget _buildDoctorInventoryApprovalToggle({
-    required bool isDark,
-    required Color borderColor,
-    required Color subtextColor,
-  }) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: isDark ? SoftPalette.slate800 : SoftPalette.gray50,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-          color: _allowDoctorInventoryApproval
-              ? SoftPalette.teal550.withValues(alpha: 0.5)
-              : borderColor,
-          width: _allowDoctorInventoryApproval ? 1.2 : 0.8,
-        ),
-      ),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: _allowDoctorInventoryApproval ? SoftPalette.teal550 : SoftPalette.slate550,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Icon(
-              _allowDoctorInventoryApproval ? Icons.approval_rounded : Icons.lock_outline_rounded,
-              color: SoftPalette.gray50,
-              size: 20,
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Text(
-                      'Doctor Medicine & Request Approvals',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.bold,
-                        color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: _allowDoctorInventoryApproval
-                            ? SoftPalette.emerald350.withValues(alpha: 0.15)
-                            : context.adapt(SoftPalette.slate550).withValues(alpha: 0.15),
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                      child: Text(
-                        _allowDoctorInventoryApproval ? 'ENABLED 🟢' : 'DISABLED ⚪',
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold,
-                          color: _allowDoctorInventoryApproval ? SoftPalette.emerald500 : context.adapt(SoftPalette.slate550),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  _allowDoctorInventoryApproval
-                      ? 'Doctor panel includes full medicine inventory access and supervisor-level request approval powers (medicine restock, add medicine, stock edits).'
-                      : 'Doctor panel is restricted to clinical consultation and prescriptions only.',
-                  style: TextStyle(fontSize: 11, color: subtextColor),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          Switch(
-            value: _allowDoctorInventoryApproval,
-            activeColor: SoftPalette.teal550,
-            inactiveThumbColor: context.adapt(SoftPalette.gray300),
-            inactiveTrackColor: context.adapt(SoftPalette.gray100),
-            onChanged: (val) {
-              setState(() {
-                _allowDoctorInventoryApproval = val;
-                if (_sessionsConfig['dispensary'] is Map) {
-                  (_sessionsConfig['dispensary'] as Map)['allowDoctorInventoryApproval'] = val;
-                }
-                _sessionsConfig['allowDoctorInventoryApproval'] = val;
-              });
-            },
-          ),
-        ],
-      ),
+  Widget _buildDoctorInventoryApprovalToggle() {
+    final c = context.comfort;
+    return _switchRow(
+      icon: _allowDoctorInventoryApproval ? Icons.approval_rounded : Icons.lock_outline_rounded,
+      title: 'Doctor Medicine & Request Approvals',
+      state: _allowDoctorInventoryApproval ? 'ENABLED' : 'DISABLED',
+      stateTone: _allowDoctorInventoryApproval ? c.success : c.textMuted,
+      description: _allowDoctorInventoryApproval
+          ? 'Doctor panel includes full medicine inventory access and supervisor-level request approval powers (medicine restock, add medicine, stock edits).'
+          : 'Doctor panel is restricted to clinical consultation and prescriptions only.',
+      value: _allowDoctorInventoryApproval,
+      onChanged: (val) {
+        setState(() {
+          _allowDoctorInventoryApproval = val;
+          if (_sessionsConfig['dispensary'] is Map) {
+            (_sessionsConfig['dispensary'] as Map)['allowDoctorInventoryApproval'] = val;
+          }
+          _sessionsConfig['allowDoctorInventoryApproval'] = val;
+        });
+      },
     );
   }
 
-  Widget _buildDasterkhwaanFoodDetailsPolicySelector({
-    required bool isDark,
-    required Color borderColor,
-    required Color subtextColor,
-  }) {
+  Widget _buildDasterkhwaanFoodDetailsPolicySelector() {
     final policies = [
       {
         'key': LocalStorageService.dasterkhwaanFoodDetailsPolicyDisabled,
         'title': 'Disabled (Default)',
         'urdu': 'بند ہے (عام حالت)',
         'desc': 'Food details logging is turned off. Staff cannot log cooked/procured food details.',
-        'badge': 'DISABLED 🚫',
-        'color': SoftPalette.slate550,
+        'badge': 'DISABLED',
         'icon': Icons.block_rounded,
       },
       {
@@ -1603,8 +1394,7 @@ class _BranchFacilityEditorDialogState
         'title': 'Office Boy Only',
         'urdu': 'صرف آفس بوائے',
         'desc': 'Allows the branch Office Boy to record cooked and hotel food procurement entries.',
-        'badge': 'OFFICE BOY 🧑‍💼',
-        'color': SoftPalette.sky500,
+        'badge': 'OFFICE BOY',
         'icon': Icons.badge_rounded,
       },
       {
@@ -1612,8 +1402,7 @@ class _BranchFacilityEditorDialogState
         'title': 'Kitchen User Only',
         'urdu': 'صرف کچن عملہ',
         'desc': 'Allows kitchen staff to record cooking sessions and outside food entries.',
-        'badge': 'KITCHEN 👨‍🍳',
-        'color': SoftPalette.orange400,
+        'badge': 'KITCHEN',
         'icon': Icons.restaurant_rounded,
       },
       {
@@ -1621,274 +1410,118 @@ class _BranchFacilityEditorDialogState
         'title': 'Both (Office Boy & Kitchen)',
         'urdu': 'آفس بوائے اور کچن دونوں',
         'desc': 'Both Office Boy and Kitchen personnel are authorized to log food details.',
-        'badge': 'BOTH AUTHORIZED 🤝',
-        'color': SoftPalette.emerald350,
+        'badge': 'BOTH AUTHORIZED',
         'icon': Icons.groups_rounded,
       },
     ];
 
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: isDark ? SoftPalette.slate800 : SoftPalette.gray50,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: borderColor, width: 1),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: SoftPalette.orange400.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: const Icon(Icons.receipt_long_rounded, color: SoftPalette.orange400, size: 20),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Food Details Logging Permission (کھانے کی تفصیلات کا اندراج)',
-                      style: TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.bold,
-                        color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'Determine who can record meal cooking & outside food details. Disabled by default.',
-                      style: TextStyle(fontSize: 11, color: subtextColor),
-                    ),
-                  ],
-                ),
-              ),
-            ],
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _label('Food Details Logging Permission (کھانے کی تفصیلات کا اندراج)'),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: Text(
+            'Determine who can record meal cooking & outside food details. Disabled by default.',
+            style: GText.caption(context.comfort.textSecondary),
           ),
-          const SizedBox(height: 14),
-          Column(
-            children: policies.map((p) {
-              final isSelected = _foodDetailsPolicy == p['key'];
-              final color = p['color'] as Color;
-              return Container(
-                margin: const EdgeInsets.only(bottom: 10),
-                decoration: BoxDecoration(
-                  color: isSelected
-                      ? color.withValues(alpha: isDark ? 0.2 : 0.08)
-                      : (isDark ? SoftPalette.slate900 : SoftPalette.gray50),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: isSelected ? color : borderColor,
-                    width: isSelected ? 2 : 1,
-                  ),
-                ),
-                child: Material(
-                  color: Colors.transparent,
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(12),
-                    onTap: () {
-                      setState(() {
-                        _foodDetailsPolicy = p['key'] as String;
-                        if (_sessionsConfig['dasterkhwaan'] is Map) {
-                          (_sessionsConfig['dasterkhwaan'] as Map)['foodDetailsPolicy'] = _foodDetailsPolicy;
-                          (_sessionsConfig['dasterkhwaan'] as Map)['dasterkhwaanFoodDetailsPolicy'] = _foodDetailsPolicy;
-                        }
-                        _sessionsConfig['foodDetailsPolicy'] = _foodDetailsPolicy;
-                        _sessionsConfig['dasterkhwaanFoodDetailsPolicy'] = _foodDetailsPolicy;
-                      });
-                    },
-                    child: Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Icon(
-                            isSelected ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
-                            color: isSelected ? color : subtextColor,
-                            size: 20,
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Wrap(
-                                  spacing: 6,
-                                  runSpacing: 4,
-                                  crossAxisAlignment: WrapCrossAlignment.center,
-                                  children: [
-                                    Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(p['icon'] as IconData, size: 16, color: color),
-                                        const SizedBox(width: 6),
-                                        Text(
-                                          p['title'] as String,
-                                          style: TextStyle(
-                                            fontSize: 13,
-                                            fontWeight: FontWeight.bold,
-                                            color: isSelected
-                                                ? (isDark ? SoftPalette.gray50 : SoftPalette.slate900)
-                                                : (isDark ? SoftPalette.gray50A70 : SoftPalette.slate700),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                    Text(
-                                      '(${p['urdu']})',
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w600,
-                                        color: isSelected ? color : subtextColor,
-                                      ),
-                                    ),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                      decoration: BoxDecoration(
-                                        color: color.withValues(alpha: 0.15),
-                                        borderRadius: BorderRadius.circular(4),
-                                      ),
-                                      child: Text(
-                                        p['badge'] as String,
-                                        style: TextStyle(
-                                          fontSize: 9.5,
-                                          fontWeight: FontWeight.bold,
-                                          color: color,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  p['desc'] as String,
-                                  style: TextStyle(fontSize: 11, color: subtextColor),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              );
-            }).toList(),
-          ),
-        ],
-      ),
+        ),
+        _rows([
+          for (final p in policies)
+            _choiceRow(
+              selected: _foodDetailsPolicy == p['key'],
+              icon: p['icon'] as IconData,
+              title: p['title'] as String,
+              urdu: p['urdu'] as String,
+              badge: p['badge'] as String,
+              description: p['desc'] as String,
+              onTap: () {
+                setState(() {
+                  _foodDetailsPolicy = p['key'] as String;
+                  if (_sessionsConfig['dasterkhwaan'] is Map) {
+                    (_sessionsConfig['dasterkhwaan'] as Map)['foodDetailsPolicy'] = _foodDetailsPolicy;
+                    (_sessionsConfig['dasterkhwaan'] as Map)['dasterkhwaanFoodDetailsPolicy'] = _foodDetailsPolicy;
+                  }
+                  _sessionsConfig['foodDetailsPolicy'] = _foodDetailsPolicy;
+                  _sessionsConfig['dasterkhwaanFoodDetailsPolicy'] = _foodDetailsPolicy;
+                });
+              },
+            ),
+        ]),
+      ],
     );
   }
 
   Widget _buildMadrassaSessionPresets({
-    required bool isDark,
-    required Color borderColor,
-    required Color subtextColor,
     required Map<String, dynamic> deptConf,
   }) {
+    final c = context.comfort;
     final mornEnabled = (deptConf['morning'] as Map?)?['enabled'] == true;
     final eveEnabled  = (deptConf['evening'] as Map?)?['enabled'] == true;
     final nightEnabled = (deptConf['night'] as Map?)?['enabled'] == true;
 
     final int activeCount = (mornEnabled ? 1 : 0) + (eveEnabled ? 1 : 0) + (nightEnabled ? 1 : 0);
 
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: isDark ? SoftPalette.slate900 : SoftPalette.slate100,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: borderColor),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Icon(Icons.schedule_rounded, size: 16, color: SoftPalette.emerald500),
-              const SizedBox(width: 6),
-              Text(
-                'Madrassa Shift / Session Presets (شعبہ حفظ و ناظرہ کے اوقات)',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.bold,
-                  color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
-                ),
-              ),
-              const Spacer(),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                decoration: BoxDecoration(
-                  color: SoftPalette.emerald500.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Text(
-                  '$activeCount Active Shifts',
-                  style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: SoftPalette.emerald500),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'Quickly configure whether this Madrassa operates on 1, 2, or 3 shifts daily. Teachers and students are assigned to these operational sessions.',
-            style: TextStyle(fontSize: 11, color: subtextColor),
-          ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              // 1 Session
-              _sessionPresetButton(
-                label: '1 Session (Morning Only)',
-                urduLabel: 'صرف صبح کا سیشن',
-                isSelected: mornEnabled && !eveEnabled && !nightEnabled,
-                isDark: isDark,
-                onTap: () {
-                  setState(() {
-                    if (deptConf['morning'] is Map) (deptConf['morning'] as Map)['enabled'] = true;
-                    if (deptConf['evening'] is Map) (deptConf['evening'] as Map)['enabled'] = false;
-                    if (deptConf['night'] is Map) (deptConf['night'] as Map)['enabled'] = false;
-                  });
-                },
-              ),
-              // 2 Sessions
-              _sessionPresetButton(
-                label: '2 Sessions (Morning + Evening)',
-                urduLabel: 'صبح اور شام سیشن',
-                isSelected: mornEnabled && eveEnabled && !nightEnabled,
-                isDark: isDark,
-                onTap: () {
-                  setState(() {
-                    if (deptConf['morning'] is Map) (deptConf['morning'] as Map)['enabled'] = true;
-                    if (deptConf['evening'] is Map) (deptConf['evening'] as Map)['enabled'] = true;
-                    if (deptConf['night'] is Map) (deptConf['night'] as Map)['enabled'] = false;
-                  });
-                },
-              ),
-              // 3 Sessions
-              _sessionPresetButton(
-                label: '3 Sessions (Morning + Evening + Night)',
-                urduLabel: 'صبح، شام اور رات (تین سیشن)',
-                isSelected: mornEnabled && eveEnabled && nightEnabled,
-                isDark: isDark,
-                onTap: () {
-                  setState(() {
-                    if (deptConf['morning'] is Map) (deptConf['morning'] as Map)['enabled'] = true;
-                    if (deptConf['evening'] is Map) (deptConf['evening'] as Map)['enabled'] = true;
-                    if (deptConf['night'] is Map) (deptConf['night'] as Map)['enabled'] = true;
-                  });
-                },
-              ),
-            ],
-          ),
-        ],
-      ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(child: _label('Madrassa Shift / Session Presets (شعبہ حفظ و ناظرہ کے اوقات)')),
+            Padding(padding: const EdgeInsets.only(bottom: 6), child: _pill('$activeCount Active Shifts', c.textSecondary)),
+          ],
+        ),
+        Text(
+          'Quickly configure whether this Madrassa operates on 1, 2, or 3 shifts daily. Teachers and students are assigned to these operational sessions.',
+          style: GText.caption(c.textSecondary),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            // 1 Session
+            _sessionPresetButton(
+              label: '1 Session (Morning Only)',
+              urduLabel: 'صرف صبح کا سیشن',
+              isSelected: mornEnabled && !eveEnabled && !nightEnabled,
+              onTap: () {
+                setState(() {
+                  if (deptConf['morning'] is Map) (deptConf['morning'] as Map)['enabled'] = true;
+                  if (deptConf['evening'] is Map) (deptConf['evening'] as Map)['enabled'] = false;
+                  if (deptConf['night'] is Map) (deptConf['night'] as Map)['enabled'] = false;
+                });
+              },
+            ),
+            // 2 Sessions
+            _sessionPresetButton(
+              label: '2 Sessions (Morning + Evening)',
+              urduLabel: 'صبح اور شام سیشن',
+              isSelected: mornEnabled && eveEnabled && !nightEnabled,
+              onTap: () {
+                setState(() {
+                  if (deptConf['morning'] is Map) (deptConf['morning'] as Map)['enabled'] = true;
+                  if (deptConf['evening'] is Map) (deptConf['evening'] as Map)['enabled'] = true;
+                  if (deptConf['night'] is Map) (deptConf['night'] as Map)['enabled'] = false;
+                });
+              },
+            ),
+            // 3 Sessions
+            _sessionPresetButton(
+              label: '3 Sessions (Morning + Evening + Night)',
+              urduLabel: 'صبح، شام اور رات (تین سیشن)',
+              isSelected: mornEnabled && eveEnabled && nightEnabled,
+              onTap: () {
+                setState(() {
+                  if (deptConf['morning'] is Map) (deptConf['morning'] as Map)['enabled'] = true;
+                  if (deptConf['evening'] is Map) (deptConf['evening'] as Map)['enabled'] = true;
+                  if (deptConf['night'] is Map) (deptConf['night'] as Map)['enabled'] = true;
+                });
+              },
+            ),
+          ],
+        ),
+      ],
     );
   }
 
@@ -1896,63 +1529,34 @@ class _BranchFacilityEditorDialogState
     required String label,
     required String urduLabel,
     required bool isSelected,
-    required bool isDark,
     required VoidCallback onTap,
   }) {
+    final c = context.comfort;
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(6),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
         decoration: BoxDecoration(
-          color: isSelected
-              ? SoftPalette.emerald500
-              : (isDark ? SoftPalette.slate800 : SoftPalette.gray50),
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(
-            color: isSelected
-                ? SoftPalette.emerald500
-                : (isDark ? SoftPalette.slate700 : SoftPalette.slate200),
-            width: isSelected ? 1.5 : 1,
-          ),
-          boxShadow: isSelected
-              ? [
-                  BoxShadow(
-                    color: SoftPalette.emerald500.withValues(alpha: 0.25),
-                    blurRadius: 6,
-                    offset: const Offset(0, 2),
-                  ),
-                ]
-              : null,
+          color: isSelected ? c.brandSoft : c.surface,
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(color: isSelected ? c.brand : c.border),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(
-              isSelected ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+              isSelected ? Icons.radio_button_checked_rounded : Icons.radio_button_unchecked_rounded,
               size: 14,
-              color: isSelected ? SoftPalette.gray50 : SoftPalette.slate550,
+              color: isSelected ? c.brand : c.textMuted,
             ),
             const SizedBox(width: 6),
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.bold,
-                    color: isSelected ? SoftPalette.gray50 : (isDark ? SoftPalette.gray50 : SoftPalette.slate900),
-                  ),
-                ),
-                Text(
-                  urduLabel,
-                  style: TextStyle(
-                    fontSize: 9.5,
-                    color: isSelected ? SoftPalette.gray50A70 : SoftPalette.slate550,
-                  ),
-                ),
+                Text(label, style: GText.caption(isSelected ? c.brandStrong : c.textPrimary).copyWith(fontWeight: FontWeight.w600)),
+                Text(urduLabel, style: GText.caption(c.textMuted).copyWith(fontSize: 10)),
               ],
             ),
           ],
@@ -1961,19 +1565,14 @@ class _BranchFacilityEditorDialogState
     );
   }
 
-  Widget _buildMadrassaProgramModeSelector({
-    required bool isDark,
-    required Color borderColor,
-    required Color subtextColor,
-  }) {
+  Widget _buildMadrassaProgramModeSelector() {
     final modes = [
       {
         'key': 'both',
         'title': 'Both Hifz & Nazra',
         'urdu': 'حفظ اور ناظرہ دونوں',
         'desc': 'Offers both programs. In student enrollment, teachers/admins select whether each student fits into Hifz or Nazra.',
-        'badge': 'BOTH AVAILABLE 📖 🕋',
-        'color': SoftPalette.teal550,
+        'badge': 'BOTH AVAILABLE',
         'icon': Icons.auto_stories_rounded,
       },
       {
@@ -1981,8 +1580,7 @@ class _BranchFacilityEditorDialogState
         'title': 'Hifz Only Campus',
         'urdu': 'صرف حفظ قرآن کیمپس',
         'desc': 'Dedicated Quran memorization. All enrolled students are set to Hifz with Sabak, Sabqi, and Manzil progression.',
-        'badge': 'HIFZ ONLY 🕋',
-        'color': SoftPalette.violet550,
+        'badge': 'HIFZ ONLY',
         'icon': Icons.mosque_rounded,
       },
       {
@@ -1990,741 +1588,327 @@ class _BranchFacilityEditorDialogState
         'title': 'Nazra Only Campus',
         'urdu': 'صرف ناظرہ قرآن کیمپس',
         'desc': 'Dedicated Nazra reading. All students are enrolled into Nazra (Sabak & Attendance only). 100% Free / No fees.',
-        'badge': 'NAZRA ONLY 📖',
-        'color': SoftPalette.emerald500,
+        'badge': 'NAZRA ONLY',
         'icon': Icons.menu_book_rounded,
       },
     ];
 
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: isDark ? SoftPalette.slate800 : SoftPalette.gray50,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: borderColor, width: 1),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: SoftPalette.teal550.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Icon(Icons.school_rounded, color: context.adapt(SoftPalette.teal550), size: 20),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Madrassa Educational Programs (تعلیمی پروگرامز)',
-                      style: TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.bold,
-                        color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'Choose whether this Madrassa offers Both Hifz & Nazra, or specializes in Hifz Only or Nazra Only.',
-                      style: TextStyle(fontSize: 11, color: subtextColor),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          Column(
-            children: modes.map((m) {
-              final modeKey = m['key'] as String;
-              final isSelected = _madrassaProgramMode == modeKey;
-              final mColor = m['color'] as Color;
+    void selectMode(String modeKey) {
+      setState(() {
+        _madrassaProgramMode = modeKey;
+        _madrassaNazraOnly = (modeKey == 'nazra_only');
+        if (modeKey == 'nazra_only') {
+          _madrassaFeeEnabled = false;
+          if (_sessionsConfig['madrassa'] is Map) {
+            (_sessionsConfig['madrassa'] as Map)['enableFees'] = false;
+          }
+          _sessionsConfig['madrassaFeeEnabled'] = false;
+        }
+        if (_sessionsConfig['madrassa'] is Map) {
+          (_sessionsConfig['madrassa'] as Map)['isNazraOnly'] = _madrassaNazraOnly;
+          (_sessionsConfig['madrassa'] as Map)['madrassaProgramMode'] = _madrassaProgramMode;
+          (_sessionsConfig['madrassa'] as Map)['madrassaMode'] = _madrassaProgramMode;
+        }
+        _sessionsConfig['madrassaNazraOnly'] = _madrassaNazraOnly;
+        _sessionsConfig['isNazraOnly'] = _madrassaNazraOnly;
+        _sessionsConfig['madrassaProgramMode'] = _madrassaProgramMode;
+        _sessionsConfig['madrassaMode'] = _madrassaProgramMode;
+      });
+    }
 
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 8.0),
-                child: InkWell(
-                  onTap: () {
-                    setState(() {
-                      _madrassaProgramMode = modeKey;
-                      _madrassaNazraOnly = (modeKey == 'nazra_only');
-                      if (modeKey == 'nazra_only') {
-                        _madrassaFeeEnabled = false;
-                        if (_sessionsConfig['madrassa'] is Map) {
-                          (_sessionsConfig['madrassa'] as Map)['enableFees'] = false;
-                        }
-                        _sessionsConfig['madrassaFeeEnabled'] = false;
-                      }
-                      if (_sessionsConfig['madrassa'] is Map) {
-                        (_sessionsConfig['madrassa'] as Map)['isNazraOnly'] = _madrassaNazraOnly;
-                        (_sessionsConfig['madrassa'] as Map)['madrassaProgramMode'] = _madrassaProgramMode;
-                        (_sessionsConfig['madrassa'] as Map)['madrassaMode'] = _madrassaProgramMode;
-                      }
-                      _sessionsConfig['madrassaNazraOnly'] = _madrassaNazraOnly;
-                      _sessionsConfig['isNazraOnly'] = _madrassaNazraOnly;
-                      _sessionsConfig['madrassaProgramMode'] = _madrassaProgramMode;
-                      _sessionsConfig['madrassaMode'] = _madrassaProgramMode;
-                    });
-                  },
-                  borderRadius: BorderRadius.circular(10),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 180),
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: isSelected
-                          ? mColor.withValues(alpha: isDark ? 0.25 : 0.08)
-                          : (isDark ? SoftPalette.slate900.withValues(alpha: 0.5) : SoftPalette.gray50),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(
-                        color: isSelected ? mColor : borderColor,
-                        width: isSelected ? 1.8 : 1.0,
-                      ),
-                    ),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(
-                            color: isSelected ? mColor : (isDark ? SoftPalette.slate700 : SoftPalette.slate150),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Icon(
-                            m['icon'] as IconData,
-                            size: 18,
-                            color: isSelected ? SoftPalette.gray50 : (isDark ? SoftPalette.gray50A70 : SoftPalette.slate550),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  Text(
-                                    m['title'] as String,
-                                    style: TextStyle(
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.bold,
-                                      color: isSelected
-                                          ? (isDark ? SoftPalette.gray50 : mColor)
-                                          : (isDark ? SoftPalette.gray50 : SoftPalette.slate800),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    '(${m['urdu']})',
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      color: isSelected ? mColor : subtextColor,
-                                      fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                                    ),
-                                  ),
-                                  const Spacer(),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                    decoration: BoxDecoration(
-                                      color: isSelected ? mColor.withValues(alpha: 0.18) : Colors.transparent,
-                                      borderRadius: BorderRadius.circular(4),
-                                    ),
-                                    child: Text(
-                                      m['badge'] as String,
-                                      style: TextStyle(
-                                        fontSize: 9.5,
-                                        fontWeight: FontWeight.bold,
-                                        color: isSelected ? mColor : SoftPalette.slate350,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 3),
-                              Text(
-                                m['desc'] as String,
-                                style: TextStyle(fontSize: 10.5, color: subtextColor, height: 1.3),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Radio<String>(
-                          value: modeKey,
-                          groupValue: _madrassaProgramMode,
-                          activeColor: mColor,
-                          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          visualDensity: VisualDensity.compact,
-                          onChanged: (val) {
-                            if (val != null) {
-                              setState(() {
-                                _madrassaProgramMode = val;
-                                _madrassaNazraOnly = (val == 'nazra_only');
-                                if (val == 'nazra_only') {
-                                  _madrassaFeeEnabled = false;
-                                  if (_sessionsConfig['madrassa'] is Map) {
-                                    (_sessionsConfig['madrassa'] as Map)['enableFees'] = false;
-                                  }
-                                  _sessionsConfig['madrassaFeeEnabled'] = false;
-                                }
-                                if (_sessionsConfig['madrassa'] is Map) {
-                                  (_sessionsConfig['madrassa'] as Map)['isNazraOnly'] = _madrassaNazraOnly;
-                                  (_sessionsConfig['madrassa'] as Map)['madrassaProgramMode'] = _madrassaProgramMode;
-                                  (_sessionsConfig['madrassa'] as Map)['madrassaMode'] = _madrassaProgramMode;
-                                }
-                                _sessionsConfig['madrassaNazraOnly'] = _madrassaNazraOnly;
-                                _sessionsConfig['isNazraOnly'] = _madrassaNazraOnly;
-                                _sessionsConfig['madrassaProgramMode'] = _madrassaProgramMode;
-                                _sessionsConfig['madrassaMode'] = _madrassaProgramMode;
-                              });
-                            }
-                          },
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              );
-            }).toList(),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _label('Madrassa Educational Programs (تعلیمی پروگرامز)'),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: Text(
+            'Choose whether this Madrassa offers Both Hifz & Nazra, or specializes in Hifz Only or Nazra Only.',
+            style: GText.caption(context.comfort.textSecondary),
           ),
-        ],
-      ),
+        ),
+        _rows([
+          for (final m in modes)
+            _choiceRow(
+              selected: _madrassaProgramMode == m['key'],
+              icon: m['icon'] as IconData,
+              title: m['title'] as String,
+              urdu: m['urdu'] as String,
+              badge: m['badge'] as String,
+              description: m['desc'] as String,
+              onTap: () => selectMode(m['key'] as String),
+            ),
+        ]),
+      ],
     );
   }
 
-  Widget _buildMadrassaMoneyFactorToggle({
-    required bool isDark,
-    required Color borderColor,
-    required Color subtextColor,
-  }) {
+  Widget _buildMadrassaMoneyFactorToggle() {
+    final c = context.comfort;
     final isLockedByNazra = _madrassaProgramMode == 'nazra_only';
 
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: isLockedByNazra
-            ? (isDark ? SoftPalette.slate800.withValues(alpha: 0.5) : SoftPalette.slate100)
-            : (_madrassaFeeEnabled
-                ? (isDark ? SoftPalette.emerald700.withValues(alpha: 0.35) : SoftPalette.emerald50)
-                : (isDark ? SoftPalette.orange800.withValues(alpha: 0.35) : SoftPalette.yellow50m)),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: isLockedByNazra
-              ? borderColor
-              : (_madrassaFeeEnabled ? SoftPalette.emerald350 : SoftPalette.amber300),
-          width: 1.5,
-        ),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: isLockedByNazra
-                  ? SoftPalette.slate550
-                  : (_madrassaFeeEnabled ? SoftPalette.emerald350 : SoftPalette.amber300),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Icon(
-              isLockedByNazra
-                  ? Icons.money_off_rounded
-                  : (_madrassaFeeEnabled ? Icons.payments_rounded : Icons.money_off_rounded),
-              color: SoftPalette.gray50,
-              size: 20,
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Text(
-                      'Madrassa Financial System & Fees (Money Factor)',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.bold,
-                        color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: isLockedByNazra
-                            ? context.adapt(SoftPalette.slate550).withValues(alpha: 0.15)
-                            : (_madrassaFeeEnabled
-                                ? SoftPalette.emerald350.withValues(alpha: 0.15)
-                                : SoftPalette.amber300.withValues(alpha: 0.15)),
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                      child: Text(
-                        isLockedByNazra
-                            ? 'FREE / NO FEES (LOCKED BY NAZRA-ONLY)'
-                            : (_madrassaFeeEnabled ? 'FEES ACTIVE 🟢' : 'FREE / NO FEES 🟡'),
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold,
-                          color: isLockedByNazra
-                              ? context.adapt(SoftPalette.slate550)
-                              : (_madrassaFeeEnabled ? SoftPalette.emerald500 : SoftPalette.orange400),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  isLockedByNazra
-                      ? 'Fees are completely disabled and locked because this campus is set to "Nazra Only". Nazra facilities are 100% Free / Non-Fee.'
-                      : (_madrassaFeeEnabled
-                          ? 'Keep money factor active: Student monthly dues, base tuition, fee deduction rewards, and payment cards operate as standard across Parent, Teacher, and Principal screens.'
-                          : 'Remove money factor: All student fees, monthly dues, discounts, and payment records are completely stopped and hidden across Parent, Teacher, and Principal screens (100% Free / Non-Fee Facility).'),
-                  style: TextStyle(fontSize: 11, color: subtextColor),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          Switch(
-            value: isLockedByNazra ? false : _madrassaFeeEnabled,
-            activeColor: SoftPalette.emerald350,
-            onChanged: isLockedByNazra
-                ? null
-                : (val) {
-                    setState(() {
-                      _madrassaFeeEnabled = val;
-                      if (_sessionsConfig['madrassa'] is Map) {
-                        (_sessionsConfig['madrassa'] as Map)['enableFees'] = val;
-                      }
-                      _sessionsConfig['madrassaFeeEnabled'] = val;
-                    });
-                  },
-          ),
-        ],
-      ),
+    return _switchRow(
+      icon: isLockedByNazra
+          ? Icons.money_off_rounded
+          : (_madrassaFeeEnabled ? Icons.payments_rounded : Icons.money_off_rounded),
+      title: 'Madrassa Financial System & Fees (Money Factor)',
+      state: isLockedByNazra
+          ? 'FREE / NO FEES (LOCKED BY NAZRA-ONLY)'
+          : (_madrassaFeeEnabled ? 'FEES ACTIVE' : 'FREE / NO FEES'),
+      stateTone: isLockedByNazra ? c.textMuted : (_madrassaFeeEnabled ? c.success : c.warning),
+      description: isLockedByNazra
+          ? 'Fees are completely disabled and locked because this campus is set to "Nazra Only". Nazra facilities are 100% Free / Non-Fee.'
+          : (_madrassaFeeEnabled
+              ? 'Keep money factor active: Student monthly dues, base tuition, fee deduction rewards, and payment cards operate as standard across Parent, Teacher, and Principal screens.'
+              : 'Remove money factor: All student fees, monthly dues, discounts, and payment records are completely stopped and hidden across Parent, Teacher, and Principal screens (100% Free / Non-Fee Facility).'),
+      value: isLockedByNazra ? false : _madrassaFeeEnabled,
+      onChanged: isLockedByNazra
+          ? null
+          : (val) {
+              setState(() {
+                _madrassaFeeEnabled = val;
+                if (_sessionsConfig['madrassa'] is Map) {
+                  (_sessionsConfig['madrassa'] as Map)['enableFees'] = val;
+                }
+                _sessionsConfig['madrassaFeeEnabled'] = val;
+              });
+            },
     );
   }
 
-  Widget _buildCampsCard({
-    required bool isDark,
-    required Color textColor,
-    required Color subtextColor,
-    required Color borderColor,
-    required Color inputBg,
-  }) {
-    const color = SoftPalette.sky500; // Sky blue / Cyan
+  Widget _buildCampsCard() {
+    final c = context.comfort;
 
     const deptDefinitions = [
-      {'key': 'dispensary',   'label': '🏥 Dispensary',   'color': SoftPalette.teal500},
-      {'key': 'dasterkhwaan', 'label': '🍽️ Dasterkhwaan', 'color': SoftPalette.orange400},
-      {'key': 'madrassa',     'label': '📖 Madrassa',     'color': SoftPalette.emerald500},
-      {'key': 'school',       'label': '🏫 School',       'color': SoftPalette.indigo550},
+      {'key': 'dispensary',   'label': 'Dispensary'},
+      {'key': 'dasterkhwaan', 'label': 'Dasterkhwaan'},
+      {'key': 'madrassa',     'label': 'Madrassa'},
+      {'key': 'school',       'label': 'School'},
     ];
 
     const sessionOptions = [
-      {'key': 'morning', 'label': '☀️ Morning', 'color': SoftPalette.amber300},
-      {'key': 'evening', 'label': '🌅 Evening', 'color': SoftPalette.blue500},
-      {'key': 'night',   'label': '🌙 Night',   'color': SoftPalette.violet500},
+      {'key': 'morning', 'label': 'Morning'},
+      {'key': 'evening', 'label': 'Evening'},
+      {'key': 'night',   'label': 'Night'},
     ];
 
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: isDark ? SoftPalette.slate900 : SoftPalette.slate50,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: isDark ? color.withValues(alpha: 0.3) : SoftPalette.slate150, width: 1.2),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Header
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: const Icon(Icons.holiday_village_rounded, color: color, size: 22),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Text(
-                          'Camps & Field Sub-Locations (${_camps.length})',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                            color: isDark ? SoftPalette.gray50 : SoftPalette.sky550,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: color.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(color: color.withValues(alpha: 0.3)),
-                          ),
-                          child: Text(
-                            '${_camps.where((c) => c['isClosed'] != true).length} Active',
-                            style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: color),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'Manage branch camps, assign operational departments (Dispensary, Dasterkhwaan, Madrassa, School), configure timings, and close/reopen camps just like branches.',
-                      style: TextStyle(fontSize: 11, color: subtextColor),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
+    return _group(
+      title: 'Camps & Field Sub-Locations (${_camps.length})',
+      subtitle: 'Manage branch camps, assign operational departments (Dispensary, Dasterkhwaan, Madrassa, School), configure timings, and close/reopen camps just like branches.',
+      icon: GIcons.location,
+      trailing: [_pill('${_camps.where((c) => c['isClosed'] != true).length} Active', c.success)],
+      children: [
+        // Add New Camp
+        _label('Register New Camp / Sub-Facility'),
+        _addLine(
+          ctrl: _campInputCtrl,
+          hint: 'e.g. Model Town Camp, DHA Medical Center, Kapayya Desk',
+          onAdd: _addCamp,
+          buttonLabel: 'Add Camp',
+          buttonIcon: Icons.add_location_alt_rounded,
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text('Initial Departments: ', style: GText.caption(c.textMuted)),
+            ...deptDefinitions.map((d) {
+              final key = d['key'] as String;
+              final label = d['label'] as String;
+              final isSelected = _newCampDepts.contains(key);
+              return _toggleChip(
+                label: Text(label),
+                selected: isSelected,
+                onSelected: (val) {
+                  setState(() {
+                    if (val) {
+                      _newCampDepts.add(key);
+                    } else if (_newCampDepts.length > 1) {
+                      _newCampDepts.remove(key);
+                    }
+                  });
+                },
+              );
+            }),
+          ],
+        ),
+        const SizedBox(height: 12),
 
-          // Add New Camp Box
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: isDark ? SoftPalette.slate800 : SoftPalette.gray50,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: borderColor),
+        // Camps List
+        if (_camps.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Text(
+              'No camps registered for this branch yet. Add camps above to enable multi-location operations.',
+              style: GText.caption(c.textMuted).copyWith(fontStyle: FontStyle.italic),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Register New Camp / Sub-Facility',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: textColor),
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _campInputCtrl,
-                        style: TextStyle(color: textColor, fontSize: 13),
-                        decoration: InputDecoration(
-                          hintText: 'e.g. Model Town Camp, DHA Medical Center, Kapayya Desk',
-                          hintStyle: TextStyle(color: subtextColor, fontSize: 12),
-                          filled: true,
-                          fillColor: isDark ? SoftPalette.slate900 : SoftPalette.gray50,
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: borderColor)),
-                          enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: borderColor)),
-                        ),
-                        onSubmitted: (_) => _addCamp(),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    ElevatedButton.icon(
-                      onPressed: _addCamp,
-                      icon: const Icon(Icons.add_location_alt_rounded, size: 16),
-                      label: const Text('Add Camp'),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: color,
-                        foregroundColor: SoftPalette.gray50,
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                        elevation: 0,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Text('Initial Departments: ', style: TextStyle(fontSize: 11, color: subtextColor, fontWeight: FontWeight.w600)),
-                    ...deptDefinitions.map((d) {
-                      final key = d['key'] as String;
-                      final label = d['label'] as String;
-                      final isSelected = _newCampDepts.contains(key);
-                      return Padding(
-                        padding: const EdgeInsets.only(right: 6),
-                        child: FilterChip(
-                          label: Text(label, style: TextStyle(fontSize: 11, fontWeight: isSelected ? FontWeight.bold : FontWeight.normal)),
-                          selected: isSelected,
-                          selectedColor: (d['color'] as Color).withValues(alpha: 0.2),
-                          checkmarkColor: d['color'] as Color,
-                          onSelected: (val) {
-                            setState(() {
-                              if (val) {
-                                _newCampDepts.add(key);
-                              } else if (_newCampDepts.length > 1) {
-                                _newCampDepts.remove(key);
-                              }
-                            });
-                          },
-                        ),
-                      );
-                    }),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 14),
+          )
+        else
+          _rows([
+            for (final camp in _camps)
+              Builder(builder: (_) {
+                final id = (camp['id'] ?? '').toString();
+                final name = (camp['name'] ?? id).toString();
+                final isClosed = camp['isClosed'] == true;
+                final depts = List<String>.from(camp['departments'] as List? ?? ['dispensary']);
+                final activeSessions = List<String>.from(camp['sessions'] as List? ?? ['morning', 'evening']);
+                final customTimings = camp['sessionTimings'] as Map<String, dynamic>? ?? {};
 
-          // Camps List
-          if (_camps.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Text(
-                'No camps registered for this branch yet. Add camps above to enable multi-location operations.',
-                style: TextStyle(fontSize: 12, color: subtextColor, fontStyle: FontStyle.italic),
-              ),
-            )
-          else
-            ..._camps.map((camp) {
-              final id = (camp['id'] ?? '').toString();
-              final name = (camp['name'] ?? id).toString();
-              final isClosed = camp['isClosed'] == true;
-              final depts = List<String>.from(camp['departments'] as List? ?? ['dispensary']);
-              final activeSessions = List<String>.from(camp['sessions'] as List? ?? ['morning', 'evening']);
-              final customTimings = camp['sessionTimings'] as Map<String, dynamic>? ?? {};
-
-              return Container(
-                margin: const EdgeInsets.only(bottom: 10),
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: isClosed
-                      ? (isDark ? SoftPalette.orange800.withValues(alpha: 0.25) : SoftPalette.red100t)
-                      : (isDark ? SoftPalette.slate800 : SoftPalette.gray50),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: isClosed ? SoftPalette.red400.withValues(alpha: 0.35) : borderColor,
-                    width: isClosed ? 1.2 : 1.0,
-                  ),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // Camp Header Row
-                    Row(
-                      children: [
-                        Icon(
-                          isClosed ? Icons.location_off_rounded : Icons.location_on_rounded,
-                          color: isClosed ? SoftPalette.red400 : color,
-                          size: 20,
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          name,
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.bold,
-                            color: isClosed ? (isDark ? SoftPalette.gray50A60 : SoftPalette.gray900A54) : textColor,
-                            decoration: isClosed ? TextDecoration.lineThrough : null,
+                return Padding(
+                  padding: const EdgeInsetsDirectional.fromSTEB(12, 6, 4, 10),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // Camp Header Row
+                      Row(
+                        children: [
+                          Icon(
+                            isClosed ? Icons.location_off_rounded : GIcons.location,
+                            color: isClosed ? c.textMuted : c.textSecondary,
+                            size: 18,
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: isClosed ? SoftPalette.red400.withValues(alpha: 0.12) : SoftPalette.green400.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(color: isClosed ? SoftPalette.red400.withValues(alpha: 0.3) : SoftPalette.green400.withValues(alpha: 0.3)),
-                          ),
-                          child: Text(
-                            isClosed ? '🔴 CLOSED / ARCHIVED' : '🟢 ACTIVE',
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.bold,
-                              color: isClosed ? SoftPalette.red400 : SoftPalette.green400,
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Text(
+                              name,
+                              style: GText.body2Bold(isClosed ? c.textMuted : c.textPrimary)
+                                  .copyWith(decoration: isClosed ? TextDecoration.lineThrough : null),
                             ),
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        Text('ID: $id', style: TextStyle(fontSize: 11, color: subtextColor)),
-                        const Spacer(),
+                          const SizedBox(width: 8),
+                          _pill(isClosed ? 'CLOSED / ARCHIVED' : 'ACTIVE', isClosed ? c.danger : c.success),
+                          const SizedBox(width: 8),
+                          Text('ID: $id', style: GText.caption(c.textMuted)),
+                          const Spacer(),
 
-                        // Close / Reopen Toggle Button
-                        OutlinedButton.icon(
-                          onPressed: () => _toggleCampClose(camp),
-                          icon: Icon(
-                            isClosed ? Icons.published_with_changes_rounded : Icons.archive_rounded,
-                            size: 14,
-                            color: isClosed ? SoftPalette.green400 : SoftPalette.orange400,
+                          // Close / Reopen Toggle Button
+                          TextButton.icon(
+                            style: TextButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              foregroundColor: isClosed ? c.success : c.warning,
+                            ),
+                            onPressed: () => _toggleCampClose(camp),
+                            icon: Icon(
+                              isClosed ? Icons.published_with_changes_rounded : Icons.archive_rounded,
+                              size: 14,
+                            ),
+                            label: Text(isClosed ? 'Reopen Camp' : 'Close Camp'),
                           ),
-                          label: Text(
-                            isClosed ? 'Reopen Camp' : 'Close Camp',
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.bold,
-                              color: isClosed ? SoftPalette.green400 : SoftPalette.orange400,
+
+                          IconButton(
+                            icon: Icon(GIcons.delete, color: c.danger, size: 18),
+                            tooltip: 'Remove Camp',
+                            visualDensity: VisualDensity.compact,
+                            onPressed: () {
+                              setState(() {
+                                _camps.removeWhere((c) => c['id'] == id);
+                              });
+                            },
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+
+                      // Included Departments Row
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          SizedBox(
+                            width: 120,
+                            child: Padding(
+                              padding: const EdgeInsets.only(top: 6),
+                              child: Text('Active Departments: ', style: GText.caption(c.textMuted)),
                             ),
                           ),
-                          style: OutlinedButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                            side: BorderSide(color: isClosed ? SoftPalette.green400 : SoftPalette.orange400),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                          Expanded(
+                            child: Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: deptDefinitions.map((d) {
+                                final dKey = d['key'] as String;
+                                final dLabel = d['label'] as String;
+                                final isSelected = depts.contains(dKey);
+                                return _toggleChip(
+                                  label: Text(dLabel),
+                                  selected: isSelected,
+                                  onSelected: (_) => _toggleCampDept(camp, dKey),
+                                );
+                              }).toList(),
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 6),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
 
-                        IconButton(
-                          icon: const Icon(Icons.delete_outline_rounded, color: SoftPalette.red400, size: 18),
-                          tooltip: 'Remove Camp',
-                          onPressed: () {
-                            setState(() {
-                              _camps.removeWhere((c) => c['id'] == id);
-                            });
-                          },
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-
-                    // Included Departments Row
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.only(top: 6),
-                          child: Text(
-                            'Active Departments: ',
-                            style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: subtextColor),
+                      // Active Sessions Row
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          SizedBox(
+                            width: 120,
+                            child: Padding(
+                              padding: const EdgeInsets.only(top: 6),
+                              child: Text('Active Shifts: ', style: GText.caption(c.textMuted)),
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Wrap(
-                            spacing: 6,
-                            runSpacing: 6,
-                            children: deptDefinitions.map((d) {
-                              final dKey = d['key'] as String;
-                              final dLabel = d['label'] as String;
-                              final dColor = d['color'] as Color;
-                              final isSelected = depts.contains(dKey);
+                          Expanded(
+                            child: Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: sessionOptions.map((opt) {
+                                final sKey = opt['key'] as String;
+                                final sLabel = opt['label'] as String;
+                                final isSelected = activeSessions.contains(sKey);
 
-                              return FilterChip(
-                                label: Text(dLabel),
-                                selected: isSelected,
-                                selectedColor: dColor.withValues(alpha: 0.22),
-                                checkmarkColor: isDark ? SoftPalette.gray50 : dColor,
-                                labelStyle: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                                  color: isSelected ? (isDark ? SoftPalette.gray50 : dColor) : subtextColor,
-                                ),
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                                side: BorderSide(
-                                  color: isSelected ? dColor : borderColor,
-                                  width: isSelected ? 1.2 : 0.8,
-                                ),
-                                onSelected: (_) => _toggleCampDept(camp, dKey),
-                              );
-                            }).toList(),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
+                                final customSess = customTimings[sKey] as Map<String, dynamic>? ?? {};
+                                final effOpen = customSess['openTime']?.toString() ?? (sKey == 'morning' ? '08:00' : (sKey == 'evening' ? '16:00' : '22:00'));
+                                final effClose = customSess['closeTime']?.toString() ?? (sKey == 'morning' ? '14:00' : (sKey == 'evening' ? '22:00' : '04:00'));
 
-                    // Active Sessions Row
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.only(top: 6),
-                          child: Text(
-                            'Active Shifts: ',
-                            style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: subtextColor),
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Wrap(
-                            spacing: 6,
-                            runSpacing: 6,
-                            children: sessionOptions.map((opt) {
-                              final sKey = opt['key'] as String;
-                              final sLabel = opt['label'] as String;
-                              final sColor = opt['color'] as Color;
-                              final isSelected = activeSessions.contains(sKey);
-
-                              final customSess = customTimings[sKey] as Map<String, dynamic>? ?? {};
-                              final effOpen = customSess['openTime']?.toString() ?? (sKey == 'morning' ? '08:00' : (sKey == 'evening' ? '16:00' : '22:00'));
-                              final effClose = customSess['closeTime']?.toString() ?? (sKey == 'morning' ? '14:00' : (sKey == 'evening' ? '22:00' : '04:00'));
-
-                              return FilterChip(
-                                label: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Text(sLabel),
-                                    if (isSelected) ...[
-                                      const SizedBox(width: 5),
-                                      InkWell(
-                                        onTap: () async {
-                                          await _pickFacilityCustomTime(context, camp, sKey, 'openTime', effOpen);
-                                          if (mounted) {
-                                            await _pickFacilityCustomTime(context, camp, sKey, 'closeTime', effClose);
-                                          }
-                                        },
-                                        child: Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                                          decoration: BoxDecoration(
-                                            color: sColor.withValues(alpha: 0.15),
-                                            borderRadius: BorderRadius.circular(4),
-                                          ),
+                                return _toggleChip(
+                                  selected: isSelected,
+                                  onSelected: (_) => _toggleSession(camp, sKey),
+                                  label: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(sLabel),
+                                      if (isSelected) ...[
+                                        const SizedBox(width: 5),
+                                        InkWell(
+                                          onTap: () async {
+                                            await _pickFacilityCustomTime(context, camp, sKey, 'openTime', effOpen);
+                                            if (mounted) {
+                                              await _pickFacilityCustomTime(context, camp, sKey, 'closeTime', effClose);
+                                            }
+                                          },
                                           child: Row(
                                             mainAxisSize: MainAxisSize.min,
                                             children: [
                                               Text(
                                                 '${_formatTimeStr(effOpen)} - ${_formatTimeStr(effClose)}',
-                                                style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: isDark ? SoftPalette.gray50A70 : sColor),
+                                                style: GText.caption(c.textSecondary).copyWith(fontSize: 10, fontWeight: FontWeight.w600),
                                               ),
                                               const SizedBox(width: 2),
-                                              Icon(Icons.edit_rounded, size: 9, color: isDark ? SoftPalette.gray50A70 : sColor),
+                                              Icon(GIcons.edit, size: 9, color: c.textSecondary),
                                             ],
                                           ),
                                         ),
-                                      ),
+                                      ],
                                     ],
-                                  ],
-                                ),
-                                selected: isSelected,
-                                selectedColor: sColor.withValues(alpha: 0.22),
-                                checkmarkColor: isDark ? SoftPalette.gray50 : sColor,
-                                labelStyle: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                                  color: isSelected ? (isDark ? SoftPalette.gray50 : sColor) : subtextColor,
-                                ),
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                                side: BorderSide(
-                                  color: isSelected ? sColor : borderColor,
-                                  width: isSelected ? 1.2 : 0.8,
-                                ),
-                                onSelected: (_) => _toggleSession(camp, sKey),
-                              );
-                            }).toList(),
+                                  ),
+                                );
+                              }).toList(),
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              );
-            }),
-        ],
-      ),
+                        ],
+                      ),
+                    ],
+                  ),
+                );
+              }),
+          ]),
+      ],
     );
   }
 }
-

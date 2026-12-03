@@ -39,9 +39,8 @@ class HolidayManagerDialog extends StatefulWidget {
       context: context,
       barrierDismissible: true,
       builder: (ctx) => Dialog(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
         insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
+        clipBehavior: Clip.antiAlias,
         child: HolidayManagerDialog(
           branchId: branchId,
           branches: bList,
@@ -101,6 +100,9 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
   String _typeFilter = 'all'; // 'all', 'static', 'floating', 'adhoc'
 
   bool _isSaving = false;
+
+  /// Theme tokens (GMWF / Nexus / Twilight, light and dark).
+  GComfortColors get _c => context.comfort;
 
   @override
   void initState() {
@@ -288,37 +290,23 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
       width: isNarrow ? double.infinity : 940,
       height: isNarrow ? (size.height * 0.92) : (size.height * 0.88),
       constraints: const BoxConstraints(maxWidth: 960, maxHeight: 850),
-      decoration: BoxDecoration(
-        color: t.bgCard,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: t.bgRule, width: 1.2),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.25),
-            blurRadius: 28,
-            offset: const Offset(0, 12),
+      // Surface, shape and shadow come from the themed Dialog that hosts this.
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Top Modal Header with Icon & Actions
+          _buildDialogHeader(t),
+
+          // Tab Navigation Bar
+          _buildTabBar(t),
+
+          // Tab Body
+          Expanded(
+            child: _activeTabIndex == 0
+                ? _buildHolidaysWorkspace(t, isNarrow)
+                : _buildScheduleFormTab(t, isNarrow),
           ),
         ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // Top Modal Header with Icon & Actions
-            _buildDialogHeader(t),
-
-            // Tab Navigation Bar
-            _buildTabBar(t),
-
-            // Tab Body
-            Expanded(
-              child: _activeTabIndex == 0
-                  ? _buildHolidaysWorkspace(t, isNarrow)
-                  : _buildScheduleFormTab(t, isNarrow),
-            ),
-          ],
-        ),
       ),
     );
   }
@@ -329,50 +317,43 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
 
   Widget _buildDialogHeader(RoleThemeData t) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+      padding: const EdgeInsets.fromLTRB(20, 16, 12, 14),
       decoration: BoxDecoration(
-        color: t.bgCardAlt,
-        border: Border(bottom: BorderSide(color: t.bgRule)),
+        border: Border(bottom: BorderSide(color: _c.border)),
       ),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: t.accent.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: t.accent.withValues(alpha: 0.3)),
+          Container(
+            width: 32,
+            height: 32,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: _c.brand.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Icon(Icons.festival_rounded, color: _c.brand, size: 18),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Holiday & Off-Day Management',
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: _c.textPrimary),
                 ),
-                child: Icon(Icons.festival_rounded, color: t.accent, size: 22),
-              ),
-              const SizedBox(width: 12),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Holiday & Off-Day Management',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      color: t.textPrimary,
-                      letterSpacing: -0.2,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    'Configure organization-wide, branch, department, or role-specific holidays',
-                    style: TextStyle(fontSize: 11, color: t.textTertiary),
-                  ),
-                ],
-              ),
-            ],
+                const SizedBox(height: 2),
+                Text(
+                  'Configure organization-wide, branch, department, or role-specific holidays',
+                  style: TextStyle(fontSize: 12, color: _c.textSecondary),
+                ),
+              ],
+            ),
           ),
           IconButton(
             icon: const Icon(Icons.close, size: 20),
-            color: t.textSecondary,
+            color: _c.textSecondary,
             tooltip: 'Close',
             onPressed: () => Navigator.pop(context),
           ),
@@ -387,8 +368,8 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       decoration: BoxDecoration(
-        color: t.bgCard,
-        border: Border(bottom: BorderSide(color: t.bgRule)),
+        color: _c.surface,
+        border: Border(bottom: BorderSide(color: _c.border)),
       ),
       child: Row(
         children: [
@@ -409,15 +390,15 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
           if (_activeTabIndex == 0)
             OutlinedButton.icon(
               onPressed: () => _quickAddStandardHolidays(t),
-              icon: const Icon(Icons.bolt, color: SoftPalette.amber400, size: 15),
+              icon: Icon(Icons.bolt, color: _c.warning, size: 15),
               label: const Text(
                 'Quick Add Public Holidays',
                 style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold),
               ),
               style: OutlinedButton.styleFrom(
-                foregroundColor: SoftPalette.amber400,
-                side: BorderSide(color: SoftPalette.amber400.withValues(alpha: 0.4)),
-                backgroundColor: SoftPalette.amber400.withValues(alpha: 0.08),
+                foregroundColor: _c.warning,
+                side: BorderSide(color: _c.warning.withValues(alpha: 0.4)),
+                backgroundColor: _c.warning.withValues(alpha: 0.08),
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
               ),
@@ -447,10 +428,10 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
         decoration: BoxDecoration(
-          color: isSelected ? t.accent.withValues(alpha: 0.12) : Colors.transparent,
+          color: isSelected ? _c.brand.withValues(alpha: 0.12) : Colors.transparent,
           borderRadius: BorderRadius.circular(8),
           border: Border.all(
-            color: isSelected ? t.accent : Colors.transparent,
+            color: isSelected ? _c.brand : Colors.transparent,
             width: 1.2,
           ),
         ),
@@ -460,7 +441,7 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
             Icon(
               icon,
               size: 16,
-              color: isSelected ? t.accent : t.textSecondary,
+              color: isSelected ? _c.brand : _c.textSecondary,
             ),
             const SizedBox(width: 6),
             Text(
@@ -468,7 +449,7 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-                color: isSelected ? t.accent : t.textSecondary,
+                color: isSelected ? _c.brand : _c.textSecondary,
               ),
             ),
           ],
@@ -546,18 +527,18 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       decoration: BoxDecoration(
-        color: t.bgCardAlt.withValues(alpha: 0.5),
-        border: Border(bottom: BorderSide(color: t.bgRule)),
+        color: _c.surfaceSunken.withValues(alpha: 0.5),
+        border: Border(bottom: BorderSide(color: _c.border)),
       ),
       child: Row(
         children: [
-          _buildKpiChip('Total Holidays', total.toString(), Icons.event_available, SoftPalette.blue400, t),
+          _buildKpiChip('Total Holidays', total.toString(), Icons.event_available, _c.info, t),
           const SizedBox(width: 8),
-          _buildKpiChip('Fixed Annual', statics.toString(), Icons.push_pin_outlined, SoftPalette.teal500, t),
+          _buildKpiChip('Fixed Annual', statics.toString(), Icons.push_pin_outlined, _c.brand, t),
           const SizedBox(width: 8),
-          _buildKpiChip('Eid / Floating', floating.toString(), Icons.nightlight_outlined, SoftPalette.emerald500, t),
+          _buildKpiChip('Eid / Floating', floating.toString(), Icons.nightlight_outlined, _c.success, t),
           const SizedBox(width: 8),
-          _buildKpiChip('Emergency / Once', adhoc.toString(), Icons.thunderstorm_outlined, SoftPalette.amber400, t),
+          _buildKpiChip('Emergency / Once', adhoc.toString(), Icons.thunderstorm_outlined, _c.warning, t),
         ],
       ),
     );
@@ -581,7 +562,7 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(label, style: TextStyle(fontSize: 9.5, color: t.textSecondary), maxLines: 1),
+                  Text(label, style: TextStyle(fontSize: 9.5, color: _c.textSecondary), maxLines: 1),
                   Text(value, style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: color)),
                 ],
               ),
@@ -596,8 +577,8 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       decoration: BoxDecoration(
-        color: t.bgCard,
-        border: Border(bottom: BorderSide(color: t.bgRule)),
+        color: _c.surface,
+        border: Border(bottom: BorderSide(color: _c.border)),
       ),
       child: Row(
         children: [
@@ -608,22 +589,22 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
               child: TextField(
                 decoration: InputDecoration(
                   hintText: 'Search by holiday name, dept, role...',
-                  hintStyle: TextStyle(fontSize: 11.5, color: t.textTertiary),
+                  hintStyle: TextStyle(fontSize: 11.5, color: _c.textMuted),
                   prefixIcon: const Icon(Icons.search, size: 16),
                   contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 0),
                   isDense: true,
                   filled: true,
-                  fillColor: t.bgCardAlt,
+                  fillColor: _c.surfaceSunken,
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(8),
-                    borderSide: BorderSide(color: t.bgRule),
+                    borderSide: BorderSide(color: _c.border),
                   ),
                   enabledBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(8),
-                    borderSide: BorderSide(color: t.bgRule),
+                    borderSide: BorderSide(color: _c.border),
                   ),
                 ),
-                style: TextStyle(fontSize: 12, color: t.textPrimary),
+                style: TextStyle(fontSize: 12, color: _c.textPrimary),
                 onChanged: (val) => setState(() => _searchQuery = val),
               ),
             ),
@@ -651,10 +632,10 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
         decoration: BoxDecoration(
-          color: isSelected ? t.accent.withValues(alpha: 0.15) : t.bgCardAlt,
+          color: isSelected ? _c.brand.withValues(alpha: 0.15) : _c.surfaceSunken,
           borderRadius: BorderRadius.circular(6),
           border: Border.all(
-            color: isSelected ? t.accent : t.bgRule,
+            color: isSelected ? _c.brand : _c.border,
             width: 1,
           ),
         ),
@@ -663,7 +644,7 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
           style: TextStyle(
             fontSize: 10.5,
             fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-            color: isSelected ? t.accent : t.textSecondary,
+            color: isSelected ? _c.brand : _c.textSecondary,
           ),
         ),
       ),
@@ -701,11 +682,11 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
     final appliesToAllRoles = roles.contains('all') || roles.isEmpty;
 
     return Card(
-      color: t.bgCard,
+      color: _c.surface,
       margin: const EdgeInsets.only(bottom: 10),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: t.bgRule),
+        side: BorderSide(color: _c.border),
       ),
       child: Padding(
         padding: const EdgeInsets.all(12.0),
@@ -728,7 +709,7 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
                             child: Text(
                               name,
                               style: TextStyle(
-                                color: t.textPrimary,
+                                color: _c.textPrimary,
                                 fontWeight: FontWeight.bold,
                                 fontSize: 14.5,
                               ),
@@ -739,22 +720,22 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
                               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                               margin: const EdgeInsets.only(right: 6),
                               decoration: BoxDecoration(
-                                color: SoftPalette.amber300.withValues(alpha: 0.12),
+                                color: _c.warning.withValues(alpha: 0.12),
                                 borderRadius: BorderRadius.circular(4),
                               ),
-                              child: const Text('Syncing...', style: TextStyle(color: SoftPalette.amber300, fontSize: 9, fontWeight: FontWeight.bold)),
+                              child: Text('Syncing...', style: TextStyle(color: _c.warning, fontSize: 9, fontWeight: FontWeight.bold)),
                             ),
                         ],
                       ),
                       const SizedBox(height: 3),
                       Row(
                         children: [
-                          Icon(Icons.event_outlined, size: 12, color: t.textTertiary),
+                          Icon(Icons.event_outlined, size: 12, color: _c.textMuted),
                           const SizedBox(width: 4),
-                          Text(dateDisplay, style: TextStyle(color: t.textSecondary, fontSize: 11.5, fontWeight: FontWeight.w500)),
+                          Text(dateDisplay, style: TextStyle(color: _c.textSecondary, fontSize: 11.5, fontWeight: FontWeight.w500)),
                           if (type == 'static' || type == 'fixed') ...[
                             const SizedBox(width: 8),
-                            Text('• Repeats annually', style: TextStyle(color: SoftPalette.blue400, fontSize: 10.5, fontStyle: FontStyle.italic)),
+                            Text('• Repeats annually', style: TextStyle(color: _c.info, fontSize: 10.5, fontStyle: FontStyle.italic)),
                           ],
                         ],
                       ),
@@ -767,12 +748,12 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
                   children: [
                     IconButton(
                       icon: const Icon(Icons.edit_outlined, size: 18),
-                      color: t.accent,
+                      color: _c.brand,
                       tooltip: 'Edit Holiday',
                       onPressed: () => _loadHolidayForEdit(hol),
                     ),
                     IconButton(
-                      icon: const Icon(Icons.delete_outline, color: SoftPalette.red400, size: 18),
+                      icon: Icon(Icons.delete_outline, color: _c.danger, size: 18),
                       tooltip: 'Delete Holiday',
                       onPressed: () => _confirmDelete(id, branches),
                     ),
@@ -782,7 +763,7 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
             ),
 
             const SizedBox(height: 8),
-            Divider(color: t.bgRule, height: 1),
+            Divider(color: _c.border, height: 1),
             const SizedBox(height: 8),
 
             // Row 2: Granular Scope Badges (Branch, Department, Role, Duty Staff, Paid)
@@ -793,23 +774,23 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
               children: [
                 // Rule Type Badge
                 if (type == 'static' || type == 'fixed')
-                  _buildScopeBadge('📌 Fixed Annual', SoftPalette.blue400, t)
+                  _buildScopeBadge('📌 Fixed Annual', _c.info, t)
                 else if (type == 'floating')
-                  _buildScopeBadge('🌙 Floating / Eid', SoftPalette.teal500, t)
+                  _buildScopeBadge('🌙 Floating / Eid', _c.brand, t)
                 else
-                  _buildScopeBadge('🌧️ Emergency / One-time', SoftPalette.amber400, t),
+                  _buildScopeBadge('🌧️ Emergency / One-time', _c.warning, t),
 
                 // Branch Scope Badge
                 _buildScopeBadge(
                   isGlobalBranch ? '🏢 All Branches' : '🏢 Branches: ${branches.map(_getBranchName).join(", ")}',
-                  isGlobalBranch ? SoftPalette.blue400 : SoftPalette.teal500,
+                  isGlobalBranch ? _c.info : _c.brand,
                   t,
                 ),
 
                 // Department Scope Badge (User highlight!)
                 _buildScopeBadge(
                   appliesToAllDepts ? '🏷️ All Departments' : '🏷️ Depts: ${departments.join(", ")}',
-                  appliesToAllDepts ? SoftPalette.gray400 : SoftPalette.emerald500,
+                  appliesToAllDepts ? _c.textMuted : _c.success,
                   t,
                   isHighlighted: !appliesToAllDepts,
                 ),
@@ -817,17 +798,17 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
                 // Role Scope Badge (User highlight!)
                 _buildScopeBadge(
                   appliesToAllRoles ? '👤 All Roles' : '👤 Roles: ${roles.join(", ")}',
-                  appliesToAllRoles ? SoftPalette.gray400 : SoftPalette.violet400,
+                  appliesToAllRoles ? _c.textMuted : _c.info,
                   t,
                   isHighlighted: !appliesToAllRoles,
                 ),
 
                 // Duty Staff Badge
                 if (workingEmployees.isNotEmpty)
-                  _buildScopeBadge('💼 ${workingEmployees.length} Duty Staff Working', SoftPalette.amber400, t),
+                  _buildScopeBadge('💼 ${workingEmployees.length} Duty Staff Working', _c.warning, t),
 
                 // Paid / Unpaid Badge
-                _buildScopeBadge(isPaid ? '💵 Paid' : 'Unpaid', isPaid ? SoftPalette.emerald500 : SoftPalette.red400, t),
+                _buildScopeBadge(isPaid ? '💵 Paid' : 'Unpaid', isPaid ? _c.success : _c.danger, t),
               ],
             ),
 
@@ -837,17 +818,17 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
-                  color: t.bgCardAlt,
+                  color: _c.surfaceSunken,
                   borderRadius: BorderRadius.circular(6),
                 ),
                 child: Row(
                   children: [
-                    const Icon(Icons.info_outline, color: SoftPalette.amber300, size: 12),
+                    Icon(Icons.info_outline, color: _c.warning, size: 12),
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text(
                         'Exceptions (Working): ${exceptions.map((ex) => "${ex['department']} (${_getBranchName(ex['branchId']?.toString() ?? 'all')})").join(", ")}',
-                        style: TextStyle(color: t.textSecondary, fontSize: 10),
+                        style: TextStyle(color: _c.textSecondary, fontSize: 10),
                       ),
                     ),
                   ],
@@ -865,13 +846,13 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
     Color color;
     if (type == 'static' || type == 'fixed') {
       icon = Icons.push_pin_rounded;
-      color = SoftPalette.blue400;
+      color = _c.info;
     } else if (type == 'floating') {
       icon = Icons.nightlight_round;
-      color = SoftPalette.teal500;
+      color = _c.brand;
     } else {
       icon = Icons.thunderstorm_rounded;
-      color = SoftPalette.amber400;
+      color = _c.warning;
     }
 
     return Container(
@@ -923,7 +904,7 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
           const SizedBox(height: 12),
           Text(
             isTotallyEmpty ? 'No holidays scheduled' : 'No holidays match your filter',
-            style: TextStyle(color: t.textSecondary, fontWeight: FontWeight.bold, fontSize: 14),
+            style: TextStyle(color: _c.textSecondary, fontWeight: FontWeight.bold, fontSize: 14),
           ),
           const SizedBox(height: 6),
           Padding(
@@ -932,7 +913,7 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
               isTotallyEmpty
                   ? 'Click "Quick Add Public Holidays" above to pre-populate official Pakistan holidays, or schedule a custom department/role holiday.'
                   : 'Try clearing your search query or switching to "All Types".',
-              style: TextStyle(color: t.textTertiary, fontSize: 11.5),
+              style: TextStyle(color: _c.textMuted, fontSize: 11.5),
               textAlign: TextAlign.center,
             ),
           ),
@@ -957,18 +938,18 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               margin: const EdgeInsets.only(bottom: 14),
               decoration: BoxDecoration(
-                color: t.accent.withValues(alpha: 0.1),
+                color: _c.brand.withValues(alpha: 0.1),
                 borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: t.accent.withValues(alpha: 0.3)),
+                border: Border.all(color: _c.brand.withValues(alpha: 0.3)),
               ),
               child: Row(
                 children: [
-                  Icon(Icons.edit_note, color: t.accent, size: 18),
+                  Icon(Icons.edit_note, color: _c.brand, size: 18),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       'Editing Holiday Schedule: ${_nameCtrl.text}',
-                      style: TextStyle(color: t.accent, fontSize: 12, fontWeight: FontWeight.bold),
+                      style: TextStyle(color: _c.brand, fontSize: 12, fontWeight: FontWeight.bold),
                     ),
                   ),
                   TextButton(
@@ -1013,7 +994,7 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
               Expanded(
                 child: OutlinedButton(
                   style: OutlinedButton.styleFrom(
-                    side: BorderSide(color: t.bgRule),
+                    side: BorderSide(color: _c.border),
                     padding: const EdgeInsets.symmetric(vertical: 14),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                   ),
@@ -1023,7 +1004,7 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
                       _activeTabIndex = 0;
                     });
                   },
-                  child: Text('Cancel', style: TextStyle(color: t.textSecondary, fontWeight: FontWeight.bold)),
+                  child: Text('Cancel', style: TextStyle(color: _c.textSecondary, fontWeight: FontWeight.bold)),
                 ),
               ),
               const SizedBox(width: 12),
@@ -1031,14 +1012,14 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
                 flex: 2,
                 child: ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: t.accent,
-                    foregroundColor: SoftPalette.gray50,
+                    backgroundColor: _c.brand,
+                    foregroundColor: _c.onBrand,
                     padding: const EdgeInsets.symmetric(vertical: 14),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                   ),
                   onPressed: _isSaving ? null : () => _saveHoliday(t),
                   icon: _isSaving
-                      ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(color: SoftPalette.gray50, strokeWidth: 2))
+                      ? SizedBox(width: 16, height: 16, child: CircularProgressIndicator(color: _c.onBrand, strokeWidth: 2))
                       : const Icon(Icons.check_circle_outline, size: 18),
                   label: Text(
                     _isSaving
@@ -1063,21 +1044,21 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
         'title': 'Fixed Annual',
         'subtitle': 'Recurs every year on the same date\n(e.g. 14 Aug Independence Day, 23 Mar)',
         'icon': Icons.push_pin_rounded,
-        'color': SoftPalette.blue400,
+        'color': _c.info,
       },
       {
         'id': 'floating',
         'title': 'Floating / Eid',
         'subtitle': 'Shifts yearly, supports multi-day ranges & essential duty staff assignment',
         'icon': Icons.nightlight_round,
-        'color': SoftPalette.teal500,
+        'color': _c.brand,
       },
       {
         'id': 'adhoc',
         'title': 'Emergency / Once',
         'subtitle': 'One-off day declared for emergencies\n(e.g. Rain Emergency, City Strike, Heatwave)',
         'icon': Icons.thunderstorm_rounded,
-        'color': SoftPalette.amber400,
+        'color': _c.warning,
       },
     ];
 
@@ -1100,10 +1081,10 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
                   margin: const EdgeInsets.only(right: 8),
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: isSelected ? color.withValues(alpha: 0.12) : t.bgCardAlt,
+                    color: isSelected ? color.withValues(alpha: 0.12) : _c.surfaceSunken,
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(
-                      color: isSelected ? color : t.bgRule,
+                      color: isSelected ? color : _c.border,
                       width: isSelected ? 1.8 : 1,
                     ),
                   ),
@@ -1112,7 +1093,7 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
                     children: [
                       Row(
                         children: [
-                          Icon(item['icon'] as IconData, size: 16, color: isSelected ? color : t.textSecondary),
+                          Icon(item['icon'] as IconData, size: 16, color: isSelected ? color : _c.textSecondary),
                           const SizedBox(width: 6),
                           Expanded(
                             child: Text(
@@ -1120,7 +1101,7 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
                               style: TextStyle(
                                 fontSize: 11,
                                 fontWeight: FontWeight.bold,
-                                color: isSelected ? color : t.textPrimary,
+                                color: isSelected ? color : _c.textPrimary,
                               ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
@@ -1131,7 +1112,7 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
                       const SizedBox(height: 5),
                       Text(
                         item['subtitle'] as String,
-                        style: TextStyle(fontSize: 9.5, color: t.textTertiary, height: 1.25),
+                        style: TextStyle(fontSize: 9.5, color: _c.textMuted, height: 1.25),
                       ),
                     ],
                   ),
@@ -1160,9 +1141,9 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: t.bgCardAlt,
+        color: _c.surfaceSunken,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: t.bgRule),
+        border: Border.all(color: _c.border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1185,7 +1166,7 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
               spacing: 6,
               runSpacing: 4,
               children: [
-                Text('Quick Templates: ', style: TextStyle(fontSize: 10, color: t.textTertiary)),
+                Text('Quick Templates: ', style: TextStyle(fontSize: 10, color: _c.textMuted)),
                 ...suggestions.map((s) {
                   final sName = s['name'] as String;
                   return InkWell(
@@ -1205,11 +1186,11 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
                     child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                       decoration: BoxDecoration(
-                        color: t.bgCard,
+                        color: _c.surface,
                         borderRadius: BorderRadius.circular(6),
-                        border: Border.all(color: t.bgRule),
+                        border: Border.all(color: _c.border),
                       ),
-                      child: Text(sName, style: TextStyle(fontSize: 10, color: t.accent, fontWeight: FontWeight.w500)),
+                      child: Text(sName, style: TextStyle(fontSize: 10, color: _c.brand, fontWeight: FontWeight.w500)),
                     ),
                   );
                 }),
@@ -1250,14 +1231,14 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
             dense: true,
             title: Text(
               'Paid Holiday (Employees receive normal pay on this day)',
-              style: TextStyle(color: t.textPrimary, fontSize: 11.5, fontWeight: FontWeight.w600),
+              style: TextStyle(color: _c.textPrimary, fontSize: 11.5, fontWeight: FontWeight.w600),
             ),
             subtitle: Text(
               'If checked, payroll will not deduct wages for scheduled employees on this holiday.',
-              style: TextStyle(color: t.textTertiary, fontSize: 10),
+              style: TextStyle(color: _c.textMuted, fontSize: 10),
             ),
             value: _isPaid,
-            activeColor: t.accent,
+            activeColor: _c.brand,
             onChanged: (val) => setState(() => _isPaid = val ?? true),
           ),
         ],
@@ -1270,9 +1251,9 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: t.bgCardAlt,
+        color: _c.surfaceSunken,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: t.bgRule),
+        border: Border.all(color: _c.border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1281,7 +1262,7 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
           const SizedBox(height: 6),
           Text(
             'Target this holiday to specific branches, departments, or staff roles. Perfect when ONLY a department (e.g. Dispensary or Kitchen) or ONLY select roles (e.g. Teachers or Drivers) have an off day.',
-            style: TextStyle(color: t.textSecondary, fontSize: 10.5, height: 1.3),
+            style: TextStyle(color: _c.textSecondary, fontSize: 10.5, height: 1.3),
           ),
           const SizedBox(height: 14),
 
@@ -1297,7 +1278,7 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
               const SizedBox(height: 6),
               Container(
                 padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(color: t.bgCard, borderRadius: BorderRadius.circular(8), border: Border.all(color: t.bgRule)),
+                decoration: BoxDecoration(color: _c.surface, borderRadius: BorderRadius.circular(8), border: Border.all(color: _c.border)),
                 child: Wrap(
                   spacing: 8,
                   runSpacing: 6,
@@ -1307,9 +1288,9 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
                     final isChecked = _selectedBranches[bId] ?? false;
                     return FilterChip(
                       selected: isChecked,
-                      selectedColor: t.accent.withValues(alpha: 0.18),
-                      checkmarkColor: t.accent,
-                      label: Text('$bName ($bId)', style: TextStyle(fontSize: 11, color: isChecked ? t.accent : t.textPrimary)),
+                      selectedColor: _c.brand.withValues(alpha: 0.18),
+                      checkmarkColor: _c.brand,
+                      label: Text('$bName ($bId)', style: TextStyle(fontSize: 11, color: isChecked ? _c.brand : _c.textPrimary)),
                       onSelected: (val) => setState(() => _selectedBranches[bId] = val),
                     );
                   }).toList(),
@@ -1330,7 +1311,7 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
             const SizedBox(height: 6),
             Container(
               padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(color: t.bgCard, borderRadius: BorderRadius.circular(8), border: Border.all(color: t.bgRule)),
+              decoration: BoxDecoration(color: _c.surface, borderRadius: BorderRadius.circular(8), border: Border.all(color: _c.border)),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -1339,7 +1320,7 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
                     children: [
                       Text(
                         'Select the departments that have this off-day:',
-                        style: TextStyle(fontSize: 10, color: t.textTertiary, fontStyle: FontStyle.italic),
+                        style: TextStyle(fontSize: 10, color: _c.textMuted, fontStyle: FontStyle.italic),
                       ),
                       Row(
                         children: [
@@ -1349,7 +1330,7 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
                                 _selectedDepts[k] = true;
                               }
                             }),
-                            child: Text('Select All', style: TextStyle(fontSize: 10, color: t.accent, fontWeight: FontWeight.bold)),
+                            child: Text('Select All', style: TextStyle(fontSize: 10, color: _c.brand, fontWeight: FontWeight.bold)),
                           ),
                           const SizedBox(width: 8),
                           InkWell(
@@ -1358,7 +1339,7 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
                                 _selectedDepts[k] = false;
                               }
                             }),
-                            child: Text('Clear All', style: TextStyle(fontSize: 10, color: SoftPalette.red400, fontWeight: FontWeight.bold)),
+                            child: Text('Clear All', style: TextStyle(fontSize: 10, color: _c.danger, fontWeight: FontWeight.bold)),
                           ),
                         ],
                       )
@@ -1372,9 +1353,9 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
                       final isChecked = _selectedDepts[dept] ?? false;
                       return FilterChip(
                         selected: isChecked,
-                        selectedColor: SoftPalette.emerald500.withValues(alpha: 0.18),
-                        checkmarkColor: SoftPalette.emerald500,
-                        label: Text(dept, style: TextStyle(fontSize: 11, color: isChecked ? SoftPalette.emerald500 : t.textPrimary)),
+                        selectedColor: _c.success.withValues(alpha: 0.18),
+                        checkmarkColor: _c.success,
+                        label: Text(dept, style: TextStyle(fontSize: 11, color: isChecked ? _c.success : _c.textPrimary)),
                         onSelected: (val) => setState(() => _selectedDepts[dept] = val),
                       );
                     }).toList(),
@@ -1396,7 +1377,7 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
             const SizedBox(height: 6),
             Container(
               padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(color: t.bgCard, borderRadius: BorderRadius.circular(8), border: Border.all(color: t.bgRule)),
+              decoration: BoxDecoration(color: _c.surface, borderRadius: BorderRadius.circular(8), border: Border.all(color: _c.border)),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -1405,7 +1386,7 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
                     children: [
                       Text(
                         'Select the employee roles that have this off-day:',
-                        style: TextStyle(fontSize: 10, color: t.textTertiary, fontStyle: FontStyle.italic),
+                        style: TextStyle(fontSize: 10, color: _c.textMuted, fontStyle: FontStyle.italic),
                       ),
                       Row(
                         children: [
@@ -1415,7 +1396,7 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
                                 _selectedRoles[k] = true;
                               }
                             }),
-                            child: Text('Select All', style: TextStyle(fontSize: 10, color: t.accent, fontWeight: FontWeight.bold)),
+                            child: Text('Select All', style: TextStyle(fontSize: 10, color: _c.brand, fontWeight: FontWeight.bold)),
                           ),
                           const SizedBox(width: 8),
                           InkWell(
@@ -1424,7 +1405,7 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
                                 _selectedRoles[k] = false;
                               }
                             }),
-                            child: Text('Clear All', style: TextStyle(fontSize: 10, color: SoftPalette.red400, fontWeight: FontWeight.bold)),
+                            child: Text('Clear All', style: TextStyle(fontSize: 10, color: _c.danger, fontWeight: FontWeight.bold)),
                           ),
                         ],
                       )
@@ -1438,9 +1419,9 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
                       final isChecked = _selectedRoles[role] ?? false;
                       return FilterChip(
                         selected: isChecked,
-                        selectedColor: SoftPalette.violet400.withValues(alpha: 0.18),
-                        checkmarkColor: SoftPalette.violet400,
-                        label: Text(role, style: TextStyle(fontSize: 11, color: isChecked ? SoftPalette.violet400 : t.textPrimary)),
+                        selectedColor: _c.info.withValues(alpha: 0.18),
+                        checkmarkColor: _c.info,
+                        label: Text(role, style: TextStyle(fontSize: 11, color: isChecked ? _c.info : _c.textPrimary)),
                         onSelected: (val) => setState(() => _selectedRoles[role] = val),
                       );
                     }).toList(),
@@ -1465,7 +1446,7 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
         Expanded(
           child: Text(
             title,
-            style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: t.textPrimary),
+            style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: _c.textPrimary),
           ),
         ),
         Row(
@@ -1477,11 +1458,11 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
-                  color: isAll ? t.accent.withValues(alpha: 0.15) : t.bgCard,
+                  color: isAll ? _c.brand.withValues(alpha: 0.15) : _c.surface,
                   borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: isAll ? t.accent : t.bgRule),
+                  border: Border.all(color: isAll ? _c.brand : _c.border),
                 ),
-                child: Text('All', style: TextStyle(fontSize: 10.5, fontWeight: isAll ? FontWeight.bold : FontWeight.normal, color: isAll ? t.accent : t.textSecondary)),
+                child: Text('All', style: TextStyle(fontSize: 10.5, fontWeight: isAll ? FontWeight.bold : FontWeight.normal, color: isAll ? _c.brand : _c.textSecondary)),
               ),
             ),
             const SizedBox(width: 6),
@@ -1491,11 +1472,11 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
-                  color: !isAll ? t.accent.withValues(alpha: 0.15) : t.bgCard,
+                  color: !isAll ? _c.brand.withValues(alpha: 0.15) : _c.surface,
                   borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: !isAll ? t.accent : t.bgRule),
+                  border: Border.all(color: !isAll ? _c.brand : _c.border),
                 ),
-                child: Text('Specific Only', style: TextStyle(fontSize: 10.5, fontWeight: !isAll ? FontWeight.bold : FontWeight.normal, color: !isAll ? t.accent : t.textSecondary)),
+                child: Text('Specific Only', style: TextStyle(fontSize: 10.5, fontWeight: !isAll ? FontWeight.bold : FontWeight.normal, color: !isAll ? _c.brand : _c.textSecondary)),
               ),
             ),
           ],
@@ -1527,9 +1508,9 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: t.bgCardAlt,
+        color: _c.surfaceSunken,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: t.bgRule),
+        border: Border.all(color: _c.border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1542,17 +1523,17 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                   decoration: BoxDecoration(
-                    color: SoftPalette.amber400.withValues(alpha: 0.18),
+                    color: _c.warning.withValues(alpha: 0.18),
                     borderRadius: BorderRadius.circular(6),
                   ),
-                  child: Text('$activeDutyCount on duty', style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: SoftPalette.amber400)),
+                  child: Text('$activeDutyCount on duty', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: _c.warning)),
                 ),
             ],
           ),
           const SizedBox(height: 4),
           Text(
             'Some holidays (like Eid) require essential personnel (Emergency Kitchen, Dispensary, Guards) to remain on duty. Checked staff will be tracked as working and will NOT receive the day off.',
-            style: TextStyle(color: t.textSecondary, fontSize: 10.5, height: 1.3),
+            style: TextStyle(color: _c.textSecondary, fontSize: 10.5, height: 1.3),
           ),
           const SizedBox(height: 10),
 
@@ -1565,16 +1546,16 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
                   child: TextField(
                     decoration: InputDecoration(
                       hintText: 'Search staff by name or role...',
-                      hintStyle: TextStyle(fontSize: 11, color: t.textTertiary),
+                      hintStyle: TextStyle(fontSize: 11, color: _c.textMuted),
                       prefixIcon: const Icon(Icons.search, size: 14),
                       contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 0),
                       isDense: true,
                       filled: true,
-                      fillColor: t.bgCard,
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: t.bgRule)),
-                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: t.bgRule)),
+                      fillColor: _c.surface,
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: _c.border)),
+                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: _c.border)),
                     ),
-                    style: TextStyle(fontSize: 11, color: t.textPrimary),
+                    style: TextStyle(fontSize: 11, color: _c.textPrimary),
                     onChanged: (val) => setState(() => _dutySearchQuery = val),
                   ),
                 ),
@@ -1583,7 +1564,7 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
               if (_dutyStaff.isNotEmpty)
                 TextButton(
                   onPressed: () => setState(() => _dutyStaff.clear()),
-                  child: const Text('Clear Duty', style: TextStyle(fontSize: 10.5, color: SoftPalette.red400)),
+                  child: Text('Clear Duty', style: TextStyle(fontSize: 10.5, color: _c.danger)),
                 ),
             ],
           ),
@@ -1593,20 +1574,20 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
           if (_availableEmployees.isEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Text('No active employees found for duty assignment.', style: TextStyle(fontSize: 11, color: t.textTertiary, fontStyle: FontStyle.italic)),
+              child: Text('No active employees found for duty assignment.', style: TextStyle(fontSize: 11, color: _c.textMuted, fontStyle: FontStyle.italic)),
             )
           else
             Container(
               constraints: const BoxConstraints(maxHeight: 180),
               decoration: BoxDecoration(
-                color: t.bgCard,
+                color: _c.surface,
                 borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: t.bgRule),
+                border: Border.all(color: _c.border),
               ),
               child: ListView.separated(
                 shrinkWrap: true,
                 itemCount: filteredEmps.length,
-                separatorBuilder: (_, _) => Divider(color: t.bgRule, height: 1),
+                separatorBuilder: (_, _) => Divider(color: _c.border, height: 1),
                 itemBuilder: (ctx, i) {
                   final emp = filteredEmps[i];
                   final eId = emp['id']?.toString() ?? '';
@@ -1619,14 +1600,14 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
                     dense: true,
                     visualDensity: VisualDensity.compact,
                     value: isChecked,
-                    activeColor: SoftPalette.amber400,
+                    activeColor: _c.warning,
                     onChanged: (val) {
                       setState(() {
                         _dutyStaff[eId] = val ?? false;
                       });
                     },
-                    title: Text(name, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: t.textPrimary)),
-                    subtitle: Text('$role • $dept', style: TextStyle(fontSize: 10, color: t.textSecondary)),
+                    title: Text(name, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: _c.textPrimary)),
+                    subtitle: Text('$role • $dept', style: TextStyle(fontSize: 10, color: _c.textSecondary)),
                   );
                 },
               ),
@@ -1641,9 +1622,9 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: t.bgCardAlt,
+        color: _c.surfaceSunken,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: t.bgRule),
+        border: Border.all(color: _c.border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1668,7 +1649,7 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
               padding: const EdgeInsets.symmetric(vertical: 6.0),
               child: Text(
                 'No exclusions defined. All targeted employees get this holiday off.',
-                style: TextStyle(color: t.textTertiary, fontSize: 10.5, fontStyle: FontStyle.italic),
+                style: TextStyle(color: _c.textMuted, fontSize: 10.5, fontStyle: FontStyle.italic),
               ),
             ),
           ..._exceptions.asMap().entries.map((entry) {
@@ -1690,12 +1671,12 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
                   Expanded(
                     child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 8),
-                      decoration: BoxDecoration(color: t.bgCard, borderRadius: BorderRadius.circular(6), border: Border.all(color: t.bgRule)),
+                      decoration: BoxDecoration(color: _c.surface, borderRadius: BorderRadius.circular(6), border: Border.all(color: _c.border)),
                       child: DropdownButtonHideUnderline(
                         child: DropdownButton<String>(
                           value: currentBranch,
-                          dropdownColor: t.bgCard,
-                          style: TextStyle(color: t.textPrimary, fontSize: 11),
+                          dropdownColor: _c.surface,
+                          style: TextStyle(color: _c.textPrimary, fontSize: 11),
                           isExpanded: true,
                           items: branchOptions.map((opt) {
                             return DropdownMenuItem<String>(
@@ -1716,12 +1697,12 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
                   Expanded(
                     child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 8),
-                      decoration: BoxDecoration(color: t.bgCard, borderRadius: BorderRadius.circular(6), border: Border.all(color: t.bgRule)),
+                      decoration: BoxDecoration(color: _c.surface, borderRadius: BorderRadius.circular(6), border: Border.all(color: _c.border)),
                       child: DropdownButtonHideUnderline(
                         child: DropdownButton<String>(
                           value: _departmentsList.contains(currentDept) ? currentDept : (_departmentsList.isNotEmpty ? _departmentsList.first : 'Office'),
-                          dropdownColor: t.bgCard,
-                          style: TextStyle(color: t.textPrimary, fontSize: 11),
+                          dropdownColor: _c.surface,
+                          style: TextStyle(color: _c.textPrimary, fontSize: 11),
                           isExpanded: true,
                           items: _departmentsList.map((opt) {
                             return DropdownMenuItem<String>(value: opt, child: Text(opt));
@@ -1734,7 +1715,7 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
                     ),
                   ),
                   IconButton(
-                    icon: const Icon(Icons.remove_circle_outline, color: SoftPalette.red400, size: 18),
+                    icon: Icon(Icons.remove_circle_outline, color: _c.danger, size: 18),
                     onPressed: () => setState(() => _exceptions.removeAt(idx)),
                   ),
                 ],
@@ -1767,24 +1748,24 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: t.accent.withValues(alpha: 0.06),
+        color: _c.brand.withValues(alpha: 0.06),
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: t.accent.withValues(alpha: 0.2)),
+        border: Border.all(color: _c.brand.withValues(alpha: 0.2)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Icon(Icons.preview_rounded, size: 14, color: t.accent),
+              Icon(Icons.preview_rounded, size: 14, color: _c.brand),
               const SizedBox(width: 6),
-              Text('LIVE TARGETING SUMMARY PREVIEW', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: t.accent)),
+              Text('LIVE TARGETING SUMMARY PREVIEW', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: _c.brand)),
             ],
           ),
           const SizedBox(height: 6),
           Text(
             '📅 $name ($durationStr) • 🏢 $branchSummary • 🏷️ $deptSummary • 👤 $roleSummary • 💼 $dutyCount Staff On-Duty • ${_isPaid ? "💵 Paid" : "Unpaid"}',
-            style: TextStyle(color: t.textPrimary, fontSize: 11, height: 1.3, fontWeight: FontWeight.w500),
+            style: TextStyle(color: _c.textPrimary, fontSize: 11, height: 1.3, fontWeight: FontWeight.w500),
           ),
         ],
       ),
@@ -1794,9 +1775,9 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
   Widget _buildSectionHeader(String title, IconData icon, RoleThemeData t) {
     return Row(
       children: [
-        Icon(icon, size: 14, color: t.accent),
+        Icon(icon, size: 14, color: _c.brand),
         const SizedBox(width: 6),
-        Text(title, style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: t.accent, letterSpacing: 0.3)),
+        Text(title, style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: _c.brand, letterSpacing: 0.3)),
       ],
     );
   }
@@ -1817,58 +1798,58 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
 
     final confirm = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: t.bgCard,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: t.bgRule)),
-        title: Row(
-          children: [
-            const Icon(Icons.bolt, color: SoftPalette.amber300, size: 22),
-            const SizedBox(width: 8),
-            Text('Quick Add Standard Holidays', style: TextStyle(color: t.textPrimary, fontWeight: FontWeight.bold, fontSize: 15)),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'This will schedule the 5 official Fixed Annual Holidays for all branches, departments, and roles for all future years:',
-              style: TextStyle(color: t.textSecondary, fontSize: 12),
-            ),
-            const SizedBox(height: 10),
-            for (final s in standards)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 4.0),
-                child: Row(
-                  children: [
-                    const Icon(Icons.check_circle_outline, color: SoftPalette.emerald500, size: 14),
-                    const SizedBox(width: 6),
-                    Text(
-                      '${s['name']} (${s['day']}/${s['month']})',
-                      style: TextStyle(color: t.textPrimary, fontSize: 12, fontWeight: FontWeight.w600),
-                    ),
-                  ],
-                ),
+      builder: (ctx) {
+        final c = ctx.comfort;
+        return AlertDialog(
+          title: Row(
+            children: [
+              Icon(Icons.bolt, color: c.warning, size: 22),
+              const SizedBox(width: 8),
+              Text('Quick Add Standard Holidays', style: TextStyle(color: c.textPrimary, fontWeight: FontWeight.bold, fontSize: 15)),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'This will schedule the 5 official Fixed Annual Holidays for all branches, departments, and roles for all future years:',
+                style: TextStyle(color: c.textSecondary, fontSize: 12),
               ),
-            const SizedBox(height: 10),
-            Text(
-              'These are static fixed holidays that automatically recur every year.',
-              style: TextStyle(color: t.textTertiary, fontSize: 11, fontStyle: FontStyle.italic),
+              const SizedBox(height: 10),
+              for (final s in standards)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 4.0),
+                  child: Row(
+                    children: [
+                      Icon(Icons.check_circle_outline, color: c.success, size: 14),
+                      const SizedBox(width: 6),
+                      Text(
+                        '${s['name']} (${s['day']}/${s['month']})',
+                        style: TextStyle(color: c.textPrimary, fontSize: 12, fontWeight: FontWeight.w600),
+                      ),
+                    ],
+                  ),
+                ),
+              const SizedBox(height: 10),
+              Text(
+                'These are static fixed holidays that automatically recur every year.',
+                style: TextStyle(color: c.textMuted, fontSize: 11, fontStyle: FontStyle.italic),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Add 5 Holidays', style: TextStyle(fontWeight: FontWeight.bold)),
             ),
           ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text('Cancel', style: TextStyle(color: t.textSecondary)),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: t.accent),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Add 5 Holidays', style: TextStyle(color: SoftPalette.gray50, fontWeight: FontWeight.bold)),
-          ),
-        ],
-      ),
+        );
+      },
     );
 
     if (confirm != true) return;
@@ -2043,25 +2024,23 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
   // ─────────────────────────────────────────────────────────────────────────
 
   void _confirmDelete(String holidayId, List<String> branches) {
-    final t = RoleThemeScope.dataOf(context);
     showDialog(
       context: context,
       builder: (ctx) {
+        final c = ctx.comfort;
         return AlertDialog(
-          backgroundColor: t.bgCard,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: t.bgRule)),
-          title: Text('Delete Holiday Schedule', style: TextStyle(color: t.textPrimary, fontWeight: FontWeight.bold, fontSize: 15)),
+          title: Text('Delete Holiday Schedule', style: TextStyle(color: c.textPrimary, fontWeight: FontWeight.bold, fontSize: 15)),
           content: Text(
             'Are you sure you want to cancel and delete this holiday schedule? This will restore regular work hour calculations for all employees on this date.',
-            style: TextStyle(color: t.textSecondary, fontSize: 12),
+            style: TextStyle(color: c.textSecondary, fontSize: 12),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx),
-              child: Text('Cancel', style: TextStyle(color: t.textSecondary)),
+              child: const Text('Cancel'),
             ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: SoftPalette.red400),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: c.danger, foregroundColor: c.onBrand),
               onPressed: () async {
                 Navigator.pop(ctx);
                 try {
@@ -2076,7 +2055,7 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
                   if (mounted) showCustomSnackBar(context, 'Failed: $e', error: true);
                 }
               },
-              child: const Text('Delete', style: TextStyle(color: SoftPalette.gray50, fontWeight: FontWeight.bold)),
+              child: const Text('Delete', style: TextStyle(fontWeight: FontWeight.bold)),
             ),
           ],
         );

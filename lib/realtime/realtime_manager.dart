@@ -52,6 +52,7 @@
 //   ConnectionManager's own retry strategy. ConnectionManager's heartbeat
 //   remains a safety net but is no longer the primary recovery path.
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/utils/ui_stall_monitor.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -242,7 +243,7 @@ class RealtimeManager {
     if (_consecutivePingSuccesses >= 3 && !isLanHealthyNotifier.value) {
       isLanHealthyNotifier.value = true;
       if (kDebugMode) {
-        print('[RealtimeManager] 🟢 LAN is HEALTHY (3 pings confirmed). Dispensary screens will silence live Firestore streams.');
+        vprint('[RealtimeManager] 🟢 LAN is HEALTHY (3 pings confirmed). Dispensary screens will silence live Firestore streams.');
       }
     }
   }
@@ -253,7 +254,7 @@ class RealtimeManager {
     if (_consecutivePingFailures >= 2 && isLanHealthyNotifier.value) {
       isLanHealthyNotifier.value = false;
       if (kDebugMode) {
-        print('[RealtimeManager] 🔴 LAN is UNHEALTHY (2 consecutive drops). Falling back to Firestore cloud streams.');
+        vprint('[RealtimeManager] 🔴 LAN is UNHEALTHY (2 consecutive drops). Falling back to Firestore cloud streams.');
       }
     }
   }
@@ -432,7 +433,7 @@ class RealtimeManager {
         });
       }
     } catch (e) {
-      if (kDebugMode) print('[RealtimeManager] forceFlushAndCatchUp error: $e');
+      if (kDebugMode) vprint('[RealtimeManager] forceFlushAndCatchUp error: $e');
     }
   }
 
@@ -531,7 +532,7 @@ class RealtimeManager {
     }
 
     if (kDebugMode) {
-      print('[RealtimeManager] Initializing: role=$_role branch=$_branchId username=$_username');
+      vprint('[RealtimeManager] Initializing: role=$_role branch=$_branchId username=$_username');
     }
 
     await _connectClient();
@@ -545,7 +546,7 @@ class RealtimeManager {
     if (trimmed.isEmpty) return;
     _username = trimmed;
     if (kDebugMode) {
-      print('[RealtimeManager] Username updated → $_username');
+      vprint('[RealtimeManager] Username updated → $_username');
     }
   }
 
@@ -614,7 +615,7 @@ class RealtimeManager {
         try {
           await _channel!.ready.timeout(const Duration(seconds: 4));
         } catch (e) {
-          if (kDebugMode) print('[RealtimeManager] Web WebSocket connection error/timeout: $e');
+          if (kDebugMode) vprint('[RealtimeManager] Web WebSocket connection error/timeout: $e');
           _handleDisconnect();
           return;
         }
@@ -661,7 +662,7 @@ class RealtimeManager {
       _retryFailedOutbox(force: true);
 
     } catch (e) {
-      if (kDebugMode) print('[RealtimeManager] Connect failed: $e');
+      if (kDebugMode) vprint('[RealtimeManager] Connect failed: $e');
       _handleDisconnect();
     }
   }
@@ -826,7 +827,7 @@ class RealtimeManager {
           }
           if (sameFamily && normSrv.isNotEmpty && myBranch != normSrv) {
             if (kDebugMode) {
-              print('[RealtimeManager] 🔄 Server identified branch mismatch: adopting $normSrv (was: $_branchId)');
+              vprint('[RealtimeManager] 🔄 Server identified branch mismatch: adopting $normSrv (was: $_branchId)');
             }
             _branchId = normSrv;
             try {
@@ -922,7 +923,7 @@ class RealtimeManager {
 
       _routeIncoming(decoded);
     } catch (e) {
-      if (kDebugMode) print('[RealtimeManager] Decode error: $e');
+      if (kDebugMode) vprint('[RealtimeManager] Decode error: $e');
     }
   }
 
@@ -964,14 +965,28 @@ class RealtimeManager {
   /// server was ACKed before its cloud-queue item is let go.
   bool hasUnackedRecord(String logicalKey) {
     if (isRecordPendingOrUnacked(logicalKey)) return true;
-    for (final name in [_outboxBox, _failedOutboxBox]) {
-      if (!Hive.isBoxOpen(name)) continue;
-      for (final v in Hive.box(name).values) {
-        if (v is Map && _logicalKey(v) == logicalKey) return true;
+    // [PERF] One scan serves a whole upload pass: this is asked once per queued patient, and
+    // each call used to walk both outbox files (patients × outbox on the screen's thread).
+    final now = DateTime.now();
+    var keys = _storedLogicalKeys;
+    if (keys == null || now.difference(_storedLogicalKeysAt).inSeconds >= 3) {
+      keys = <String>{};
+      for (final name in [_outboxBox, _failedOutboxBox]) {
+        if (!Hive.isBoxOpen(name)) continue;
+        for (final v in Hive.box(name).values) {
+          if (v is! Map) continue;
+          final lk = _logicalKey(v);
+          if (lk != null) keys.add(lk);
+        }
       }
+      _storedLogicalKeys = keys;
+      _storedLogicalKeysAt = now;
     }
-    return false;
+    return keys.contains(logicalKey);
   }
+
+  Set<String>? _storedLogicalKeys;
+  DateTime _storedLogicalKeysAt = DateTime.fromMillisecondsSinceEpoch(0);
 
   /// Triggers an immediate outbox flush so all queued messages are sent in order.
   Future<void> flushOutboxNow() => _flushOutbox();
@@ -1009,7 +1024,7 @@ class RealtimeManager {
             if (entryMsgId == messageId) {
               failedBox.delete(key);
               if (kDebugMode) {
-                print('[RealtimeManager] ACK: removed failed-outbox entry for msgId=$messageId');
+                vprint('[RealtimeManager] ACK: removed failed-outbox entry for msgId=$messageId');
               }
               return;
             }
@@ -1017,7 +1032,7 @@ class RealtimeManager {
         }
       }
     } catch (e) {
-      if (kDebugMode) print('[RealtimeManager] _removeFromOutboxByMessageId error: $e');
+      if (kDebugMode) vprint('[RealtimeManager] _removeFromOutboxByMessageId error: $e');
     }
   }
 
@@ -1052,7 +1067,7 @@ class RealtimeManager {
     }
     _reconnectAttempts = 0;
     if (kDebugMode) {
-      print('[RealtimeManager] Identified — flushing ${_pendingMessages.length} pending');
+      vprint('[RealtimeManager] Identified — flushing ${_pendingMessages.length} pending');
     }
 
     // [BUG-1] Flush in-memory pending directly (bypasses outbox write).
@@ -1079,7 +1094,7 @@ class RealtimeManager {
       try {
         onConnected?.call(ip, _port);
       } catch (e) {
-        if (kDebugMode) print('[RealtimeManager] onConnected error: $e');
+        if (kDebugMode) vprint('[RealtimeManager] onConnected error: $e');
       }
     }
   }
@@ -1130,7 +1145,7 @@ class RealtimeManager {
           '_timestamp': now.millisecondsSinceEpoch,
         }));
       } catch (e) {
-        if (kDebugMode) print('[RealtimeManager] ⚠️ Ping send exception: $e');
+        if (kDebugMode) vprint('[RealtimeManager] ⚠️ Ping send exception: $e');
         _recordHealthFailure();
         _handleDisconnect();
       }
@@ -1179,7 +1194,7 @@ class RealtimeManager {
         final box = Hive.box(_outboxBox);
         if (box.isNotEmpty) {
           if (kDebugMode) {
-            print('[RealtimeManager] 🔄 Outbox sweep: ${box.length} stuck item(s)');
+            vprint('[RealtimeManager] 🔄 Outbox sweep: ${box.length} stuck item(s)');
           }
           _flushOutbox();
         }
@@ -1204,10 +1219,10 @@ class RealtimeManager {
       _channel?.sink.add(jsonEncode(ackMsg));
       // Only clear on success
       _pendingAckSerials.removeAll(serials);
-      if (kDebugMode) print('[RealtimeManager] ACK sent: ${serials.length} serials');
+      if (kDebugMode) vprint('[RealtimeManager] ACK sent: ${serials.length} serials');
     } catch (e) {
       // Serials remain in _pendingAckSerials for the next timer tick
-      if (kDebugMode) print('[RealtimeManager] ACK send failed, will retry: $e');
+      if (kDebugMode) vprint('[RealtimeManager] ACK send failed, will retry: $e');
     }
   }
 
@@ -1238,7 +1253,7 @@ class RealtimeManager {
     _reconnectAttempts++;
 
     if (kDebugMode) {
-      print('[RealtimeManager] Disconnected. Reconnecting in ${delaySeconds}s '
+      vprint('[RealtimeManager] Disconnected. Reconnecting in ${delaySeconds}s '
           '(attempt $_reconnectAttempts)');
     }
 
@@ -1247,12 +1262,12 @@ class RealtimeManager {
     // in case the server IP changed or machine restarted with a new DHCP address.
     if (_reconnectAttempts >= 2 && onNeedRediscovery != null) {
       if (kDebugMode) {
-        print('[RealtimeManager] Reconnect attempts reached $_reconnectAttempts → notifying ConnectionManager to trigger rediscovery');
+        vprint('[RealtimeManager] Reconnect attempts reached $_reconnectAttempts → notifying ConnectionManager to trigger rediscovery');
       }
       try {
         onNeedRediscovery!();
       } catch (e) {
-        if (kDebugMode) print('[RealtimeManager] onNeedRediscovery error: $e');
+        if (kDebugMode) vprint('[RealtimeManager] onNeedRediscovery error: $e');
       }
     }
 
@@ -1519,7 +1534,7 @@ class RealtimeManager {
     final isUnknown = normalized['event_type'] == 'unknown' && normalized['type'] == null;
 
     if (isUnknown) {
-      if (kDebugMode) print('[RealtimeManager] ⚠️ Suppressing message with missing/unknown event_type');
+      if (kDebugMode) vprint('[RealtimeManager] ⚠️ Suppressing message with missing/unknown event_type');
       return;
     }
 
@@ -1558,14 +1573,14 @@ class RealtimeManager {
           _deferredOutbox[outboxKey] = outboxEntry;
         }
       } catch (e) {
-        if (kDebugMode) print('[RealtimeManager] Outbox write failed: $e');
+        if (kDebugMode) vprint('[RealtimeManager] Outbox write failed: $e');
         outboxKey = null;
       }
     }
 
     if (!_isConnected || _channel == null || !_serverIdentified) {
       if (kDebugMode && !isPing) {
-        print('[RealtimeManager] Queuing (${!_isConnected ? "not connected" : "not identified"}): ${normalized['event_type']}');
+        vprint('[RealtimeManager] Queuing (${!_isConnected ? "not connected" : "not identified"}): ${normalized['event_type']}');
       }
       if (!isPing && !isAck && !isHandshake && !isCatchUpRequest) {
         _pendingMessages.add(normalized);
@@ -1578,7 +1593,7 @@ class RealtimeManager {
     try {
       encoded = jsonEncode(normalized);
     } catch (e) {
-      if (kDebugMode) print('[RealtimeManager] ⚠️ JSON encode error for ${normalized['event_type']}: $e');
+      if (kDebugMode) vprint('[RealtimeManager] ⚠️ JSON encode error for ${normalized['event_type']}: $e');
       return;
     }
 
@@ -1612,7 +1627,7 @@ class RealtimeManager {
 
     try {
       _channel!.sink.add(encoded);
-      if (kDebugMode) print('[RealtimeManager] → ${normalized['event_type']} (msgId=${normalized['_messageId']})');
+      if (kDebugMode) vprint('[RealtimeManager] → ${normalized['event_type']} (msgId=${normalized['_messageId']})');
       // Fast 2.5s un-ACKed check for critical dispensary messages: if a LAN micro-drop
       // swallowed this frame without throwing on sink.add, re-flush in 2.5s instead of waiting!
       if (outboxKey != null && _isCriticalOutboxItem(normalized)) {
@@ -1627,7 +1642,7 @@ class RealtimeManager {
         });
       }
     } catch (e) {
-      if (kDebugMode) print('[RealtimeManager] Socket transmission exception: $e → queuing to pending and reconnecting');
+      if (kDebugMode) vprint('[RealtimeManager] Socket transmission exception: $e → queuing to pending and reconnecting');
       _pendingMessages.add(normalized);
       _handleDisconnect();
     }
@@ -1645,9 +1660,9 @@ class RealtimeManager {
 
       try {
         _channel!.sink.add(jsonEncode(msg));
-        if (kDebugMode) print('[RealtimeManager] pending→ ${msg['event_type']} (msgId=${msg['_messageId']})');
+        if (kDebugMode) vprint('[RealtimeManager] pending→ ${msg['event_type']} (msgId=${msg['_messageId']})');
       } catch (e) {
-        if (kDebugMode) print('[RealtimeManager] Pending send failed: $e');
+        if (kDebugMode) vprint('[RealtimeManager] Pending send failed: $e');
         // Message is still in outbox; will be recovered on next reconnect.
       }
     }
@@ -1675,17 +1690,37 @@ class RealtimeManager {
       final cutoff   = DateTime.now().subtract(const Duration(hours: 12));
       final toDelete = <dynamic>[];
 
-      if (kDebugMode) print('[RealtimeManager] Flushing outbox: ${box.length} items');
+      if (kDebugMode) vprint('[RealtimeManager] Flushing outbox: ${box.length} items');
 
       // Pre-pass: for each business record keep only its NEWEST queued copy; older duplicates
       // (left over from earlier versions or sessions) are dropped without being sent.
       final latestByLogical = <String, ({dynamic key, String ts})>{};
       final queuedAt = <dynamic, String>{};
+      final sortInfo = <dynamic, ({String type, String ser, String prefix, int seq, int priority})>{};
+      var scanned = 0;
       for (final key in box.keys.toList()) {
+        if (++scanned % 300 == 0) await Future.delayed(Duration.zero); // let the screen draw
         final raw = box.get(key);
         if (raw is! Map) continue;
         final ts = (raw['_outboxTimestamp'] ?? raw['createdAt'] ?? '').toString();
         queuedAt[key] = ts;
+        final type = (raw['event_type'] ?? raw['type'])?.toString() ?? '';
+        final ser = (raw['serial'] ?? (raw['data'] is Map ? raw['data']['serial'] : null) ?? '')
+            .toString().trim().toUpperCase();
+        final dash = ser.lastIndexOf('-');
+        sortInfo[key] = (
+          type: type,
+          ser: ser,
+          prefix: dash > 0 ? ser.substring(0, dash) : '',
+          seq: dash > 0 ? (int.tryParse(ser.substring(dash + 1)) ?? 0) : 0,
+          priority: (type == 'save_entry' || type == 'token_created')
+              ? 1
+              : (type == 'save_prescription' || type == 'prescription_created')
+                  ? 2
+                  : type == 'dispense_completed'
+                      ? 3
+                      : 4,
+        );
         final lk = _logicalKey(raw);
         if (lk == null) continue;
         final cur = latestByLogical[lk];
@@ -1699,42 +1734,22 @@ class RealtimeManager {
       // 1. Tokens sharing the same session/camp prefix are sorted strictly by token sequence (001 before 002 before 005).
       // 2. Lifecycle ordering: token creation before prescription before dispense.
       // 3. Fallback: queued timestamp.
+      // [PERF] The sort fields come from the pre-pass above; the comparator used to read both
+      // records and rebuild their strings on every comparison (this runs every 5 s while
+      // anything is unacknowledged).
       final orderedKeys = box.keys.toList()
         ..sort((a, b) {
-          final rawA = box.get(a);
-          final rawB = box.get(b);
-          if (rawA is Map && rawB is Map) {
-            final typeA = (rawA['event_type'] ?? rawA['type'])?.toString() ?? '';
-            final typeB = (rawB['event_type'] ?? rawB['type'])?.toString() ?? '';
-            final serA = (rawA['serial'] ?? (rawA['data'] is Map ? rawA['data']['serial'] : null) ?? '').toString().trim().toUpperCase();
-            final serB = (rawB['serial'] ?? (rawB['data'] is Map ? rawB['data']['serial'] : null) ?? '').toString().trim().toUpperCase();
-
+          final iA = sortInfo[a];
+          final iB = sortInfo[b];
+          if (iA != null && iB != null) {
             // Strict sequence sort for token creation
-            if (typeA == 'save_entry' && typeB == 'save_entry' && serA.isNotEmpty && serB.isNotEmpty) {
-              final lastDashA = serA.lastIndexOf('-');
-              final lastDashB = serB.lastIndexOf('-');
-              if (lastDashA > 0 && lastDashB > 0) {
-                final prefixA = serA.substring(0, lastDashA);
-                final prefixB = serB.substring(0, lastDashB);
-                if (prefixA == prefixB) {
-                  final seqA = int.tryParse(serA.substring(lastDashA + 1)) ?? 0;
-                  final seqB = int.tryParse(serB.substring(lastDashB + 1)) ?? 0;
-                  if (seqA != seqB) return seqA.compareTo(seqB);
-                }
-              }
+            if (iA.type == 'save_entry' && iB.type == 'save_entry' &&
+                iA.prefix.isNotEmpty && iA.prefix == iB.prefix && iA.seq != iB.seq) {
+              return iA.seq.compareTo(iB.seq);
             }
-
             // Lifecycle sort for the same serial: token -> prescription -> dispense
-            if (serA.isNotEmpty && serA == serB) {
-              int priority(String t) {
-                if (t == 'save_entry' || t == 'token_created') return 1;
-                if (t == 'save_prescription' || t == 'prescription_created') return 2;
-                if (t == 'dispense_completed') return 3;
-                return 4;
-              }
-              final pA = priority(typeA);
-              final pB = priority(typeB);
-              if (pA != pB) return pA.compareTo(pB);
+            if (iA.ser.isNotEmpty && iA.ser == iB.ser && iA.priority != iB.priority) {
+              return iA.priority.compareTo(iB.priority);
             }
           }
           return (queuedAt[a] ?? '').compareTo(queuedAt[b] ?? '');
@@ -1770,7 +1785,7 @@ class RealtimeManager {
         );
 
         if (isStale) {
-          if (kDebugMode) print('[RealtimeManager] 🗑️ Discarding stale/yesterday outbox item: key=$key dateKey=$itemDateKey');
+          if (kDebugMode) vprint('[RealtimeManager] 🗑️ Discarding stale/yesterday outbox item: key=$key dateKey=$itemDateKey');
           toDelete.add(key);
           continue;
         }
@@ -1831,7 +1846,7 @@ class RealtimeManager {
           }
           await Future.delayed(const Duration(milliseconds: 20));
         } catch (e) {
-          if (kDebugMode) print('[RealtimeManager] Outbox resend failed: $e');
+          if (kDebugMode) vprint('[RealtimeManager] Outbox resend failed: $e');
 
           // [FAIL-BOX] Track consecutive failures; move to failed box after max.
           final newRetryCount = retryCount + 1;
@@ -1859,10 +1874,10 @@ class RealtimeManager {
       if (toDelete.length >= 100) unawaited(box.compact().catchError((Object _) {}));
 
       if (kDebugMode) {
-        print('[RealtimeManager] Outbox flush done. Cleared: ${toDelete.length}, remaining: ${box.length}');
+        vprint('[RealtimeManager] Outbox flush done. Cleared: ${toDelete.length}, remaining: ${box.length}');
       }
     } catch (e) {
-      if (kDebugMode) print('[RealtimeManager] _flushOutbox error: $e');
+      if (kDebugMode) vprint('[RealtimeManager] _flushOutbox error: $e');
     } finally {
       _outboxFlushing = false;
       if (_outboxFlushAgain) {
@@ -1929,11 +1944,11 @@ class RealtimeManager {
       failedBox.put(failedKey, failedEntry);
 
       if (kDebugMode) {
-        print('[RealtimeManager] ⚠️ Moved to failed outbox: ${item['event_type']} '
+        vprint('[RealtimeManager] ⚠️ Moved to failed outbox: ${item['event_type']} '
             'msgId=${item['_messageId']} key=$failedKey');
       }
     } catch (e) {
-      if (kDebugMode) print('[RealtimeManager] _moveToFailedOutbox error: $e');
+      if (kDebugMode) vprint('[RealtimeManager] _moveToFailedOutbox error: $e');
     }
   }
 
@@ -1999,10 +2014,10 @@ class RealtimeManager {
       }
 
       if (moved > 0 && kDebugMode) {
-        print('[RealtimeManager] ♻️ Moved $moved failed entries back to outbox for retry');
+        vprint('[RealtimeManager] ♻️ Moved $moved failed entries back to outbox for retry');
       }
     } catch (e) {
-      if (kDebugMode) print('[RealtimeManager] _retryFailedOutbox error: $e');
+      if (kDebugMode) vprint('[RealtimeManager] _retryFailedOutbox error: $e');
     }
   }
 
@@ -2080,6 +2095,22 @@ class RealtimeManager {
 
   String _generateMessageId() => const Uuid().v4();
 
+  final Stopwatch _routeBusy = Stopwatch();
+
+  /// A burst of LAN messages (a catch-up re-sends hundreds) is handled one after another on
+  /// the main thread. Handlers that finish without real I/O chain straight into the next one,
+  /// so the screen got no turn until the whole burst was done. After every ~12 ms of handling
+  /// this gives the event loop one real turn (frames, clicks, timers), so a burst of any size
+  /// can no longer hold the window.
+  Future<void> _breatheBetweenMessages() {
+    if (!_routeBusy.isRunning) _routeBusy.start();
+    if (_routeBusy.elapsedMilliseconds < 12) return Future<void>.value();
+    _routeBusy
+      ..reset()
+      ..start();
+    return Future<void>.delayed(Duration.zero);
+  }
+
   // ── Route incoming ─────────────────────────────────────────────────────────
   void _routeIncoming(Map<String, dynamic> decoded) {
     final type     = decoded['event_type'] as String?;
@@ -2087,7 +2118,7 @@ class RealtimeManager {
     final senderId = decoded['_clientId']?.toString() ?? '';
 
     if (senderId.isNotEmpty && senderId == _clientId) {
-      if (kDebugMode) print('[RealtimeManager] Ignoring own echo: $type');
+      if (kDebugMode) vprint('[RealtimeManager] Ignoring own echo: $type');
       return;
     }
 
@@ -2123,10 +2154,11 @@ class RealtimeManager {
     // Bounded per message: a handler stuck on a Hive open or an offline Firestore call would
     // otherwise hold every later LAN message behind it. It keeps running; it is just not ACKed.
     final routed = _routeChain
+        .then((_) => _breatheBetweenMessages())
         .then((_) => RealtimeRouter.routeMessage(decoded).timeout(const Duration(seconds: 20)))
         .then<bool>((_) => true)
         .catchError((Object e, StackTrace st) {
-      if (kDebugMode) print('[RealtimeManager] RealtimeRouter error: $e\n$st');
+      if (kDebugMode) vprint('[RealtimeManager] RealtimeRouter error: $e\n$st');
       return false;
     });
     _routeChain = routed;
@@ -2155,7 +2187,7 @@ class RealtimeManager {
               '_immediate': true,
             };
             _channel?.sink.add(jsonEncode(ackMsg));
-            if (kDebugMode) print('[RealtimeManager] ⚡ Immediate stock ACK: $medicineId v=$version');
+            if (kDebugMode) vprint('[RealtimeManager] ⚡ Immediate stock ACK: $medicineId v=$version');
           } catch (_) {}
         }
       }
@@ -2175,7 +2207,7 @@ class RealtimeManager {
               '_immediate': true,
             };
             _channel?.sink.add(jsonEncode(ackMsg));
-            if (kDebugMode) print('[RealtimeManager] ⚡ ACK: $serial ($type)');
+            if (kDebugMode) vprint('[RealtimeManager] ⚡ ACK: $serial ($type)');
           } catch (_) {
             // Fallback: add to batch queue.
             _pendingAckSerials.add(serial);
@@ -2236,7 +2268,7 @@ class RealtimeManager {
     _lastPong         = null;
     _pendingAckSerials.clear();
 
-    if (kDebugMode) print('[RealtimeManager] Disposed');
+    if (kDebugMode) vprint('[RealtimeManager] Disposed');
   }
 }
 

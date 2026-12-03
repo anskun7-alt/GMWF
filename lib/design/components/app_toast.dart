@@ -31,7 +31,10 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import 'package:gmwf_ui/gmwf_ui.dart' as ui show GTheme;
+
 import '../tokens/breakpoints.dart';
+import '../tokens/comfort_colors.dart';
 import '../../services/busy_status.dart';
 import '../../widgets/busy_status_host.dart';
 
@@ -51,12 +54,14 @@ class _Kind {
         GToastKind.info => Icons.info_rounded,
       };
 
-  static _Kind of(GToastKind kind, {required bool dark}) {
+  /// The kind's colour in the active theme's set [c] (follows GMWF / Nexus /
+  /// Twilight and dark mode).
+  static _Kind of(GToastKind kind, GComfortColors c) {
     final accent = switch (kind) {
-      GToastKind.success => dark ? SoftPalette.emerald350 : SoftPalette.emerald500,
-      GToastKind.error => dark ? SoftPalette.red350 : SoftPalette.red500,
-      GToastKind.warning => dark ? SoftPalette.amber300 : SoftPalette.amber400,
-      GToastKind.info => dark ? SoftPalette.blue350 : SoftPalette.blue550,
+      GToastKind.success => c.success,
+      GToastKind.error => c.danger,
+      GToastKind.warning => c.warning,
+      GToastKind.info => c.info,
     };
     return _Kind(accent, iconOf(kind));
   }
@@ -353,14 +358,24 @@ class AppToastHost extends StatelessWidget {
         final size = MediaQuery.sizeOf(context);
         final isPhone = size.width < GBreakpoint.mobile;
         final padding = MediaQuery.paddingOf(context);
-        final dark = Theme.of(context).brightness == Brightness.dark;
+        final theme = Theme.of(context);
+        final dark = theme.brightness == Brightness.dark;
+        // Colours of the active theme; legacy widget content always gets the
+        // same theme's dark set (it was built white-on-dark).
+        final colors = GComfortColors.of(context);
+        final family = theme.extension<GmwfThemeChoice>()?.choice.family;
+        final darkColors = dark
+            ? colors
+            : family == null
+                ? GComfortColors.dark
+                : GComfortColors.fromDesignSystem(ui.GTheme.colors(Brightness.dark, family: family));
 
         final cards = [
           for (final e in entries)
             Padding(
               key: ValueKey(e.id),
               padding: const EdgeInsets.symmetric(vertical: 4),
-              child: _ToastCard(entry: e, fromTop: isPhone, darkTheme: dark),
+              child: _ToastCard(entry: e, fromTop: isPhone, darkTheme: dark, colors: colors, darkColors: darkColors),
             ),
         ];
 
@@ -401,7 +416,15 @@ class _ToastCard extends StatefulWidget {
   final _ToastEntry entry;
   final bool fromTop;
   final bool darkTheme;
-  const _ToastCard({required this.entry, required this.fromTop, required this.darkTheme});
+  final GComfortColors colors;
+  final GComfortColors darkColors;
+  const _ToastCard({
+    required this.entry,
+    required this.fromTop,
+    required this.darkTheme,
+    required this.colors,
+    required this.darkColors,
+  });
 
   @override
   State<_ToastCard> createState() => _ToastCardState();
@@ -451,13 +474,14 @@ class _ToastCardState extends State<_ToastCard> with TickerProviderStateMixin {
     final e = widget.entry;
     // Legacy widget content was built white-on-dark, so it keeps the dark card.
     final dark = widget.darkTheme || e.content != null;
-    final accent = e.customAccent ?? _Kind.of(e.kind, dark: dark).accent;
-    // Eye comfort: no pure white / pure black surfaces or text in either theme.
-    final surface = dark ? SoftPalette.slate800 : SoftPalette.gray50;
-    final border = dark ? SoftPalette.gray50.withValues(alpha: 0.08) : SoftPalette.slate150;
-    final titleColor = dark ? SoftPalette.slate150 : SoftPalette.slate800;
-    final detailColor = dark ? SoftPalette.slate350 : SoftPalette.slate550;
-    final soloColor = dark ? SoftPalette.slate200 : SoftPalette.slate750;
+    final c = dark ? widget.darkColors : widget.colors;
+    final accent = e.customAccent ?? _Kind.of(e.kind, c).accent;
+    // Every colour from the active theme (its sets have no pure white / black).
+    final surface = c.surface;
+    final border = c.border;
+    final titleColor = c.textPrimary;
+    final detailColor = c.textSecondary;
+    final soloColor = c.textPrimary;
 
     final enter = CurvedAnimation(parent: _show, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic);
     final slide = Tween<Offset>(begin: Offset(0, widget.fromTop ? -0.35 : 0.35), end: Offset.zero).animate(enter);
@@ -569,7 +593,7 @@ class _ToastCardState extends State<_ToastCard> with TickerProviderStateMixin {
                         child: Text(e.actionLabel!, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5)),
                       ),
                     ),
-                  _CloseButton(onTap: _close, dark: dark),
+                  _CloseButton(onTap: _close, dark: dark, ink: c.textPrimary),
                 ],
               ),
             ),
@@ -617,7 +641,8 @@ class _ToastCardState extends State<_ToastCard> with TickerProviderStateMixin {
 class _CloseButton extends StatefulWidget {
   final VoidCallback onTap;
   final bool dark;
-  const _CloseButton({required this.onTap, required this.dark});
+  final Color ink;
+  const _CloseButton({required this.onTap, required this.dark, required this.ink});
 
   @override
   State<_CloseButton> createState() => _CloseButtonState();
@@ -640,16 +665,14 @@ class _CloseButtonState extends State<_CloseButton> {
           width: 28,
           height: 28,
           decoration: BoxDecoration(
-            color: (widget.dark ? SoftPalette.gray50 : SoftPalette.gray900).withValues(alpha: _hover ? (widget.dark ? 0.10 : 0.06) : 0.0),
+            color: widget.ink.withValues(alpha: _hover ? (widget.dark ? 0.10 : 0.06) : 0.0),
             shape: BoxShape.circle,
           ),
           alignment: Alignment.center,
           child: Icon(
             Icons.close_rounded,
             size: 16,
-            color: widget.dark
-                ? SoftPalette.gray50.withValues(alpha: _hover ? 0.9 : 0.5)
-                : SoftPalette.slate800.withValues(alpha: _hover ? 0.85 : 0.45),
+            color: widget.ink.withValues(alpha: _hover ? (widget.dark ? 0.9 : 0.85) : (widget.dark ? 0.5 : 0.45)),
           ),
         ),
       ),

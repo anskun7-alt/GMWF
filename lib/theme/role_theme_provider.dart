@@ -1,9 +1,10 @@
 // lib/theme/role_theme_provider.dart
 
 import 'package:flutter/material.dart';
-import 'package:gmwf/design/tokens/soft_palette.dart';
+import 'package:gmwf_ui/gmwf_ui.dart' as ui show GTheme;
 import 'package:hive/hive.dart';
 import 'app_theme.dart';
+import '../design/tokens/comfort_colors.dart' show GComfortColors, GmwfThemeChoice;
 import '../design/tokens/shadows.dart';
 import '../design/tokens/typography.dart';
 import '../services/user_theme_service.dart';
@@ -35,6 +36,28 @@ class RoleThemeScope extends InheritedNotifier<ValueNotifier<bool>> {
           final hex = prefColorStr.replaceAll('#', '');
           resolvedColor = Color(int.parse('FF$hex', radix: 16));
         } catch (_) {}
+      }
+    }
+    // Follow the theme that is actually active here (the app root, or a module
+    // scope such as Home / School / Madrassa): its theme choice (GMWF / Nexus /
+    // Twilight) and its light/dark mode. Only when no design-system theme is
+    // above us (e.g. the pre-start screen) or another user's settings are asked
+    // for, read the saved settings instead.
+    if (explicitUserKey == null) {
+      final theme = Theme.of(context);
+      final active = theme.extension<GmwfThemeChoice>();
+      if (active != null) {
+        final isDark = theme.brightness == Brightness.dark;
+        final colors = ui.GTheme.colors(
+          theme.brightness,
+          family: active.choice.family,
+          brandOverride: resolvedColor,
+        );
+        return RoleThemeData.of(of(context)).withDesignSystem(
+          colors,
+          isDark: isDark,
+          legacyPreset: UserThemeService.legacyPresetFor(active.choice, isDark),
+        );
       }
     }
     final isDarkMode = UserThemeService.isDarkMode(explicitUserKey);
@@ -206,6 +229,7 @@ class NeumorphicContainer extends StatelessWidget {
       isDark: isDark,
       backgroundColor: color ?? t.bgCard,
       borderRadius: resolvedRadius,
+      borderColor: t.bgRule,
       accentColor: t.accent,
       showGlow: showGlow,
     );
@@ -245,7 +269,7 @@ InputDecoration roleInputDecoration(
       ? ((Hive.box('app_settings').get('card_radius', defaultValue: 16.0) as num) * 0.625).clamp(6.0, 14.0).toDouble()
       : 10.0;
   // v2: a visible-but-quiet resting border; the accent only on focus.
-  final rest = t.isDarkCanvas ? t.bgRule : SoftPalette.slate200;
+  final rest = t.isDarkCanvas ? t.bgRule : GComfortColors.of(context).borderStrong;
 
   return InputDecoration(
     labelText: required ? '$label *' : label,

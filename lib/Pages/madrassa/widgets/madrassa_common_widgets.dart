@@ -65,11 +65,11 @@ Widget buildTf(
       border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
-        borderSide: BorderSide(color: errorText != null ? context.adapt(SoftPalette.red500) : context.adapt(SoftPalette.slate200)),
+        borderSide: BorderSide(color: errorText != null ? context.comfort.danger : context.comfort.border),
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
-        borderSide: BorderSide(color: context.adapt(SoftPalette.indigo550), width: 2),
+        borderSide: BorderSide(color: context.comfort.brand, width: 2),
       ),
       contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
     ),
@@ -104,7 +104,7 @@ Widget sectionLabel(String label, BuildContext context) {
       style: TextStyle(
           fontSize: 11,
           fontWeight: FontWeight.w900,
-          color: context.adapt(SoftPalette.indigo500),
+          color: context.comfort.brand,
           letterSpacing: 1.2),
     ),
   );
@@ -218,7 +218,7 @@ class StudentExportMenu extends StatelessWidget {
 }
 
 Widget buildActivityItem(BuildContext context, String user, String text, String time, IconData icon, Color color, {String? role}) {
-  final isDark = Theme.of(context).brightness == Brightness.dark;
+  final c = context.comfort;
   final cleanRole = role ?? '';
 
   return Padding(
@@ -241,10 +241,10 @@ Widget buildActivityItem(BuildContext context, String user, String text, String 
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             decoration: BoxDecoration(
-              color: isDark ? SoftPalette.slate800 : SoftPalette.gray50,
+              color: c.surface,
               borderRadius: BorderRadius.circular(14),
               border: Border.all(
-                color: isDark ? SoftPalette.slate700 : SoftPalette.slate150,
+                color: c.border,
                 width: 1,
               ),
             ),
@@ -261,7 +261,7 @@ Widget buildActivityItem(BuildContext context, String user, String text, String 
                           style: TextStyle(
                             fontWeight: FontWeight.bold,
                             fontSize: 12.5,
-                            color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
+                            color: c.textPrimary,
                           ),
                         ),
                       ),
@@ -271,7 +271,7 @@ Widget buildActivityItem(BuildContext context, String user, String text, String 
                       Text(
                         time,
                         style: TextStyle(
-                          color: isDark ? SoftPalette.gray50A54 : SoftPalette.slate350,
+                          color: c.textMuted,
                           fontSize: 10.5,
                           fontWeight: FontWeight.w500,
                         ),
@@ -304,7 +304,7 @@ Widget buildActivityItem(BuildContext context, String user, String text, String 
                   text,
                   style: context.urduStyle(
                     style: TextStyle(
-                      color: isDark ? SoftPalette.slate200 : SoftPalette.slate600,
+                      color: c.textSecondary,
                       fontSize: 11.5,
                       height: 1.38,
                     ),
@@ -384,11 +384,11 @@ class _PasswordFieldState extends State<PasswordField> {
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: widget.errorText != null ? context.adapt(SoftPalette.red500) : context.adapt(SoftPalette.slate200)),
+          borderSide: BorderSide(color: widget.errorText != null ? context.comfort.danger : context.comfort.border),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: context.adapt(SoftPalette.indigo550), width: 2),
+          borderSide: BorderSide(color: context.comfort.brand, width: 2),
         ),
         contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
         errorText: widget.errorText,

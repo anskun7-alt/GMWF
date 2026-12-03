@@ -2,7 +2,6 @@
 
 import 'dart:async';
 import 'package:flutter/foundation.dart' show ValueListenable;
-import 'package:gmwf/design/tokens/soft_palette.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf/utils/formatters.dart';
@@ -15,10 +14,13 @@ import 'package:gmwf/services/local_storage_service.dart';
 import 'package:gmwf/services/cloud/cloud_db.dart';
 import 'package:gmwf/services/quota_service.dart';
 import 'package:gmwf/services/master_proforma_service.dart';
+import 'package:gmwf/services/stock/proforma_branch_access.dart';
 import 'package:gmwf/services/camp_session_service.dart';
 import 'package:gmwf/services/stock/stock_ledger.dart';
 import 'package:gmwf/services/stock/stock_pool.dart';
 import 'package:gmwf/services/stock/stock_reader.dart';
+import 'package:gmwf/services/stock/stock_sync.dart';
+import 'package:gmwf/services/stock/nebulization_kit.dart';
 import 'package:gmwf/services/sync_service.dart';
 import 'package:gmwf/services/network_health_service.dart';
 import 'package:gmwf/services/prescription_template_service.dart';
@@ -111,12 +113,6 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
   static final RegExp _reWhitespace = RegExp(r'\s+');
 
   Color get _teal => context.comfort.brand;
-  static const Color _orange   = SoftPalette.orange350;
-  static const Color _blueGrey = SoftPalette.slate600;
-
-  // Dose pill colours (theme-aware)
-  Color get _dosePillBg     => context.comfort.brandSoft;
-  Color get _dosePillBorder => context.comfort.brand.withValues(alpha: 0.35);
 
   bool get _isKarachi => BranchLabels.isKarachiBranch(widget.branchId);
 
@@ -168,6 +164,8 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
   void initState() {
     super.initState();
     _loadInventory();
+    // HQ shows / hides a medicine for this branch: the list follows at once.
+    ProformaBranchAccess.revision.addListener(_debouncedStockBoxReload);
     _loadPrescriptionTemplates();
 
     final quickList = _currentQuickList;
@@ -378,7 +376,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
       if (!isCatchUpCopy && mounted) {
         Flushbar(
           message: 'Prescription updated in realtime',
-          backgroundColor: SoftPalette.blue500,
+          backgroundColor: context.comfort.info,
           duration: const Duration(seconds: 4),
         ).show(context);
       }
@@ -470,13 +468,20 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
     _pool = pool;
     final groups = pool == null
         ? const <StockGroup>[]
-        : StockReader.groups(pool, excludeSerial: widget.serialId);
+        : StockReader.groups(pool, excludeSerial: widget.serialId, forPrescribing: true);
 
     final List<Map<String, dynamic>> combined = [];
 
     for (final g in groups) {
       if (g.batches.isEmpty) continue;
       final first = g.primary;
+      // Nebulization kit: one item; its stock is how many nebulizations the bottles give.
+      if (first['kit'] == 'nebulization') {
+        combined.add(Map<String, dynamic>.from(first)
+          ..['_batches'] = const <Map<String, dynamic>>[]
+          ..['_batchIds'] = [NebulizationKit.id]);
+        continue;
+      }
       if (_isSyringeItem(first)) continue;
 
       final primary = Map<String, dynamic>.from(first);
@@ -532,6 +537,8 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
       }
       final cleanName = (primary['name'] ?? primary['formula'] ?? '').toString().trim().toLowerCase();
       if (cleanName.isEmpty || cleanName == 'null') continue;
+      // HQ hid this medicine for the branch (Proforma per branch): not offered for prescribing.
+      if (pool != null && ProformaBranchAccess.isItemHidden(pool.branch, primary)) continue;
 
       final totalQty = g.onShelf;
       primary['quantity'] = totalQty.toInt() == totalQty ? totalQty.toInt() : totalQty;
@@ -707,6 +714,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
     debugPrint('[DoctorPanel] panel State disposed (serial ${widget.serialId})');
     _activeDialogSetState = null;
     _stockBoxDebounce?.cancel();
+    ProformaBranchAccess.revision.removeListener(_debouncedStockBoxReload);
     _reservedDebounce?.cancel();
     _searchDebounce?.cancel();
     try {
@@ -790,27 +798,6 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
     if (rawName.contains('infusion') || rawName.contains('drip')) return 'Infusion';
     if (rawName.contains('drop')) return 'Drops';
     return 'Medicine';
-  }
-
-  static ({Color bg, Color border, Color text}) _getTypeBadgeColors(String type, bool isOutOfStock) {
-    if (isOutOfStock) {
-      return (bg: SoftPalette.gray100, border: SoftPalette.slate200, text: SoftPalette.slate550);
-    }
-    final t = type.toLowerCase();
-    if (t.contains('tab')) {
-      return (bg: SoftPalette.slate100, border: SoftPalette.blue300, text: SoftPalette.blue550); // Blue
-    } else if (t.contains('cap')) {
-      return (bg: SoftPalette.violet100m, border: SoftPalette.violet300, text: SoftPalette.violet550); // Purple
-    } else if (t.contains('inj')) {
-      return (bg: SoftPalette.red100m, border: SoftPalette.red300, text: SoftPalette.red550); // Rose/Red
-    } else if (t.contains('inf') || t.contains('drip')) {
-      return (bg: SoftPalette.slate50, border: SoftPalette.cyan200, text: SoftPalette.sky550); // Cyan
-    } else if (t.contains('syp') || t.contains('syrup') || t.contains('susp')) {
-      return (bg: SoftPalette.yellow50m, border: SoftPalette.yellow150, text: SoftPalette.orange500); // Amber
-    } else if (t.contains('drop')) {
-      return (bg: SoftPalette.emerald50, border: SoftPalette.emerald200, text: SoftPalette.emerald550); // Emerald
-    }
-    return (bg: SoftPalette.gray50, border: SoftPalette.slate200, text: SoftPalette.slate600); // Slate
   }
 
   IconData _getMedicineIcon(Map<String, dynamic> med) {
@@ -936,6 +923,9 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
         (availableCampOptions.length > 1 && userAssigned.length != 1);
     String dialogCamp = _getEffectiveCamp() ?? (availableCampOptions.isNotEmpty ? availableCampOptions.first['id']! : 'haji_camp');
 
+    // Ask the server whether this desk's medicine list is still the same (no Refresh press
+    // needed); any difference arrives in a moment and the open list updates by itself.
+    StockSync.autoCheck(widget.branchId);
     await _loadInventory(dialogCamp);
     if (!mounted) return;
 
@@ -1036,7 +1026,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
               final packBarcode = (m['packBarcode'] ?? '').toString().toLowerCase();
               final qNum = int.tryParse(query);
               final bNum = int.tryParse(barcode);
-              final numMatch = qNum != null && bNum != null && qNum == bNum;
+              final numMatch = (qNum != null && bNum != null && qNum == bNum) || MasterProformaService.barcodeMatchesQuery(barcode, query);
               return name.contains(query) ||
                   type.contains(query) ||
                   dose.contains(query) ||
@@ -1083,29 +1073,16 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
               {'id': 'Others', 'label': 'Others & Topicals', 'icon': Icons.healing_rounded, 'count': countOther},
             ];
 
-            final isDark = _isDark;
             return Dialog(
-              backgroundColor: Colors.transparent,
               insetPadding: EdgeInsets.symmetric(
                 horizontal: isCompact ? 10 : 24,
                 vertical: isCompact ? 12 : 20,
               ),
+              clipBehavior: Clip.antiAlias,
               child: Container(
                 width: 860,
                 constraints: BoxConstraints(
                   maxHeight: mediaQuery.size.height * 0.88,
-                ),
-                decoration: BoxDecoration(
-                  color: isDark ? SoftPalette.slate900 : SoftPalette.gray50,
-                  borderRadius: BorderRadius.circular(24),
-                  border: Border.all(color: isDark ? SoftPalette.slate700 : Colors.transparent),
-                  boxShadow: [
-                    BoxShadow(
-                      color: SoftPalette.gray900.withValues(alpha: 0.22),
-                      blurRadius: 28,
-                      offset: const Offset(0, 10),
-                    ),
-                  ],
                 ),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -1113,29 +1090,24 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                   children: [
                     // ── Header ──────────────────────────────────────
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+                      padding: const EdgeInsets.fromLTRB(20, 16, 12, 14),
                       decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                          colors: [context.comfort.brand, context.comfort.brandStrong],
-                        ),
-                        borderRadius: const BorderRadius.only(
-                          topLeft: Radius.circular(24),
-                          topRight: Radius.circular(24),
-                        ),
+                        border: Border(bottom: BorderSide(color: context.comfort.border)),
                       ),
                       child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Container(
-                            padding: const EdgeInsets.all(8),
+                            width: 32,
+                            height: 32,
+                            alignment: Alignment.center,
                             decoration: BoxDecoration(
-                              color: SoftPalette.gray50.withValues(alpha: 0.18),
-                              borderRadius: BorderRadius.circular(12),
+                              color: context.comfort.brand.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(8),
                             ),
-                            child: const FaIcon(FontAwesomeIcons.pills, color: SoftPalette.gray50, size: 18),
+                            child: FaIcon(FontAwesomeIcons.pills, color: context.comfort.brand, size: 16),
                           ),
-                          const SizedBox(width: 14),
+                          const SizedBox(width: 12),
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1146,11 +1118,9 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                                     Flexible(
                                       child: Text(
                                         'Select Prescription Medicine',
-                                        style: const TextStyle(
-                                          color: SoftPalette.gray50,
-                                          fontSize: 17,
-                                          fontWeight: FontWeight.bold,
-                                          letterSpacing: 0.2,
+                                        style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                                          fontWeight: FontWeight.w700,
+                                          color: context.comfort.textPrimary,
                                         ),
                                         overflow: TextOverflow.ellipsis,
                                       ),
@@ -1160,19 +1130,19 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                                       Container(
                                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                                         decoration: BoxDecoration(
-                                          color: SoftPalette.gray900.withValues(alpha: 0.25),
+                                          color: context.comfort.surfaceSunken,
                                           borderRadius: BorderRadius.circular(14),
-                                          border: Border.all(color: SoftPalette.gray50.withValues(alpha: 0.3), width: 0.8),
+                                          border: Border.all(color: context.comfort.border, width: 0.8),
                                         ),
                                         child: DropdownButtonHideUnderline(
                                           child: DropdownButton<String>(
                                             // Guard: the patient's / PC's camp id may not be one
                                             // of the listed options (a value not in the list throws).
                                             value: availableCampOptions.any((o) => o['id'] == dialogCamp) ? dialogCamp : null,
-                                            dropdownColor: SoftPalette.teal700,
-                                            icon: const Icon(Icons.arrow_drop_down, color: SoftPalette.gray50A70, size: 16),
+                                            dropdownColor: context.comfort.surfaceRaised,
+                                            icon: Icon(Icons.arrow_drop_down, color: context.comfort.textSecondary, size: 16),
                                             isDense: true,
-                                            style: const TextStyle(color: SoftPalette.gray50, fontSize: 11.5, fontWeight: FontWeight.bold),
+                                            style: TextStyle(color: context.comfort.textPrimary, fontSize: 11.5, fontWeight: FontWeight.bold),
                                             items: availableCampOptions.map((opt) {
                                               return DropdownMenuItem<String>(
                                                 value: opt['id'],
@@ -1198,13 +1168,13 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                                     Container(
                                       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1.5),
                                       decoration: BoxDecoration(
-                                        color: SoftPalette.gray50.withValues(alpha: 0.22),
+                                        color: context.comfort.surfaceSunken,
                                         borderRadius: BorderRadius.circular(10),
                                       ),
                                       child: Text(
                                         '$countAll Stock Items',
-                                        style: const TextStyle(
-                                          color: SoftPalette.gray50,
+                                        style: TextStyle(
+                                          color: context.comfort.textPrimary,
                                           fontSize: 10.5,
                                           fontWeight: FontWeight.w600,
                                         ),
@@ -1214,14 +1184,13 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                                     Container(
                                       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1.5),
                                       decoration: BoxDecoration(
-                                        color: SoftPalette.emerald350.withValues(alpha: 0.35),
+                                        color: context.comfort.successBg,
                                         borderRadius: BorderRadius.circular(10),
-                                        border: Border.all(color: SoftPalette.gray50.withValues(alpha: 0.3), width: 0.6),
                                       ),
                                       child: Text(
                                         '$inStockCount In-Stock',
-                                        style: const TextStyle(
-                                          color: SoftPalette.gray50,
+                                        style: TextStyle(
+                                          color: context.comfort.success,
                                           fontSize: 10.5,
                                           fontWeight: FontWeight.bold,
                                         ),
@@ -1232,13 +1201,13 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                                       Container(
                                         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1.5),
                                         decoration: BoxDecoration(
-                                          color: SoftPalette.gray50.withValues(alpha: 0.22),
+                                          color: context.comfort.surfaceSunken,
                                           borderRadius: BorderRadius.circular(10),
                                         ),
                                         child: Text(
                                           CampSessionService.getCampLabel(dialogCamp),
-                                          style: const TextStyle(
-                                            color: SoftPalette.gray50,
+                                          style: TextStyle(
+                                            color: context.comfort.textPrimary,
                                             fontSize: 10.5,
                                             fontWeight: FontWeight.w600,
                                           ),
@@ -1249,7 +1218,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                                 ),
                                 // Prominent Active Patient Badge
                                 Builder(
-                                  builder: (_) {
+                                  builder: (dctx) {
                                     final pData = widget.selectedPatientData;
                                     // Skip placeholder values such as '0' / 'null' that bad records carry,
                                     // so the header never reads "Prescribing for: 0".
@@ -1272,20 +1241,20 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                                       margin: const EdgeInsets.only(top: 6),
                                       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                                       decoration: BoxDecoration(
-                                        color: SoftPalette.gray900.withValues(alpha: 0.26),
+                                        color: dctx.comfort.surfaceSunken,
                                         borderRadius: BorderRadius.circular(10),
-                                        border: Border.all(color: SoftPalette.gray50.withValues(alpha: 0.25), width: 0.8),
+                                        border: Border.all(color: dctx.comfort.border, width: 0.8),
                                       ),
                                       child: Row(
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
-                                          const Icon(Icons.person, color: SoftPalette.gray50, size: 13),
+                                          Icon(Icons.person, color: dctx.comfort.textPrimary, size: 13),
                                           const SizedBox(width: 5),
                                           Flexible(
                                             child: Text(
                                               pName.isNotEmpty ? 'Prescribing for: $pName' : 'Active Patient',
-                                              style: const TextStyle(
-                                                color: SoftPalette.gray50,
+                                              style: TextStyle(
+                                                color: dctx.comfort.textPrimary,
                                                 fontWeight: FontWeight.bold,
                                                 fontSize: 12,
                                               ),
@@ -1297,12 +1266,12 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                                             Container(
                                               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
                                               decoration: BoxDecoration(
-                                                color: SoftPalette.gray50.withValues(alpha: 0.2),
+                                                color: dctx.comfort.surfaceSunken,
                                                 borderRadius: BorderRadius.circular(5),
                                               ),
                                               child: Text(
                                                 '#$pSerial',
-                                                style: const TextStyle(color: SoftPalette.gray50, fontSize: 10.5, fontWeight: FontWeight.bold),
+                                                style: TextStyle(color: dctx.comfort.textPrimary, fontSize: 10.5, fontWeight: FontWeight.bold),
                                               ),
                                             ),
                                           ],
@@ -1310,7 +1279,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                                             const SizedBox(width: 6),
                                             Text(
                                               '• ${[if (pGender.isNotEmpty) pGender, if (pAge.isNotEmpty) '$pAge yrs'].join(', ')}',
-                                              style: const TextStyle(color: SoftPalette.gray50A70, fontSize: 11),
+                                              style: TextStyle(color: dctx.comfort.textSecondary, fontSize: 11),
                                             ),
                                           ],
                                           if (qLabel.isNotEmpty) ...[
@@ -1318,12 +1287,12 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                                             Container(
                                               padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
                                               decoration: BoxDecoration(
-                                                color: SoftPalette.amber300,
+                                                color: dctx.comfort.warningBg,
                                                 borderRadius: BorderRadius.circular(5),
                                               ),
                                               child: Text(
                                                 qLabel,
-                                                style: const TextStyle(color: SoftPalette.gray900A87, fontSize: 9.5, fontWeight: FontWeight.bold),
+                                                style: TextStyle(color: dctx.comfort.warning, fontSize: 9.5, fontWeight: FontWeight.bold),
                                               ),
                                             ),
                                           ],
@@ -1336,7 +1305,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                             ),
                           ),
                           IconButton(
-                            icon: const FaIcon(FontAwesomeIcons.arrowsRotate, color: SoftPalette.gray50A70, size: 15),
+                            icon: FaIcon(FontAwesomeIcons.arrowsRotate, color: context.comfort.textSecondary, size: 15),
                             tooltip: 'Restore & Sync Inventory from Cloud',
                             onPressed: () async {
                               await LocalStorageService.downloadInventory(widget.branchId, forceFull: true);
@@ -1345,7 +1314,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                             },
                           ),
                           IconButton(
-                            icon: const Icon(Icons.close, color: SoftPalette.gray50),
+                            icon: Icon(Icons.close, color: context.comfort.textPrimary),
                             tooltip: 'Close (Esc)',
                             onPressed: closeSelectionDialog,
                           ),
@@ -1357,8 +1326,8 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                     Container(
                       padding: const EdgeInsets.fromLTRB(18, 14, 18, 12),
                       decoration: BoxDecoration(
-                        color: isDark ? SoftPalette.slate800 : SoftPalette.gray50,
-                        border: Border(bottom: BorderSide(color: isDark ? SoftPalette.slate700 : SoftPalette.gray100)),
+                        color: context.comfort.surface,
+                        border: Border(bottom: BorderSide(color: context.comfort.border)),
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1375,14 +1344,14 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                                 if (context.mounted) setDialogState(() {});
                               });
                             },
-                            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: isDark ? SoftPalette.gray50 : SoftPalette.gray900A87),
+                            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: context.comfort.textPrimary),
                             decoration: InputDecoration(
                               hintText: 'Search by generic formula, name, dosage, form...',
-                              hintStyle: TextStyle(fontSize: 13.5, color: isDark ? SoftPalette.slate550 : SoftPalette.gray300),
-                              prefixIcon: Icon(Icons.search, color: context.adapt(_teal), size: 22),
+                              hintStyle: TextStyle(fontSize: 13.5, color: context.comfort.textMuted),
+                              prefixIcon: Icon(Icons.search, color: context.comfort.brand, size: 22),
                               suffixIcon: queryCtrl.text.isNotEmpty
                                   ? IconButton(
-                                      icon: Icon(Icons.clear, size: 18, color: isDark ? SoftPalette.gray50A70 : SoftPalette.gray350),
+                                      icon: Icon(Icons.clear, size: 18, color: context.comfort.textMuted),
                                       onPressed: () {
                                         queryCtrl.clear();
                                         setDialogState(() {});
@@ -1390,20 +1359,20 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                                     )
                                   : null,
                               filled: true,
-                              fillColor: isDark ? SoftPalette.slate900 : SoftPalette.gray50,
+                              fillColor: context.comfort.surface,
                               isDense: true,
                               contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                               border: OutlineInputBorder(
                                 borderRadius: BorderRadius.circular(14),
-                                borderSide: BorderSide(color: isDark ? SoftPalette.slate700 : SoftPalette.gray150),
+                                borderSide: BorderSide(color: context.comfort.border),
                               ),
                               enabledBorder: OutlineInputBorder(
                                 borderRadius: BorderRadius.circular(14),
-                                borderSide: BorderSide(color: isDark ? SoftPalette.slate700 : SoftPalette.gray150),
+                                borderSide: BorderSide(color: context.comfort.border),
                               ),
                               focusedBorder: OutlineInputBorder(
                                 borderRadius: BorderRadius.circular(14),
-                                borderSide: BorderSide(color: context.adapt(_teal), width: 2),
+                                borderSide: BorderSide(color: context.comfort.brand, width: 2),
                               ),
                             ),
                           ),
@@ -1419,7 +1388,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                                   style: TextStyle(
                                     fontSize: 11,
                                     fontWeight: FontWeight.bold,
-                                    color: isDark ? SoftPalette.slate350 : SoftPalette.gray350,
+                                    color: context.comfort.textMuted,
                                   ),
                                 ),
                                 ...quickSearchKeywords.map((kw) {
@@ -1440,10 +1409,10 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                                       child: Container(
                                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                                         decoration: BoxDecoration(
-                                          color: isActive ? context.adapt(_teal).withValues(alpha: 0.25) : (isDark ? SoftPalette.slate900 : SoftPalette.gray50),
+                                          color: isActive ? context.comfort.brand.withValues(alpha: 0.25) : context.comfort.surface,
                                           borderRadius: BorderRadius.circular(8),
                                           border: Border.all(
-                                            color: isActive ? context.adapt(_teal) : (isDark ? SoftPalette.slate700 : SoftPalette.gray150),
+                                            color: isActive ? context.comfort.brand : context.comfort.border,
                                             width: isActive ? 1.2 : 0.8,
                                           ),
                                         ),
@@ -1452,7 +1421,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                                           style: TextStyle(
                                             fontSize: 11.5,
                                             fontWeight: isActive ? FontWeight.bold : FontWeight.w500,
-                                            color: isActive ? context.adapt(_teal) : (isDark ? SoftPalette.slate200 : SoftPalette.gray700),
+                                            color: isActive ? context.comfort.brand : context.comfort.textPrimary,
                                           ),
                                         ),
                                       ),
@@ -1482,7 +1451,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                                     avatar: Icon(
                                       icon,
                                       size: 14,
-                                      color: isSelected ? SoftPalette.gray50 : (isDark ? SoftPalette.teal300 : _teal),
+                                      color: isSelected ? context.comfort.onBrand : context.comfort.brand,
                                     ),
                                     label: Row(
                                       mainAxisSize: MainAxisSize.min,
@@ -1493,8 +1462,8 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                                           padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
                                           decoration: BoxDecoration(
                                             color: isSelected
-                                                ? SoftPalette.gray50.withValues(alpha: 0.25)
-                                                : (isDark ? SoftPalette.slate700 : SoftPalette.gray100),
+                                                ? context.comfort.onBrand.withValues(alpha: 0.25)
+                                                : context.comfort.surfaceSunken,
                                             borderRadius: BorderRadius.circular(8),
                                           ),
                                           child: Text(
@@ -1502,17 +1471,17 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                                             style: TextStyle(
                                               fontSize: 10,
                                               fontWeight: FontWeight.bold,
-                                              color: isSelected ? SoftPalette.gray50 : (isDark ? SoftPalette.gray50 : SoftPalette.gray700),
+                                              color: isSelected ? context.comfort.onBrand : context.comfort.textPrimary,
                                             ),
                                           ),
                                         ),
                                       ],
                                     ),
                                     selected: isSelected,
-                                    selectedColor: _teal,
-                                    backgroundColor: isDark ? SoftPalette.slate900 : SoftPalette.gray50,
+                                    selectedColor: context.comfort.brand,
+                                    backgroundColor: context.comfort.surface,
                                     labelStyle: TextStyle(
-                                      color: isSelected ? SoftPalette.gray50 : (isDark ? SoftPalette.slate200 : SoftPalette.gray700),
+                                      color: isSelected ? context.comfort.onBrand : context.comfort.textPrimary,
                                       fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
                                       fontSize: 12,
                                     ),
@@ -1520,7 +1489,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                                     shape: RoundedRectangleBorder(
                                       borderRadius: BorderRadius.circular(12),
                                       side: BorderSide(
-                                        color: isSelected ? _teal : (isDark ? SoftPalette.slate700 : SoftPalette.gray150),
+                                        color: isSelected ? context.comfort.brand : context.comfort.border,
                                         width: isSelected ? 1.5 : 0.8,
                                       ),
                                     ),
@@ -1540,13 +1509,13 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                               decoration: BoxDecoration(
                                 color: stockWarningNotice!.contains('Out of Stock')
-                                    ? (isDark ? SoftPalette.red800 : SoftPalette.red150m)
-                                    : (isDark ? SoftPalette.orange800 : SoftPalette.yellow100),
+                                    ? context.comfort.dangerBg
+                                    : context.comfort.warningBg,
                                 borderRadius: BorderRadius.circular(10),
                                 border: Border.all(
                                   color: stockWarningNotice!.contains('Out of Stock')
-                                      ? context.adapt(SoftPalette.red400)
-                                      : context.adapt(SoftPalette.amber200),
+                                      ? context.comfort.danger
+                                      : context.comfort.warning.withValues(alpha: 0.35),
                                 ),
                               ),
                               child: Row(
@@ -1555,7 +1524,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                                     stockWarningNotice!.contains('Out of Stock')
                                         ? Icons.cancel_outlined
                                         : Icons.warning_amber_rounded,
-                                    color: stockWarningNotice!.contains('Out of Stock') ? context.adapt(SoftPalette.red500) : context.adapt(SoftPalette.orange350),
+                                    color: stockWarningNotice!.contains('Out of Stock') ? context.comfort.danger : context.comfort.warning,
                                     size: 18,
                                   ),
                                   const SizedBox(width: 8),
@@ -1565,13 +1534,13 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                                       style: TextStyle(
                                         fontSize: 12,
                                         fontWeight: FontWeight.bold,
-                                        color: stockWarningNotice!.contains('Out of Stock') ? context.adapt(SoftPalette.red550) : context.adapt(SoftPalette.orange350),
+                                        color: stockWarningNotice!.contains('Out of Stock') ? context.comfort.danger : context.comfort.warning,
                                       ),
                                     ),
                                   ),
                                   InkWell(
                                     onTap: () => setDialogState(() => stockWarningNotice = null),
-                                    child: Icon(Icons.close, size: 16, color: context.adapt(SoftPalette.gray350)),
+                                    child: Icon(Icons.close, size: 16, color: context.comfort.textMuted),
                                   ),
                                 ],
                               ),
@@ -1675,7 +1644,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                                 child: Column(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    Icon(Icons.search_off_rounded, size: 54, color: context.adapt(SoftPalette.gray150)),
+                                    Icon(Icons.search_off_rounded, size: 54, color: context.comfort.textMuted),
                                     const SizedBox(height: 14),
                                     Text(
                                       queryCtrl.text.isNotEmpty
@@ -1684,7 +1653,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                                       style: TextStyle(
                                         fontSize: 14.5,
                                         fontWeight: FontWeight.w600,
-                                        color: context.adapt(SoftPalette.gray550),
+                                        color: context.comfort.textSecondary,
                                       ),
                                       textAlign: TextAlign.center,
                                     ),
@@ -1699,8 +1668,8 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                                       icon: const Icon(Icons.add, size: 18),
                                       label: const Text('Add as Custom Medicine'),
                                       style: ElevatedButton.styleFrom(
-                                        backgroundColor: _teal,
-                                        foregroundColor: SoftPalette.gray50,
+                                        backgroundColor: context.comfort.brand,
+                                        foregroundColor: context.comfort.onBrand,
                                         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
                                         shape: RoundedRectangleBorder(
                                           borderRadius: BorderRadius.circular(12),
@@ -1714,19 +1683,21 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                           : ListView.separated(
                               padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 6),
                               itemCount: filteredMeds.length,
-                              separatorBuilder: (_, index) => Divider(
+                              separatorBuilder: (dctx, index) => Divider(
                                 height: 1,
                                 thickness: 0.8,
-                                color: context.adapt(SoftPalette.gray100),
+                                color: dctx.comfort.border,
                                 indent: 14,
                                 endIndent: 14,
                               ),
-                              itemBuilder: (_, i) {
+                              itemBuilder: (dctx, i) {
                                 final m = filteredMeds[i];
                                 final availableStock = _getAvailableStock(m);
                                 final isOutOfStock = availableStock <= 0;
                                 final isLowStock = availableStock > 0 && availableStock <= 10;
-                                final formula = (m['formula'] ?? '').toString().trim();
+                                // Nebulization: the line under the name says what is on the
+                                // shelf of Ventolin and saline.
+                                final formula = (m['kitStock'] ?? m['formula'] ?? '').toString().trim();
                                 final dose = (m['dose'] ?? '').toString().trim();
                                 final medicineName = (m['name'] ?? '').toString().trim();
                                 final medType = _getMedicineType(m);
@@ -1755,20 +1726,18 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                                 final itemBg = isAlreadyPrescribed
                                     ? c.brandSoft.withValues(alpha: 0.45)
                                     : (isOutOfStock ? c.surfaceSunken : c.surface);
-                                final itemBorder = isAlreadyPrescribed
-                                    ? c.brand.withValues(alpha: 0.45)
-                                    : (isLowStock ? c.warning.withValues(alpha: 0.40) : c.border);
 
+                                // Dense row: the list's dividers separate the medicines.
                                 return InkWell(
                                   key: ValueKey('med_item_${m['id'] ?? ''}_${medicineName}_${medType}_$dose'),
-                                  borderRadius: BorderRadius.circular(12),
                                   onTap: () async {
                                     // No stock: not selectable (a medicine already on this
                                     // prescription can still be opened to edit or remove it).
                                     if (isOutOfStock && !isAlreadyPrescribed) {
                                       setDialogState(() {
-                                        stockWarningNotice =
-                                            'Out of Stock: "$medicineName" has none available and cannot be selected.';
+                                        stockWarningNotice = m['kitMissing'] != null
+                                            ? 'Nebulization cannot be prescribed: ${m['kitMissing']}.'
+                                            : 'Out of Stock: "$medicineName" has none available and cannot be selected.';
                                       });
                                       return;
                                     }
@@ -1786,33 +1755,50 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                                     }
                                   },
                                   child: Container(
-                                    margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                                    decoration: BoxDecoration(
-                                      color: itemBg,
-                                      borderRadius: BorderRadius.circular(14),
-                                      border: Border.all(color: itemBorder, width: isOutOfStock || isLowStock ? 1.2 : 0.8),
-                                    ),
+                                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 9),
+                                    color: itemBg,
                                     child: Row(
                                       children: [
                                         // Medicine Info with unified single-bubble Icon+Type before name
+                                        // Long names and long / combined doses ("250 mg + 62.5 mg / 5 ml")
+                                        // used to share one line with fixed chips and were cut off.
+                                        // Now: name on its own line (up to 2 lines), chips wrap below.
+                                        MedicineIconBadge(
+                                          name: medicineName,
+                                          type: medType,
+                                          size: 26,
+                                          iconSize: 14,
+                                          borderRadius: 7,
+                                        ),
+                                        const SizedBox(width: 10),
                                         Expanded(
                                           child: Column(
                                             crossAxisAlignment: CrossAxisAlignment.start,
                                             mainAxisSize: MainAxisSize.min,
                                             children: [
-                                              Row(
-                                                children: [
-                                                  MedicineIconBadge(
-                                                    name: medicineName,
-                                                    type: medType,
-                                                    size: 26,
-                                                    iconSize: 14,
-                                                    borderRadius: 7,
+                                              Tooltip(
+                                                message: [medicineName, if (dose.isNotEmpty) dose, medType].join(' · '),
+                                                waitDuration: const Duration(milliseconds: 500),
+                                                child: Text(
+                                                  medicineName,
+                                                  maxLines: 2,
+                                                  overflow: TextOverflow.ellipsis,
+                                                  style: TextStyle(
+                                                    fontSize: 14,
+                                                    height: 1.25,
+                                                    fontWeight: FontWeight.w700,
+                                                    color: isOutOfStock ? c.textSecondary : c.textPrimary,
                                                   ),
-                                                  const SizedBox(width: 10),
+                                                ),
+                                              ),
+                                              const SizedBox(height: 4),
+                                              Wrap(
+                                                spacing: 6,
+                                                runSpacing: 4,
+                                                crossAxisAlignment: WrapCrossAlignment.center,
+                                                children: [
                                                   Container(
-                                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                                                     decoration: BoxDecoration(
                                                       color: c.surfaceSunken,
                                                       border: Border.all(color: c.border, width: 0.8),
@@ -1821,59 +1807,54 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                                                     child: Text(
                                                       medType,
                                                       style: TextStyle(
-                                                        fontSize: 11,
-                                                        fontWeight: FontWeight.w600,
-                                                        color: c.textSecondary,
-                                                      ),
-                                                    ),
-                                                  ),
-                                                  const SizedBox(width: 10),
-
-                                                  // Medicine Name
-                                                  Flexible(
-                                                    child: Text(
-                                                      medicineName,
-                                                      style: TextStyle(
-                                                        fontSize: 14.5,
+                                                        fontSize: 10.5,
                                                         fontWeight: FontWeight.w700,
-                                                        color: isOutOfStock ? c.textSecondary : c.textPrimary,
+                                                        color: MedicineIconBadge.typeColor(medType,
+                                                            name: medicineName,
+                                                            dark: Theme.of(dctx).brightness == Brightness.dark),
                                                       ),
-                                                      overflow: TextOverflow.ellipsis,
                                                     ),
                                                   ),
-
-                                                  if (dose.isNotEmpty) ...[
-                                                    const SizedBox(width: 8),
-                                                    Container(
-                                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                                      decoration: BoxDecoration(
-                                                        color: c.brandSoft,
-                                                        borderRadius: BorderRadius.circular(6),
-                                                      ),
-                                                      child: Text(
-                                                        dose,
-                                                        style: TextStyle(
-                                                          fontSize: 11.5,
-                                                          fontWeight: FontWeight.w600,
-                                                          color: c.brandStrong,
+                                                  if (dose.isNotEmpty)
+                                                    ConstrainedBox(
+                                                      constraints: const BoxConstraints(maxWidth: 260),
+                                                      child: Container(
+                                                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                                        decoration: BoxDecoration(
+                                                          color: c.brandSoft,
+                                                          borderRadius: BorderRadius.circular(6),
+                                                        ),
+                                                        child: Text(
+                                                          dose,
+                                                          maxLines: 2,
+                                                          overflow: TextOverflow.ellipsis,
+                                                          style: TextStyle(
+                                                            fontSize: 11,
+                                                            fontWeight: FontWeight.w600,
+                                                            color: c.brandStrong,
+                                                          ),
                                                         ),
                                                       ),
                                                     ),
-                                                  ],
                                                 ],
                                               ),
                                               if (formula.isNotEmpty && formula.toLowerCase() != medicineName.toLowerCase()) ...[
                                                 const SizedBox(height: 4),
                                                 Row(
+                                                  crossAxisAlignment: CrossAxisAlignment.start,
                                                   children: [
-                                                    Icon(Icons.biotech_rounded, size: 13, color: context.adapt(SoftPalette.teal550)),
+                                                    Padding(
+                                                      padding: const EdgeInsets.only(top: 1),
+                                                      child: Icon(Icons.biotech_rounded, size: 13, color: dctx.comfort.brand),
+                                                    ),
                                                     const SizedBox(width: 4),
                                                     Expanded(
                                                       child: Text(
                                                         formula,
+                                                        maxLines: 2,
                                                         style: TextStyle(
                                                           fontSize: 11.5,
-                                                          color: context.adapt(SoftPalette.gray500),
+                                                          color: dctx.comfort.textSecondary,
                                                           fontStyle: FontStyle.italic,
                                                         ),
                                                         overflow: TextOverflow.ellipsis,
@@ -1896,19 +1877,19 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                                               Container(
                                                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                                                 decoration: BoxDecoration(
-                                                  color: context.adapt(SoftPalette.red150m),
+                                                  color: dctx.comfort.dangerBg,
                                                   borderRadius: BorderRadius.circular(8),
-                                                  border: Border.all(color: context.adapt(SoftPalette.red400), width: 0.8),
+                                                  border: Border.all(color: dctx.comfort.danger, width: 0.8),
                                                 ),
                                                 child: Row(
                                                   mainAxisSize: MainAxisSize.min,
                                                   children: [
-                                                    Icon(Icons.cancel_outlined, size: 12, color: context.adapt(SoftPalette.red500)),
+                                                    Icon(Icons.cancel_outlined, size: 12, color: dctx.comfort.danger),
                                                     const SizedBox(width: 4),
                                                     Text(
                                                       'Avail: 0',
                                                       style: TextStyle(
-                                                        color: context.adapt(SoftPalette.red550),
+                                                        color: dctx.comfort.danger,
                                                         fontWeight: FontWeight.bold,
                                                         fontSize: 11,
                                                       ),
@@ -1920,19 +1901,19 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                                               Container(
                                                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                                                 decoration: BoxDecoration(
-                                                  color: context.adapt(SoftPalette.amber100m),
+                                                  color: dctx.comfort.warningBg,
                                                   borderRadius: BorderRadius.circular(8),
-                                                  border: Border.all(color: context.adapt(SoftPalette.amber300), width: 0.8),
+                                                  border: Border.all(color: dctx.comfort.warning, width: 0.8),
                                                 ),
                                                 child: Row(
                                                   mainAxisSize: MainAxisSize.min,
                                                   children: [
-                                                    Icon(Icons.warning_amber_rounded, size: 13, color: context.adapt(SoftPalette.orange400)),
+                                                    Icon(Icons.warning_amber_rounded, size: 13, color: dctx.comfort.warning),
                                                     const SizedBox(width: 3),
                                                     Text(
                                                       'Avail: $availableStock',
                                                       style: TextStyle(
-                                                        color: context.adapt(SoftPalette.orange400),
+                                                        color: dctx.comfort.warning,
                                                         fontWeight: FontWeight.bold,
                                                         fontSize: 11,
                                                       ),
@@ -1944,14 +1925,14 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                                               Container(
                                                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                                                 decoration: BoxDecoration(
-                                                  color: context.adapt(SoftPalette.green100m),
+                                                  color: dctx.comfort.successBg,
                                                   borderRadius: BorderRadius.circular(8),
-                                                  border: Border.all(color: context.adapt(SoftPalette.green300), width: 0.8),
+                                                  border: Border.all(color: dctx.comfort.success, width: 0.8),
                                                 ),
                                                 child: Text(
                                                   'Avail: $availableStock',
                                                   style: TextStyle(
-                                                    color: context.adapt(SoftPalette.green550),
+                                                    color: dctx.comfort.success,
                                                     fontWeight: FontWeight.bold,
                                                     fontSize: 11,
                                                   ),
@@ -1965,7 +1946,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                                                   '$reservedCount reserved',
                                                   style: TextStyle(
                                                     fontSize: 9.5,
-                                                    color: context.adapt(SoftPalette.orange350),
+                                                    color: dctx.comfort.warning,
                                                     fontStyle: FontStyle.italic,
                                                   ),
                                                 ),
@@ -1982,19 +1963,19 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                                               Container(
                                                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
                                                 decoration: BoxDecoration(
-                                                  color: context.adapt(_teal).withValues(alpha: 0.15),
+                                                  color: dctx.comfort.brand.withValues(alpha: 0.15),
                                                   borderRadius: BorderRadius.circular(8),
-                                                  border: Border.all(color: context.adapt(_teal), width: 1),
+                                                  border: Border.all(color: dctx.comfort.brand, width: 1),
                                                 ),
                                                 child: Row(
                                                   mainAxisSize: MainAxisSize.min,
                                                   children: [
-                                                    Icon(Icons.check_circle, color: context.adapt(_teal), size: 14),
+                                                    Icon(Icons.check_circle, color: dctx.comfort.brand, size: 14),
                                                     const SizedBox(width: 4),
                                                     Text(
                                                       _medAddedText(existingMed),
                                                       style: TextStyle(
-                                                        color: context.adapt(_teal),
+                                                        color: dctx.comfort.brand,
                                                         fontWeight: FontWeight.bold,
                                                         fontSize: 11,
                                                       ),
@@ -2021,20 +2002,20 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                                                 child: Container(
                                                   padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
                                                   decoration: BoxDecoration(
-                                                    color: isDark ? SoftPalette.slate700 : SoftPalette.gray100,
+                                                    color: dctx.comfort.surfaceSunken,
                                                     borderRadius: BorderRadius.circular(6),
                                                   ),
                                                   child: Row(
                                                     mainAxisSize: MainAxisSize.min,
                                                     children: [
-                                                      Icon(Icons.edit, size: 12, color: isDark ? SoftPalette.gray50A70 : SoftPalette.gray700),
+                                                      Icon(Icons.edit, size: 12, color: dctx.comfort.textPrimary),
                                                       const SizedBox(width: 3),
                                                       Text(
                                                         'Edit',
                                                         style: TextStyle(
                                                           fontSize: 11,
                                                           fontWeight: FontWeight.w600,
-                                                          color: isDark ? SoftPalette.gray50A70 : SoftPalette.gray700,
+                                                          color: dctx.comfort.textPrimary,
                                                         ),
                                                       ),
                                                     ],
@@ -2053,10 +2034,10 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                                                 child: Container(
                                                   padding: const EdgeInsets.all(5),
                                                   decoration: BoxDecoration(
-                                                    color: context.adapt(SoftPalette.red400).withValues(alpha: 0.12),
+                                                    color: dctx.comfort.danger.withValues(alpha: 0.12),
                                                     borderRadius: BorderRadius.circular(6),
                                                   ),
-                                                  child: Icon(Icons.close, size: 13, color: context.adapt(SoftPalette.red400)),
+                                                  child: Icon(Icons.close, size: 13, color: dctx.comfort.danger),
                                                 ),
                                               ),
                                             ],
@@ -2066,25 +2047,25 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                                             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                                             decoration: BoxDecoration(
                                               color: isOutOfStock
-                                                  ? (isDark ? SoftPalette.slate600 : SoftPalette.gray350)
-                                                  : (isLowStock ? (isDark ? SoftPalette.orange550 : SoftPalette.orange350) : _teal),
+                                                  ? dctx.comfort.surfaceSunken
+                                                  : (isLowStock ? dctx.comfort.warning : dctx.comfort.brand),
                                               borderRadius: BorderRadius.circular(8),
                                             ),
                                             child: Row(
                                               mainAxisSize: MainAxisSize.min,
                                               children: [
                                                 if (isOutOfStock) ...[
-                                                  const Icon(
+                                                  Icon(
                                                     Icons.block,
-                                                    color: SoftPalette.gray50,
+                                                    color: dctx.comfort.textMuted,
                                                     size: 14,
                                                   ),
                                                   const SizedBox(width: 4),
                                                 ],
                                                 Text(
                                                   isOutOfStock ? 'Out of Stock' : '+ Select',
-                                                  style: const TextStyle(
-                                                    color: SoftPalette.gray50,
+                                                  style: TextStyle(
+                                                    color: isOutOfStock ? dctx.comfort.textMuted : dctx.comfort.onBrand,
                                                     fontWeight: FontWeight.bold,
                                                     fontSize: 11.5,
                                                   ),
@@ -2102,15 +2083,10 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                     ),
 
                     // ── Footer ────────────────────────────────────────
-                    Divider(height: 1, thickness: 1, color: isDark ? SoftPalette.slate700 : SoftPalette.gray100),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
                       decoration: BoxDecoration(
-                        color: isDark ? SoftPalette.slate800 : SoftPalette.gray100,
-                        borderRadius: const BorderRadius.only(
-                          bottomLeft: Radius.circular(24),
-                          bottomRight: Radius.circular(24),
-                        ),
+                        border: Border(top: BorderSide(color: context.comfort.border)),
                       ),
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -2169,13 +2145,13 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                             onPressed: closeSelectionDialog,
                             style: ElevatedButton.styleFrom(
                               elevation: widget.prescriptions.isNotEmpty ? 2 : 0,
-                              shadowColor: _teal.withValues(alpha: 0.35),
+                              shadowColor: context.comfort.brand.withValues(alpha: 0.35),
                               backgroundColor: widget.prescriptions.isNotEmpty
-                                  ? _teal
-                                  : (isDark ? SoftPalette.slate700 : SoftPalette.gray200),
+                                  ? context.comfort.brand
+                                  : context.comfort.surfaceSunken,
                               foregroundColor: widget.prescriptions.isNotEmpty
-                                  ? SoftPalette.gray50
-                                  : (isDark ? SoftPalette.gray300 : SoftPalette.gray700),
+                                  ? context.comfort.onBrand
+                                  : context.comfort.textPrimary,
                               padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(12),
@@ -2190,8 +2166,8 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                                       : Icons.close_rounded,
                                   size: 17,
                                   color: widget.prescriptions.isNotEmpty
-                                      ? SoftPalette.gray50
-                                      : (isDark ? SoftPalette.gray300 : SoftPalette.gray700),
+                                      ? context.comfort.onBrand
+                                      : context.comfort.textPrimary,
                                 ),
                                 const SizedBox(width: 8),
                                 Text(
@@ -2201,8 +2177,8 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                                     fontWeight: FontWeight.bold,
                                     letterSpacing: 0.2,
                                     color: widget.prescriptions.isNotEmpty
-                                        ? SoftPalette.gray50
-                                        : (isDark ? SoftPalette.gray300 : SoftPalette.gray700),
+                                        ? context.comfort.onBrand
+                                        : context.comfort.textPrimary,
                                   ),
                                 ),
                                 if (widget.prescriptions.isNotEmpty) ...[
@@ -2210,17 +2186,17 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                                   Container(
                                     padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                                     decoration: BoxDecoration(
-                                      color: SoftPalette.gray50.withValues(alpha: 0.24),
+                                      color: context.comfort.onBrand.withValues(alpha: 0.20),
                                       borderRadius: BorderRadius.circular(10),
                                       border: Border.all(
-                                        color: SoftPalette.gray50.withValues(alpha: 0.35),
+                                        color: context.comfort.onBrand.withValues(alpha: 0.35),
                                         width: 0.8,
                                       ),
                                     ),
                                     child: Text(
                                       '${widget.prescriptions.length}',
-                                      style: const TextStyle(
-                                        color: SoftPalette.gray50,
+                                      style: TextStyle(
+                                        color: context.comfort.onBrand,
                                         fontSize: 11.5,
                                         fontWeight: FontWeight.w800,
                                       ),
@@ -2370,8 +2346,6 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
       context: dialogTargetContext,
       builder: (ctx) => StatefulBuilder(
         builder: (dialogCtx, setStateDialog) {
-          final isDark = _resolveIsDark(ctx);
-
           void commitMedicine({required bool closeAll}) {
             final name = nameCtrl.text.trim();
             if (name.isEmpty) {
@@ -2613,7 +2587,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
               AppToast.showSnackBar(dialogCtx, 
                 SnackBar(
                   content: Text('⚠️ "$name" added (0 shelf stock — prescribed for external purchase / indent).'),
-                  backgroundColor: SoftPalette.orange400,
+                  backgroundColor: dialogCtx.comfort.warning,
                   behavior: SnackBarBehavior.floating,
                   duration: const Duration(seconds: 2),
                 ),
@@ -2623,7 +2597,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
               AppToast.showSnackBar(dialogCtx, 
                 SnackBar(
                   content: Text('⚠️ "$name" added (Shelf stock: $avail, needed: $totalNeeded — excess for external purchase).'),
-                  backgroundColor: SoftPalette.orange400,
+                  backgroundColor: dialogCtx.comfort.warning,
                   behavior: SnackBarBehavior.floating,
                   duration: const Duration(seconds: 2),
                 ),
@@ -2640,54 +2614,31 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
           final pAge = (pVitals['age'] ?? pData?['age'] ?? '').toString().trim();
           final pGender = (pVitals['gender'] ?? pData?['gender'] ?? '').toString().trim();
 
-          return AlertDialog(
-            title: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(6),
-                      decoration: BoxDecoration(
-                        color: dialogCtx.adapt(_teal).withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Icon(
-                        isEditing ? Icons.edit_note_rounded : (isInjection ? Icons.vaccines_rounded : Icons.medication_rounded),
-                        color: dialogCtx.adapt(_teal),
-                        size: 20,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        isEditing
-                            ? (isInventory ? 'Edit Inventory Medicine' : 'Edit Custom Medicine')
-                            : (isInventory ? 'Add Inventory Medicine' : 'Add Custom Medicine'),
-                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                      ),
-                    ),
-                  ],
-                ),
-                if (pName.isNotEmpty) ...[
-                  const SizedBox(height: 6),
-                  Container(
+          return DoctorDeskDialog(
+            icon: isEditing ? Icons.edit_note_rounded : (isInjection ? Icons.vaccines_rounded : Icons.medication_rounded),
+            title: isEditing
+                ? (isInventory ? 'Edit Inventory Medicine' : 'Edit Custom Medicine')
+                : (isInventory ? 'Add Inventory Medicine' : 'Add Custom Medicine'),
+            headerExtra: pName.isEmpty
+                ? null
+                : Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                     decoration: BoxDecoration(
-                      color: isDark ? SoftPalette.slate800 : SoftPalette.teal100m,
+                      color: dialogCtx.comfort.brandSoft,
                       borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: dialogCtx.adapt(_teal).withValues(alpha: 0.3), width: 0.8),
+                      border: Border.all(color: dialogCtx.comfort.brand.withValues(alpha: 0.3), width: 0.8),
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Icons.person_outline, size: 13, color: dialogCtx.adapt(_teal)),
+                        Icon(Icons.person_outline, size: 13, color: dialogCtx.comfort.brand),
                         const SizedBox(width: 4),
                         Flexible(
                           child: Text(
                             'Patient: $pName',
-                            style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: dialogCtx.adapt(_teal)),
+                            style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: dialogCtx.comfort.brand),
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
@@ -2695,22 +2646,20 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                           const SizedBox(width: 6),
                           Text(
                             '(#$pSerial)',
-                            style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: isDark ? SoftPalette.gray50A70 : SoftPalette.gray550),
+                            style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: dialogCtx.comfort.textSecondary),
                           ),
                         ],
                         if (pGender.isNotEmpty || pAge.isNotEmpty) ...[
                           const SizedBox(width: 6),
                           Text(
                             '• ${[if (pGender.isNotEmpty) pGender, if (pAge.isNotEmpty) '$pAge yrs'].join(', ')}',
-                            style: TextStyle(fontSize: 10.5, color: isDark ? SoftPalette.gray50A60 : SoftPalette.gray500),
+                            style: TextStyle(fontSize: 10.5, color: dialogCtx.comfort.textSecondary),
                           ),
                         ],
                       ],
                     ),
                   ),
-                ],
-              ],
-            ),
+                ),
             content: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -2722,19 +2671,19 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                       margin: const EdgeInsets.only(bottom: 12),
                       decoration: BoxDecoration(
-                        color: dialogCtx.adapt(SoftPalette.pink100m),
+                        color: dialogCtx.comfort.dangerBg,
                         borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: dialogCtx.adapt(SoftPalette.red400)),
+                        border: Border.all(color: dialogCtx.comfort.danger),
                       ),
                       child: Row(
                         children: [
-                          Icon(Icons.error_outline_rounded, color: dialogCtx.adapt(SoftPalette.red550), size: 18),
+                          Icon(Icons.error_outline_rounded, color: dialogCtx.comfort.danger, size: 18),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
                               stockError!,
                               style: TextStyle(
-                                color: dialogCtx.adapt(SoftPalette.red550),
+                                color: dialogCtx.comfort.danger,
                                 fontSize: 12,
                                 fontWeight: FontWeight.bold,
                               ),
@@ -2747,13 +2696,12 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                   TextField(
                     controller: nameCtrl,
                     readOnly: isInventory,
-                    style: TextStyle(color: isDark ? SoftPalette.gray50 : SoftPalette.gray900A87),
+                    style: TextStyle(color: dialogCtx.comfort.textPrimary),
                     decoration: InputDecoration(
                       labelText: isInventory ? 'Formula / Brand' : 'Medicine Name',
-                      labelStyle: TextStyle(color: isDark ? SoftPalette.slate350 : null),
                       border: const OutlineInputBorder(),
                       filled: isInventory,
-                      fillColor: isInventory ? (isDark ? SoftPalette.slate800 : SoftPalette.gray100) : null,
+                      fillColor: isInventory ? dialogCtx.comfort.surfaceSunken : null,
                       isDense: true,
                     ),
                     onChanged: (isInventory || isEditing) ? null : (v) => setStateDialog(() {
@@ -2765,15 +2713,15 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                     const SizedBox(height: 8),
                     Row(
                       children: [
-                        Icon(Icons.inventory_2, size: 16, color: dialogCtx.adapt(SoftPalette.gray350)),
+                        Icon(Icons.inventory_2, size: 16, color: dialogCtx.comfort.textMuted),
                         const SizedBox(width: 4),
                         Text(
                           'Available: ${_getAvailableStock(effectiveInv)}',
                           style: TextStyle(
                             fontSize: 13,
                             color: _getAvailableStock(effectiveInv) < 10
-                                ? dialogCtx.adapt(SoftPalette.red400)
-                                : (isDark ? SoftPalette.slate200 : SoftPalette.gray550),
+                                ? dialogCtx.comfort.danger
+                                : dialogCtx.comfort.textSecondary,
                             fontWeight: FontWeight.bold,
                           ),
                         ),
@@ -2783,7 +2731,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                             '(${_getReservedCount(effectiveInv)} reserved)',
                             style: TextStyle(
                               fontSize: 11,
-                              color: dialogCtx.adapt(SoftPalette.orange350),
+                              color: dialogCtx.comfort.warning,
                               fontStyle: FontStyle.italic,
                             ),
                           ),
@@ -2795,14 +2743,14 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Icon(Icons.biotech_rounded, size: 15, color: dialogCtx.adapt(SoftPalette.teal600)),
+                          Icon(Icons.biotech_rounded, size: 15, color: dialogCtx.comfort.brand),
                           const SizedBox(width: 4),
                           Expanded(
                             child: Text(
                               formula,
                               style: TextStyle(
                                 fontSize: 12,
-                                color: dialogCtx.adapt(SoftPalette.teal600),
+                                color: dialogCtx.comfort.brand,
                                 fontStyle: FontStyle.italic,
                                 fontWeight: FontWeight.w500,
                               ),
@@ -2823,7 +2771,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                         ),
                         Text(
                           'e.g. 1+0+1',
-                          style: TextStyle(fontSize: 11, color: dialogCtx.adapt(SoftPalette.gray500), fontStyle: FontStyle.italic),
+                          style: TextStyle(fontSize: 11, color: dialogCtx.comfort.textSecondary, fontStyle: FontStyle.italic),
                         ),
                       ],
                     ),
@@ -2861,10 +2809,10 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                           child: Container(
                             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                             decoration: BoxDecoration(
-                              color: isSelected ? _teal : (isDark ? SoftPalette.slate800 : SoftPalette.gray100),
+                              color: isSelected ? dialogCtx.comfort.brand : dialogCtx.comfort.surfaceSunken,
                               borderRadius: BorderRadius.circular(16),
                               border: Border.all(
-                                color: isSelected ? _teal : (isDark ? SoftPalette.slate700 : SoftPalette.gray150),
+                                color: isSelected ? dialogCtx.comfort.brand : dialogCtx.comfort.border,
                               ),
                             ),
                             child: Text(
@@ -2872,7 +2820,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                               style: TextStyle(
                                 fontSize: 11.5,
                                 fontWeight: FontWeight.w600,
-                                color: isSelected ? SoftPalette.gray50 : (isDark ? SoftPalette.gray50A70 : SoftPalette.gray700),
+                                color: isSelected ? dialogCtx.comfort.onBrand : dialogCtx.comfort.textPrimary,
                               ),
                             ),
                           ),
@@ -2908,7 +2856,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                       ),
                     ],
                     Builder(
-                      builder: (_) {
+                      builder: (dctx) {
                         final resolvedTiming = PatientFormHelper.resolveCanonicalTiming(
                           timingCtrl.text,
                           mealTiming: mealTiming,
@@ -2920,15 +2868,15 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                           margin: const EdgeInsets.only(top: 10),
                           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                           decoration: BoxDecoration(
-                            color: dialogCtx.adapt(_teal).withValues(alpha: 0.08),
+                            color: dctx.comfort.brand.withValues(alpha: 0.08),
                             borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: dialogCtx.adapt(_teal).withValues(alpha: 0.25)),
+                            border: Border.all(color: dctx.comfort.brand.withValues(alpha: 0.25)),
                           ),
                           child: Row(
                             children: [
                               Icon(
                                 isSyrup ? Icons.science_outlined : Icons.calculate_outlined,
-                                color: dialogCtx.adapt(_teal),
+                                color: dctx.comfort.brand,
                                 size: 18,
                               ),
                               const SizedBox(width: 8),
@@ -2940,7 +2888,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                                   style: TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.bold,
-                                    color: dialogCtx.adapt(_teal),
+                                    color: dctx.comfort.brand,
                                   ),
                                 ),
                               ),
@@ -2959,7 +2907,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                         ),
                         Text(
                           'Shelf: ${effectiveInv != null ? _getAvailableStock(effectiveInv) : "-"}',
-                          style: TextStyle(fontSize: 11, color: dialogCtx.adapt(SoftPalette.gray500), fontWeight: FontWeight.bold),
+                          style: TextStyle(fontSize: 11, color: dialogCtx.comfort.textSecondary, fontWeight: FontWeight.bold),
                         ),
                       ],
                     ),
@@ -2976,7 +2924,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                               });
                             }
                           },
-                          icon: Icon(Icons.remove_circle_outline, color: dialogCtx.adapt(_teal)),
+                          icon: Icon(Icons.remove_circle_outline, color: dialogCtx.comfort.brand),
                           tooltip: 'Decrease Quantity',
                         ),
                         Expanded(
@@ -3002,7 +2950,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                               stockError = null;
                             });
                           },
-                          icon: Icon(Icons.add_circle_outline, color: dialogCtx.adapt(_teal)),
+                          icon: Icon(Icons.add_circle_outline, color: dialogCtx.comfort.brand),
                           tooltip: 'Increase Quantity',
                         ),
                       ],
@@ -3024,10 +2972,10 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                           child: Container(
                             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
                             decoration: BoxDecoration(
-                              color: isSelected ? _teal : (isDark ? SoftPalette.slate800 : SoftPalette.gray100),
+                              color: isSelected ? dialogCtx.comfort.brand : dialogCtx.comfort.surfaceSunken,
                               borderRadius: BorderRadius.circular(16),
                               border: Border.all(
-                                color: isSelected ? _teal : (isDark ? SoftPalette.slate700 : SoftPalette.gray150),
+                                color: isSelected ? dialogCtx.comfort.brand : dialogCtx.comfort.border,
                               ),
                             ),
                             child: Text(
@@ -3035,7 +2983,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                               style: TextStyle(
                                 fontSize: 11.5,
                                 fontWeight: FontWeight.bold,
-                                color: isSelected ? SoftPalette.gray50 : (isDark ? SoftPalette.gray50A70 : SoftPalette.gray700),
+                                color: isSelected ? dialogCtx.comfort.onBrand : dialogCtx.comfort.textPrimary,
                               ),
                             ),
                           ),
@@ -3049,7 +2997,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
             actions: [
               if (isEditing) ...[
                 TextButton.icon(
-                  style: TextButton.styleFrom(foregroundColor: dialogCtx.adapt(SoftPalette.red400)),
+                  style: TextButton.styleFrom(foregroundColor: dialogCtx.comfort.danger),
                   icon: const Icon(Icons.delete_outline, size: 16),
                   label: const Text('Remove'),
                   onPressed: () {
@@ -3066,8 +3014,8 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                 ),
                 ElevatedButton(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: _teal,
-                    foregroundColor: SoftPalette.gray50,
+                    backgroundColor: dialogCtx.comfort.brand,
+                    foregroundColor: dialogCtx.comfort.onBrand,
                   ),
                   onPressed: () => commitMedicine(closeAll: true),
                   child: const Text('Update'),
@@ -3075,12 +3023,12 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
               ] else ...[
                 TextButton(
                   onPressed: () => Navigator.of(ctx, rootNavigator: true).pop(null),
-                  child: Text('Cancel', style: TextStyle(color: dialogCtx.adapt(_teal))),
+                  child: Text('Cancel', style: TextStyle(color: dialogCtx.comfort.brand)),
                 ),
                 ElevatedButton(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: _teal,
-                    foregroundColor: SoftPalette.gray50,
+                    backgroundColor: dialogCtx.comfort.brand,
+                    foregroundColor: dialogCtx.comfort.onBrand,
                   ),
                   onPressed: () => commitMedicine(closeAll: true),
                   child: const Text('Add & Done'),
@@ -3109,8 +3057,9 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
     final errorText = widget.isPhysiotherapist ? 'Invalid or duplicate therapy' : 'Invalid or duplicate test';
     await showDialog(
       context: context,
-      builder: (_) => AlertDialog(
-        title: Text(titleText, style: const TextStyle(fontSize: 16)),
+      builder: (dctx) => DoctorDeskDialog(
+        icon: widget.isPhysiotherapist ? Icons.accessibility_new_rounded : Icons.science_outlined,
+        title: titleText,
         content: TextField(
           controller: ctrl, autofocus: true,
           decoration: InputDecoration(hintText: hintText, border: const OutlineInputBorder(), isDense: true),
@@ -3118,24 +3067,24 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: Text('Cancel', style: TextStyle(color: context.adapt(_teal))),
+            child: Text('Cancel', style: TextStyle(color: dctx.comfort.brand)),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
-              backgroundColor: _teal,
-              foregroundColor: SoftPalette.gray50,
+              backgroundColor: dctx.comfort.brand,
+              foregroundColor: dctx.comfort.onBrand,
             ),
             onPressed: () {
               final name = ctrl.text.trim();
               if (name.isEmpty || widget.labResults.any((l) => (l['name'] ?? '').toString().trim() == name)) {
                 AppToast.showSnackBar(context, SnackBar(
-                    content: Text(errorText), backgroundColor: SoftPalette.red400));
+                    content: Text(errorText), backgroundColor: dctx.comfort.danger));
                 return;
               }
               setState(() => widget.labResults.add({'name': name}));
               Navigator.pop(context);
             },
-            child: const Text('Add', style: TextStyle(color: SoftPalette.gray50)),
+            child: Text('Add', style: TextStyle(color: dctx.comfort.onBrand)),
           ),
         ],
       ),
@@ -3149,10 +3098,10 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Row(children: [
-              FaIcon(icon, color: context.adapt(_teal), size: compact ? 16 : 20),
+              FaIcon(icon, color: _teal, size: compact ? 16 : 20),
               SizedBox(width: compact ? 6 : 10),
               Text(title, style: TextStyle(
-                  fontSize: compact ? 14 : 18, fontWeight: FontWeight.bold, color: context.adapt(_teal))),
+                  fontSize: compact ? 14 : 18, fontWeight: FontWeight.bold, color: _teal)),
             ]),
             if (action != null) action,
           ],
@@ -3168,17 +3117,18 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
     return 1;
   }
 
-  Widget _buildMedicinesTable(bool isDark, bool compact) {
+  Widget _buildMedicinesTable(bool compact) {
+    final tc = context.comfort;
     final meds = widget.prescriptions;
-    final borderColor = isDark ? SoftPalette.slate700.withValues(alpha: 0.7) : SoftPalette.slate200;
-    final muted = isDark ? SoftPalette.slate400 : SoftPalette.slate550;
+    final borderColor = tc.border;
+    final muted = tc.textMuted;
 
     if (meds.isEmpty) {
       return Container(
         width: double.infinity,
         padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
         decoration: BoxDecoration(
-          color: isDark ? SoftPalette.slate900.withValues(alpha: 0.45) : SoftPalette.slate50,
+          color: tc.surfaceSunken,
           borderRadius: BorderRadius.circular(10),
           border: Border.all(color: borderColor),
         ),
@@ -3219,7 +3169,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
         height: 30,
         padding: const EdgeInsets.symmetric(horizontal: 8),
         decoration: BoxDecoration(
-          color: isDark ? SoftPalette.slate900 : SoftPalette.slate50,
+          color: tc.surfaceSunken,
           borderRadius: BorderRadius.circular(7),
           border: Border.all(color: borderColor),
         ),
@@ -3228,12 +3178,12 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
             value: value,
             isDense: true,
             isExpanded: true,
-            dropdownColor: isDark ? SoftPalette.slate800 : SoftPalette.gray50,
+            dropdownColor: tc.surfaceRaised,
             icon: Icon(Icons.keyboard_arrow_down_rounded, size: 15, color: muted),
             style: TextStyle(
               fontSize: 11.5,
               fontWeight: FontWeight.w600,
-              color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
+              color: tc.textPrimary,
             ),
             items: allOpts.map((opt) {
               return DropdownMenuItem<String>(
@@ -3248,6 +3198,15 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
         ),
       );
     }
+
+    // Inventory 0–2, custom 3–5; within each: oral, injectables, dressing & other.
+    int medGroupRank(Map<String, dynamic> m) =>
+        (_isInventoryMed(m) ? 0 : 3) + (_isInjectionOrDrip(m) ? 1 : (_isQtyItem(m) ? 2 : 0));
+    final groupOrder = List<int>.generate(meds.length, (i) => i)
+      ..sort((a, b) {
+        final r = medGroupRank(meds[a]).compareTo(medGroupRank(meds[b]));
+        return r != 0 ? r : a.compareTo(b);
+      });
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -3286,12 +3245,22 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
         Divider(height: 1, color: borderColor),
 
         // ── Medicine Rows ──
-        ...List.generate(meds.length, (i) {
+        // Grouped: Inventory (oral, injectables) then Custom (oral, injectables). Only the
+        // display order changes; `i` stays the medicine's own position in the prescription.
+        ...List.generate(meds.length, (pos) {
+          final i = groupOrder[pos];
           final m = meds[i];
+          final groupRank = medGroupRank(m);
+          // A quiet label wherever the kind or the source changes.
+          final showGroupHeader = pos == 0 || medGroupRank(meds[groupOrder[pos - 1]]) != groupRank;
           final name = (m['name'] ?? '').toString().trim();
           final strength = (m['dose'] ?? '').toString().trim();
           final type = _getMedicineType(m);
-          final isInj = _isInjectionOrDrip(m);
+          // Quantity-only: injections, drips and also dressings, swabs, creams… — no timing
+          // and no meal, just how many (same rule the dispenser uses, PatientFormHelper).
+          final isInj = _isInjectionOrDrip(m) || _isQtyItem(m);
+          final gc = context.comfort;
+          final groupCount = groupOrder.where((x) => medGroupRank(meds[x]) == groupRank).length;
           final rawTiming = isInj ? '' : (m['timing'] ?? '1+1+1').toString().trim();
           final timing = isInj ? '' : (rawTiming.isNotEmpty ? rawTiming : '1+1+1');
           final rawMeal = isInj ? '' : (m['meal'] ?? m['instructions'] ?? 'After meal').toString().trim();
@@ -3305,7 +3274,39 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
               : (int.tryParse(m['quantity']?.toString() ?? '1') ?? 1);
 
           return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (showGroupHeader)
+                // Quiet text label per kind (user: injectables must stand apart for the doctor,
+                // but coloured bands per group were overwhelming). No fills, no stripes:
+                // small kind icon + kind, then the source in lighter text (Custom in amber).
+                Padding(
+                  padding: EdgeInsets.fromLTRB(6, pos == 0 ? 8 : 14, 6, 2),
+                  child: Row(children: [
+                    MedicineTypeIcon(
+                      type: const ['Tablet', 'Injection', 'Dressing Item'][groupRank % 3],
+                      size: 13,
+                      color: gc.textSecondary,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      // User 2026-12-02: the oral group is called "Consumables".
+                      const ['Consumables', 'Injectables', 'Dressing & other'][groupRank % 3],
+                      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: gc.textPrimary),
+                    ),
+                    const SizedBox(width: 6),
+                    Text('$groupCount', style: TextStyle(fontSize: 11, color: gc.textMuted)),
+                    const SizedBox(width: 8),
+                    Text(
+                      groupRank < 3 ? '· From inventory' : '· Custom',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: groupRank < 3 ? FontWeight.w400 : FontWeight.w700,
+                        color: groupRank < 3 ? gc.textMuted : gc.warning,
+                      ),
+                    ),
+                  ]),
+                ),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 9),
                 child: Row(
@@ -3329,7 +3330,8 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   RichText(
-                                    maxLines: 1,
+                                    // Two lines: long names / combined strengths stay readable.
+                                    maxLines: 2,
                                     overflow: TextOverflow.ellipsis,
                                     text: TextSpan(
                                       children: [
@@ -3338,7 +3340,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                                           style: TextStyle(
                                             fontSize: 12.5,
                                             fontWeight: FontWeight.w700,
-                                            color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
+                                            color: tc.textPrimary,
                                           ),
                                         ),
                                         if (strength.isNotEmpty)
@@ -3453,7 +3455,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                               style: TextStyle(
                                 fontSize: 13,
                                 fontWeight: FontWeight.w700,
-                                color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
+                                color: tc.textPrimary,
                               ),
                             ),
                           const SizedBox(width: 6),
@@ -3487,7 +3489,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                     decoration: BoxDecoration(
-                      color: isDark ? SoftPalette.slate900.withValues(alpha: 0.65) : SoftPalette.slate50,
+                      color: tc.surfaceSunken,
                       borderRadius: BorderRadius.circular(9),
                       border: Border.all(color: borderColor),
                     ),
@@ -3501,7 +3503,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                             style: TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.w800,
-                              color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
+                              color: tc.textPrimary,
                             )),
                       ],
                     ),
@@ -3512,7 +3514,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                     decoration: BoxDecoration(
-                      color: isDark ? SoftPalette.slate900.withValues(alpha: 0.65) : SoftPalette.slate50,
+                      color: tc.surfaceSunken,
                       borderRadius: BorderRadius.circular(9),
                       border: Border.all(color: borderColor),
                     ),
@@ -3529,7 +3531,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                             style: TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.w800,
-                              color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
+                              color: tc.textPrimary,
                             )),
                       ],
                     ),
@@ -3540,7 +3542,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                     decoration: BoxDecoration(
-                      color: isDark ? SoftPalette.slate900.withValues(alpha: 0.65) : SoftPalette.slate50,
+                      color: tc.surfaceSunken,
                       borderRadius: BorderRadius.circular(9),
                       border: Border.all(color: borderColor),
                     ),
@@ -3554,7 +3556,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                             style: TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.w800,
-                              color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
+                              color: tc.textPrimary,
                             )),
                       ],
                     ),
@@ -3566,14 +3568,10 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                     child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                       decoration: BoxDecoration(
-                        color: isDark
-                            ? SoftPalette.amber800.withValues(alpha: 0.45)
-                            : SoftPalette.amber100,
+                        color: tc.warningBg,
                         borderRadius: BorderRadius.circular(9),
                         border: Border.all(
-                          color: isDark
-                              ? SoftPalette.amber400.withValues(alpha: 0.45)
-                              : SoftPalette.amber300,
+                          color: tc.warning.withValues(alpha: 0.4),
                         ),
                       ),
                       child: Column(
@@ -3583,7 +3581,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                           Text('For $_daysOfMedicine days',
                               style: TextStyle(
                                 fontSize: 10.5,
-                                color: isDark ? SoftPalette.amber200 : SoftPalette.amber500,
+                                color: tc.warning,
                               ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis),
@@ -3592,7 +3590,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                               style: TextStyle(
                                 fontSize: 15,
                                 fontWeight: FontWeight.w800,
-                                color: isDark ? SoftPalette.amber300 : SoftPalette.amber500,
+                                color: tc.warning,
                               )),
                         ],
                       ),
@@ -3622,20 +3620,21 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
             final isExt = m['isExternal'] == true || m['outOfStock'] == true;
             final label = _medChipLabel(m);
             return InputChip(
-              avatar: Icon(isExt ? Icons.warning_amber_rounded : Icons.edit, size: 12, color: SoftPalette.gray50A70),
+              avatar: Icon(isExt ? Icons.warning_amber_rounded : Icons.edit, size: 12,
+                  color: context.comfort.onBrand.withValues(alpha: 0.7)),
               label: Text(
                 label,
                 style: TextStyle(
                   fontSize: compact ? 11 : 12.5,
                   fontWeight: FontWeight.w600,
-                  color: SoftPalette.gray50,
+                  color: context.comfort.onBrand,
                 ),
               ),
-              backgroundColor: isExt ? (_isDark ? SoftPalette.red600 : SoftPalette.red400) : chipColor,
+              backgroundColor: isExt ? context.comfort.danger : chipColor,
               padding: EdgeInsets.symmetric(horizontal: compact ? 6 : 8),
               onPressed: () => _addMedicineDialog(existingPrescriptionMed: m),
               onDeleted: () => setState(() => widget.prescriptions.remove(m)),
-              deleteIconColor: SoftPalette.gray50,
+              deleteIconColor: context.comfort.onBrand,
               materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
             );
           }).toList(),
@@ -3791,38 +3790,14 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
     required List<Map<String, dynamic>> lowStockList,
     required List<Map<String, dynamic>> resolvedMeds,
   }) {
-    final isDark = _isDark;
-
     showDialog(
       context: context,
       builder: (ctx) {
-        return AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          backgroundColor: isDark ? SoftPalette.slate800 : SoftPalette.gray50,
-          title: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: isDark ? SoftPalette.orange700 : SoftPalette.yellow150,
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(Icons.inventory_2_rounded, color: isDark ? SoftPalette.amber200 : SoftPalette.orange350, size: 22),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Inventory Stock Verification',
-                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: isDark ? SoftPalette.gray50 : SoftPalette.gray900A87)),
-                    Text('Real-time audit for "${template['name']}"',
-                        style: TextStyle(fontSize: 12, color: isDark ? SoftPalette.gray50A60 : SoftPalette.gray500)),
-                  ],
-                ),
-              ),
-            ],
-          ),
+        return DoctorDeskDialog(
+          icon: Icons.inventory_2_rounded,
+          tone: ctx.comfort.warning,
+          title: 'Inventory Stock Verification',
+          subtitle: 'Real-time audit for "${template['name']}"',
           content: SizedBox(
             width: 500,
             child: Column(
@@ -3831,7 +3806,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
               children: [
                 Text(
                   'The following medicines in this template have inventory stock alerts:',
-                  style: TextStyle(fontSize: 12.5, color: isDark ? SoftPalette.gray50A70 : SoftPalette.gray900A87),
+                  style: TextStyle(fontSize: 12.5, color: ctx.comfort.textPrimary),
                 ),
                 const SizedBox(height: 12),
                 ...outOfStockList.map((item) {
@@ -3840,21 +3815,21 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                     margin: const EdgeInsets.only(bottom: 8),
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
-                      color: isDark ? SoftPalette.red800 : SoftPalette.red100t,
+                      color: ctx.comfort.dangerBg,
                       borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: isDark ? SoftPalette.red400 : SoftPalette.red300),
+                      border: Border.all(color: ctx.comfort.danger),
                     ),
                     child: Row(
                       children: [
-                        Icon(Icons.cancel, color: context.adapt(SoftPalette.red400), size: 18),
+                        Icon(Icons.cancel, color: ctx.comfort.danger, size: 18),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text('${med['name']} (${med['type']})',
-                                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: isDark ? SoftPalette.red300 : SoftPalette.red550)),
-                              Text('Status: 0 In Stock (Unavailable in dispensary)', style: TextStyle(fontSize: 11, color: context.adapt(SoftPalette.red400))),
+                                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: ctx.comfort.danger)),
+                              Text('Status: 0 In Stock (Unavailable in dispensary)', style: TextStyle(fontSize: 11, color: ctx.comfort.danger)),
                             ],
                           ),
                         ),
@@ -3870,22 +3845,22 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                       margin: const EdgeInsets.only(bottom: 8),
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
-                        color: isDark ? SoftPalette.orange800 : SoftPalette.yellow50m,
+                        color: ctx.comfort.warningBg,
                         borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: isDark ? SoftPalette.orange350 : SoftPalette.yellow200),
+                        border: Border.all(color: ctx.comfort.warning.withValues(alpha: 0.35)),
                       ),
                       child: Row(
                         children: [
-                          Icon(Icons.warning_amber_rounded, color: isDark ? SoftPalette.amber200 : SoftPalette.orange350, size: 18),
+                          Icon(Icons.warning_amber_rounded, color: ctx.comfort.warning, size: 18),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text('${med['name']} (${med['type']})',
-                                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: isDark ? SoftPalette.yellow150 : SoftPalette.orange350)),
+                                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: ctx.comfort.warning)),
                                 Text('Low Stock: Only $stock units left in dispensary',
-                                    style: TextStyle(fontSize: 11, color: isDark ? SoftPalette.yellow200 : SoftPalette.orange350)),
+                                    style: TextStyle(fontSize: 11, color: ctx.comfort.warning)),
                               ],
                             ),
                           ),
@@ -3905,7 +3880,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
             OutlinedButton.icon(
               icon: const Icon(Icons.filter_alt_off_rounded, size: 16),
               label: const Text('Apply In-Stock Only'),
-              style: OutlinedButton.styleFrom(foregroundColor: isDark ? SoftPalette.orange350 : SoftPalette.orange400),
+              style: OutlinedButton.styleFrom(foregroundColor: ctx.comfort.warning),
               onPressed: () {
                 Navigator.pop(ctx);
                 _finalizeTemplateApplication(template, resolvedMeds);
@@ -3914,7 +3889,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
             ElevatedButton.icon(
               icon: const Icon(Icons.done_all_rounded, size: 16),
               label: const Text('Apply Anyway (Custom)'),
-              style: ElevatedButton.styleFrom(backgroundColor: _teal, foregroundColor: SoftPalette.gray50),
+              style: ElevatedButton.styleFrom(backgroundColor: ctx.comfort.brand, foregroundColor: ctx.comfort.onBrand),
               onPressed: () {
                 Navigator.pop(ctx);
                 // Convert out-of-stock medicines to Custom (no inventoryId = external purchase)
@@ -3968,7 +3943,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
       AppToast.showSnackBar(context, 
         SnackBar(
           content: Text('⚡ Applied "${template['name']}" — ${meds.length} medicine(s) loaded'),
-          backgroundColor: _teal,
+          backgroundColor: context.comfort.success,
           duration: const Duration(seconds: 3),
           behavior: SnackBarBehavior.floating,
         ),
@@ -3979,24 +3954,18 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
   Future<void> _deleteTemplate(String templateId, String templateName) async {
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        backgroundColor: _isDark ? SoftPalette.slate800 : SoftPalette.gray50,
-        title: Row(
-          children: [
-            Icon(Icons.delete_outline_rounded, color: context.adapt(SoftPalette.red400), size: 24),
-            const SizedBox(width: 8),
-            Text('Delete Template', style: TextStyle(color: _isDark ? SoftPalette.gray50 : SoftPalette.gray900A87, fontWeight: FontWeight.bold, fontSize: 16)),
-          ],
-        ),
+      builder: (ctx) => DoctorDeskDialog(
+        icon: Icons.delete_outline_rounded,
+        tone: ctx.comfort.danger,
+        title: 'Delete Template',
         content: Text(
           'Are you sure you want to delete the "$templateName" template?',
-          style: TextStyle(color: _isDark ? SoftPalette.gray50A70 : SoftPalette.gray900A87),
+          style: TextStyle(color: ctx.comfort.textPrimary),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: SoftPalette.red400, foregroundColor: SoftPalette.gray50),
+            style: ElevatedButton.styleFrom(backgroundColor: ctx.comfort.danger, foregroundColor: ctx.comfort.onBrand),
             onPressed: () => Navigator.pop(ctx, true),
             child: const Text('Delete'),
           ),
@@ -4011,7 +3980,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
         AppToast.showSnackBar(context, 
           SnackBar(
             content: Text('🗑️ Deleted "$templateName"'),
-            backgroundColor: SoftPalette.red500,
+            backgroundColor: context.comfort.danger,
             duration: const Duration(seconds: 3),
             behavior: SnackBarBehavior.floating,
           ),
@@ -4026,7 +3995,6 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
     final diagnosisCtrl = TextEditingController(text: template['diagnosis'] ?? '');
     String selectedCategory = template['category'] ?? 'General';
     int defaultDays = (template['defaultDays'] as int?) ?? 1;
-    final isDark = _isDark;
 
     List<Map<String, dynamic>> tempMeds = List<Map<String, dynamic>>.from(
       (template['medicines'] as List<dynamic>?)?.map((e) => Map<String, dynamic>.from(e as Map)) ?? [],
@@ -4035,17 +4003,9 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
     await showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (context, setDlgState) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          backgroundColor: isDark ? SoftPalette.slate800 : SoftPalette.gray50,
-          title: Row(
-            children: [
-              Icon(Icons.edit_note_rounded, color: context.adapt(_teal), size: 24),
-              const SizedBox(width: 8),
-              Text('Edit Prescription Template',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: isDark ? SoftPalette.gray50 : SoftPalette.gray900A87)),
-            ],
-          ),
+        builder: (context, setDlgState) => DoctorDeskDialog(
+          icon: Icons.edit_note_rounded,
+          title: 'Edit Prescription Template',
           content: SizedBox(
             width: 500,
             child: SingleChildScrollView(
@@ -4053,56 +4013,56 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Template Title:', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: isDark ? SoftPalette.gray50A70 : SoftPalette.gray550)),
+                  Text('Template Title:', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: context.comfort.textSecondary)),
                   const SizedBox(height: 4),
                   TextField(
                     controller: titleCtrl,
-                    style: TextStyle(color: isDark ? SoftPalette.gray50 : SoftPalette.gray900A87),
+                    style: TextStyle(color: context.comfort.textPrimary),
                     decoration: InputDecoration(
                       filled: true,
-                      fillColor: isDark ? SoftPalette.slate900 : SoftPalette.gray50,
+                      fillColor: context.comfort.surface,
                       border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                     ),
                   ),
                   const SizedBox(height: 12),
-                  Text('Category:', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: isDark ? SoftPalette.gray50A70 : SoftPalette.gray550)),
+                  Text('Category:', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: context.comfort.textSecondary)),
                   const SizedBox(height: 4),
                   DropdownButtonFormField<String>(
                     value: selectedCategory,
-                    dropdownColor: isDark ? SoftPalette.slate800 : SoftPalette.gray50,
+                    dropdownColor: context.comfort.surface,
                     items: ['General', 'Respiratory', 'Gastro', 'Cardio', 'Pediatric', 'ENT', 'Ortho', 'Infectious']
-                        .map((c) => DropdownMenuItem(value: c, child: Text(c, style: TextStyle(color: isDark ? SoftPalette.gray50 : SoftPalette.gray900A87))))
+                        .map((c) => DropdownMenuItem(value: c, child: Text(c, style: TextStyle(color: context.comfort.textPrimary))))
                         .toList(),
                     onChanged: (v) => setDlgState(() => selectedCategory = v ?? 'General'),
                     decoration: InputDecoration(
                       filled: true,
-                      fillColor: isDark ? SoftPalette.slate900 : SoftPalette.gray50,
+                      fillColor: context.comfort.surface,
                       border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                     ),
                   ),
                   const SizedBox(height: 12),
-                  Text('Patient Condition / Complaints:', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: isDark ? SoftPalette.gray50A70 : SoftPalette.gray550)),
+                  Text('Patient Condition / Complaints:', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: context.comfort.textSecondary)),
                   const SizedBox(height: 4),
                   TextField(
                     controller: complaintCtrl,
                     maxLines: 2,
-                    style: TextStyle(color: isDark ? SoftPalette.gray50 : SoftPalette.gray900A87),
+                    style: TextStyle(color: context.comfort.textPrimary),
                     decoration: InputDecoration(
                       filled: true,
-                      fillColor: isDark ? SoftPalette.slate900 : SoftPalette.gray50,
+                      fillColor: context.comfort.surface,
                       border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                     ),
                   ),
                   const SizedBox(height: 12),
-                  Text('Diagnosis:', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: isDark ? SoftPalette.gray50A70 : SoftPalette.gray550)),
+                  Text('Diagnosis:', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: context.comfort.textSecondary)),
                   const SizedBox(height: 4),
                   TextField(
                     controller: diagnosisCtrl,
                     maxLines: 2,
-                    style: TextStyle(color: isDark ? SoftPalette.gray50 : SoftPalette.gray900A87),
+                    style: TextStyle(color: context.comfort.textPrimary),
                     decoration: InputDecoration(
                       filled: true,
-                      fillColor: isDark ? SoftPalette.slate900 : SoftPalette.gray50,
+                      fillColor: context.comfort.surface,
                       border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                     ),
                   ),
@@ -4110,7 +4070,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text('Default Duration (Days):', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: isDark ? SoftPalette.gray50A70 : SoftPalette.gray550)),
+                      Text('Default Duration (Days):', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: context.comfort.textSecondary)),
                       Row(
                         children: [1, 2, 3].map((d) {
                           return Padding(
@@ -4130,7 +4090,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Text('Medicines in Template (${tempMeds.length}):',
-                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: isDark ? SoftPalette.teal200 : _teal)),
+                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: context.comfort.brand)),
                       TextButton.icon(
                         icon: const Icon(Icons.sync, size: 14),
                         label: const Text('Update with Current Form', style: TextStyle(fontSize: 11)),
@@ -4151,7 +4111,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                       margin: const EdgeInsets.only(bottom: 6),
                       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                       decoration: BoxDecoration(
-                        color: isDark ? SoftPalette.slate900 : SoftPalette.gray100,
+                        color: context.comfort.surfaceSunken,
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Row(
@@ -4161,11 +4121,11 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                               _isInjectionOrDrip(m)
                                   ? '${m['name']} (Qty: ${m['quantity'] ?? 1})'
                                   : '${m['name']} (${m['timing'] ?? m['dose'] ?? '1+1+1'}) • ${m['meal'] ?? m['instructions'] ?? ''}',
-                              style: TextStyle(fontSize: 11.5, color: isDark ? SoftPalette.gray50 : SoftPalette.gray900A87),
+                              style: TextStyle(fontSize: 11.5, color: context.comfort.textPrimary),
                             ),
                           ),
                           IconButton(
-                            icon: Icon(Icons.close, size: 16, color: context.adapt(SoftPalette.red400)),
+                            icon: Icon(Icons.close, size: 16, color: context.comfort.danger),
                             onPressed: () => setDlgState(() => tempMeds.remove(m)),
                           ),
                         ],
@@ -4182,13 +4142,13 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                 Navigator.pop(ctx);
                 _deleteTemplate(template['id'], template['name']);
               },
-              style: TextButton.styleFrom(foregroundColor: context.adapt(SoftPalette.red400)),
+              style: TextButton.styleFrom(foregroundColor: context.comfort.danger),
               child: const Text('Delete Template'),
             ),
             const SizedBox(width: 24),
             TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
             ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: _teal, foregroundColor: SoftPalette.gray50),
+              style: ElevatedButton.styleFrom(backgroundColor: context.comfort.brand, foregroundColor: context.comfort.onBrand),
               onPressed: () async {
                 final newName = titleCtrl.text.trim();
                 if (newName.isEmpty) return;
@@ -4209,7 +4169,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                   AppToast.showSnackBar(context, 
                     SnackBar(
                       content: Text('✏️ Updated "$newName" template'),
-                      backgroundColor: _teal,
+                      backgroundColor: context.mounted ? context.comfort.success : null,
                       duration: const Duration(seconds: 3),
                       behavior: SnackBarBehavior.floating,
                     ),
@@ -4225,39 +4185,24 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
   }
 
   Future<void> _showManageTemplatesDialog() async {
-    final isDark = _isDark;
 
     await showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (context, setDlgState) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          backgroundColor: isDark ? SoftPalette.slate800 : SoftPalette.gray50,
-          title: Row(
-            children: [
-              Icon(Icons.tune_rounded, color: context.adapt(_teal), size: 22),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Manage Templates',
-                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: isDark ? SoftPalette.gray50 : SoftPalette.gray900A87)),
-                    Text('${_prescriptionTemplates.length} saved template(s)',
-                        style: TextStyle(fontSize: 11.5, color: isDark ? SoftPalette.gray50A60 : SoftPalette.gray500)),
-                  ],
-                ),
-              ),
-              IconButton(
-                icon: Icon(Icons.add_rounded, color: context.adapt(_teal)),
-                tooltip: 'Create New from Current Form',
-                onPressed: () {
-                  Navigator.pop(ctx);
-                  _showSaveCurrentAsTemplateDialog();
-                },
-              ),
-            ],
-          ),
+        builder: (context, setDlgState) => DoctorDeskDialog(
+          icon: Icons.tune_rounded,
+          title: 'Manage Templates',
+          subtitle: '${_prescriptionTemplates.length} saved template(s)',
+          headerActions: [
+            IconButton(
+              icon: Icon(Icons.add_rounded, color: context.comfort.brand),
+              tooltip: 'Create New from Current Form',
+              onPressed: () {
+                Navigator.pop(ctx);
+                _showSaveCurrentAsTemplateDialog();
+              },
+            ),
+          ],
           content: SizedBox(
             width: 520,
             height: 400,
@@ -4266,13 +4211,13 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Icon(Icons.bookmark_border_rounded, size: 48, color: isDark ? SoftPalette.gray50A38 : SoftPalette.gray300),
+                        Icon(Icons.bookmark_border_rounded, size: 48, color: context.comfort.textMuted),
                         const SizedBox(height: 10),
                         Text('No templates added yet',
-                            style: TextStyle(fontWeight: FontWeight.bold, color: isDark ? SoftPalette.gray50A70 : SoftPalette.gray550)),
+                            style: TextStyle(fontWeight: FontWeight.bold, color: context.comfort.textSecondary)),
                         const SizedBox(height: 4),
                         Text('Fill a prescription and click "Save as Template"',
-                            style: TextStyle(fontSize: 12, color: isDark ? SoftPalette.gray50A54 : SoftPalette.gray350)),
+                            style: TextStyle(fontSize: 12, color: context.comfort.textMuted)),
                       ],
                     ),
                   )
@@ -4287,36 +4232,36 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                         margin: const EdgeInsets.only(bottom: 8),
                         padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(
-                          color: isDark ? SoftPalette.slate900 : SoftPalette.gray50,
+                          color: context.comfort.surface,
                           borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: isDark ? SoftPalette.slate700 : SoftPalette.gray100),
+                          border: Border.all(color: context.comfort.border),
                         ),
                         child: Row(
                           children: [
                             Container(
                               padding: const EdgeInsets.all(8),
                               decoration: BoxDecoration(
-                                color: isDark ? SoftPalette.teal700 : _dosePillBg,
+                                color: context.comfort.brandSoft,
                                 borderRadius: BorderRadius.circular(8),
                               ),
-                              child: Icon(Icons.medical_services_rounded, color: isDark ? SoftPalette.teal300 : _teal, size: 18),
+                              child: Icon(Icons.medical_services_rounded, color: context.comfort.brand, size: 18),
                             ),
                             const SizedBox(width: 12),
                             Expanded(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text(tpl['name'] ?? '', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: isDark ? SoftPalette.gray50 : SoftPalette.gray900A87)),
+                                  Text(tpl['name'] ?? '', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: context.comfort.textPrimary)),
                                   const SizedBox(height: 2),
                                   Text(
                                     '${tpl['category'] ?? 'General'} • $medCount Meds • $labCount Labs • ${tpl['defaultDays'] ?? 1} Day(s)',
-                                    style: TextStyle(fontSize: 11, color: isDark ? SoftPalette.gray50A60 : SoftPalette.gray500),
+                                    style: TextStyle(fontSize: 11, color: context.comfort.textSecondary),
                                   ),
                                 ],
                               ),
                             ),
                             IconButton(
-                              icon: const Icon(Icons.bolt, color: SoftPalette.amber200, size: 20),
+                              icon: Icon(Icons.bolt, color: context.comfort.warning, size: 20),
                               tooltip: 'Apply to Current Patient',
                               onPressed: () {
                                 Navigator.pop(ctx);
@@ -4324,7 +4269,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                               },
                             ),
                             IconButton(
-                              icon: Icon(Icons.edit_outlined, color: isDark ? SoftPalette.gray50A70 : SoftPalette.gray550, size: 18),
+                              icon: Icon(Icons.edit_outlined, color: context.comfort.textSecondary, size: 18),
                               tooltip: 'Edit Template',
                               onPressed: () {
                                 Navigator.pop(ctx);
@@ -4332,7 +4277,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                               },
                             ),
                             IconButton(
-                              icon: Icon(Icons.delete_outline, color: context.adapt(SoftPalette.red400), size: 18),
+                              icon: Icon(Icons.delete_outline, color: context.comfort.danger, size: 18),
                               tooltip: 'Delete Template',
                               onPressed: () async {
                                 await PrescriptionTemplateService.deleteTemplate(
@@ -4366,7 +4311,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
       AppToast.showSnackBar(context, 
         SnackBar(
           content: const Text('⚠️ Maximum limit reached (5 templates). Please edit or delete an existing template.'),
-          backgroundColor: SoftPalette.orange350,
+          backgroundColor: context.comfort.warning,
           duration: const Duration(seconds: 4),
           behavior: SnackBarBehavior.floating,
         ),
@@ -4376,9 +4321,9 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
 
     if (complaint.isEmpty && diagnosis.isEmpty && widget.prescriptions.isEmpty) {
       AppToast.showSnackBar(context, 
-        const SnackBar(
+        SnackBar(
           content: Text('Please fill Diagnosis or Medicines first to save as a Template!'),
-          backgroundColor: SoftPalette.amber300,
+          backgroundColor: context.comfort.warning,
         ),
       );
       return;
@@ -4387,22 +4332,13 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
     final titleCtrl = TextEditingController(text: diagnosis.isNotEmpty ? diagnosis : 'Prescription Template');
     String selectedCategory = 'General';
     var savingTemplate = false;
-    final isDark = _isDark;
 
     await showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (context, setDlgState) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          backgroundColor: isDark ? SoftPalette.slate800 : SoftPalette.gray50,
-          title: Row(
-            children: [
-              Icon(Icons.bookmark_add_rounded, color: context.adapt(_teal), size: 24),
-              const SizedBox(width: 8),
-              Text('Save As Reusable Template',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: isDark ? SoftPalette.gray50 : SoftPalette.gray900A87)),
-            ],
-          ),
+        builder: (context, setDlgState) => DoctorDeskDialog(
+          icon: Icons.bookmark_add_rounded,
+          title: 'Save As Reusable Template',
           content: SizedBox(
             width: 440,
             child: Column(
@@ -4410,32 +4346,32 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text('Template Name / Title:',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: isDark ? SoftPalette.gray50A70 : SoftPalette.gray550)),
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: context.comfort.textSecondary)),
                 const SizedBox(height: 6),
                 TextField(
                   controller: titleCtrl,
-                  style: TextStyle(color: isDark ? SoftPalette.gray50 : SoftPalette.gray900A87),
+                  style: TextStyle(color: context.comfort.textPrimary),
                   decoration: InputDecoration(
                     hintText: 'e.g. Acute URTI (Adult)',
                     filled: true,
-                    fillColor: isDark ? SoftPalette.slate900 : SoftPalette.gray50,
+                    fillColor: context.comfort.surface,
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                   ),
                 ),
                 const SizedBox(height: 14),
                 Text('Category:',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: isDark ? SoftPalette.gray50A70 : SoftPalette.gray550)),
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: context.comfort.textSecondary)),
                 const SizedBox(height: 6),
                 DropdownButtonFormField<String>(
                   value: selectedCategory,
-                  dropdownColor: isDark ? SoftPalette.slate800 : SoftPalette.gray50,
+                  dropdownColor: context.comfort.surface,
                   items: ['General', 'Respiratory', 'Gastro', 'Cardio', 'Pediatric', 'ENT', 'Ortho']
-                      .map((c) => DropdownMenuItem(value: c, child: Text(c, style: TextStyle(color: isDark ? SoftPalette.gray50 : SoftPalette.gray900A87))))
+                      .map((c) => DropdownMenuItem(value: c, child: Text(c, style: TextStyle(color: context.comfort.textPrimary))))
                       .toList(),
                   onChanged: (v) => setDlgState(() => selectedCategory = v ?? 'General'),
                   decoration: InputDecoration(
                     filled: true,
-                    fillColor: isDark ? SoftPalette.slate900 : SoftPalette.gray50,
+                    fillColor: context.comfort.surface,
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                   ),
                 ),
@@ -4443,13 +4379,13 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                 Container(
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: isDark ? SoftPalette.teal700 : _dosePillBg,
+                    color: context.comfort.brandSoft,
                     borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: isDark ? SoftPalette.teal300 : _dosePillBorder, width: 0.6),
+                    border: Border.all(color: context.comfort.brand.withValues(alpha: 0.35), width: 0.6),
                   ),
                   child: Text(
                     'Includes: ${widget.prescriptions.length} Medicine(s) • ${widget.labResults.length} Lab Test(s) • Day: $_daysOfMedicine',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: isDark ? SoftPalette.teal200 : _teal),
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: context.comfort.brand),
                   ),
                 ),
               ],
@@ -4458,7 +4394,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
             ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: _teal, foregroundColor: SoftPalette.gray50),
+              style: ElevatedButton.styleFrom(backgroundColor: context.comfort.brand, foregroundColor: context.comfort.onBrand),
               onPressed: () async {
                 final name = titleCtrl.text.trim();
                 if (name.isEmpty || savingTemplate) return;
@@ -4484,7 +4420,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                     AppToast.showSnackBar(context, 
                       SnackBar(
                         content: Text('⭐ Saved "$name" to your templates!'),
-                        backgroundColor: _teal,
+                        backgroundColor: context.mounted ? context.comfort.success : null,
                         duration: const Duration(seconds: 3),
                         behavior: SnackBarBehavior.floating,
                       ),
@@ -4494,7 +4430,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                   savingTemplate = false;
                   if (ctx.mounted) {
                     AppToast.showSnackBar(ctx, 
-                      SnackBar(content: Text(e.toString().replaceAll('Exception: ', '')), backgroundColor: SoftPalette.red400),
+                      SnackBar(content: Text(e.toString().replaceAll('Exception: ', '')), backgroundColor: context.comfort.danger),
                     );
                   }
                 }
@@ -4507,10 +4443,11 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
     );
   }
 
-  Widget _buildQuickTemplatesBar(bool compact, bool isDark) {
-    final brand = Theme.of(context).colorScheme.primary;
-    final muted = isDark ? SoftPalette.slate400 : SoftPalette.slate550;
-    final borderColor = isDark ? SoftPalette.slate700 : SoftPalette.slate200;
+  Widget _buildQuickTemplatesBar(bool compact) {
+    final tc = context.comfort;
+    final brand = tc.brand;
+    final muted = tc.textMuted;
+    final borderColor = tc.border;
 
     Widget headerAction({
       required IconData icon,
@@ -4524,14 +4461,10 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
           decoration: BoxDecoration(
-            color: tinted
-                ? brand.withValues(alpha: isDark ? 0.22 : 0.08)
-                : (isDark ? SoftPalette.slate900.withValues(alpha: 0.65) : SoftPalette.pureWhiteSoft),
+            color: tinted ? tc.brandSoft : tc.surface,
             borderRadius: BorderRadius.circular(8),
             border: Border.all(
-              color: tinted
-                  ? brand.withValues(alpha: isDark ? 0.5 : 0.3)
-                  : borderColor,
+              color: tinted ? brand.withValues(alpha: 0.35) : borderColor,
             ),
           ),
           child: Row(
@@ -4544,7 +4477,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                 style: TextStyle(
                   fontSize: 11.5,
                   fontWeight: FontWeight.w600,
-                  color: isDark ? SoftPalette.gray50 : brand,
+                  color: tinted ? tc.brandStrong : tc.textPrimary,
                 ),
               ),
             ],
@@ -4564,7 +4497,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
               height: 28,
               alignment: Alignment.center,
               decoration: BoxDecoration(
-                color: brand.withValues(alpha: isDark ? 0.24 : 0.1),
+                color: tc.brandSoft,
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Icon(Icons.assignment_outlined, size: 16, color: brand),
@@ -4575,7 +4508,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
               style: TextStyle(
                 fontSize: 15,
                 fontWeight: FontWeight.w800,
-                color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
+                color: tc.textPrimary,
               ),
             ),
             const Spacer(),
@@ -4596,7 +4529,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
         const SizedBox(height: 10),
         Divider(
           height: 1,
-          color: isDark ? SoftPalette.slate700.withValues(alpha: 0.7) : SoftPalette.slate200,
+          color: tc.border,
         ),
         const SizedBox(height: 10),
 
@@ -4619,7 +4552,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                   ? Container(
                       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                       decoration: BoxDecoration(
-                        color: isDark ? SoftPalette.slate900.withValues(alpha: 0.45) : SoftPalette.slate100,
+                        color: tc.surfaceSunken,
                         borderRadius: BorderRadius.circular(8),
                         border: Border.all(color: borderColor.withValues(alpha: 0.7)),
                       ),
@@ -4654,14 +4587,14 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                                 child: Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
                                   decoration: BoxDecoration(
-                                    color: isDark ? SoftPalette.slate900.withValues(alpha: 0.65) : SoftPalette.pureWhiteSoft,
+                                    color: tc.surface,
                                     borderRadius: BorderRadius.circular(20),
                                     border: Border.all(color: borderColor, width: 1),
                                   ),
                                   child: Text(
                                     name,
                                     style: TextStyle(
-                                      color: isDark ? SoftPalette.slate200 : SoftPalette.slate800,
+                                      color: tc.textPrimary,
                                       fontSize: 11.5,
                                       fontWeight: FontWeight.w600,
                                     ),
@@ -4685,8 +4618,8 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
   // ── Days-of-medicine selector ──────────────────────────────────────────────
   Widget _buildDaysSelector(bool compact) {
     final pricePerDay = _baseDayPrice[widget.queueType] ?? 0;
-    final isDark      = _isDark;
-    final brand       = Theme.of(context).colorScheme.primary;
+    final tc          = context.comfort;
+    final brand       = tc.brand;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -4698,7 +4631,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
-                color: isDark ? SoftPalette.slate350 : SoftPalette.slate700,
+                color: tc.textSecondary,
               ),
             ),
             const SizedBox(width: 12),
@@ -4706,10 +4639,10 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
               child: Container(
                 padding: const EdgeInsets.all(3),
                 decoration: BoxDecoration(
-                  color: isDark ? SoftPalette.slate900 : SoftPalette.slate100,
+                  color: tc.surfaceSunken,
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(
-                    color: isDark ? SoftPalette.slate700 : SoftPalette.slate200,
+                    color: tc.border,
                   ),
                 ),
                 child: Row(
@@ -4722,9 +4655,9 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                       child: InkWell(
                         onTap: isDisabled
                             ? () {
-                                AppToast.showSnackBar(context, const SnackBar(
+                                AppToast.showSnackBar(context, SnackBar(
                                   content: Text('💉 Injection prescribed — only 1 day of medicine allowed'),
-                                  backgroundColor: SoftPalette.amber300,
+                                  backgroundColor: context.comfort.warning,
                                   duration: Duration(seconds: 2),
                                 ));
                               }
@@ -4734,15 +4667,8 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                           duration: const Duration(milliseconds: 160),
                           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
                           decoration: BoxDecoration(
-                            color: isSelected
-                                ? (isDark ? brand.withValues(alpha: 0.35) : brand)
-                                : Colors.transparent,
+                            color: isSelected ? brand : null,
                             borderRadius: BorderRadius.circular(7),
-                            border: isSelected
-                                ? Border.all(
-                                    color: isDark ? brand : Colors.transparent,
-                                  )
-                                : null,
                           ),
                           child: Row(
                             mainAxisAlignment: MainAxisAlignment.center,
@@ -4754,10 +4680,8 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                                   fontSize: 12,
                                   fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
                                   color: isDisabled
-                                      ? (isDark ? SoftPalette.slate600 : SoftPalette.gray350)
-                                      : (isSelected
-                                          ? SoftPalette.gray50
-                                          : (isDark ? SoftPalette.slate350 : SoftPalette.slate700)),
+                                      ? tc.textMuted.withValues(alpha: 0.55)
+                                      : (isSelected ? tc.onBrand : tc.textSecondary),
                                 ),
                               ),
                               if (extra > 0 && !isDisabled) ...[
@@ -4767,9 +4691,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                                   style: TextStyle(
                                     fontSize: 10.5,
                                     fontWeight: FontWeight.w600,
-                                    color: isSelected
-                                        ? (isDark ? SoftPalette.sky350 : SoftPalette.teal100)
-                                        : (isDark ? SoftPalette.slate400 : SoftPalette.slate550),
+                                    color: isSelected ? tc.onBrand.withValues(alpha: 0.8) : tc.textMuted,
                                   ),
                                 ),
                               ],
@@ -4789,19 +4711,19 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
           Container(
             padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
-              color: context.adapt(SoftPalette.amber100m),
+              color: tc.warningBg,
               borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: context.adapt(SoftPalette.amber300)),
+              border: Border.all(color: tc.warning.withValues(alpha: 0.4)),
             ),
             child: Row(children: [
-              FaIcon(FontAwesomeIcons.syringe, size: 12, color: context.adapt(SoftPalette.orange350)),
+              FaIcon(FontAwesomeIcons.syringe, size: 12, color: tc.warning),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
                   'Injection prescribed — only 1 day of medicine allowed.',
                   style: TextStyle(
                       fontSize: compact ? 9.5 : 10.5,
-                      color: context.adapt(SoftPalette.orange400),
+                      color: tc.warning,
                       fontWeight: FontWeight.w600),
                 ),
               ),
@@ -4812,23 +4734,17 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
             decoration: BoxDecoration(
-              color: _extraCharge > 0
-                  ? (isDark ? SoftPalette.orange800 : SoftPalette.amber50m)
-                  : context.adapt(_teal).withValues(alpha: 0.06),
+              color: _extraCharge > 0 ? tc.warningBg : brand.withValues(alpha: 0.06),
               borderRadius: BorderRadius.circular(8),
               border: Border.all(
-                color: _extraCharge > 0
-                    ? (isDark ? SoftPalette.orange350 : SoftPalette.amber300)
-                    : context.adapt(_teal).withValues(alpha: 0.2),
+                color: _extraCharge > 0 ? tc.warning.withValues(alpha: 0.4) : brand.withValues(alpha: 0.2),
               ),
             ),
             child: Row(children: [
               Icon(
                 _extraCharge > 0 ? Icons.monetization_on_outlined : Icons.info_outline,
                 size: 14,
-                color: _extraCharge > 0
-                    ? (isDark ? SoftPalette.orange350 : SoftPalette.orange400)
-                    : context.adapt(_teal).withValues(alpha: 0.8),
+                color: _extraCharge > 0 ? tc.warning : brand.withValues(alpha: 0.8),
               ),
               const SizedBox(width: 6),
               Expanded(
@@ -4838,9 +4754,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                       : 'Dispenser will issue $_daysOfMedicine days of medicine in one go (No extra charge for ${widget.queueType} patients).',
                   style: TextStyle(
                     fontSize: compact ? 9.5 : 10.5,
-                    color: _extraCharge > 0
-                        ? (isDark ? SoftPalette.amber150 : SoftPalette.orange400)
-                        : (isDark ? SoftPalette.teal200 : _teal.withValues(alpha: 0.85)),
+                    color: _extraCharge > 0 ? tc.warning : brand.withValues(alpha: 0.85),
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -4853,7 +4767,6 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
   }
 
   void _showDaysInfoDialog(BuildContext context) {
-    final isDark = _isDark;
     final pricePerDay = _baseDayPrice[widget.queueType] ?? 0;
 
     showDialog(
@@ -4861,7 +4774,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
       barrierDismissible: true,
       builder: (ctx) => Dialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        backgroundColor: isDark ? SoftPalette.slate800 : SoftPalette.gray50,
+        backgroundColor: ctx.comfort.surface,
         child: Container(
           width: 480,
           padding: const EdgeInsets.all(22),
@@ -4875,12 +4788,12 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                     width: 36,
                     height: 36,
                     decoration: BoxDecoration(
-                      color: isDark ? SoftPalette.teal700 : SoftPalette.teal100,
+                      color: ctx.comfort.brandSoft,
                       shape: BoxShape.circle,
                     ),
                     child: Icon(
                       Icons.calendar_month_rounded,
-                      color: isDark ? SoftPalette.teal300 : _teal,
+                      color: ctx.comfort.brand,
                       size: 20,
                     ),
                   ),
@@ -4891,13 +4804,13 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                       style: TextStyle(
                         fontSize: 16.5,
                         fontWeight: FontWeight.w800,
-                        color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
+                        color: ctx.comfort.textPrimary,
                       ),
                     ),
                   ),
                   IconButton(
                     icon: const Icon(Icons.close_rounded, size: 20),
-                    color: isDark ? SoftPalette.gray50A60 : SoftPalette.gray500,
+                    color: ctx.comfort.textSecondary,
                     onPressed: () => Navigator.of(ctx).pop(),
                   ),
                 ],
@@ -4909,24 +4822,24 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w700,
-                  color: isDark ? SoftPalette.teal200 : _teal,
+                  color: ctx.comfort.brand,
                 ),
               ),
               const SizedBox(height: 8),
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: isDark ? SoftPalette.slate900 : SoftPalette.gray50,
+                  color: ctx.comfort.surface,
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: isDark ? SoftPalette.slate700 : SoftPalette.gray100),
+                  border: Border.all(color: ctx.comfort.border),
                 ),
                 child: Column(
                   children: [
-                    _buildDaysDialogRow('1 Day:', pricePerDay > 0 ? 'PKR $pricePerDay (Paid at Token Desk)' : 'Free (No fee)', isDark),
+                    _buildDaysDialogRow('1 Day:', pricePerDay > 0 ? 'PKR $pricePerDay (Paid at Token Desk)' : 'Free (No fee)'),
                     const SizedBox(height: 6),
-                    _buildDaysDialogRow('2 Days:', pricePerDay > 0 ? 'PKR $pricePerDay + PKR $pricePerDay (Extra PKR $pricePerDay at Dispense)' : 'Free (No fee)', isDark),
+                    _buildDaysDialogRow('2 Days:', pricePerDay > 0 ? 'PKR $pricePerDay + PKR $pricePerDay (Extra PKR $pricePerDay at Dispense)' : 'Free (No fee)'),
                     const SizedBox(height: 6),
-                    _buildDaysDialogRow('3 Days:', pricePerDay > 0 ? 'PKR $pricePerDay + PKR ${pricePerDay * 2} (Extra PKR ${pricePerDay * 2} at Dispense)' : 'Free (No fee)', isDark),
+                    _buildDaysDialogRow('3 Days:', pricePerDay > 0 ? 'PKR $pricePerDay + PKR ${pricePerDay * 2} (Extra PKR ${pricePerDay * 2} at Dispense)' : 'Free (No fee)'),
                   ],
                 ),
               ),
@@ -4937,7 +4850,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w700,
-                  color: isDark ? SoftPalette.teal200 : _teal,
+                  color: ctx.comfort.brand,
                 ),
               ),
               const SizedBox(height: 6),
@@ -4947,7 +4860,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                 style: TextStyle(
                   fontSize: 12,
                   height: 1.45,
-                  color: isDark ? SoftPalette.slate200 : SoftPalette.slate700,
+                  color: ctx.comfort.textPrimary,
                 ),
               ),
               const SizedBox(height: 12),
@@ -4955,13 +4868,13 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
               Container(
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: context.adapt(SoftPalette.amber100m),
+                  color: ctx.comfort.warningBg,
                   borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: context.adapt(SoftPalette.amber300)),
+                  border: Border.all(color: ctx.comfort.warning),
                 ),
                 child: Row(
                   children: [
-                    FaIcon(FontAwesomeIcons.syringe, size: 14, color: context.adapt(SoftPalette.orange400)),
+                    FaIcon(FontAwesomeIcons.syringe, size: 14, color: ctx.comfort.warning),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
@@ -4969,7 +4882,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                         style: TextStyle(
                           fontSize: 11.5,
                           fontWeight: FontWeight.bold,
-                          color: context.adapt(SoftPalette.orange400),
+                          color: ctx.comfort.warning,
                         ),
                       ),
                     ),
@@ -4981,8 +4894,8 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                 alignment: Alignment.centerRight,
                 child: ElevatedButton(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: _teal,
-                    foregroundColor: SoftPalette.gray50,
+                    backgroundColor: ctx.comfort.brand,
+                    foregroundColor: ctx.comfort.onBrand,
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                     padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
                   ),
@@ -4997,12 +4910,12 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
     );
   }
 
-  Widget _buildDaysDialogRow(String label, String value, bool isDark) {
+  Widget _buildDaysDialogRow(String label, String value) {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: isDark ? SoftPalette.gray50A70 : SoftPalette.slate600)),
-        Text(value, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: isDark ? SoftPalette.amber200 : SoftPalette.orange400)),
+        Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: context.comfort.textSecondary)),
+        Text(value, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: context.comfort.warning)),
       ],
     );
   }
@@ -5013,24 +4926,24 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
     final diagnosis = widget.diagnosisController.text.trim();
 
     if (complaint.isEmpty || diagnosis.isEmpty) {
-      AppToast.showSnackBar(context, const SnackBar(
+      AppToast.showSnackBar(context, SnackBar(
           content: Text(
             'Both Patient Condition and Diagnosis are required!',
-            style: TextStyle(color: SoftPalette.gray50, fontWeight: FontWeight.bold),
+            style: TextStyle(color: context.comfort.onBrand, fontWeight: FontWeight.bold),
           ),
-          backgroundColor: SoftPalette.red500));
+          backgroundColor: context.comfort.danger));
       return;
     }
     final isVitalsOnly = widget.selectedPatientData?['isVitalsOnly'] == true ||
         widget.selectedPatientData?['vitalsOnly'] == true;
 
     if (!isVitalsOnly && widget.prescriptions.isEmpty && widget.labResults.isEmpty) {
-      AppToast.showSnackBar(context, const SnackBar(
+      AppToast.showSnackBar(context, SnackBar(
           content: Text(
             'Please add at least one medicine or lab test!',
-            style: TextStyle(color: SoftPalette.gray50, fontWeight: FontWeight.bold),
+            style: TextStyle(color: context.comfort.onBrand, fontWeight: FontWeight.bold),
           ),
-          backgroundColor: SoftPalette.orange400));
+          backgroundColor: context.comfort.warning));
       return;
     }
 
@@ -5082,9 +4995,9 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
           AppToast.showSnackBar(context, SnackBar(
             content: Text(
               shortMessage,
-              style: const TextStyle(color: SoftPalette.gray50, fontWeight: FontWeight.bold),
+              style: TextStyle(color: context.comfort.onBrand, fontWeight: FontWeight.bold),
             ),
-            backgroundColor: SoftPalette.red500,
+            backgroundColor: context.comfort.danger,
             duration: const Duration(seconds: 4),
           ));
         }
@@ -5213,7 +5126,8 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
         final mBarcode = (m['barcode'] ?? m['rollNo'] ?? '').toString().trim();
         final mCode = (m['code'] ?? m['itemCode'] ?? '').toString().trim();
         final mPack = (m['packBarcode'] ?? '').toString().trim();
-        final isInj = _isInjectionOrDrip(m);
+        // Quantity-only items (injections, dressings, swabs, creams…) carry no timing / meal.
+        final isInj = _isInjectionOrDrip(m) || _isQtyItem(m);
         return {
           'name':        m['name'],
           'formula':     m['formula'] ?? '',
@@ -5554,8 +5468,8 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
       if (mounted) {
         Flushbar(
           message: 'Failed to save: $e',
-          messageColor: SoftPalette.gray50,
-          backgroundColor: SoftPalette.red500,
+          messageColor: context.comfort.onBrand,
+          backgroundColor: context.comfort.danger,
           duration: const Duration(seconds: 5),
         ).show(context);
       }
@@ -5720,7 +5634,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
   // ── Build ──────────────────────────────────────────────────────────────────
   @override
   Widget build(BuildContext context) {
-    final isDark = _isDark;
+    final tc = context.comfort;
     final isVitalsOnly = widget.selectedPatientData?['isVitalsOnly'] == true ||
         widget.selectedPatientData?['vitalsOnly'] == true;
     return LayoutBuilder(builder: (context, constraints) {
@@ -5762,12 +5676,12 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                   margin: const EdgeInsets.only(bottom: 14),
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: isDark ? SoftPalette.violet800 : SoftPalette.purple150m,
+                    color: tc.infoBg,
                     borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: isDark ? SoftPalette.violet500 : SoftPalette.purple400, width: 1.5),
+                    border: Border.all(color: tc.info.withValues(alpha: 0.6), width: 1.5),
                   ),
                   child: Row(children: [
-                    Icon(Icons.monitor_heart, color: isDark ? SoftPalette.purple300 : SoftPalette.purple600, size: 22),
+                    Icon(Icons.monitor_heart, color: tc.info, size: 22),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Column(
@@ -5776,7 +5690,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                           Text(
                             '🩺 Vitals Inspection Only',
                             style: TextStyle(
-                              color: isDark ? SoftPalette.purple150 : SoftPalette.violet700,
+                              color: tc.info,
                               fontWeight: FontWeight.bold,
                               fontSize: 13.5,
                             ),
@@ -5785,7 +5699,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                           Text(
                             'This patient has come only for vitals inspection. No medicines or lab tests are required. Simply save to complete.',
                             style: TextStyle(
-                              color: isDark ? SoftPalette.purple150 : SoftPalette.purple600,
+                              color: tc.textSecondary,
                               fontSize: 11.5,
                             ),
                           ),
@@ -5797,7 +5711,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
               ],
 
               // ── Header + Quick Templates Row ──────────────────────────
-              _buildQuickTemplatesBar(compact, isDark),
+              _buildQuickTemplatesBar(compact),
 
               // ── Patient condition & Diagnosis (side-by-side on desktop) ──
               Builder(builder: (_) {
@@ -5815,7 +5729,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                         style: TextStyle(
                           fontSize: 11.5,
                           fontWeight: FontWeight.w500,
-                          color: isDark ? SoftPalette.slate350 : SoftPalette.slate600,
+                          color: tc.textSecondary,
                         ),
                       ),
                       const SizedBox(height: 5),
@@ -5828,32 +5742,32 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                         style: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w500,
-                          color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
+                          color: tc.textPrimary,
                         ),
                         decoration: InputDecoration(
                           hintText: hint,
                           hintStyle: TextStyle(
                             fontSize: 12.5,
-                            color: isDark ? SoftPalette.slate550 : SoftPalette.gray400,
+                            color: tc.textMuted,
                           ),
                           filled: true,
-                          fillColor: isDark ? SoftPalette.slate900.withValues(alpha: 0.7) : SoftPalette.slate50,
+                          fillColor: tc.surfaceSunken,
                           border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(9),
                             borderSide: BorderSide(
-                              color: isDark ? SoftPalette.slate700 : SoftPalette.slate200,
+                              color: tc.border,
                             ),
                           ),
                           enabledBorder: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(9),
                             borderSide: BorderSide(
-                              color: isDark ? SoftPalette.slate700 : SoftPalette.slate200,
+                              color: tc.border,
                             ),
                           ),
                           focusedBorder: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(9),
                             borderSide: BorderSide(
-                              color: isDark ? SoftPalette.indigo400 : _teal,
+                              color: tc.brand,
                             ),
                           ),
                           contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -5919,12 +5833,12 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                       focusNode: _saveButtonFocus,
                       onPressed: widget.isSaving ? null : _savePrescriptionHiveFirst,
                       icon: widget.isSaving
-                          ? const SizedBox(
+                          ? SizedBox(
                               width: 16,
                               height: 16,
-                              child: CircularProgressIndicator(strokeWidth: 2, color: SoftPalette.gray50),
+                              child: CircularProgressIndicator(strokeWidth: 2, color: tc.onBrand),
                             )
-                          : const Icon(Icons.check_circle_outline_rounded, color: SoftPalette.gray50, size: 17),
+                          : Icon(Icons.check_circle_outline_rounded, color: tc.onBrand, size: 17),
                       label: Text(
                         widget.isSaving ? 'Saving...' : 'Save & Complete Vitals Inspection',
                         style: const TextStyle(
@@ -5933,8 +5847,8 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                         ),
                       ),
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: SoftPalette.purple600,
-                        foregroundColor: SoftPalette.gray50,
+                        backgroundColor: tc.info,
+                        foregroundColor: tc.onBrand,
                         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                         elevation: 0,
@@ -5955,7 +5869,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                           Icon(
                             _showMedicinesForVitalsOnly ? Icons.expand_less_rounded : Icons.add_circle_outline_rounded,
                             size: 15,
-                            color: isDark ? SoftPalette.purple350 : SoftPalette.purple600,
+                            color: tc.info,
                           ),
                           const SizedBox(width: 6),
                           Text(
@@ -5965,7 +5879,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                             style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w600,
-                              color: isDark ? SoftPalette.purple350 : SoftPalette.purple600,
+                              color: tc.info,
                             ),
                           ),
                         ],
@@ -5990,7 +5904,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                         fontSize: 10.5,
                         fontWeight: FontWeight.w700,
                         letterSpacing: 0.7,
-                        color: isDark ? SoftPalette.slate400 : SoftPalette.slate550,
+                        color: tc.textMuted,
                       ),
                     ),
                     const Spacer(),
@@ -5998,7 +5912,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                       'Stock is checked when the pharmacy dispenses',
                       style: TextStyle(
                         fontSize: 10.5,
-                        color: isDark ? SoftPalette.slate400 : SoftPalette.slate550,
+                        color: tc.textMuted,
                       ),
                     ),
                   ],
@@ -6030,12 +5944,12 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                                 height: 38,
                                 padding: const EdgeInsets.symmetric(horizontal: 11),
                                 decoration: BoxDecoration(
-                                  color: isDark ? SoftPalette.slate900.withValues(alpha: 0.7) : SoftPalette.slate50,
+                                  color: tc.surfaceSunken,
                                   borderRadius: BorderRadius.circular(9),
                                   border: Border.all(
                                     color: isFocused
-                                        ? (isDark ? SoftPalette.indigo400 : _teal)
-                                        : (isDark ? SoftPalette.slate700 : SoftPalette.slate200),
+                                        ? (tc.brand)
+                                        : (tc.border),
                                     width: isFocused ? 1.5 : 1,
                                   ),
                                 ),
@@ -6043,14 +5957,14 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                                   children: [
                                     Icon(Icons.search_rounded,
                                         size: 16,
-                                        color: isDark ? SoftPalette.slate400 : SoftPalette.slate550),
+                                        color: tc.textMuted),
                                     const SizedBox(width: 8),
                                     Expanded(
                                       child: Text(
                                         'Search medicine',
                                         style: TextStyle(
                                           fontSize: 12.5,
-                                          color: isDark ? SoftPalette.slate400 : SoftPalette.slate550,
+                                          color: tc.textMuted,
                                         ),
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
@@ -6060,10 +5974,10 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                                       Container(
                                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                         decoration: BoxDecoration(
-                                          color: isDark ? SoftPalette.slate800 : SoftPalette.slate150,
+                                          color: tc.surface,
                                           borderRadius: BorderRadius.circular(4),
                                           border: Border.all(
-                                            color: isDark ? SoftPalette.slate600 : SoftPalette.slate200,
+                                            color: tc.borderStrong,
                                           ),
                                         ),
                                         child: Text(
@@ -6071,7 +5985,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                                           style: TextStyle(
                                             fontSize: 10,
                                             fontWeight: FontWeight.w600,
-                                            color: isDark ? SoftPalette.slate350 : SoftPalette.slate600,
+                                            color: tc.textSecondary,
                                           ),
                                         ),
                                       ),
@@ -6091,10 +6005,10 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                         height: 38,
                         padding: const EdgeInsets.symmetric(horizontal: 12),
                         decoration: BoxDecoration(
-                          color: isDark ? SoftPalette.slate900.withValues(alpha: 0.7) : SoftPalette.slate50,
+                          color: tc.surfaceSunken,
                           borderRadius: BorderRadius.circular(9),
                           border: Border.all(
-                            color: isDark ? SoftPalette.slate700 : SoftPalette.slate200,
+                            color: tc.border,
                           ),
                         ),
                         child: Row(
@@ -6102,14 +6016,14 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                           children: [
                             Icon(Icons.grid_view_rounded,
                                 size: 14,
-                                color: isDark ? SoftPalette.gray50 : SoftPalette.slate800),
+                                color: tc.textPrimary),
                             const SizedBox(width: 6),
                             Text(
                               'Browse',
                               style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w600,
-                                color: isDark ? SoftPalette.gray50 : SoftPalette.slate800,
+                                color: tc.textPrimary,
                               ),
                             ),
                           ],
@@ -6124,10 +6038,10 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                         height: 38,
                         padding: const EdgeInsets.symmetric(horizontal: 12),
                         decoration: BoxDecoration(
-                          color: isDark ? SoftPalette.slate900.withValues(alpha: 0.7) : SoftPalette.slate50,
+                          color: tc.surfaceSunken,
                           borderRadius: BorderRadius.circular(9),
                           border: Border.all(
-                            color: isDark ? SoftPalette.slate700 : SoftPalette.slate200,
+                            color: tc.border,
                           ),
                         ),
                         child: Row(
@@ -6135,14 +6049,14 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                           children: [
                             Icon(Icons.add_rounded,
                                 size: 15,
-                                color: isDark ? SoftPalette.gray50 : SoftPalette.slate800),
+                                color: tc.textPrimary),
                             const SizedBox(width: 4),
                             Text(
                               'Custom',
                               style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w600,
-                                color: isDark ? SoftPalette.gray50 : SoftPalette.slate800,
+                                color: tc.textPrimary,
                               ),
                             ),
                           ],
@@ -6154,7 +6068,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                 const SizedBox(height: 12),
 
                 // ── Medicine Table ────────────────────────────────────────
-                _buildMedicinesTable(isDark, compact),
+                _buildMedicinesTable(compact),
 
                 const SizedBox(height: 14),
                 const Divider(height: 1),
@@ -6169,7 +6083,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                         fontSize: 10.5,
                         fontWeight: FontWeight.w700,
                         letterSpacing: 0.7,
-                        color: isDark ? SoftPalette.slate400 : SoftPalette.slate550,
+                        color: tc.textMuted,
                       ),
                     ),
                     const Spacer(),
@@ -6179,10 +6093,10 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                       child: Container(
                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                         decoration: BoxDecoration(
-                          color: isDark ? SoftPalette.slate900.withValues(alpha: 0.7) : SoftPalette.slate50,
+                          color: tc.surfaceSunken,
                           borderRadius: BorderRadius.circular(8),
                           border: Border.all(
-                            color: isDark ? SoftPalette.slate700 : SoftPalette.slate200,
+                            color: tc.border,
                           ),
                         ),
                         child: Row(
@@ -6190,14 +6104,14 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                           children: [
                             Icon(Icons.add_rounded,
                                 size: 14,
-                                color: isDark ? SoftPalette.gray50 : SoftPalette.slate800),
+                                color: tc.textPrimary),
                             const SizedBox(width: 4),
                             Text(
                               'Custom',
                               style: TextStyle(
                                 fontSize: 11.5,
                                 fontWeight: FontWeight.w600,
-                                color: isDark ? SoftPalette.gray50 : SoftPalette.slate800,
+                                color: tc.textPrimary,
                               ),
                             ),
                           ],
@@ -6213,7 +6127,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                   runSpacing: 7,
                   children: _currentQuickList.map((t) {
                     final selected = _selectedQuickTests.contains(t);
-                    final brand = Theme.of(context).colorScheme.primary;
+                    final brand = tc.brand;
                     return InkWell(
                       borderRadius: BorderRadius.circular(8),
                       onTap: () {
@@ -6233,21 +6147,19 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                         duration: const Duration(milliseconds: 150),
                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                         decoration: BoxDecoration(
-                          color: selected
-                              ? (isDark ? brand.withValues(alpha: 0.35) : brand)
-                              : (isDark ? SoftPalette.slate900.withValues(alpha: 0.65) : SoftPalette.slate50),
+                          color: selected ? brand : tc.surfaceSunken,
                           borderRadius: BorderRadius.circular(8),
                           border: Border.all(
                             color: selected
                                 ? brand
-                                : (isDark ? SoftPalette.slate700 : SoftPalette.slate200),
+                                : (tc.border),
                           ),
                         ),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             if (selected) ...[
-                              const Icon(Icons.check_rounded, size: 13, color: SoftPalette.gray50),
+                              Icon(Icons.check_rounded, size: 13, color: tc.onBrand),
                               const SizedBox(width: 4),
                             ],
                             Text(
@@ -6255,9 +6167,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                               style: TextStyle(
                                 fontSize: 11.5,
                                 fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                                color: selected
-                                    ? SoftPalette.gray50
-                                    : (isDark ? SoftPalette.slate200 : SoftPalette.slate800),
+                                color: selected ? tc.onBrand : tc.textPrimary,
                               ),
                             ),
                           ],
@@ -6277,14 +6187,10 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                         .map((l) => Container(
                               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                               decoration: BoxDecoration(
-                                color: isDark
-                                    ? SoftPalette.amber800.withValues(alpha: 0.4)
-                                    : SoftPalette.amber100,
+                                color: tc.warningBg,
                                 borderRadius: BorderRadius.circular(8),
                                 border: Border.all(
-                                  color: isDark
-                                      ? SoftPalette.amber400.withValues(alpha: 0.45)
-                                      : SoftPalette.amber300,
+                                  color: tc.warning.withValues(alpha: 0.4),
                                 ),
                               ),
                               child: Row(
@@ -6295,7 +6201,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                                     style: TextStyle(
                                       fontSize: 11.5,
                                       fontWeight: FontWeight.w600,
-                                      color: isDark ? SoftPalette.amber200 : SoftPalette.amber500,
+                                      color: tc.warning,
                                     ),
                                   ),
                                   const SizedBox(width: 6),
@@ -6304,7 +6210,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                                     child: Icon(
                                       Icons.close_rounded,
                                       size: 13,
-                                      color: isDark ? SoftPalette.amber300 : SoftPalette.amber500,
+                                      color: tc.warning,
                                     ),
                                   ),
                                 ],
@@ -6317,7 +6223,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                 const SizedBox(height: 16),
                 Divider(
                   height: 1,
-                  color: isDark ? SoftPalette.slate700.withValues(alpha: 0.7) : SoftPalette.slate200,
+                  color: tc.border,
                 ),
                 const SizedBox(height: 14),
 
@@ -6328,14 +6234,14 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                     focusNode: _saveButtonFocus,
                     onPressed: widget.isSaving ? null : _savePrescriptionHiveFirst,
                     icon: widget.isSaving
-                        ? const SizedBox(
+                        ? SizedBox(
                             width: 16,
                             height: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2, color: SoftPalette.gray50),
+                            child: CircularProgressIndicator(strokeWidth: 2, color: tc.onBrand),
                           )
                         : Icon(
                             isVitalsOnly ? Icons.check_circle_outline_rounded : Icons.save_outlined,
-                            color: SoftPalette.gray50,
+                            color: tc.onBrand,
                             size: 17,
                           ),
                     label: Text(
@@ -6352,10 +6258,8 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                       ),
                     ),
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: isVitalsOnly
-                          ? SoftPalette.purple600
-                          : Theme.of(context).colorScheme.primary,
-                      foregroundColor: SoftPalette.gray50,
+                      backgroundColor: isVitalsOnly ? tc.info : tc.brand,
+                      foregroundColor: tc.onBrand,
                       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(10),
@@ -6373,20 +6277,125 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
       );
     });
   }
+}
 
-  bool get _isDark => _resolveIsDark();
+/// Dialog frame of the doctor desk, the same shell as the office dialogs
+/// (`office/offboard_dialog.dart`): a header with a tinted icon box, title and
+/// subtitle over a hairline, the body, and the buttons in a footer row.
+/// Drop-in for `AlertDialog(title:, content:, actions:)`: the body is not made
+/// scrollable and the width follows the content, exactly as AlertDialog does,
+/// so sizes, focus and keyboard handling inside the content are unchanged.
+class DoctorDeskDialog extends StatelessWidget {
+  const DoctorDeskDialog({
+    super.key,
+    required this.title,
+    required this.content,
+    this.icon,
+    this.tone,
+    this.subtitle,
+    this.headerExtra,
+    this.headerActions = const [],
+    this.actions = const [],
+  });
 
-  bool _resolveIsDark([BuildContext? ctx]) {
-    try {
-      if (Hive.isBoxOpen('app_settings')) {
-        final dark = Hive.box('app_settings').get('is_dark_mode');
-        if (dark != null) return dark == true;
-      }
-    } catch (_) {}
-    try {
-      final c = ctx ?? (mounted ? context : null);
-      if (c != null) return Theme.of(c).brightness == Brightness.dark;
-    } catch (_) {}
-    return false;
+  final String title;
+  final Widget content;
+  final IconData? icon;
+
+  /// Colour of the icon box (defaults to the theme's brand colour).
+  final Color? tone;
+  final String? subtitle;
+
+  /// Shown under the title (e.g. the patient chip).
+  final Widget? headerExtra;
+
+  /// Small controls at the end of the header (e.g. "new" or close).
+  final List<Widget> headerActions;
+  final List<Widget> actions;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.comfort;
+    final t = tone ?? c.brand;
+    return Dialog(
+      backgroundColor: c.surface,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      clipBehavior: Clip.antiAlias,
+      child: IntrinsicWidth(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(
+              padding: EdgeInsetsDirectional.fromSTEB(20, 16, headerActions.isEmpty ? 20 : 12, 14),
+              decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border))),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (icon != null) ...[
+                    Container(
+                      width: 32,
+                      height: 32,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: t.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Icon(icon, color: t, size: 18),
+                    ),
+                    const SizedBox(width: 12),
+                  ],
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          title,
+                          style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.w700,
+                                color: c.textPrimary,
+                              ),
+                        ),
+                        if (subtitle != null && subtitle!.isNotEmpty) ...[
+                          const SizedBox(height: 2),
+                          Text(subtitle!, style: TextStyle(fontSize: 12, color: c.textSecondary)),
+                        ],
+                        if (headerExtra != null) ...[
+                          const SizedBox(height: 6),
+                          headerExtra!,
+                        ],
+                      ],
+                    ),
+                  ),
+                  ...headerActions,
+                ],
+              ),
+            ),
+            Flexible(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+                child: DefaultTextStyle.merge(
+                  style: TextStyle(color: c.textPrimary),
+                  child: content,
+                ),
+              ),
+            ),
+            if (actions.isNotEmpty)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                decoration: BoxDecoration(border: Border(top: BorderSide(color: c.border))),
+                child: Wrap(
+                  alignment: WrapAlignment.end,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 12,
+                  runSpacing: 8,
+                  children: actions,
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
   }
 }

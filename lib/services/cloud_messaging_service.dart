@@ -1,7 +1,6 @@
 // lib/services/cloud_messaging_service.dart
 
 import 'dart:async';
-import 'package:gmwf/design/tokens/soft_palette.dart';
 import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'dart:convert';
 import 'dart:io' as io;
@@ -1035,8 +1034,10 @@ $xmlString
     final body = (isUrdu ? notification['body_ur'] : notification['body_en']) ?? notification['message'] ?? '';
     final category = notification['category'] ?? notification['type'] ?? 'Alert';
 
+    final c = context.comfort;
+
     AppToast.hideCurrent();
-    AppToast.showSnackBar(context, 
+    AppToast.showSnackBar(context,
       SnackBar(
         behavior: SnackBarBehavior.floating,
         margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -1044,9 +1045,9 @@ $xmlString
         elevation: 8,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
-          side: const BorderSide(color: SoftPalette.teal500, width: 1.2),
+          side: BorderSide(color: c.borderStrong, width: 1.2),
         ),
-        backgroundColor: SoftPalette.slate900,
+        backgroundColor: c.surfaceRaised,
         duration: const Duration(seconds: 6),
         content: Directionality(
           textDirection: isUrdu ? TextDirection.rtl : TextDirection.ltr,
@@ -1059,14 +1060,14 @@ $xmlString
                 height: 42,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: SoftPalette.gray50.withAlpha(20),
-                  border: Border.all(color: SoftPalette.teal350, width: 1.5),
+                  color: c.brandSoft,
+                  border: Border.all(color: c.brand, width: 1.5),
                 ),
                 padding: const EdgeInsets.all(4),
                 child: Image.asset(
                   kAppLogoAsset,
                   fit: BoxFit.contain,
-                  errorBuilder: (context, error, stackTrace) => const Icon(Icons.notifications_active, color: SoftPalette.teal350, size: 22),
+                  errorBuilder: (context, error, stackTrace) => Icon(Icons.notifications_active, color: c.brand, size: 22),
                 ),
               ),
               const SizedBox(width: 12),
@@ -1078,10 +1079,10 @@ $xmlString
                   children: [
                     Row(
                       children: [
-                        const Text(
+                        Text(
                           kAppTitle,
                           style: TextStyle(
-                            color: SoftPalette.teal300,
+                            color: c.brand,
                             fontSize: 11,
                             fontWeight: FontWeight.w700,
                             letterSpacing: 0.3,
@@ -1091,14 +1092,14 @@ $xmlString
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
                           decoration: BoxDecoration(
-                            color: SoftPalette.slate800,
+                            color: c.surfaceSunken,
                             borderRadius: BorderRadius.circular(6),
-                            border: Border.all(color: SoftPalette.slate700),
+                            border: Border.all(color: c.border),
                           ),
                           child: Text(
                             category.toString().toUpperCase(),
-                            style: const TextStyle(
-                              color: SoftPalette.slate350,
+                            style: TextStyle(
+                              color: c.textMuted,
                               fontSize: 9.5,
                               fontWeight: FontWeight.w600,
                             ),
@@ -1109,9 +1110,9 @@ $xmlString
                     const SizedBox(height: 3),
                     Text(
                       title.toString(),
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontWeight: FontWeight.bold,
-                        color: SoftPalette.gray50,
+                        color: c.textPrimary,
                         fontSize: 13.5,
                       ),
                       maxLines: 1,
@@ -1120,8 +1121,8 @@ $xmlString
                     const SizedBox(height: 2),
                     Text(
                       body.toString(),
-                      style: const TextStyle(
-                        color: SoftPalette.slate200,
+                      style: TextStyle(
+                        color: c.textSecondary,
                         fontSize: 12,
                       ),
                       maxLines: 2,
@@ -1135,7 +1136,7 @@ $xmlString
         ),
         action: SnackBarAction(
           label: isUrdu ? 'دیکھیں' : 'VIEW',
-          textColor: SoftPalette.sky350,
+          textColor: c.brand,
           onPressed: () {
             bringAppToFront();
             handleNotificationTap(notification);

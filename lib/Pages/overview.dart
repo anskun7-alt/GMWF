@@ -1,14 +1,20 @@
 // lib/pages/overview.dart
 // Unified sidebar-less dashboard for executive roles.
+//
+// ERP look (2026-12-02): slim header, underlined tabs, one stat strip per tab,
+// bordered cards. Colours come from the user's theme (context.comfort) only.
+// Every figure is read from the same functions as before (fetch/stream
+// BranchStats, DonationsLocalStorage); only the layout changed.
 
 import 'package:flutter/material.dart';
-import 'package:gmwf/design/tokens/soft_palette.dart';
+import 'package:gmwf_ui/gmwf_ui.dart' show GIcons;
 import 'package:collection/collection.dart';
 import 'package:intl/intl.dart';
 import '../theme/role_theme_provider.dart';
 import '../theme/app_theme.dart';
 import '../widgets/dashboard_widgets.dart';
 import '../widgets/scroll_reveal.dart';
+import '../widgets/erp/office_erp.dart';
 import '../design/design_system.dart';
 import 'branches.dart';
 import 'donations/donations_shared.dart' as don;
@@ -73,81 +79,19 @@ class _OverviewScreenState extends State<OverviewScreen>
     if (mounted) setState(() { _refreshKey++; _isRefreshing = false; });
   }
 
-  Widget _buildTabSwitcher(RoleThemeData t, bool showDonationsTab) {
+  Widget _buildTabSwitcher(bool showDonationsTab) {
     final tabs = [
-      {'id': 'overall', 'label': 'Overall Metrics', 'icon': Icons.grid_view_rounded},
-      {'id': 'dispensary', 'label': 'Dispensary', 'icon': Icons.local_pharmacy_rounded},
-      {'id': 'tokens', 'label': 'Tokens / Food', 'icon': Icons.restaurant_rounded},
-      if (showDonationsTab)
-        {'id': 'donations', 'label': 'Donations', 'icon': Icons.volunteer_activism_rounded},
+      ('overall', 'Overall Metrics', Icons.grid_view_rounded),
+      ('dispensary', 'Dispensary', Icons.local_pharmacy_rounded),
+      ('tokens', 'Tokens / Food', Icons.restaurant_rounded),
+      if (showDonationsTab) ('donations', 'Donations', Icons.volunteer_activism_rounded),
     ];
-
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      physics: const BouncingScrollPhysics(),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 4.0),
-        child: Row(
-          children: tabs.map((tab) {
-            final active = _activeTab == tab['id'];
-            return GestureDetector(
-              onTap: () {
-                setState(() {
-                  _activeTab = tab['id'] as String;
-                });
-              },
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
-                margin: const EdgeInsets.only(right: 12),
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                decoration: BoxDecoration(
-                  gradient: active ? t.accentGradient : null,
-                  color: active ? null : t.bgCard,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(
-                    color: active ? t.accent.withValues(alpha: 0.3) : t.bgRule,
-                    width: 1.2,
-                  ),
-                  boxShadow: active
-                      ? [
-                          BoxShadow(
-                            color: t.accent.withValues(alpha: 0.2),
-                            blurRadius: 10,
-                            offset: const Offset(0, 4),
-                          )
-                        ]
-                      : [
-                          BoxShadow(
-                            color: SoftPalette.gray900.withValues(alpha: 0.02),
-                            blurRadius: 4,
-                            offset: const Offset(0, 2),
-                          )
-                        ],
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      tab['icon'] as IconData,
-                      size: 15,
-                      color: active ? SoftPalette.gray50 : t.textSecondary,
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      tab['label'] as String,
-                      style: TextStyle(
-                        color: active ? SoftPalette.gray50 : t.textSecondary,
-                        fontSize: 12,
-                        fontWeight: active ? FontWeight.w800 : FontWeight.w600,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          }).toList(),
-        ),
-      ),
+    final selected = tabs.indexWhere((e) => e.$1 == _activeTab);
+    return OfficeErpTabs(
+      labels: [for (final e in tabs) e.$2],
+      icons: [for (final e in tabs) e.$3],
+      selected: selected < 0 ? 0 : selected,
+      onChanged: (i) => setState(() => _activeTab = tabs[i].$1),
     );
   }
 
@@ -155,9 +99,10 @@ class _OverviewScreenState extends State<OverviewScreen>
   Widget build(BuildContext context) {
     final t = RoleThemeScope.dataOf(context);
     final role = RoleThemeScope.roleOf(context);
+    final c = context.comfort;
 
-    final showDonationsTab = role.name.toLowerCase().contains('chairman') || 
-                             role.name.toLowerCase().contains('hq') || 
+    final showDonationsTab = role.name.toLowerCase().contains('chairman') ||
+                             role.name.toLowerCase().contains('hq') ||
                              role.name.toLowerCase().contains('admin');
 
     final roleName = role.name.toLowerCase();
@@ -180,101 +125,103 @@ class _OverviewScreenState extends State<OverviewScreen>
               })()
             : branches;
 
-        return SingleChildScrollView(
-          physics: const BouncingScrollPhysics(),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: DS.s3, vertical: DS.s3),
-            child: FadeTransition(
-              opacity: _fadeAnim,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _OverviewHeader(
-                    t: t,
-                    username: widget.username,
-                    roleName: role.name.toUpperCase(),
-                  ),
-                  const SizedBox(height: DS.s3),
-                  GlobalFilterBar(controller: dashboardController, branches: branches),
-                  const SizedBox(height: DS.s3),
-                  _buildTabSwitcher(t, showDonationsTab),
-                  const SizedBox(height: DS.s3),
+        return ColoredBox(
+          color: c.background,
+          child: SingleChildScrollView(
+            child: Padding(
+              padding: const EdgeInsets.all(OfficeErp.pagePad),
+              child: FadeTransition(
+                opacity: _fadeAnim,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _OverviewHeader(
+                      username: widget.username,
+                      roleName: role.name.toUpperCase(),
+                    ),
+                    const SizedBox(height: Gsp.sp3),
+                    GlobalFilterBar(controller: dashboardController, branches: branches),
+                    const SizedBox(height: Gsp.sp3),
+                    _buildTabSwitcher(showDonationsTab),
+                    Divider(height: 1, color: c.border),
+                    const SizedBox(height: Gsp.sp4),
 
-                  if (_activeTab == 'overall') ...[
-                    if (!isBranchManager) ...[
-                      ExecutiveTopBranchFetcher(
+                    if (_activeTab == 'overall') ...[
+                      if (!isBranchManager) ...[
+                        ExecutiveTopBranchFetcher(
+                          t: t,
+                          branches: filteredBranches,
+                          onGoToBranch: (id) {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => Branches(
+                                  initialBranchId: id,
+                                  isManager: false,
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                        const SizedBox(height: Gsp.sp3),
+                      ],
+                      _buildKPIOverview(filteredBranches, filter),
+                    ] else if (_activeTab == 'dispensary') ...[
+                      _buildKPIOverview(filteredBranches, filter),
+                    ] else if (_activeTab == 'tokens') ...[
+                      _buildKPIOverview(filteredBranches, filter),
+                    ] else if (_activeTab == 'donations' && showDonationsTab) ...[
+                      _DonationIntelligenceSection(
                         t: t,
                         branches: filteredBranches,
-                        onGoToBranch: (id) {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => Branches(
-                                initialBranchId: id,
-                                isManager: false,
-                              ),
-                            ),
-                          );
-                        },
+                        filter: filter,
                       ),
-                      const SizedBox(height: DS.s3),
+                      const SizedBox(height: Gsp.sp3),
+                      _buildKPIOverview(filteredBranches, filter),
                     ],
-                    _buildKPIOverview(filteredBranches, filter),
-                  ] else if (_activeTab == 'dispensary') ...[
-                    _buildKPIOverview(filteredBranches, filter),
-                  ] else if (_activeTab == 'tokens') ...[
-                    _buildKPIOverview(filteredBranches, filter),
-                  ] else if (_activeTab == 'donations' && showDonationsTab) ...[
-                    _DonationIntelligenceSection(
-                      t: t,
-                      branches: filteredBranches,
-                      filter: filter,
-                    ),
-                    const SizedBox(height: DS.s2),
-                    _buildKPIOverview(filteredBranches, filter),
-                  ],
 
-                  if (!isBranchManager) ...[
-                    const SizedBox(height: DS.s4),
-                    DashSectionHeader(
-                      title: _activeTab == 'overall'
-                          ? 'Branch Performance Breakdown'
-                          : _activeTab == 'dispensary'
-                              ? 'Clinical Performance'
-                              : _activeTab == 'tokens'
-                                  ? 'Food Service Performance'
-                                  : 'Donations Branch Breakdown',
-                      subtitle: _activeTab == 'overall'
-                          ? 'Detailed operational and financial metrics per branch'
-                          : _activeTab == 'dispensary'
-                              ? 'Branch-wise patient traffic and dispensary revenues'
-                              : _activeTab == 'tokens'
-                                  ? 'Dasterkhwaan meals issued vs served counts'
-                                  : 'Masjid and general donations share by branch',
-                    ),
-                    const SizedBox(height: DS.s2),
-                    ScrollReveal(
-                      delay: const Duration(milliseconds: 280),
-                      child: BranchPerformanceTable(
-                        t: t,
-                        branches: filteredBranches,
-                        selectedTab: _activeTab,
-                        onGoToBranch: (id) {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => Branches(
-                                initialBranchId: id,
-                                isManager: false,
-                              ),
-                            ),
-                          );
-                        },
+                    if (!isBranchManager) ...[
+                      const SizedBox(height: Gsp.sp5),
+                      DashSectionHeader(
+                        title: _activeTab == 'overall'
+                            ? 'Branch Performance Breakdown'
+                            : _activeTab == 'dispensary'
+                                ? 'Clinical Performance'
+                                : _activeTab == 'tokens'
+                                    ? 'Food Service Performance'
+                                    : 'Donations Branch Breakdown',
+                        subtitle: _activeTab == 'overall'
+                            ? 'Detailed operational and financial metrics per branch'
+                            : _activeTab == 'dispensary'
+                                ? 'Branch-wise patient traffic and dispensary revenues'
+                                : _activeTab == 'tokens'
+                                    ? 'Dasterkhwaan meals issued vs served counts'
+                                    : 'Masjid and general donations share by branch',
                       ),
-                    ),
+                      const SizedBox(height: Gsp.sp2),
+                      ScrollReveal(
+                        delay: const Duration(milliseconds: 280),
+                        child: BranchPerformanceTable(
+                          t: t,
+                          branches: filteredBranches,
+                          selectedTab: _activeTab,
+                          onGoToBranch: (id) {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => Branches(
+                                  initialBranchId: id,
+                                  isManager: false,
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: Gsp.sp5),
                   ],
-                  const SizedBox(height: DS.s4),
-                ],
+                ),
               ),
             ),
           ),
@@ -286,15 +233,17 @@ class _OverviewScreenState extends State<OverviewScreen>
 
 
     return Scaffold(
-      backgroundColor: t.bg,
+      backgroundColor: c.background,
       appBar: AppBar(
-        backgroundColor: t.accent,
-        elevation: 4,
+        backgroundColor: c.surface,
+        foregroundColor: c.textPrimary,
+        elevation: 0,
+        scrolledUnderElevation: 0,
         surfaceTintColor: Colors.transparent,
-        iconTheme: const IconThemeData(color: SoftPalette.gray50),
+        iconTheme: IconThemeData(color: c.textSecondary),
         leading: Navigator.canPop(context)
             ? IconButton(
-                icon: const Icon(Icons.arrow_back_rounded, color: SoftPalette.gray50, size: 22),
+                icon: Icon(Icons.arrow_back_rounded, color: c.textSecondary, size: 22),
                 onPressed: () => Navigator.maybePop(context),
               )
             : null,
@@ -303,32 +252,28 @@ class _OverviewScreenState extends State<OverviewScreen>
           const SizedBox(width: 10),
           Text(
             role.name.toUpperCase(),
-            style: const TextStyle(
-                color: SoftPalette.gray50,
-                fontSize: 13,
-                fontWeight: FontWeight.w800,
-                letterSpacing: 3),
+            style: GText.label(c.textPrimary).copyWith(fontWeight: FontWeight.w700, letterSpacing: 1.5),
           ),
         ]),
         actions: [
           // Refresh button: clears the 5-minute stats cache and re-fetches
           _isRefreshing
-              ? const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 14),
+              ? Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
                   child: SizedBox(
                     width: 20, height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2, color: SoftPalette.gray50),
+                    child: CircularProgressIndicator(strokeWidth: 2, color: c.brand),
                   ),
                 )
               : IconButton(
-                  icon: const Icon(Icons.refresh_rounded, color: SoftPalette.gray50, size: 22),
+                  icon: Icon(Icons.refresh_rounded, color: c.textSecondary, size: 22),
                   tooltip: 'Refresh dashboard',
                   onPressed: _forceRefresh,
                 ),
         ],
         bottom: PreferredSize(
             preferredSize: const Size.fromHeight(1),
-            child: Divider(height: 1, color: t.bgRule)),
+            child: Divider(height: 1, color: c.border)),
       ),
       body: content,
     );
@@ -345,7 +290,7 @@ class _OverviewScreenState extends State<OverviewScreen>
         stream: streamAllBranchesStats(ids, filter: filter),
         builder: (context, snap) {
           if (!snap.hasData && snap.connectionState == ConnectionState.waiting) {
-            return DashLoadingCard(t: RoleThemeScope.dataOf(context), height: 260);
+            return DashLoadingCard(t: RoleThemeScope.dataOf(context), height: 120);
           }
           final s = snap.data ?? const BranchStats();
           return _buildInnerKPI(context, s, branches.length);
@@ -364,7 +309,7 @@ class _OverviewScreenState extends State<OverviewScreen>
         future: fetchAllBranchesStats(ids, filter: filter),
         builder: (context, snap) {
           if (!snap.hasData && cachedStats == null && snap.connectionState == ConnectionState.waiting) {
-            return DashLoadingCard(t: RoleThemeScope.dataOf(context), height: 260);
+            return DashLoadingCard(t: RoleThemeScope.dataOf(context), height: 120);
           }
           final s = snap.data ?? cachedStats ?? const BranchStats();
           return _buildInnerKPI(context, s, branches.length);
@@ -373,418 +318,188 @@ class _OverviewScreenState extends State<OverviewScreen>
     }
   }
 
+  /// One slim stat strip per tab (was two rows of big KPI cards). Same
+  /// figures, same labels and the same insight lines (shown as captions).
   Widget _buildInnerKPI(BuildContext context, BranchStats s, int branchCount) {
     final t = RoleThemeScope.dataOf(context);
+    final c = context.comfort;
+    String pkr(int v) => 'PKR ${fmtNum(v)}';
     if (_activeTab == 'overall') {
       return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: ActionableKPICard(
-                  label: 'Total Revenue',
-                  value: fmtNum(s.totalRevenue),
-                  prefix: 'PKR ',
-                  icon: Icons.payments_rounded,
-                  color: t.cardFillTokens,
-                  isPrimary: true,
-                  insight: s.totalRevenue > 0
-                      ? 'Peak performance reached'
-                      : '⚠️ No revenue today',
-                ),
-              ),
-              const SizedBox(width: DS.s2),
-              Expanded(
-                child: ActionableKPICard(
-                  label: 'Total Patients',
-                  value: fmtNum(s.tokens),
-                  icon: Icons.people_alt_rounded,
-                  color: t.cardFillPrescriptions,
-                  isPrimary: true,
-                  insight: '$branchCount active branches',
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: DS.s2),
-          Row(
-            children: [
-              Expanded(
-                child: ActionableKPICard(
-                  label: 'Tokens Served',
-                  value: fmtNum(s.dasterkhwaanServed),
-                  icon: Icons.restaurant_rounded,
-                  color: t.cardFillDispensary,
-                  insight: '${s.dasterkhwaan} tokens issued',
-                ),
-              ),
-              const SizedBox(width: DS.s2),
-              Expanded(
-                child: ActionableKPICard(
-                  label: 'Donations',
-                  value: fmtNum(s.donations),
-                  prefix: 'PKR ',
-                  icon: Icons.volunteer_activism_rounded,
-                  color: t.accent,
-                  insight: 'Today\'s contributions',
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: DS.s2),
+          OfficeErpStatStrip([
+            OfficeErpStat(
+              label: 'Total Revenue',
+              value: pkr(s.totalRevenue),
+              icon: Icons.payments_rounded,
+              color: c.brand,
+              caption: s.totalRevenue > 0
+                  ? 'Peak performance reached'
+                  : '⚠️ No revenue today',
+            ),
+            OfficeErpStat(
+              label: 'Total Patients',
+              value: fmtNum(s.tokens),
+              icon: Icons.people_alt_rounded,
+              color: c.info,
+              caption: '$branchCount active branches',
+            ),
+            OfficeErpStat(
+              label: 'Tokens Served',
+              value: fmtNum(s.dasterkhwaanServed),
+              icon: Icons.restaurant_rounded,
+              color: c.success,
+              caption: '${s.dasterkhwaan} tokens issued',
+            ),
+            OfficeErpStat(
+              label: 'Donations',
+              value: pkr(s.donations),
+              icon: Icons.volunteer_activism_rounded,
+              color: c.warning,
+              caption: 'Today\'s contributions',
+            ),
+          ]),
+          const SizedBox(height: Gsp.sp3),
           PatientDistributionCard(t: t, s: s),
         ],
       );
     } else if (_activeTab == 'dispensary') {
       return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: ActionableKPICard(
-                  label: 'Dispensary Revenue',
-                  value: fmtNum(s.dispensaryRevenue),
-                  prefix: 'PKR ',
-                  icon: Icons.payments_rounded,
-                  color: t.cardFillDispensary,
-                  insight: 'From medicine fee contributions',
-                ),
-              ),
-              const SizedBox(width: DS.s2),
-              Expanded(
-                child: ActionableKPICard(
-                  label: 'Patients Treated',
-                  value: fmtNum(s.tokens),
-                  icon: Icons.people_alt_rounded,
-                  color: t.cardFillTokens,
-                  insight: 'Total clinical visits',
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: DS.s2),
-          Row(
-            children: [
-              Expanded(
-                child: ActionableKPICard(
-                  label: BranchLabels.text('Zakat Patients', dashboardController.value.branchId),
-                  value: fmtNum(s.zakat),
-                  icon: Icons.assignment_ind_rounded,
-                  color: t.zakat,
-                  insight: 'Received free/subsidized care',
-                ),
-              ),
-              const SizedBox(width: DS.s2),
-              Expanded(
-                child: ActionableKPICard(
-                  label: BranchLabels.text('Non-Zakat Patients', dashboardController.value.branchId),
-                  value: fmtNum(s.nonZakat),
-                  icon: Icons.badge_rounded,
-                  color: t.nonZakat,
-                  insight: 'Received standard operations',
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: DS.s2),
+          OfficeErpStatStrip([
+            OfficeErpStat(
+              label: 'Dispensary Revenue',
+              value: pkr(s.dispensaryRevenue),
+              icon: Icons.payments_rounded,
+              color: c.brand,
+              caption: 'From medicine fee contributions',
+            ),
+            OfficeErpStat(
+              label: 'Patients Treated',
+              value: fmtNum(s.tokens),
+              icon: Icons.people_alt_rounded,
+              color: c.info,
+              caption: 'Total clinical visits',
+            ),
+            OfficeErpStat(
+              label: BranchLabels.text('Zakat Patients', dashboardController.value.branchId),
+              value: fmtNum(s.zakat),
+              icon: Icons.assignment_ind_rounded,
+              color: t.zakat,
+              caption: 'Received free/subsidized care',
+            ),
+            OfficeErpStat(
+              label: BranchLabels.text('Non-Zakat Patients', dashboardController.value.branchId),
+              value: fmtNum(s.nonZakat),
+              icon: Icons.badge_rounded,
+              color: t.nonZakat,
+              caption: 'Received standard operations',
+            ),
+          ]),
+          const SizedBox(height: Gsp.sp3),
           PatientDistributionCard(t: t, s: s),
         ],
       );
     } else if (_activeTab == 'tokens') {
-      return Column(
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: ActionableKPICard(
-                  label: 'Tokens Issued',
-                  value: fmtNum(s.dasterkhwaan),
-                  icon: Icons.tag_rounded,
-                  color: t.cardFillTokens,
-                  insight: 'Total issued today',
-                ),
-              ),
-              const SizedBox(width: DS.s2),
-              Expanded(
-                child: ActionableKPICard(
-                  label: 'Tokens Served',
-                  value: fmtNum(s.dasterkhwaanServed),
-                  icon: Icons.restaurant_rounded,
-                  color: t.cardFillPrescriptions,
-                  insight: 'Dasterkhwaan meals served',
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: DS.s2),
-          Row(
-            children: [
-              Expanded(
-                child: ActionableKPICard(
-                  label: 'Pending Meals',
-                  value: fmtNum(s.dasterkhwaanPending),
-                  icon: Icons.hourglass_empty_rounded,
-                  color: t.cardFillDispensary,
-                  insight: 'Awaiting food service',
-                ),
-              ),
-              const SizedBox(width: DS.s2),
-              Expanded(
-                child: ActionableKPICard(
-                  label: 'Food Service Revenue',
-                  value: fmtNum(s.dasterkhwaanRevenue),
-                  prefix: 'PKR ',
-                  icon: Icons.monetization_on_rounded,
-                  color: t.accent,
-                  insight: 'Token fee contributions',
-                ),
-              ),
-            ],
-          ),
-        ],
-      );
+      return OfficeErpStatStrip([
+        OfficeErpStat(
+          label: 'Tokens Issued',
+          value: fmtNum(s.dasterkhwaan),
+          icon: Icons.tag_rounded,
+          color: c.brand,
+          caption: 'Total issued today',
+        ),
+        OfficeErpStat(
+          label: 'Tokens Served',
+          value: fmtNum(s.dasterkhwaanServed),
+          icon: Icons.restaurant_rounded,
+          color: c.success,
+          caption: 'Dasterkhwaan meals served',
+        ),
+        OfficeErpStat(
+          label: 'Pending Meals',
+          value: fmtNum(s.dasterkhwaanPending),
+          icon: Icons.hourglass_empty_rounded,
+          color: c.warning,
+          caption: 'Awaiting food service',
+        ),
+        OfficeErpStat(
+          label: 'Food Service Revenue',
+          value: pkr(s.dasterkhwaanRevenue),
+          icon: Icons.monetization_on_rounded,
+          color: c.info,
+          caption: 'Token fee contributions',
+        ),
+      ]);
     } else {
-      return ActionableKPICard(
-        label: 'Total Donations',
-        value: fmtNum(s.donations),
-        prefix: 'PKR ',
-        icon: Icons.volunteer_activism_rounded,
-        color: t.accent,
-        insight: 'Global donation portfolio',
-      );
+      return OfficeErpStatStrip([
+        OfficeErpStat(
+          label: 'Total Donations',
+          value: pkr(s.donations),
+          icon: Icons.volunteer_activism_rounded,
+          color: c.warning,
+          caption: 'Global donation portfolio',
+        ),
+      ]);
     }
   }
 }
 
+/// Slim page header: role, greeting and today's date in one bordered row
+/// (was a large gradient hero).
 class _OverviewHeader extends StatelessWidget {
-  final RoleThemeData t;
   final String username;
   final String roleName;
-  const _OverviewHeader(
-      {required this.t, required this.username, required this.roleName});
+  const _OverviewHeader({required this.username, required this.roleName});
 
   @override
   Widget build(BuildContext context) {
+    final c = context.comfort;
     final isMobile = GBreakpoint.isMobile(context);
-
     return Container(
-      width: double.infinity,
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [
-            Color.lerp(t.accent, SoftPalette.gray900, 0.40)!,
-            Color.lerp(t.accent, SoftPalette.gray900, 0.72)!,
-          ],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(
-          color: t.accent.withValues(alpha: 0.7),
-          width: 1.5,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: t.accent.withValues(alpha: 0.15),
-            blurRadius: 24,
-            offset: const Offset(0, 8),
-          ),
-        ],
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Stack(
+      padding: const EdgeInsets.symmetric(horizontal: Gsp.sp4, vertical: Gsp.sp3),
+      decoration: BoxDecoration(color: c.surface, borderRadius: OfficeErp.radius, border: Border.all(color: c.border)),
+      child: Row(
         children: [
-          // Islamic Pattern in WHITE on the Right Side (assets/images/1.webp)
-          // (skipped when patterns are off: ShaderMask+Opacity over an empty box still costs layers)
-          if (GDecor.patternsEnabled)
-          Positioned(
-            right: isMobile ? -55 : -80,
-            top: -20,
-            bottom: -20,
-            width: isMobile ? 220 : 320,
-            child: IgnorePointer(
-              child: ShaderMask(
-                shaderCallback: (rect) {
-                  return const LinearGradient(
-                    begin: Alignment.centerRight,
-                    end: Alignment.centerLeft,
-                    colors: [
-                      SoftPalette.gray900,
-                      SoftPalette.gray900A87,
-                      Colors.transparent,
-                    ],
-                    stops: [0.0, 0.65, 1.0],
-                  ).createShader(rect);
-                },
-                blendMode: BlendMode.dstIn,
-                child: Opacity(
-                  opacity: 0.35,
-                  child: Transform.rotate(
-                    angle: -0.15,
-                    child: GDecorativeImage.asset(
-                      'assets/images/1.webp',
-                      color: SoftPalette.gray50,
-                      colorBlendMode: BlendMode.srcIn,
-                      fit: BoxFit.contain,
-                      alignment: Alignment.centerRight,
-                      errorBuilder: (context, error, stackTrace) => const SizedBox.shrink(),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-          Padding(
-            padding: EdgeInsets.symmetric(
-              horizontal: isMobile ? 20 : 28,
-              vertical: isMobile ? 20 : 24,
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
+          Image.asset('assets/logo/gmwf-1.webp', height: 32, width: 32, fit: BoxFit.contain),
+          const SizedBox(width: Gsp.sp3),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
               children: [
-                // Glowing Circle Avatar
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: SoftPalette.gray50.withValues(alpha: 0.1),
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: SoftPalette.gray50.withValues(alpha: 0.25),
-                      width: 1.5,
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: SoftPalette.gray900.withValues(alpha: 0.1),
-                        blurRadius: 8,
-                        offset: const Offset(0, 4),
-                      ),
-                    ],
-                  ),
-                  child: Image.asset(
-                    'assets/logo/gmwf-1.webp',
-                    height: isMobile ? 36 : 42,
-                    width: isMobile ? 36 : 42,
-                    fit: BoxFit.contain,
-                  ),
-                ),
-                SizedBox(width: isMobile ? 16 : 20),
-                // Text details
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color: SoftPalette.gray50.withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(
-                                color: SoftPalette.gray50.withValues(alpha: 0.2),
-                                width: 1,
-                              ),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Icon(
-                                  Icons.workspace_premium_rounded,
-                                  color: SoftPalette.gray50,
-                                  size: 12,
-                                ),
-                                const SizedBox(width: 6),
-                                Text(
-                                  roleName,
-                                  style: const TextStyle(
-                                    color: SoftPalette.gray50,
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w800,
-                                    letterSpacing: 1.2,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      Text(
-                        'Welcome Back,',
-                        style: TextStyle(
-                          color: SoftPalette.gray50.withValues(alpha: 0.65),
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        username,
-                        style: TextStyle(
-                          color: SoftPalette.gray50,
-                          fontSize: isMobile ? 20 : 24,
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: -0.5,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                // Calendar Widget on Desktop
-                if (!isMobile) ...[
-                  const SizedBox(width: 16),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 12,
-                    ),
-                    decoration: BoxDecoration(
-                      color: SoftPalette.gray50.withValues(alpha: 0.08),
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(
-                        color: SoftPalette.gray50.withValues(alpha: 0.12),
-                      ),
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(
-                          Icons.calendar_today_rounded,
-                          color: SoftPalette.gray50,
-                          size: 16,
-                        ),
-                        const SizedBox(width: 10),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              DateFormat('EEEE').format(DateTime.now()),
-                              style: const TextStyle(
-                                color: SoftPalette.gray50,
-                                fontSize: 13,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                            Text(
-                              DateFormat('d MMMM yyyy').format(DateTime.now()),
-                              style: TextStyle(
-                                color: SoftPalette.gray50.withValues(alpha: 0.7),
-                                fontSize: 11,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
+                Row(children: [
+                  Flexible(
+                    child: Text(
+                      'Welcome Back, $username',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GText.body1Bold(c.textPrimary),
                     ),
                   ),
-                ],
+                  const SizedBox(width: Gsp.sp2),
+                  OfficeErpChip(roleName, color: c.brand, icon: Icons.workspace_premium_rounded),
+                ]),
+                if (isMobile)
+                  Text(DateFormat('EEEE, d MMMM yyyy').format(DateTime.now()), style: GText.caption(c.textMuted)),
               ],
             ),
           ),
+          if (!isMobile) ...[
+            const SizedBox(width: Gsp.sp3),
+            Icon(Icons.calendar_today_rounded, color: c.textMuted, size: 16),
+            const SizedBox(width: Gsp.sp2),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(DateFormat('EEEE').format(DateTime.now()), style: GText.label(c.textPrimary)),
+                Text(DateFormat('d MMMM yyyy').format(DateTime.now()), style: GText.caption(c.textMuted)),
+              ],
+            ),
+          ],
         ],
       ),
     );
@@ -806,10 +521,11 @@ class _DonationIntelligenceSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isMobile = GBreakpoint.isMobile(context);
+    final c = context.comfort;
+    final series = dashChartColors(context);
     // We fetch ALL donations from local storage (synced from FS)
     final allDonations = DonationsLocalStorage.getAllDonations('all');
-    
+
     // Filter by date range if not 'today'
     final range = _resolveFilter(filter);
     final filtered = allDonations.where((d) {
@@ -831,7 +547,7 @@ class _DonationIntelligenceSection extends StatelessWidget {
     for (var d in filtered) {
       if (d.syncStatus == 'deleted') continue;
       if (d.paymentMethod.toLowerCase().trim() == 'bank_deposit') continue;
-      
+
       final cleanRcpt = don.cleanReceiptNumber(d.receiptNo);
       if (seenReceipts.contains(cleanRcpt)) {
         continue;
@@ -846,9 +562,9 @@ class _DonationIntelligenceSection extends StatelessWidget {
       if (d.gmwfSubCategoryId != null) {
         subCatTotals[d.gmwfSubCategoryId!] = (subCatTotals[d.gmwfSubCategoryId!] ?? 0) + amt;
       }
-      
+
       branchTotals[d.branchId] = (branchTotals[d.branchId] ?? 0) + amt;
-      
+
       if (d.donorId.isNotEmpty) {
         donorTotals[d.donorId] = (donorTotals[d.donorId] ?? 0) + amt;
         donorNames[d.donorId] = d.donorName;
@@ -857,120 +573,95 @@ class _DonationIntelligenceSection extends StatelessWidget {
 
     final topDonors = donorTotals.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
-    
+
     final sortedBranches = branchTotals.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
 
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         DashSectionHeader(
           title: 'Donation Intelligence',
           subtitle: 'HQ-level insights into global contribution trends',
           actions: [
-            TextButton.icon(
+            OutlinedButton.icon(
               onPressed: () {
                 final role = RoleThemeScope.roleOf(context);
                 final userRole = don.UserRoleX.fromString(role.name);
                 Navigator.push(context, MaterialPageRoute(builder: (_) => GlobalAuditTrailScreen(role: userRole)));
               },
               icon: const Icon(Icons.history_rounded, size: 16),
-              label: const Text('Audit Trail', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-              style: TextButton.styleFrom(
-                foregroundColor: t.accent,
-                backgroundColor: t.accentMuted,
+              label: const Text('Audit Trail'),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: c.textPrimary,
+                side: BorderSide(color: c.border),
+                visualDensity: VisualDensity.compact,
                 padding: const EdgeInsets.symmetric(horizontal: 12),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(DS.r1)),
+                shape: const RoundedRectangleBorder(borderRadius: OfficeErp.radius),
               ),
             ),
           ],
         ),
-        const SizedBox(height: DS.s2),
-        
-        // 1. Hero Summary Cards (responsive layout)
-        if (isMobile) ...[
-          _DonationStatCard(
+        const SizedBox(height: Gsp.sp2),
+
+        // 1. Summary strip (was two gradient hero cards)
+        OfficeErpStatStrip([
+          OfficeErpStat(
             label: 'Jamia / Masjid',
-            value: totalJamia.toInt(),
-            color: don.DS.sapphire500,
+            value: 'PKR ${fmtNum(totalJamia.toInt())}',
             icon: Icons.mosque_rounded,
-            t: t,
+            color: c.info,
           ),
-          const SizedBox(height: DS.s2),
-          _DonationStatCard(
+          OfficeErpStat(
             label: 'GMWF General',
-            value: totalGmwf.toInt(),
-            color: don.DS.emerald500,
+            value: 'PKR ${fmtNum(totalGmwf.toInt())}',
             icon: Icons.volunteer_activism_rounded,
-            t: t,
+            color: c.success,
           ),
-        ] else
-          Row(
-            children: [
-              Expanded(
-                child: _DonationStatCard(
-                  label: 'Jamia / Masjid',
-                  value: totalJamia.toInt(),
-                  color: don.DS.sapphire500,
-                  icon: Icons.mosque_rounded,
-                  t: t,
-                ),
-              ),
-              const SizedBox(width: DS.s2),
-              Expanded(
-                child: _DonationStatCard(
-                  label: 'GMWF General',
-                  value: totalGmwf.toInt(),
-                  color: don.DS.emerald500,
-                  icon: Icons.volunteer_activism_rounded,
-                  t: t,
-                ),
-              ),
-            ],
-          ),
-        const SizedBox(height: DS.s3),
+        ]),
+        const SizedBox(height: Gsp.sp3),
 
         // 2. Branch & Category Distribution
         LayoutBuilder(builder: (context, constraints) {
           final isWide = constraints.maxWidth > 700;
-          final content = [
-            _DistributionCard(
-              title: 'Branch Performance',
-              data: sortedBranches.take(5).map((e) {
-                final bName = branches.firstWhereOrNull((b) => b['id'] == e.key)?['name'] ?? e.key.toUpperCase();
-                return _DistItem(label: bName, value: e.value, color: don.DS.sapphire500);
-              }).toList(),
-              t: t,
-            ),
-            const SizedBox(width: DS.s2, height: DS.s2),
-            _DistributionCard(
-              title: 'Department Shares',
-              data: subCatTotals.entries.map((e) {
-                final sub = don.GmwfSubCategory.values.firstWhereOrNull((s) => s.name == e.key);
-                return _DistItem(
-                  label: sub?.label ?? e.key.toUpperCase(),
-                  value: e.value,
-                  color: sub?.color ?? don.DS.ink500,
-                );
-              }).toList(),
-              t: t,
-            ),
-          ];
-          
+          final branchCard = _DistributionCard(
+            title: 'Branch Performance',
+            data: sortedBranches.take(5).map((e) {
+              final bName = branches.firstWhereOrNull((b) => b['id'] == e.key)?['name'] ?? e.key.toUpperCase();
+              return _DistItem(label: bName, value: e.value, color: c.info);
+            }).toList(),
+          );
+          final deptCard = _DistributionCard(
+            title: 'Department Shares',
+            data: subCatTotals.entries.indexed.map((ie) {
+              final (i, e) = ie;
+              final sub = don.GmwfSubCategory.values.firstWhereOrNull((s) => s.name == e.key);
+              return _DistItem(
+                label: sub?.label ?? e.key.toUpperCase(),
+                value: e.value,
+                color: series[i % series.length],
+              );
+            }).toList(),
+          );
+
           if (isWide) {
             return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Expanded(child: content[0]),
-            content[1],
-            Expanded(child: content[2]),
-          ]);
+              Expanded(child: branchCard),
+              const SizedBox(width: Gsp.sp3),
+              Expanded(child: deptCard),
+            ]);
           }
-          return Column(children: [content[0], content[1], content[2]]);
+          return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            branchCard,
+            const SizedBox(height: Gsp.sp3),
+            deptCard,
+          ]);
         }),
-        
-        const SizedBox(height: DS.s3),
+
+        const SizedBox(height: Gsp.sp3),
 
         // 3. Top Donors List
-        _TopDonorsCard(topDonors: topDonors.take(5).toList(), names: donorNames, t: t),
+        _TopDonorsCard(topDonors: topDonors.take(5).toList(), names: donorNames),
       ],
     );
   }
@@ -998,130 +689,6 @@ class _DonationIntelligenceSection extends StatelessWidget {
   }
 }
 
-class _DonationStatCard extends StatelessWidget {
-  final String label;
-  final int value;
-  final Color color;
-  final IconData icon;
-  final RoleThemeData t;
-
-  const _DonationStatCard({
-    required this.label,
-    required this.value,
-    required this.color,
-    required this.icon,
-    required this.t,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final cleanLabel = label.toLowerCase();
-    final LinearGradient gradient;
-    final Color glowColor;
-    final Color labelColor = SoftPalette.gray50.withValues(alpha: 0.75);
-    final Color valueColor = SoftPalette.gray50;
-    final Color prefixColor = SoftPalette.gray50.withValues(alpha: 0.7);
-    final Color iconBgColor = SoftPalette.gray50.withValues(alpha: 0.15);
-    final Color iconColor = SoftPalette.gray50;
-
-    if (cleanLabel.contains('jamia') || cleanLabel.contains('masjid')) {
-      gradient = const LinearGradient(
-        colors: [SoftPalette.blue550, SoftPalette.blue550], // Sapphire
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-      );
-      glowColor = SoftPalette.blue550.withValues(alpha: 0.35);
-    } else {
-      gradient = const LinearGradient(
-        colors: [SoftPalette.teal500, SoftPalette.teal550], // Emerald / Teal
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-      );
-      glowColor = SoftPalette.teal550.withValues(alpha: 0.35);
-    }
-
-    return Container(
-      decoration: BoxDecoration(
-        gradient: gradient,
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(
-            color: glowColor,
-            blurRadius: 18,
-            offset: const Offset(0, 6),
-          ),
-          BoxShadow(
-            color: SoftPalette.gray900.withValues(alpha: 0.05),
-            blurRadius: 4,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Stack(
-        children: [
-          Positioned(
-            right: -20,
-            top: -20,
-            child: Container(
-              width: 80,
-              height: 80,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: SoftPalette.gray50.withValues(alpha: 0.05),
-              ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
-            child: Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: iconBgColor,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Icon(icon, color: iconColor, size: 24),
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        label,
-                        style: TextStyle(
-                          color: labelColor,
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 0.5,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      AnimatedCount(
-                        value: value,
-                        prefix: 'PKR ',
-                        style: TextStyle(
-                          color: valueColor,
-                          fontSize: 20,
-                          fontWeight: FontWeight.w900,
-                          fontFamily: 'DMMono',
-                          letterSpacing: -0.5,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _DistItem {
   final String label;
   final double value;
@@ -1132,61 +699,53 @@ class _DistItem {
 class _DistributionCard extends StatelessWidget {
   final String title;
   final List<_DistItem> data;
-  final RoleThemeData t;
 
-  const _DistributionCard({required this.title, required this.data, required this.t});
+  const _DistributionCard({required this.title, required this.data});
 
   @override
   Widget build(BuildContext context) {
+    final c = context.comfort;
     final total = data.fold(0.0, (sum, item) => sum + item.value);
-    
-    return Container(
-      padding: const EdgeInsets.all(DS.s3),
-      decoration: BoxDecoration(
-        color: t.bgCard,
-        borderRadius: BorderRadius.circular(DS.r4),
-        border: Border.all(color: t.bgRule),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(title, style: TextStyle(color: t.textPrimary, fontSize: 14, fontWeight: FontWeight.w800)),
-          const SizedBox(height: DS.s3),
-          if (total == 0)
-            const Center(child: Padding(
-              padding: EdgeInsets.symmetric(vertical: 20),
-              child: Text('No data for this period', style: TextStyle(color: DS.neutral, fontSize: 12)),
-            ))
-          else
-            ...data.map((item) {
-              final pct = (item.value / total);
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: Column(
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
-                          child: Text(
-                            item.label,
-                            style: TextStyle(color: t.textSecondary, fontSize: 12, fontWeight: FontWeight.w600),
-                            overflow: TextOverflow.ellipsis,
-                            maxLines: 1,
+
+    return OfficeErpCard(
+      title: title,
+      expand: false,
+      padding: const EdgeInsets.fromLTRB(Gsp.sp4, Gsp.sp3, Gsp.sp4, Gsp.sp1),
+      child: total == 0
+          ? Padding(
+              padding: const EdgeInsets.symmetric(vertical: 20),
+              child: Center(child: Text('No data for this period', style: GText.caption(c.textMuted))),
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: data.map((item) {
+                final pct = (item.value / total);
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Column(
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              item.label,
+                              style: GText.body2(c.textSecondary),
+                              overflow: TextOverflow.ellipsis,
+                              maxLines: 1,
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        Text(fmtPKR(item.value.toInt()), style: const TextStyle(color: DS.neutral, fontSize: 11, fontWeight: FontWeight.bold)),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    AnimatedProgressBar(value: pct, color: item.color, height: 4),
-                  ],
-                ),
-              );
-            }),
-        ],
-      ),
+                          const SizedBox(width: 8),
+                          Text(fmtPKR(item.value.toInt()),
+                              style: GText.label(c.textPrimary).copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      AnimatedProgressBar(value: pct, color: item.color, height: 4),
+                    ],
+                  ),
+                );
+              }).toList(),
+            ),
     );
   }
 }
@@ -1194,79 +753,57 @@ class _DistributionCard extends StatelessWidget {
 class _TopDonorsCard extends StatelessWidget {
   final List<MapEntry<String, double>> topDonors;
   final Map<String, String> names;
-  final RoleThemeData t;
 
-  const _TopDonorsCard({required this.topDonors, required this.names, required this.t});
+  const _TopDonorsCard({required this.topDonors, required this.names});
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(DS.s3),
-      decoration: BoxDecoration(
-        color: t.bgCard,
-        borderRadius: BorderRadius.circular(DS.r4),
-        border: Border.all(color: t.bgRule),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Icon(Icons.stars_rounded, color: don.DS.gold500, size: 20),
-              const SizedBox(width: 8),
-              Text('Top Contributors (Global)', style: TextStyle(color: t.textPrimary, fontSize: 14, fontWeight: FontWeight.w800)),
-            ],
-          ),
-          const SizedBox(height: DS.s3),
-          if (topDonors.isEmpty)
-            const Center(child: Text('No donor data available', style: TextStyle(color: DS.neutral, fontSize: 12)))
-          else
-            ListView.separated(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: topDonors.length,
-              separatorBuilder: (_, _) => Divider(color: t.bgRule, height: 24),
-              itemBuilder: (context, i) {
-                final entry = topDonors[i];
-                final name = names[entry.key] ?? 'Unknown Donor';
-                final isMobile = GBreakpoint.isMobile(context);
-                return Row(
-                  children: [
-                    Container(
-                      width: 36, height: 36,
-                      decoration: BoxDecoration(color: t.accentMuted, shape: BoxShape.circle),
-                      child: Center(child: Text('${i + 1}', style: TextStyle(color: t.accent, fontWeight: FontWeight.w900, fontSize: 13))),
+    final c = context.comfort;
+    return OfficeErpCard(
+      title: 'Top Contributors (Global)',
+      expand: false,
+      child: topDonors.isEmpty
+          ? Padding(
+              padding: const EdgeInsets.all(Gsp.sp4),
+              child: Center(child: Text('No donor data available', style: GText.caption(c.textMuted))),
+            )
+          : Column(
+              children: [
+                for (final (i, entry) in topDonors.indexed)
+                  Container(
+                    height: OfficeErp.rowHeight,
+                    padding: const EdgeInsets.symmetric(horizontal: Gsp.sp4),
+                    decoration: BoxDecoration(
+                      border: i == 0 ? null : Border(top: BorderSide(color: c.border)),
                     ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            name,
-                            style: TextStyle(color: t.textPrimary, fontSize: isMobile ? 12 : 13, fontWeight: FontWeight.w700),
-                            overflow: TextOverflow.ellipsis,
-                            maxLines: 1,
-                          ),
-                          Text('Donor ID: ${entry.key}', style: TextStyle(color: t.textTertiary, fontSize: isMobile ? 9 : 10)),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
+                    child: Row(
                       children: [
-                        Text(fmtPKR(entry.value.toInt()), style: TextStyle(color: don.DS.emerald600, fontSize: isMobile ? 12 : 14, fontWeight: FontWeight.w900)),
-                        Text(isMobile ? 'Total' : 'Total Contributions', style: const TextStyle(color: DS.neutral, fontSize: 9, fontWeight: FontWeight.bold)),
+                        SizedBox(
+                          width: 28,
+                          child: Text('${i + 1}', style: GText.label(c.textMuted)),
+                        ),
+                        Expanded(
+                          child: OfficeErpCell.primary(
+                            context,
+                            names[entry.key] ?? 'Unknown Donor',
+                            sub: 'Donor ID: ${entry.key}',
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            OfficeErpCell.mono(context, fmtPKR(entry.value.toInt()), color: c.success),
+                            Text(GBreakpoint.isMobile(context) ? 'Total' : 'Total Contributions',
+                                style: GText.caption(c.textMuted).copyWith(fontSize: 10)),
+                          ],
+                        ),
                       ],
                     ),
-                  ],
-                );
-              },
+                  ),
+              ],
             ),
-        ],
-      ),
     );
   }
 }

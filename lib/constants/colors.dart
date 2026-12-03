@@ -1,28 +1,71 @@
-﻿import 'package:flutter/material.dart';
-import 'package:gmwf/design/tokens/soft_palette.dart';
+﻿// lib/constants/colors.dart
+//
+// Old colour names, kept for the screens that still use them. Since 2026-12-03
+// every value comes from the user's theme (GMWF / Nexus / Twilight, from the
+// shared design system) and their saved custom accent:
+//   • surfaces, greys, text and the soft "…Light" tints follow dark mode too;
+//   • the strong fill colours (primary, primaryMid, primaryDark, amber, red,
+//     blue) use the theme's light-mode value, because callers put light text
+//     on them (e.g. the error screen's button) and the dark-mode brand is a
+//     light colour.
+// They are getters now, not constants: prefer `context.comfort` in new code.
+
+import 'package:flutter/material.dart';
+import 'package:gmwf_ui/gmwf_ui.dart' as ui show GTheme, GComfortColors;
+
+import '../services/user_theme_service.dart';
+import '../theme/app_theme.dart' show RoleThemeData;
 
 class AppColors {
-  static const Color primary       = SoftPalette.vividGreen;
-  static const Color primaryLight  = SoftPalette.vividGreenBg;
-  static const Color primaryMid    = SoftPalette.emerald500;
-  static const Color primaryDark   = SoftPalette.emerald600;
-  static const Color navy          = SoftPalette.blue900;
+  /// The design-system colours of the user's theme, in dark or light mode.
+  static ui.GComfortColors _set({required bool dark}) {
+    final brightness = dark ? Brightness.dark : Brightness.light;
+    try {
+      return ui.GTheme.colors(
+        brightness,
+        family: UserThemeService.getThemeChoice().family,
+        brandOverride: RoleThemeData.savedCustomAccent(),
+      );
+    } catch (_) {
+      return ui.GTheme.colors(brightness);
+    }
+  }
 
-  static const Color gray50        = SoftPalette.gray50;
-  static const Color gray100       = SoftPalette.gray100;
-  static const Color gray200       = SoftPalette.gray150;
-  static const Color gray300       = SoftPalette.slate200;
-  static const Color gray400       = SoftPalette.slate350;
-  static const Color gray500       = SoftPalette.slate550;
-  static const Color gray600       = SoftPalette.slate600;
-  static const Color gray700       = SoftPalette.slate700;
-  static const Color gray800       = SoftPalette.slate800;
-  static const Color gray900       = SoftPalette.slate900;
+  static bool get _dark {
+    try {
+      return UserThemeService.isDarkMode();
+    } catch (_) {
+      return false;
+    }
+  }
 
-  static const Color amber         = SoftPalette.vividAmber;
-  static const Color amberLight    = SoftPalette.vividAmberBg;
-  static const Color red           = SoftPalette.vividRed;
-  static const Color redLight      = SoftPalette.vividRedBg;
-  static const Color blue          = SoftPalette.vividBlue;
-  static const Color blueLight     = SoftPalette.vividBlueBg;
+  /// Colours for the current mode (surfaces, text, tints).
+  static ui.GComfortColors get _now => _set(dark: _dark);
+
+  /// Light-mode colours, for strong fills that carry light text.
+  static ui.GComfortColors get _fill => _set(dark: false);
+
+  static Color get primary       => _fill.brand;
+  static Color get primaryLight  => _now.brandSoft;
+  static Color get primaryMid    => _fill.brand;
+  static Color get primaryDark   => _fill.brandStrong;
+  static Color get navy          => _now.textPrimary;
+
+  static Color get gray50        => _now.surface;
+  static Color get gray100       => _now.background;
+  static Color get gray200       => _now.surfaceSunken;
+  static Color get gray300       => _now.border;
+  static Color get gray400       => _now.borderStrong;
+  static Color get gray500       => _now.textMuted;
+  static Color get gray600       => _now.textSecondary;
+  static Color get gray700       => _now.textSecondary;
+  static Color get gray800       => _now.textPrimary;
+  static Color get gray900       => _now.textPrimary;
+
+  static Color get amber         => _fill.warning;
+  static Color get amberLight    => _now.warningBg;
+  static Color get red           => _fill.danger;
+  static Color get redLight      => _now.dangerBg;
+  static Color get blue          => _fill.info;
+  static Color get blueLight     => _now.infoBg;
 }

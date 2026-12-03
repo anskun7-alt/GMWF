@@ -12,15 +12,9 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'package:gmwf/design/components/app_toast.dart';
 import 'package:gmwf/design/tokens/comfort_colors.dart';
-import 'package:gmwf/design/tokens/soft_palette.dart';
 import 'package:gmwf/utils/branch_labels.dart';
 import '../receptionist/token_tally.dart';
 import 'desk_theme.dart';
-
-// WhatsApp-style green from the eye-comfort palette (no hard-coded colours):
-// a light green on dark surfaces, a deep green on light ones.
-const Color kWhatsAppGreenOnDark = SoftPalette.green350;
-const Color kWhatsAppGreenOnLight = SoftPalette.green550;
 
 /// Opens WhatsApp (Desktop if installed, else Web) with [text] ready to send; the
 /// user picks the contact. No number is stored. Falls back to the clipboard.
@@ -49,12 +43,12 @@ class WhatsAppShareButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    // WhatsApp green = the theme's success green (follows light / dark).
     return IconButton(
       visualDensity: VisualDensity.compact,
       tooltip: 'Share to WhatsApp',
       onPressed: onPressed,
-      icon: FaIcon(FontAwesomeIcons.whatsapp, size: 18, color: isDark ? kWhatsAppGreenOnDark : kWhatsAppGreenOnLight),
+      icon: FaIcon(FontAwesomeIcons.whatsapp, size: 18, color: context.comfort.success),
     );
   }
 }

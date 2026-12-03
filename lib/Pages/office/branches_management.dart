@@ -1,21 +1,19 @@
 // lib/pages/office/branches_management.dart
 
 import 'package:gmwf/utils/debounced_box_listenable.dart';
-import 'package:gmwf/pages/home/home_module_host.dart';
 import 'package:flutter/material.dart';
-import 'package:gmwf/design/tokens/soft_palette.dart';
+import 'package:gmwf/design/components/app_toast.dart';
+import 'package:gmwf/widgets/erp/office_erp.dart';
+import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:hive_flutter/hive_flutter.dart';
-import '../../theme/app_theme.dart';
-import '../../theme/role_theme_provider.dart';
 import '../admin/branch_facility_editor.dart';
 import '../branches_register.dart';
 import '../../services/local_storage_service.dart';
 import '../../services/offline_auth_service.dart';
 import '../../services/finance_local_storage.dart';
 import '../../services/camp_session_service.dart';
-import '../../design/design_system.dart';
 
 class BranchesManagementPage extends StatefulWidget {
   final String? currentUserRole;
@@ -35,6 +33,10 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
   bool _showOffboarded = false;
+  String? _selectedBranchId;
+
+  /// Bumped after a policy toggle so an open bottom-sheet panel redraws.
+  final ValueNotifier<int> _rev = ValueNotifier<int>(0);
 
   @override
   void initState() {
@@ -56,6 +58,7 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
   @override
   void dispose() {
     _searchController.dispose();
+    _rev.dispose();
     super.dispose();
   }
 
@@ -96,27 +99,27 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
       builder: (ctx) {
         return StatefulBuilder(
           builder: (context, setModalState) {
-            final t = RoleThemeScope.dataOf(context);
+            final c = context.comfort;
             return AlertDialog(
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-              backgroundColor: t.bgCard,
               title: Row(
                 children: [
                   Container(
-                    padding: const EdgeInsets.all(8),
+                    width: 32,
+                    height: 32,
+                    alignment: Alignment.center,
                     decoration: BoxDecoration(
-                      color: context.adapt(SoftPalette.amber200).withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(10),
+                      color: c.warning.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(8),
                     ),
-                    child: const Icon(Icons.security_rounded, color: SoftPalette.amber200, size: 22),
+                    child: Icon(Icons.security_rounded, color: c.warning, size: 18),
                   ),
-                  const SizedBox(width: 10),
+                  const SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('Admin Authorization', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: t.textPrimary)),
-                        Text(actionTitle, style: TextStyle(fontSize: 11, color: t.textTertiary)),
+                        Text('Admin Authorization', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: c.textPrimary)),
+                        Text(actionTitle, style: TextStyle(fontSize: 12, color: c.textSecondary)),
                       ],
                     ),
                   ),
@@ -128,26 +131,22 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
                 children: [
                   Text(
                     'Please enter your password to confirm and authorize this action.',
-                    style: TextStyle(fontSize: 13, color: t.textSecondary),
+                    style: TextStyle(fontSize: 13, color: c.textSecondary),
                   ),
                   const SizedBox(height: 14),
                   TextField(
                     controller: passwordCtrl,
                     obscureText: isObscured,
                     autofocus: true,
-                    style: TextStyle(color: t.textPrimary, fontSize: 14),
+                    style: TextStyle(color: c.textPrimary, fontSize: 14),
                     decoration: InputDecoration(
                       hintText: 'Enter Admin Password',
-                      hintStyle: TextStyle(color: t.textTertiary, fontSize: 13),
                       errorText: errorText,
-                      prefixIcon: Icon(Icons.key_rounded, color: t.textTertiary, size: 20),
+                      prefixIcon: Icon(Icons.key_rounded, color: c.textMuted, size: 20),
                       suffixIcon: IconButton(
-                        icon: Icon(isObscured ? Icons.visibility_off : Icons.visibility, color: t.textTertiary, size: 18),
+                        icon: Icon(isObscured ? Icons.visibility_off : Icons.visibility, color: c.textMuted, size: 18),
                         onPressed: () => setModalState(() => isObscured = !isObscured),
                       ),
-                      filled: true,
-                      fillColor: t.bgCardAlt,
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: t.bgRule)),
                     ),
                     onSubmitted: (_) async {
                       final pw = passwordCtrl.text.trim();
@@ -217,16 +216,11 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
               actions: [
                 TextButton(
                   onPressed: () => Navigator.pop(ctx, false),
-                  child: Text('Cancel', style: TextStyle(color: t.textSecondary)),
+                  child: const Text('Cancel'),
                 ),
-                ElevatedButton.icon(
+                FilledButton.icon(
                   icon: const Icon(Icons.verified_user_rounded, size: 16),
                   label: const Text('Confirm & Authorize'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: t.accent,
-                    foregroundColor: SoftPalette.gray50,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                  ),
                   onPressed: () async {
                     final pw = passwordCtrl.text.trim();
                     if (pw.isEmpty) {
@@ -360,17 +354,18 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
     List<String> selectedSessions = rawSessions.map((e) => e.toString().toLowerCase().trim()).where((e) => e.isNotEmpty).toList();
     if (selectedSessions.isEmpty) selectedSessions = ['morning', 'evening'];
 
+    // Chip colours are theme tokens, picked inside the dialog builder.
     const deptDefinitions = [
-      {'key': 'dispensary',   'label': '🏥 Dispensary',   'color': SoftPalette.teal500},
-      {'key': 'dasterkhwaan', 'label': '🍽️ Dasterkhwaan', 'color': SoftPalette.orange400},
-      {'key': 'madrassa',     'label': '📖 Madrassa',     'color': SoftPalette.emerald500},
-      {'key': 'school',       'label': '🏫 School',       'color': SoftPalette.indigo550},
+      {'key': 'dispensary',   'label': '🏥 Dispensary',   'tone': 'brand'},
+      {'key': 'dasterkhwaan', 'label': '🍽️ Dasterkhwaan', 'tone': 'warning'},
+      {'key': 'madrassa',     'label': '📖 Madrassa',     'tone': 'success'},
+      {'key': 'school',       'label': '🏫 School',       'tone': 'info'},
     ];
 
     const sessionOptions = [
-      {'key': 'morning', 'label': '☀️ Morning', 'color': SoftPalette.amber300},
-      {'key': 'evening', 'label': '🌅 Evening', 'color': SoftPalette.blue500},
-      {'key': 'night',   'label': '🌙 Night',   'color': SoftPalette.violet500},
+      {'key': 'morning', 'label': '☀️ Morning', 'tone': 'warning'},
+      {'key': 'evening', 'label': '🌅 Evening', 'tone': 'info'},
+      {'key': 'night',   'label': '🌙 Night',   'tone': 'brand'},
     ];
 
     final saved = await showDialog<bool>(
@@ -378,27 +373,40 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
       builder: (ctx) {
         return StatefulBuilder(
           builder: (context, setDialogState) {
-            final t = RoleThemeScope.dataOf(context);
+            final c = context.comfort;
+            Color toneColor(Object? tone) {
+              switch (tone) {
+                case 'warning':
+                  return c.warning;
+                case 'success':
+                  return c.success;
+                case 'info':
+                  return c.info;
+                default:
+                  return c.brand;
+              }
+            }
+
             return AlertDialog(
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-              backgroundColor: t.bgCard,
               title: Row(
                 children: [
                   Container(
-                    padding: const EdgeInsets.all(8),
+                    width: 32,
+                    height: 32,
+                    alignment: Alignment.center,
                     decoration: BoxDecoration(
-                      color: SoftPalette.sky500.withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(10),
+                      color: c.info.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(8),
                     ),
-                    child: const Icon(Icons.holiday_village_rounded, color: SoftPalette.sky500, size: 22),
+                    child: Icon(Icons.holiday_village_rounded, color: c.info, size: 18),
                   ),
-                  const SizedBox(width: 10),
+                  const SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(isEditing ? 'Edit Camp / Field Facility' : 'Add New Camp to Branch', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: t.textPrimary)),
-                        Text('Branch: $branchName ($branchId)', style: TextStyle(fontSize: 11, color: t.textTertiary)),
+                        Text(isEditing ? 'Edit Camp / Field Facility' : 'Add New Camp to Branch', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: c.textPrimary)),
+                        Text('Branch: $branchName ($branchId)', style: TextStyle(fontSize: 12, color: c.textSecondary)),
                       ],
                     ),
                   ),
@@ -411,26 +419,21 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('Camp Name', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: t.textPrimary)),
+                      Text('Camp Name', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: c.textPrimary)),
                       const SizedBox(height: 6),
                       TextField(
                         controller: nameCtrl,
                         autofocus: true,
-                        style: TextStyle(color: t.textPrimary, fontSize: 14),
-                        decoration: InputDecoration(
+                        style: TextStyle(color: c.textPrimary, fontSize: 14),
+                        decoration: const InputDecoration(
                           hintText: 'e.g. Model Town Mobile Camp, DHA Desk',
-                          hintStyle: TextStyle(color: t.textTertiary, fontSize: 13),
-                          filled: true,
-                          fillColor: t.bgCardAlt,
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: t.bgRule)),
                         ),
                       ),
                       const SizedBox(height: 16),
 
-                      Text('Active Departments (Included in this Camp)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: t.textPrimary)),
+                      Text('Active Departments (Included in this Camp)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: c.textPrimary)),
                       const SizedBox(height: 4),
-                      Text('Select which departments operate under this camp facility:', style: TextStyle(fontSize: 11, color: t.textTertiary)),
+                      Text('Select which departments operate under this camp facility:', style: TextStyle(fontSize: 11, color: c.textMuted)),
                       const SizedBox(height: 8),
                       Wrap(
                         spacing: 8,
@@ -438,7 +441,7 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
                         children: deptDefinitions.map((d) {
                           final key = d['key'] as String;
                           final label = d['label'] as String;
-                          final color = d['color'] as Color;
+                          final color = toneColor(d['tone']);
                           final isSelected = selectedDepts.contains(key);
                           return FilterChip(
                             label: Text(label),
@@ -448,10 +451,10 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
                             labelStyle: TextStyle(
                               fontSize: 12,
                               fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-                              color: isSelected ? color : t.textSecondary,
+                              color: isSelected ? color : c.textSecondary,
                             ),
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                            side: BorderSide(color: isSelected ? color : t.bgRule),
+                            side: BorderSide(color: isSelected ? color : c.border),
                             onSelected: (val) {
                               setDialogState(() {
                                 if (val) {
@@ -466,7 +469,7 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
                       ),
                       const SizedBox(height: 16),
 
-                      Text('Operational Shifts / Sessions', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: t.textPrimary)),
+                      Text('Operational Shifts / Sessions', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: c.textPrimary)),
                       const SizedBox(height: 8),
                       Wrap(
                         spacing: 8,
@@ -474,7 +477,7 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
                         children: sessionOptions.map((s) {
                           final key = s['key'] as String;
                           final label = s['label'] as String;
-                          final color = s['color'] as Color;
+                          final color = toneColor(s['tone']);
                           final isSelected = selectedSessions.contains(key);
                           return FilterChip(
                             label: Text(label),
@@ -484,10 +487,10 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
                             labelStyle: TextStyle(
                               fontSize: 12,
                               fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-                              color: isSelected ? color : t.textSecondary,
+                              color: isSelected ? color : c.textSecondary,
                             ),
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                            side: BorderSide(color: isSelected ? color : t.bgRule),
+                            side: BorderSide(color: isSelected ? color : c.border),
                             onSelected: (val) {
                               setDialogState(() {
                                 if (val) {
@@ -507,16 +510,11 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
               actions: [
                 TextButton(
                   onPressed: () => Navigator.pop(ctx, false),
-                  child: Text('Cancel', style: TextStyle(color: t.textSecondary)),
+                  child: const Text('Cancel'),
                 ),
-                ElevatedButton.icon(
+                FilledButton.icon(
                   icon: const Icon(Icons.check_circle_rounded, size: 16),
                   label: Text(isEditing ? 'Update Camp' : 'Save Camp'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: SoftPalette.sky500,
-                    foregroundColor: SoftPalette.gray50,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                  ),
                   onPressed: () {
                     final name = nameCtrl.text.trim();
                     if (name.isEmpty) {
@@ -582,8 +580,11 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
     if (context.mounted) {
       AppToast.showSnackBar(context, 
         SnackBar(
-          content: Text(isEditing ? '✅ Camp "$campName" updated successfully!' : '✅ Camp "$campName" added to branch "$branchName"!'),
-          backgroundColor: SoftPalette.green400,
+          content: Text(
+            isEditing ? '✅ Camp "$campName" updated successfully!' : '✅ Camp "$campName" added to branch "$branchName"!',
+            style: TextStyle(color: context.comfort.onBrand),
+          ),
+          backgroundColor: context.comfort.success,
         ),
       );
       setState(() {});
@@ -602,12 +603,11 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: Row(
           children: [
             Icon(
               isClosed ? Icons.published_with_changes_rounded : Icons.archive_rounded,
-              color: isClosed ? SoftPalette.green400 : SoftPalette.amber300,
+              color: isClosed ? ctx.comfort.success : ctx.comfort.warning,
             ),
             const SizedBox(width: 10),
             Text('$actionLabel Camp'),
@@ -629,8 +629,6 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
               decoration: InputDecoration(
                 labelText: isClosed ? 'Reactivation Remarks (Optional)' : 'Closure Justification (Optional)',
                 hintText: isClosed ? 'e.g. Operations resumed' : 'e.g. Seasonal hiatus, location relocation',
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               ),
             ),
           ],
@@ -640,12 +638,13 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
             onPressed: () => Navigator.pop(ctx, false),
             child: const Text('Cancel'),
           ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: isClosed ? SoftPalette.green400 : SoftPalette.orange400,
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: isClosed ? ctx.comfort.success : ctx.comfort.warning,
+              foregroundColor: ctx.comfort.onBrand,
             ),
             onPressed: () => Navigator.pop(ctx, true),
-            child: Text('$actionLabel Camp', style: const TextStyle(color: SoftPalette.gray50)),
+            child: Text('$actionLabel Camp'),
           ),
         ],
       ),
@@ -682,8 +681,9 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
             isClosed
                 ? 'Camp "$campName" reactivated successfully.'
                 : 'Camp "$campName" closed and archived. All historical records preserved.',
+            style: TextStyle(color: context.comfort.onBrand),
           ),
-          backgroundColor: isClosed ? SoftPalette.green400 : SoftPalette.orange400,
+          backgroundColor: isClosed ? context.comfort.success : context.comfort.warning,
         ),
       );
       setState(() {});
@@ -698,12 +698,11 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: Row(
-          children: const [
-            Icon(Icons.delete_forever_rounded, color: SoftPalette.red400),
-            SizedBox(width: 10),
-            Text('Remove Camp'),
+          children: [
+            Icon(Icons.delete_forever_rounded, color: ctx.comfort.danger),
+            const SizedBox(width: 10),
+            const Text('Remove Camp'),
           ],
         ),
         content: Text(
@@ -712,10 +711,10 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: SoftPalette.red500),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: ctx.comfort.danger, foregroundColor: ctx.comfort.onBrand),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Remove Camp', style: TextStyle(color: SoftPalette.gray50)),
+            child: const Text('Remove Camp'),
           ),
         ],
       ),
@@ -738,7 +737,10 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
 
     if (context.mounted) {
       AppToast.showSnackBar(context, 
-        SnackBar(content: Text('Camp "$campName" removed from branch.'), backgroundColor: SoftPalette.red400),
+        SnackBar(
+          content: Text('Camp "$campName" removed from branch.', style: TextStyle(color: context.comfort.onBrand)),
+          backgroundColor: context.comfort.danger,
+        ),
       );
       setState(() {});
     }
@@ -773,7 +775,7 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
       builder: (ctx) {
         return StatefulBuilder(
           builder: (context, setDialogState) {
-            final isDark = Theme.of(context).brightness == Brightness.dark;
+            final c = context.comfort;
 
             TimeOfDay parseTimeString(String s, int defaultHour, int defaultMin) {
               final cleaned = s.trim().toUpperCase();
@@ -803,10 +805,10 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
                 margin: const EdgeInsets.only(bottom: 12),
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: isDark ? SoftPalette.slate800 : SoftPalette.gray50,
-                  borderRadius: BorderRadius.circular(14),
+                  color: c.surfaceSunken,
+                  borderRadius: BorderRadius.circular(10),
                   border: Border.all(
-                    color: enabled ? color.withValues(alpha: 0.4) : context.adapt(SoftPalette.gray350).withValues(alpha: 0.2),
+                    color: enabled ? color.withValues(alpha: 0.4) : c.border,
                     width: enabled ? 1.5 : 1,
                   ),
                 ),
@@ -818,10 +820,10 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
                         Container(
                           padding: const EdgeInsets.all(6),
                           decoration: BoxDecoration(
-                            color: enabled ? color.withValues(alpha: 0.15) : SoftPalette.gray350.withValues(alpha: 0.1),
+                            color: enabled ? color.withValues(alpha: 0.12) : c.textMuted.withValues(alpha: 0.12),
                             borderRadius: BorderRadius.circular(8),
                           ),
-                          child: Icon(icon, color: enabled ? color : context.adapt(SoftPalette.gray350), size: 18),
+                          child: Icon(icon, color: enabled ? color : c.textMuted, size: 18),
                         ),
                         const SizedBox(width: 8),
                         Expanded(
@@ -832,9 +834,7 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
                                 style: TextStyle(
                                   fontSize: 14,
                                   fontWeight: FontWeight.bold,
-                                  color: enabled
-                                      ? (isDark ? SoftPalette.gray50 : SoftPalette.gray900A87)
-                                      : SoftPalette.gray350,
+                                  color: enabled ? c.textPrimary : c.textMuted,
                                 ),
                               ),
                               const SizedBox(width: 6),
@@ -843,7 +843,7 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
                                 style: TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w600,
-                                  color: enabled ? color : context.adapt(SoftPalette.gray350),
+                                  color: enabled ? color : c.textMuted,
                                 ),
                               ),
                             ],
@@ -882,21 +882,21 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
                               child: Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                                 decoration: BoxDecoration(
-                                  color: isDark ? SoftPalette.slate900 : SoftPalette.gray50,
+                                  color: c.surface,
                                   borderRadius: BorderRadius.circular(8),
-                                  border: Border.all(color: isDark ? SoftPalette.slate700 : SoftPalette.gray150),
+                                  border: Border.all(color: c.border),
                                 ),
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Text('Open Time (12h)', style: TextStyle(fontSize: 10, color: context.adapt(SoftPalette.gray350))),
+                                    Text('Open Time (12h)', style: TextStyle(fontSize: 10, color: c.textMuted)),
                                     const SizedBox(height: 2),
                                     Text(
                                       open,
                                       style: TextStyle(
                                         fontWeight: FontWeight.bold,
                                         fontSize: 13,
-                                        color: isDark ? SoftPalette.gray50 : SoftPalette.gray900A87,
+                                        color: c.textPrimary,
                                       ),
                                     ),
                                   ],
@@ -924,21 +924,21 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
                               child: Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                                 decoration: BoxDecoration(
-                                  color: isDark ? SoftPalette.slate900 : SoftPalette.gray50,
+                                  color: c.surface,
                                   borderRadius: BorderRadius.circular(8),
-                                  border: Border.all(color: isDark ? SoftPalette.slate700 : SoftPalette.gray150),
+                                  border: Border.all(color: c.border),
                                 ),
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Text('Close Time (12h)', style: TextStyle(fontSize: 10, color: context.adapt(SoftPalette.gray350))),
+                                    Text('Close Time (12h)', style: TextStyle(fontSize: 10, color: c.textMuted)),
                                     const SizedBox(height: 2),
                                     Text(
                                       close,
                                       style: TextStyle(
                                         fontWeight: FontWeight.bold,
                                         fontSize: 13,
-                                        color: isDark ? SoftPalette.gray50 : SoftPalette.gray900A87,
+                                        color: c.textPrimary,
                                       ),
                                     ),
                                   ],
@@ -955,20 +955,27 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
             }
 
             return AlertDialog(
-              backgroundColor: isDark ? SoftPalette.slate900 : SoftPalette.gray50,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
               title: Row(
                 children: [
-                  const Icon(Icons.restaurant_rounded, color: SoftPalette.amber300, size: 24),
-                  const SizedBox(width: 10),
+                  Container(
+                    width: 32,
+                    height: 32,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: c.warning.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Icon(Icons.restaurant_rounded, color: c.warning, size: 18),
+                  ),
+                  const SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text('Dasterkhwaan Meal Sessions',
-                            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: isDark ? SoftPalette.gray50 : SoftPalette.gray900A87)),
+                            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: c.textPrimary)),
                         Text('Branch: $branchName (12-Hour Format)',
-                            style: TextStyle(fontSize: 12, color: isDark ? SoftPalette.slate350 : SoftPalette.gray500)),
+                            style: TextStyle(fontSize: 12, color: c.textSecondary)),
                       ],
                     ),
                   ),
@@ -986,7 +993,7 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
                         enabled: bfEnabled,
                         open: bfOpen,
                         close: bfClose,
-                        color: SoftPalette.amber300,
+                        color: c.warning,
                         icon: Icons.free_breakfast_rounded,
                         onToggle: (v) => bfEnabled = v,
                         onPicked: (newO, newC) {
@@ -1000,7 +1007,7 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
                         enabled: lunchEnabled,
                         open: lunchOpen,
                         close: lunchClose,
-                        color: SoftPalette.teal500,
+                        color: c.brand,
                         icon: Icons.lunch_dining_rounded,
                         onToggle: (v) => lunchEnabled = v,
                         onPicked: (newO, newC) {
@@ -1014,7 +1021,7 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
                         enabled: dinEnabled,
                         open: dinOpen,
                         close: dinClose,
-                        color: SoftPalette.indigo600,
+                        color: c.info,
                         icon: Icons.dinner_dining_rounded,
                         onToggle: (v) => dinEnabled = v,
                         onPicked: (newO, newC) {
@@ -1031,13 +1038,8 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
                   onPressed: () => Navigator.pop(ctx, false),
                   child: const Text('Cancel'),
                 ),
-                ElevatedButton(
+                FilledButton(
                   onPressed: () => Navigator.pop(ctx, true),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: SoftPalette.orange400,
-                    foregroundColor: SoftPalette.gray50,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                  ),
                   child: const Text('Save Timings'),
                 ),
               ],
@@ -1062,8 +1064,8 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
       );
       if (context.mounted) {
         AppToast.showSnackBar(context, SnackBar(
-          content: Text('✅ Dasterkhwaan session timings saved for $branchName!'),
-          backgroundColor: SoftPalette.green400,
+          content: Text('✅ Dasterkhwaan session timings saved for $branchName!', style: TextStyle(color: context.comfort.onBrand)),
+          backgroundColor: context.comfort.success,
         ));
       }
       setState(() {});
@@ -1097,28 +1099,28 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
     final saved = await showDialog<bool>(
       context: context,
       builder: (ctx) {
-        final t = RoleThemeScope.dataOf(ctx);
+        final c = ctx.comfort;
 
         return AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          backgroundColor: t.bgCard,
           title: Row(
             children: [
               Container(
-                padding: const EdgeInsets.all(8),
+                width: 32,
+                height: 32,
+                alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: SoftPalette.emerald350.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(10),
+                  color: c.brand.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(8),
                 ),
-                child: const Icon(Icons.phone_in_talk_rounded, color: SoftPalette.emerald350, size: 22),
+                child: Icon(Icons.phone_in_talk_rounded, color: c.brand, size: 18),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('Branch Helpline & Verification', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: t.textPrimary)),
-                    Text('Branch: $branchName ($branchId)', style: TextStyle(fontSize: 11, color: t.textTertiary)),
+                    Text('Branch Helpline & Verification', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: c.textPrimary)),
+                    Text('Branch: $branchName ($branchId)', style: TextStyle(fontSize: 12, color: c.textSecondary)),
                   ],
                 ),
               ),
@@ -1134,19 +1136,19 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
                   Container(
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
-                      color: SoftPalette.emerald350.withValues(alpha: 0.08),
+                      color: c.info.withValues(alpha: 0.10),
                       borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: SoftPalette.emerald350.withValues(alpha: 0.25)),
+                      border: Border.all(color: c.info.withValues(alpha: 0.30)),
                     ),
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Icon(Icons.info_outline_rounded, color: SoftPalette.emerald350, size: 18),
+                        Icon(Icons.info_outline_rounded, color: c.info, size: 18),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
                             'The Verification & Complaint number appears on printed receipts, donor WhatsApp/SMS thank-you messages, and donor portals for queries and dispute resolution.',
-                            style: TextStyle(fontSize: 12, color: t.textSecondary, height: 1.3),
+                            style: TextStyle(fontSize: 12, color: c.textSecondary, height: 1.3),
                           ),
                         ),
                       ],
@@ -1154,53 +1156,38 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
                   ),
                   const SizedBox(height: 16),
 
-                  Text('Donation Verification & Complaint Number', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: t.textPrimary)),
+                  Text('Donation Verification & Complaint Number', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: c.textPrimary)),
                   const SizedBox(height: 6),
                   TextField(
                     controller: verifCtrl,
-                    style: TextStyle(color: t.textPrimary, fontSize: 14),
+                    style: TextStyle(color: c.textPrimary, fontSize: 14),
                     decoration: InputDecoration(
                       hintText: 'e.g. 03333047931',
-                      hintStyle: TextStyle(color: t.textTertiary, fontSize: 13),
-                      prefixIcon: const Icon(Icons.verified_rounded, size: 18, color: SoftPalette.emerald350),
-                      filled: true,
-                      fillColor: t.bgCardAlt,
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: t.bgRule)),
+                      prefixIcon: Icon(Icons.verified_rounded, size: 18, color: c.success),
                     ),
                   ),
                   const SizedBox(height: 14),
 
-                  Text('General Branch Helpline / Landline (Optional)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: t.textPrimary)),
+                  Text('General Branch Helpline / Landline (Optional)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: c.textPrimary)),
                   const SizedBox(height: 6),
                   TextField(
                     controller: phoneCtrl,
-                    style: TextStyle(color: t.textPrimary, fontSize: 14),
+                    style: TextStyle(color: c.textPrimary, fontSize: 14),
                     decoration: InputDecoration(
                       hintText: 'e.g. 021-34567890',
-                      hintStyle: TextStyle(color: t.textTertiary, fontSize: 13),
-                      prefixIcon: Icon(Icons.call_rounded, size: 18, color: t.textTertiary),
-                      filled: true,
-                      fillColor: t.bgCardAlt,
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: t.bgRule)),
+                      prefixIcon: Icon(Icons.call_rounded, size: 18, color: c.textMuted),
                     ),
                   ),
                   const SizedBox(height: 14),
 
-                  Text('Additional Contact Numbers (Optional, Comma-Separated)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: t.textPrimary)),
+                  Text('Additional Contact Numbers (Optional, Comma-Separated)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: c.textPrimary)),
                   const SizedBox(height: 6),
                   TextField(
                     controller: otherCtrl,
-                    style: TextStyle(color: t.textPrimary, fontSize: 14),
+                    style: TextStyle(color: c.textPrimary, fontSize: 14),
                     decoration: InputDecoration(
                       hintText: 'e.g. 03001234567, 03129876543',
-                      hintStyle: TextStyle(color: t.textTertiary, fontSize: 13),
-                      prefixIcon: Icon(Icons.numbers_rounded, size: 18, color: t.textTertiary),
-                      filled: true,
-                      fillColor: t.bgCardAlt,
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: t.bgRule)),
+                      prefixIcon: Icon(Icons.numbers_rounded, size: 18, color: c.textMuted),
                     ),
                   ),
                 ],
@@ -1210,16 +1197,12 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx, false),
-              child: Text('Cancel', style: TextStyle(color: t.textTertiary)),
+              child: const Text('Cancel'),
             ),
-            ElevatedButton.icon(
+            FilledButton.icon(
               onPressed: () => Navigator.pop(ctx, true),
-              icon: const Icon(Icons.save_rounded, size: 16, color: SoftPalette.gray50),
-              label: const Text('Save Contacts', style: TextStyle(color: SoftPalette.gray50, fontWeight: FontWeight.bold)),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: SoftPalette.emerald350,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-              ),
+              icon: const Icon(Icons.save_rounded, size: 16),
+              label: const Text('Save Contacts', style: TextStyle(fontWeight: FontWeight.bold)),
             ),
           ],
         );
@@ -1263,8 +1246,8 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
       branch.addAll(updateMap);
       if (context.mounted) {
         AppToast.showSnackBar(context, SnackBar(
-          content: Text('✅ Contacts updated for $branchName! Verification: $vNum'),
-          backgroundColor: SoftPalette.emerald350,
+          content: Text('✅ Contacts updated for $branchName! Verification: $vNum', style: TextStyle(color: context.comfort.onBrand)),
+          backgroundColor: context.comfort.success,
         ));
       }
       setState(() {});
@@ -1288,12 +1271,11 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: Row(
           children: [
             Icon(
               isCurrentlyOffboarded ? Icons.published_with_changes_rounded : Icons.archive_rounded,
-              color: isCurrentlyOffboarded ? SoftPalette.green400 : SoftPalette.amber300,
+              color: isCurrentlyOffboarded ? ctx.comfort.success : ctx.comfort.warning,
             ),
             const SizedBox(width: 10),
             Text('$actionLabel Branch'),
@@ -1310,8 +1292,6 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
               decoration: InputDecoration(
                 labelText: isCurrentlyOffboarded ? 'Reactivation Remarks (Optional)' : 'Offboarding Justification (Optional)',
                 hintText: isCurrentlyOffboarded ? 'e.g. Operations resumed' : 'e.g. Facility relocation or seasonal closure',
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               ),
             ),
           ],
@@ -1321,12 +1301,13 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
             onPressed: () => Navigator.pop(ctx, false),
             child: const Text('Cancel'),
           ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: isCurrentlyOffboarded ? SoftPalette.green400 : SoftPalette.orange400,
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: isCurrentlyOffboarded ? ctx.comfort.success : ctx.comfort.warning,
+              foregroundColor: ctx.comfort.onBrand,
             ),
             onPressed: () => Navigator.pop(ctx, true),
-            child: Text('$actionLabel Branch', style: const TextStyle(color: SoftPalette.gray50)),
+            child: Text('$actionLabel Branch'),
           ),
         ],
       ),
@@ -1395,8 +1376,9 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
               isCurrentlyOffboarded
                   ? 'Branch "$branchName" reactivated successfully.'
                   : 'Branch "$branchName" offboarded and archived. All historical data preserved.',
+              style: TextStyle(color: this.context.comfort.onBrand),
             ),
-            backgroundColor: isCurrentlyOffboarded ? SoftPalette.green400 : SoftPalette.orange400,
+            backgroundColor: isCurrentlyOffboarded ? this.context.comfort.success : this.context.comfort.warning,
           ),
         );
         setState(() {});
@@ -1435,60 +1417,136 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
     }
   }
 
+  // ── Page body (Office ERP kit, 2026-12-02) ─────────────────────────────────
+  // Header (no own title bar inside the executive shell) · Active / Offboarded
+  // tabs with counts · slim stat strip · search toolbar · dense branch table ·
+  // right-hand record panel with every action the old branch cards had.
+
+  /// Branch records from Hive plus the known default branches (unchanged rules).
+  Map<String, Map<String, dynamic>> _readBranchMap(Box box) {
+    final Map<String, Map<String, dynamic>> branchMap = {};
+
+    // Load from Hive baseline
+    try {
+      for (final key in box.keys) {
+        final val = box.get(key);
+        if (val is Map) {
+          final bId = (val['id'] ?? key.toString().replaceAll('branch:', '')).toString().toLowerCase().trim();
+          branchMap[bId] = Map<String, dynamic>.from(val);
+        }
+      }
+    } catch (_) {}
+
+    // Known default baseline
+    final knownDefaults = ['karachi', 'gujrat', 'sialkot', 'rawalpindi'];
+    for (final bId in knownDefaults) {
+      if (!branchMap.containsKey(bId)) {
+        final name = bId[0].toUpperCase() + bId.substring(1);
+        final defaults = LocalStorageService.getDefaultBranchFacilities(bId);
+        branchMap[bId] = {
+          'id': bId,
+          'name': '$name Branch',
+          'isOffboarded': false,
+          'status': 'active',
+          'dispensaries': defaults['dispensaries'],
+          'dasterkhwaans': defaults['dasterkhwaans'],
+          'madrassas': defaults['madrassas'],
+          'schools': defaults['schools'],
+        };
+      }
+    }
+    return branchMap;
+  }
+
+  /// Facility lists of one branch (same fallbacks as the old branch card).
+  _BranchFacilities _facilitiesOf(Map<String, dynamic> branch) {
+    final branchId = (branch['id'] ?? '').toString();
+    final defaults = LocalStorageService.getDefaultBranchFacilities(branchId);
+    final dispList = branch['dispensaries'] is List ? List<Map<String, dynamic>>.from(branch['dispensaries']) : List<Map<String, dynamic>>.from(defaults['dispensaries'] ?? []);
+    final dastList = branch['dasterkhwaans'] is List ? List<Map<String, dynamic>>.from(branch['dasterkhwaans']) : List<Map<String, dynamic>>.from(defaults['dasterkhwaans'] ?? []);
+    final madrList = branch['madrassas'] is List ? List<Map<String, dynamic>>.from(branch['madrassas']) : List<Map<String, dynamic>>.from(defaults['madrassas'] ?? []);
+    final schList  = branch['schools'] is List ? List<Map<String, dynamic>>.from(branch['schools']) : List<Map<String, dynamic>>.from(defaults['schools'] ?? []);
+    final rawCamps = branch['camps'];
+    final campsList = rawCamps is List
+        ? List<Map<String, dynamic>>.from(rawCamps.map((c) => c is Map ? Map<String, dynamic>.from(c) : <String, dynamic>{}))
+        : CampSessionService.getCampsForBranch(branchId, includeClosed: true);
+    return _BranchFacilities(dispList, dastList, madrList, schList, campsList);
+  }
+
+  String _helplineOf(Map<String, dynamic> branch) {
+    final branchId = (branch['id'] ?? '').toString();
+    return (branch['verificationPhone'] ?? branch['complaintPhone'] ?? (branchId.toLowerCase().contains('karachi') ? '0333-3047931' : (branch['phone'] ?? 'Default HQ'))).toString();
+  }
+
+  bool _vitalsTokenOn(Map<String, dynamic> branch, String branchId) {
+    final current = branch['allowVitalsToken'] ?? (branch['sessionsConfig'] is Map ? branch['sessionsConfig']['allowVitalsToken'] : null) ?? LocalStorageService.isVitalsTokenAllowed(branchId);
+    return current == true || current == 'true' || current == 1;
+  }
+
+  bool _donationBoxOn(Map<String, dynamic> branch, String branchId) {
+    final current = branch['allowDonationBox'] ?? branch['donationBoxAllowed'] ?? (branch['sessionsConfig'] is Map ? branch['sessionsConfig']['allowDonationBox'] ?? branch['sessionsConfig']['donationBoxAllowed'] : null) ?? LocalStorageService.isDonationBoxAllowed(branchId);
+    return current == true || current == 'true' || current == 1;
+  }
+
+  Future<void> _toggleVitalsToken(Map<String, dynamic> branch, String branchId) async {
+    final current = branch['allowVitalsToken'] ?? (branch['sessionsConfig'] is Map ? branch['sessionsConfig']['allowVitalsToken'] : null) ?? LocalStorageService.isVitalsTokenAllowed(branchId);
+    final next = !(current == true || current == 'true' || current == 1);
+    await LocalStorageService.setVitalsTokenAllowed(branchId, next);
+    setState(() {});
+    _rev.value++;
+  }
+
+  Future<void> _toggleDonationBox(Map<String, dynamic> branch, String branchId) async {
+    final current = branch['allowDonationBox'] ?? branch['donationBoxAllowed'] ?? (branch['sessionsConfig'] is Map ? branch['sessionsConfig']['allowDonationBox'] ?? branch['sessionsConfig']['donationBoxAllowed'] : null) ?? LocalStorageService.isDonationBoxAllowed(branchId);
+    final next = !(current == true || current == 'true' || current == 1);
+    await LocalStorageService.setDonationBoxAllowed(branchId, next);
+    setState(() {});
+    _rev.value++;
+  }
+
+  /// Branches this user may see (branch managers: their own branch only).
+  List<Map<String, dynamic>> _scopedBranches(Box box) {
+    List<Map<String, dynamic>> allBranches = _readBranchMap(box).values.toList();
+
+    // Restrict branch manager to their own branch (skip for admin/global/all)
+    if (!_isAdminOrExecutive && widget.userBranchId != null && widget.userBranchId!.isNotEmpty) {
+      final uBId = widget.userBranchId!.toLowerCase().trim();
+      if (uBId != 'all' && uBId != 'global' && uBId != 'headquarters' && uBId != 'hq') {
+        allBranches = allBranches.where((b) => (b['id'] ?? '').toString().toLowerCase().trim() == uBId).toList();
+      }
+    }
+    return allBranches;
+  }
+
+  Future<void> _registerNewBranch() async {
+    final authorized = await _verifyAdminPassword(context, 'Register New Branch');
+    if (!authorized) return;
+    if (mounted) {
+      await Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => const BranchesRegister()),
+      );
+      setState(() {});
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final t = RoleThemeScope.dataOf(context);
+    final c = context.comfort;
+
+    if (!Hive.isBoxOpen(LocalStorageService.branchesBox)) {
+      return Scaffold(
+        backgroundColor: c.background,
+        body: Center(child: CircularProgressIndicator(color: c.brand)),
+      );
+    }
 
     return Scaffold(
-      backgroundColor: t.bg,
-      body: !Hive.isBoxOpen(LocalStorageService.branchesBox)
-          ? Center(
-              child: CircularProgressIndicator(color: t.accent),
-            )
-          : ValueListenableBuilder<Box>(
-              valueListenable: DebouncedBoxListenable.shared(Hive.box(LocalStorageService.branchesBox)),
-              builder: (context, box, _) {
-          final Map<String, Map<String, dynamic>> branchMap = {};
-
-          // Load from Hive baseline
-          try {
-            for (final key in box.keys) {
-              final val = box.get(key);
-              if (val is Map) {
-                final bId = (val['id'] ?? key.toString().replaceAll('branch:', '')).toString().toLowerCase().trim();
-                branchMap[bId] = Map<String, dynamic>.from(val);
-              }
-            }
-          } catch (_) {}
-
-          // Known default baseline
-          final knownDefaults = ['karachi', 'gujrat', 'sialkot', 'rawalpindi'];
-          for (final bId in knownDefaults) {
-            if (!branchMap.containsKey(bId)) {
-              final name = bId[0].toUpperCase() + bId.substring(1);
-              final defaults = LocalStorageService.getDefaultBranchFacilities(bId);
-              branchMap[bId] = {
-                'id': bId,
-                'name': '$name Branch',
-                'isOffboarded': false,
-                'status': 'active',
-                'dispensaries': defaults['dispensaries'],
-                'dasterkhwaans': defaults['dasterkhwaans'],
-                'madrassas': defaults['madrassas'],
-                'schools': defaults['schools'],
-              };
-            }
-          }
-
-          List<Map<String, dynamic>> allBranches = branchMap.values.toList();
-
-          // Restrict branch manager to their own branch (skip for admin/global/all)
-          if (!_isAdminOrExecutive && widget.userBranchId != null && widget.userBranchId!.isNotEmpty) {
-            final uBId = widget.userBranchId!.toLowerCase().trim();
-            if (uBId != 'all' && uBId != 'global' && uBId != 'headquarters' && uBId != 'hq') {
-              allBranches = allBranches.where((b) => (b['id'] ?? '').toString().toLowerCase().trim() == uBId).toList();
-            }
-          }
+      backgroundColor: c.background,
+      body: ValueListenableBuilder<Box>(
+        valueListenable: DebouncedBoxListenable.shared(Hive.box(LocalStorageService.branchesBox)),
+        builder: (context, box, _) {
+          final allBranches = _scopedBranches(box);
 
           // Filter by active vs offboarded view toggle
           final activeBranches = allBranches.where((b) => b['isOffboarded'] != true).toList();
@@ -1521,7 +1579,7 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
             final defaults = LocalStorageService.getDefaultBranchFacilities(bId);
             final dList = b['dispensaries'] is List ? (b['dispensaries'] as List) : (defaults['dispensaries'] ?? []);
             final kList = b['dasterkhwaans'] is List ? (b['dasterkhwaans'] as List) : (defaults['dasterkhwaans'] ?? []);
-            
+
             if (b['isOffboarded'] != true) {
               totalDispensaries += dList.length;
               totalDasterkhwaans += kList.length;
@@ -1540,915 +1598,478 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
             }
           }
 
-          return RefreshIndicator(
-            onRefresh: _refreshBranches,
-            child: SingleChildScrollView(
-              physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // ── Header Bar ───────────────────────────────────────────────
-                  // Inside the executive shell the title is already in its
-                  // header; only Refresh / Register New Branch stay.
-                  Row(
-                    children: [
-                      if (!HomeModuleHost.isModuleRoot(context)) ...[
-                      Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: t.accent.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: t.accent.withValues(alpha: 0.2)),
-                        ),
-                        child: Icon(Icons.account_balance_rounded, color: t.accent, size: 28),
-                      ),
-                      const SizedBox(width: 16),
-                      ],
-                      Expanded(
-                        child: HomeModuleHost.isModuleRoot(context) ? const SizedBox.shrink() : Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Branches Management',
-                              style: TextStyle(
-                                fontSize: 24,
-                                fontWeight: FontWeight.w900,
-                                color: t.textPrimary,
-                                letterSpacing: -0.5,
-                              ),
-                            ),
-                            Text(
-                              'Register, configure facilities, field camps, and manage operational branch lifecycles.',
-                              style: TextStyle(fontSize: 13, color: t.textSecondary),
-                            ),
-                          ],
-                        ),
-                      ),
-                      IconButton(
-                        icon: Icon(Icons.refresh_rounded, color: t.accent),
-                        tooltip: 'Refresh Branches',
-                        onPressed: _refreshBranches,
-                      ),
-                      const SizedBox(width: 8),
-                      if (_canRegisterBranch) ...[
-                      ElevatedButton.icon(
-                        icon: const Icon(Icons.add_business_rounded, size: 18),
-                        label: const Text('Register New Branch', style: TextStyle(fontWeight: FontWeight.w800)),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: t.accent,
-                          foregroundColor: SoftPalette.gray50,
-                          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-                          elevation: 0,
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                        ),
-                        onPressed: () async {
-                          final authorized = await _verifyAdminPassword(context, 'Register New Branch');
-                          if (!authorized) return;
-                          if (context.mounted) {
-                            await Navigator.push(
-                              context,
-                              MaterialPageRoute(builder: (_) => const BranchesRegister()),
-                            );
-                            setState(() {});
-                          }
-                        },
-                      ),
-                    ],
-                  ],
-                ),
-                const SizedBox(height: 24),
+          final wide = OfficeErp.wide(context);
+          final facilities = {for (final b in displayBranches) (b['id'] ?? '').toString(): _facilitiesOf(b)};
+          Map<String, dynamic>? selected;
+          for (final b in displayBranches) {
+            if ((b['id'] ?? '').toString() == _selectedBranchId) selected = b;
+          }
 
-                // ── KPI Summary Cards Grid ───────────────────────────────────
-                LayoutBuilder(builder: (context, constraints) {
-                  final isMobile = GBreakpoint.isMobileC(constraints);
-                  final isTablet = GBreakpoint.isTabletC(constraints);
-                  return GridView.count(
-                    crossAxisCount: isMobile ? 2 : (isTablet ? 3 : 5),
-                    crossAxisSpacing: 12,
-                    mainAxisSpacing: 12,
-                    childAspectRatio: isMobile ? 1.8 : 2.2,
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    children: [
-                      _buildKpiCard('Active Branches', totalActive.toString(), Icons.domain_rounded, SoftPalette.green400, t),
-                      _buildKpiCard('Active Camps', totalActiveCamps.toString(), Icons.holiday_village_rounded, SoftPalette.sky500, t),
-                      _buildKpiCard('Active Dispensaries', totalDispensaries.toString(), Icons.local_hospital_rounded, t.accent, t),
-                      _buildKpiCard('Active Dasterkhwaans', totalDasterkhwaans.toString(), Icons.restaurant_rounded, SoftPalette.amber300, t),
-                      _buildKpiCard('Offboarded / Closed', '$totalOffboarded ($totalClosedCamps camps)', Icons.archive_rounded, SoftPalette.orange400, t),
-                    ],
-                  );
+          Widget count(int n) => OfficeErpCell.mono(context, '$n', color: n == 0 ? c.textMuted : null);
+
+          final table = OfficeErpTable<Map<String, dynamic>>(
+            rows: displayBranches,
+            rowKey: (b) => (b['id'] ?? '').toString(),
+            selectedKey: selected == null ? null : (selected['id'] ?? '').toString(),
+            minWidth: 820,
+            onRowTap: (b) {
+              final id = (b['id'] ?? '').toString();
+              if (wide) {
+                setState(() => _selectedBranchId = id == _selectedBranchId ? null : id);
+              } else {
+                _openBranchSheet(id);
+              }
+            },
+            empty: AppEmptyState(
+              icon: _showOffboarded ? GIcons.inbox : GIcons.branch,
+              title: _showOffboarded ? 'No offboarded branches' : 'No active branches found',
+              subtitle: _showOffboarded
+                  ? 'Offboarded branches will appear here with all historical records preserved.'
+                  : 'Try adjusting your search or register a new branch.',
+              compact: true,
+            ),
+            columns: [
+              OfficeErpColumn(
+                label: 'Branch',
+                flex: 4,
+                sortValue: (b) => (b['name'] ?? '').toString().toLowerCase(),
+                cell: (b) => OfficeErpCell.primary(context, (b['name'] ?? 'Branch').toString(), sub: 'ID: ${b['id'] ?? ''}'),
+              ),
+              OfficeErpColumn(
+                label: 'Helpline',
+                flex: 3,
+                hideBelow: 1000,
+                cell: (b) => OfficeErpCell.mono(context, _helplineOf(b)),
+              ),
+              OfficeErpColumn(
+                label: 'Dispensary',
+                width: 90,
+                numeric: true,
+                sortValue: (b) => facilities[(b['id'] ?? '').toString()]!.disp.length,
+                cell: (b) => count(facilities[(b['id'] ?? '').toString()]!.disp.length),
+              ),
+              OfficeErpColumn(
+                label: 'Dasterkhwaan',
+                width: 104,
+                numeric: true,
+                sortValue: (b) => facilities[(b['id'] ?? '').toString()]!.dast.length,
+                cell: (b) => count(facilities[(b['id'] ?? '').toString()]!.dast.length),
+              ),
+              OfficeErpColumn(
+                label: 'Madrassa',
+                width: 90,
+                numeric: true,
+                hideBelow: 760,
+                sortValue: (b) => facilities[(b['id'] ?? '').toString()]!.madr.length,
+                cell: (b) => count(facilities[(b['id'] ?? '').toString()]!.madr.length),
+              ),
+              OfficeErpColumn(
+                label: 'School',
+                width: 80,
+                numeric: true,
+                hideBelow: 760,
+                sortValue: (b) => facilities[(b['id'] ?? '').toString()]!.sch.length,
+                cell: (b) => count(facilities[(b['id'] ?? '').toString()]!.sch.length),
+              ),
+              OfficeErpColumn(
+                label: 'Camps',
+                flex: 2,
+                sortValue: (b) => facilities[(b['id'] ?? '').toString()]!.camps.length,
+                cell: (b) {
+                  final camps = facilities[(b['id'] ?? '').toString()]!.camps;
+                  if (camps.isEmpty) return OfficeErpCell.text(context, '', muted: true);
+                  final active = camps.where((c) => c['status'] != 'closed' && c['isClosed'] != true).length;
+                  final closed = camps.where((c) => c['status'] == 'closed' || c['isClosed'] == true).length;
+                  return OfficeErpCell.text(context, '$active active${closed > 0 ? ' · $closed closed' : ''}');
+                },
+              ),
+              OfficeErpColumn(
+                label: 'Status',
+                width: 110,
+                sortValue: (b) => b['isOffboarded'] == true ? 1 : 0,
+                cell: (b) => b['isOffboarded'] == true
+                    ? OfficeErpChip('Offboarded', color: c.warning)
+                    : OfficeErpChip('Active', color: c.success),
+              ),
+            ],
+          );
+
+          return OfficeErpPage(
+            title: 'Branches Management',
+            subtitle: 'Register, configure facilities, field camps, and manage operational branch lifecycles.',
+            icon: GIcons.branch,
+            breadcrumbs: const ['Administration'],
+            actions: [
+              IconButton(
+                icon: const Icon(GIcons.refresh),
+                tooltip: 'Refresh Branches',
+                onPressed: _refreshBranches,
+              ),
+              if (_canRegisterBranch)
+                FilledButton.icon(
+                  icon: const Icon(GIcons.add, size: 18),
+                  label: const Text('Register New Branch'),
+                  onPressed: _registerNewBranch,
+                ),
+            ],
+            tabs: OfficeErpTabs(
+              labels: const ['Active Branches', 'Offboarded Branches'],
+              icons: const [GIcons.branch, GIcons.history],
+              counts: [totalActive, totalOffboarded],
+              selected: _showOffboarded ? 1 : 0,
+              onChanged: (i) => setState(() {
+                _showOffboarded = i == 1;
+                _selectedBranchId = null;
+              }),
+            ),
+            stats: OfficeErpStatStrip([
+              OfficeErpStat(label: 'Active Branches', value: '$totalActive', icon: GIcons.branch, color: c.success),
+              OfficeErpStat(label: 'Active Camps', value: '$totalActiveCamps', icon: GIcons.location),
+              OfficeErpStat(label: 'Active Dispensaries', value: '$totalDispensaries', icon: GIcons.dispensary),
+              OfficeErpStat(label: 'Active Dasterkhwaans', value: '$totalDasterkhwaans', icon: GIcons.food),
+              OfficeErpStat(
+                label: 'Offboarded / Closed',
+                value: '$totalOffboarded',
+                caption: '$totalClosedCamps camps',
+                icon: GIcons.history,
+                color: c.warning,
+                onTap: () => setState(() {
+                  _showOffboarded = true;
+                  _selectedBranchId = null;
                 }),
-                const SizedBox(height: 24),
-
-                // ── Toolbar: Search Bar + Active / Offboarded Filter Toggle ─────
-                Row(
-                  children: [
-                    Expanded(
-                      child: Container(
-                        constraints: const BoxConstraints(maxWidth: 400),
-                        child: TextField(
-                          controller: _searchController,
-                          style: TextStyle(color: t.textPrimary, fontSize: 14),
-                          decoration: InputDecoration(
-                            hintText: 'Search branches by name or ID...',
-                            hintStyle: TextStyle(color: t.textTertiary, fontSize: 13),
-                            prefixIcon: Icon(Icons.search_rounded, color: t.textTertiary, size: 20),
-                            filled: true,
-                            fillColor: t.bgCard,
-                            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: t.bgRule)),
-                            enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: t.bgRule)),
-                            focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: t.accent, width: 2)),
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 14),
-                    // Toggle Active vs Offboarded
-                    FilterChip(
-                      selected: _showOffboarded,
-                      showCheckmark: false,
-                      avatar: Icon(
-                        _showOffboarded ? Icons.archive_rounded : Icons.domain_rounded,
-                        size: 16,
-                        color: _showOffboarded ? SoftPalette.orange400 : t.accent,
-                      ),
-                      label: Text(
-                        _showOffboarded ? 'Offboarded Branches ($totalOffboarded)' : 'Active Branches ($totalActive)',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.bold,
-                          color: _showOffboarded ? SoftPalette.orange400 : t.accent,
-                        ),
-                      ),
-                      backgroundColor: t.bgCard,
-                      selectedColor: _showOffboarded ? SoftPalette.amber300.withValues(alpha: 0.15) : t.accent.withValues(alpha: 0.15),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        side: BorderSide(color: _showOffboarded ? SoftPalette.amber300.withValues(alpha: 0.4) : t.accent.withValues(alpha: 0.4)),
-                      ),
-                      onSelected: (val) => setState(() => _showOffboarded = val),
-                    ),
-                  ],
+              ),
+            ]),
+            child: OfficeErpMasterDetail(
+              master: OfficeErpCard(
+                toolbar: OfficeErpToolbar(
+                  search: _searchController,
+                  searchHint: 'Search branches by name or ID...',
                 ),
-                const SizedBox(height: 20),
-
-                // ── Branch Cards List / Grid ─────────────────────────────────
-                if (displayBranches.isEmpty)
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(40),
-                    decoration: BoxDecoration(
-                      color: t.bgCard,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: t.bgRule),
-                    ),
-                    child: Column(
-                      children: [
-                        Icon(
-                          _showOffboarded ? Icons.archive_outlined : Icons.storefront_outlined,
-                          size: 48,
-                          color: t.textTertiary,
-                        ),
-                        const SizedBox(height: 12),
-                        Text(
-                          _showOffboarded ? 'No offboarded branches' : 'No active branches found',
-                          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: t.textPrimary),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          _showOffboarded
-                              ? 'Offboarded branches will appear here with all historical records preserved.'
-                              : 'Try adjusting your search or register a new branch.',
-                          style: TextStyle(fontSize: 13, color: t.textSecondary),
-                        ),
-                      ],
-                    ),
-                  )
-                else
-                  ListView.separated(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    itemCount: displayBranches.length,
-                    separatorBuilder: (_, __) => const SizedBox(height: 16),
-                    itemBuilder: (context, index) {
-                      final branch = displayBranches[index];
-                      final branchId = (branch['id'] ?? '').toString();
-                      final branchName = (branch['name'] ?? 'Branch').toString();
-                      final isOffboarded = branch['isOffboarded'] == true;
-
-                      final defaults = LocalStorageService.getDefaultBranchFacilities(branchId);
-                      final dispList = branch['dispensaries'] is List ? List<Map<String, dynamic>>.from(branch['dispensaries']) : List<Map<String, dynamic>>.from(defaults['dispensaries'] ?? []);
-                      final dastList = branch['dasterkhwaans'] is List ? List<Map<String, dynamic>>.from(branch['dasterkhwaans']) : List<Map<String, dynamic>>.from(defaults['dasterkhwaans'] ?? []);
-                      final madrList = branch['madrassas'] is List ? List<Map<String, dynamic>>.from(branch['madrassas']) : List<Map<String, dynamic>>.from(defaults['madrassas'] ?? []);
-                      final schList  = branch['schools'] is List ? List<Map<String, dynamic>>.from(branch['schools']) : List<Map<String, dynamic>>.from(defaults['schools'] ?? []);
-                      final rawCamps = branch['camps'];
-                      final campsList = rawCamps is List
-                          ? List<Map<String, dynamic>>.from(rawCamps.map((c) => c is Map ? Map<String, dynamic>.from(c) : <String, dynamic>{}))
-                          : CampSessionService.getCampsForBranch(branchId, includeClosed: true);
-
-                      return Container(
-                        padding: const EdgeInsets.all(20),
-                        decoration: BoxDecoration(
-                          color: isOffboarded ? t.bgCardAlt : t.bgCard,
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(
-                            color: isOffboarded ? SoftPalette.amber300.withValues(alpha: 0.3) : t.bgRule,
-                          ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: SoftPalette.gray900.withValues(alpha: 0.04),
-                              blurRadius: 10,
-                              offset: const Offset(0, 4),
-                            ),
-                          ],
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            // ── Branch Card Hero Header ──────────────────────────────
-                            Wrap(
-                              alignment: WrapAlignment.spaceBetween,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              spacing: 16,
-                              runSpacing: 14,
-                              children: [
-                                // Identity Zone
-                                Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Container(
-                                      width: 48,
-                                      height: 48,
-                                      decoration: BoxDecoration(
-                                        gradient: LinearGradient(
-                                          begin: Alignment.topLeft,
-                                          end: Alignment.bottomRight,
-                                          colors: [
-                                            (isOffboarded ? SoftPalette.amber300 : t.accent).withValues(alpha: 0.2),
-                                            (isOffboarded ? SoftPalette.amber300 : t.accent).withValues(alpha: 0.05),
-                                          ],
-                                        ),
-                                        borderRadius: BorderRadius.circular(14),
-                                        border: Border.all(
-                                          color: (isOffboarded ? SoftPalette.amber300 : t.accent).withValues(alpha: 0.3),
-                                          width: 1.2,
-                                        ),
-                                      ),
-                                      child: Icon(
-                                        isOffboarded ? Icons.archive_rounded : Icons.domain_rounded,
-                                        color: isOffboarded ? SoftPalette.orange400 : t.accent,
-                                        size: 26,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 14),
-                                    Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Text(
-                                              branchName,
-                                              style: TextStyle(
-                                                fontSize: 19,
-                                                fontWeight: FontWeight.w900,
-                                                color: isOffboarded ? t.textSecondary : t.textPrimary,
-                                                letterSpacing: -0.3,
-                                              ),
-                                            ),
-                                            const SizedBox(width: 10),
-                                            Container(
-                                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                              decoration: BoxDecoration(
-                                                color: isOffboarded ? SoftPalette.red400.withValues(alpha: 0.12) : SoftPalette.green400.withValues(alpha: 0.12),
-                                                borderRadius: BorderRadius.circular(6),
-                                                border: Border.all(
-                                                  color: isOffboarded ? SoftPalette.red400.withValues(alpha: 0.3) : SoftPalette.green400.withValues(alpha: 0.3),
-                                                ),
-                                              ),
-                                              child: Text(
-                                                isOffboarded ? 'OFFBOARDED 🔴' : 'ACTIVE 🟢',
-                                                style: TextStyle(
-                                                  fontSize: 10,
-                                                  fontWeight: FontWeight.w800,
-                                                  color: isOffboarded ? SoftPalette.red400 : SoftPalette.green400,
-                                                ),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                        const SizedBox(height: 4),
-                                        Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Container(
-                                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                              decoration: BoxDecoration(
-                                                color: t.bgCardAlt,
-                                                borderRadius: BorderRadius.circular(4),
-                                                border: Border.all(color: t.bgRule),
-                                              ),
-                                              child: Text(
-                                                'ID: $branchId',
-                                                style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: t.textSecondary),
-                                              ),
-                                            ),
-                                            const SizedBox(width: 8),
-                                            Icon(Icons.phone_in_talk_rounded, size: 13, color: t.textTertiary),
-                                            const SizedBox(width: 4),
-                                            Text(
-                                              (branch['verificationPhone'] ?? branch['complaintPhone'] ?? (branchId.toLowerCase().contains('karachi') ? '0333-3047931' : (branch['phone'] ?? 'Default HQ'))).toString(),
-                                              style: TextStyle(fontSize: 11.5, color: t.textTertiary, fontWeight: FontWeight.w500),
-                                            ),
-                                          ],
-                                        ),
-                                      ],
-                                    ),
-                                  ],
-                                ),
-
-                                // Action Hub (Primary + Secondary Menu)
-                                Wrap(
-                                  spacing: 8,
-                                  runSpacing: 8,
-                                  crossAxisAlignment: WrapCrossAlignment.center,
-                                  children: [
-                                    ElevatedButton.icon(
-                                      onPressed: () => _openFacilityEditor(context, branchId, branchName, branch),
-                                      icon: const Icon(Icons.tune_rounded, size: 16),
-                                      label: const Text('Configure Facilities 🔒', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5)),
-                                      style: ElevatedButton.styleFrom(
-                                        backgroundColor: t.accent,
-                                        foregroundColor: SoftPalette.gray50,
-                                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                                        elevation: 0,
-                                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                                      ),
-                                    ),
-                                    OutlinedButton.icon(
-                                      onPressed: () => _openAddOrEditCampDialog(context, branchId, branchName),
-                                      icon: const Icon(Icons.holiday_village_rounded, size: 16, color: SoftPalette.sky500),
-                                      label: const Text('+ Add Camp 🏕️', style: TextStyle(color: SoftPalette.sky500, fontWeight: FontWeight.w800, fontSize: 12.5)),
-                                      style: OutlinedButton.styleFrom(
-                                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                                        side: BorderSide(color: SoftPalette.sky500.withValues(alpha: 0.5)),
-                                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                                      ),
-                                    ),
-                                    PopupMenuButton<String>(
-                                      icon: Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                                        decoration: BoxDecoration(
-                                          color: t.bgCardAlt,
-                                          borderRadius: BorderRadius.circular(10),
-                                          border: Border.all(color: t.bgRule),
-                                        ),
-                                        child: Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Icon(Icons.more_horiz_rounded, size: 18, color: t.textSecondary),
-                                            const SizedBox(width: 4),
-                                            Text('Options', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: t.textSecondary)),
-                                          ],
-                                        ),
-                                      ),
-                                      tooltip: 'Branch Options',
-                                      onSelected: (val) {
-                                        switch (val) {
-                                          case 'timings':
-                                            _openDasterkhwaanTimingsDialog(context, branchId, branchName, branch);
-                                            break;
-                                          case 'contacts':
-                                            _openBranchContactsDialog(context, branchId, branchName, branch);
-                                            break;
-                                          case 'offboard':
-                                            _offboardBranch(context, branchId, branchName, isOffboarded);
-                                            break;
-                                        }
-                                      },
-                                      itemBuilder: (ctx) => [
-                                        const PopupMenuItem(
-                                          value: 'timings',
-                                          child: Row(
-                                            children: [
-                                              Icon(Icons.access_time_filled_rounded, size: 16, color: SoftPalette.amber300),
-                                              SizedBox(width: 10),
-                                              Text('Dasterkhwaan Timings 🕒'),
-                                            ],
-                                          ),
-                                        ),
-                                        const PopupMenuItem(
-                                          value: 'contacts',
-                                          child: Row(
-                                            children: [
-                                              Icon(Icons.phone_in_talk_rounded, size: 16, color: SoftPalette.emerald350),
-                                              SizedBox(width: 10),
-                                              Text('Helpline & Complaint Contact 📞'),
-                                            ],
-                                          ),
-                                        ),
-                                        if (_isAdminOrExecutive)
-                                          PopupMenuItem(
-                                            value: 'offboard',
-                                            child: Row(
-                                              children: [
-                                                Icon(
-                                                  isOffboarded ? Icons.unarchive_rounded : Icons.archive_rounded,
-                                                  size: 16,
-                                                  color: isOffboarded ? SoftPalette.green400 : SoftPalette.orange400,
-                                                ),
-                                                const SizedBox(width: 10),
-                                                Text(isOffboarded ? 'Reactivate Branch 🟢' : 'Offboard & Archive 🔒'),
-                                              ],
-                                            ),
-                                          ),
-                                      ],
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 16),
-                            Divider(color: t.bgRule.withValues(alpha: 0.7), height: 1),
-                            const SizedBox(height: 14),
-
-                            // ── Facility Metrics Summary Strip ───────────────────────
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 8,
-                              children: [
-                                _buildBadge('🏥 ${dispList.length} Dispensary', t.accent, t),
-                                _buildBadge('🍽️ ${dastList.length} Dasterkhwaan', SoftPalette.amber300, t),
-                                _buildBadge('📖 ${madrList.length} Madrassa', SoftPalette.teal500, t),
-                                _buildBadge('🏫 ${schList.length} School', SoftPalette.indigo600, t),
-                                if (campsList.isNotEmpty) ...[
-                                  _buildBadge('🏕️ ${campsList.where((c) => c['status'] != 'closed' && c['isClosed'] != true).length} Active Camp(s)', SoftPalette.sky500, t),
-                                  if (campsList.any((c) => c['status'] == 'closed' || c['isClosed'] == true))
-                                    _buildBadge('🏕️ ${campsList.where((c) => c['status'] == 'closed' || c['isClosed'] == true).length} Closed', SoftPalette.gray350, t),
-                                ],
-                              ],
-                            ),
-                            const SizedBox(height: 10),
-
-                            // ── Operational Policies Toggle Bar ─────────────────────
-                            Wrap(
-                              spacing: 10,
-                              runSpacing: 8,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                // Dual Tokens Policy Toggle
-                                InkWell(
-                                  onTap: () async {
-                                    final current = branch['allowVitalsToken'] ?? (branch['sessionsConfig'] is Map ? branch['sessionsConfig']['allowVitalsToken'] : null) ?? LocalStorageService.isVitalsTokenAllowed(branchId);
-                                    final next = !(current == true || current == 'true' || current == 1);
-                                    await LocalStorageService.setVitalsTokenAllowed(branchId, next);
-                                    setState(() {});
-                                  },
-                                  borderRadius: BorderRadius.circular(8),
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                                    decoration: BoxDecoration(
-                                      color: (() {
-                                        final current = branch['allowVitalsToken'] ?? (branch['sessionsConfig'] is Map ? branch['sessionsConfig']['allowVitalsToken'] : null) ?? LocalStorageService.isVitalsTokenAllowed(branchId);
-                                        final enabled = current == true || current == 'true' || current == 1;
-                                        return enabled ? SoftPalette.teal500.withValues(alpha: 0.12) : SoftPalette.gray350.withValues(alpha: 0.1);
-                                      })(),
-                                      borderRadius: BorderRadius.circular(8),
-                                      border: Border.all(
-                                        color: (() {
-                                          final current = branch['allowVitalsToken'] ?? (branch['sessionsConfig'] is Map ? branch['sessionsConfig']['allowVitalsToken'] : null) ?? LocalStorageService.isVitalsTokenAllowed(branchId);
-                                          final enabled = current == true || current == 'true' || current == 1;
-                                          return enabled ? SoftPalette.teal500.withValues(alpha: 0.3) : SoftPalette.gray350.withValues(alpha: 0.3);
-                                        })(),
-                                      ),
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(Icons.confirmation_number_rounded, size: 14, color: SoftPalette.teal500),
-                                        const SizedBox(width: 5),
-                                        Text(
-                                          (() {
-                                            final current = branch['allowVitalsToken'] ?? (branch['sessionsConfig'] is Map ? branch['sessionsConfig']['allowVitalsToken'] : null) ?? LocalStorageService.isVitalsTokenAllowed(branchId);
-                                            final enabled = current == true || current == 'true' || current == 1;
-                                            return enabled ? 'Dual Vitals Tokens: ON 🟢' : 'Dual Vitals Tokens: OFF 🔴';
-                                          })(),
-                                          style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-
-                                // Donation Box Policy Toggle
-                                InkWell(
-                                  onTap: () async {
-                                    final current = branch['allowDonationBox'] ?? branch['donationBoxAllowed'] ?? (branch['sessionsConfig'] is Map ? branch['sessionsConfig']['allowDonationBox'] ?? branch['sessionsConfig']['donationBoxAllowed'] : null) ?? LocalStorageService.isDonationBoxAllowed(branchId);
-                                    final next = !(current == true || current == 'true' || current == 1);
-                                    await LocalStorageService.setDonationBoxAllowed(branchId, next);
-                                    setState(() {});
-                                  },
-                                  borderRadius: BorderRadius.circular(8),
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                                    decoration: BoxDecoration(
-                                      color: (() {
-                                        final current = branch['allowDonationBox'] ?? branch['donationBoxAllowed'] ?? (branch['sessionsConfig'] is Map ? branch['sessionsConfig']['allowDonationBox'] ?? branch['sessionsConfig']['donationBoxAllowed'] : null) ?? LocalStorageService.isDonationBoxAllowed(branchId);
-                                        final enabled = current == true || current == 'true' || current == 1;
-                                        return enabled ? SoftPalette.green400.withValues(alpha: 0.12) : SoftPalette.red400.withValues(alpha: 0.1);
-                                      })(),
-                                      borderRadius: BorderRadius.circular(8),
-                                      border: Border.all(
-                                        color: (() {
-                                          final current = branch['allowDonationBox'] ?? branch['donationBoxAllowed'] ?? (branch['sessionsConfig'] is Map ? branch['sessionsConfig']['allowDonationBox'] ?? branch['sessionsConfig']['donationBoxAllowed'] : null) ?? LocalStorageService.isDonationBoxAllowed(branchId);
-                                          final enabled = current == true || current == 'true' || current == 1;
-                                          return enabled ? SoftPalette.green400.withValues(alpha: 0.3) : SoftPalette.red400.withValues(alpha: 0.3);
-                                        })(),
-                                      ),
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(Icons.volunteer_activism_rounded, size: 14, color: SoftPalette.green400),
-                                        const SizedBox(width: 5),
-                                        Text(
-                                          (() {
-                                            final current = branch['allowDonationBox'] ?? branch['donationBoxAllowed'] ?? (branch['sessionsConfig'] is Map ? branch['sessionsConfig']['allowDonationBox'] ?? branch['sessionsConfig']['donationBoxAllowed'] : null) ?? LocalStorageService.isDonationBoxAllowed(branchId);
-                                            final enabled = current == true || current == 'true' || current == 1;
-                                            return enabled ? 'Donation Box: ALLOWED 🟢' : 'Donation Box: RESTRICTED 🔴';
-                                          })(),
-                                          style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-
-                                if (madrList.isNotEmpty) ...[
-                                  (() {
-                                    final mode = branch['madrassaProgramMode'] ??
-                                        branch['madrassaMode'] ??
-                                        (branch['sessionsConfig'] is Map ? (branch['sessionsConfig']['madrassaProgramMode'] ?? branch['sessionsConfig']['madrassaMode']) : null) ??
-                                        LocalStorageService.getMadrassaProgramMode(branchId);
-                                    
-                                    final isNazra = mode == 'nazra_only' ||
-                                        branch['isNazraOnly'] == true ||
-                                        branch['madrassaNazraOnly'] == true ||
-                                        (branch['sessionsConfig'] is Map &&
-                                            (branch['sessionsConfig']['isNazraOnly'] == true ||
-                                                (branch['sessionsConfig']['madrassa'] is Map &&
-                                                    branch['sessionsConfig']['madrassa']['isNazraOnly'] == true)));
-                                    
-                                    final isHifz = mode == 'hifz_only';
-
-                                    if (isNazra) {
-                                      return _buildBadge(
-                                        '📖 Only Nazra System (صرف ناظرہ)',
-                                        SoftPalette.teal500,
-                                        t,
-                                      );
-                                    } else if (isHifz) {
-                                      return _buildBadge(
-                                        '🕋 Only Hifz Campus (صرف حفظ)',
-                                        SoftPalette.violet550,
-                                        t,
-                                      );
-                                    } else {
-                                      return _buildBadge(
-                                        '📖 & 🕋 Both Hifz & Nazra (حفظ و ناظرہ)',
-                                        SoftPalette.teal550,
-                                        t,
-                                      );
-                                    }
-                                  })(),
-                                  if (!(branch['isNazraOnly'] == true || branch['madrassaNazraOnly'] == true || LocalStorageService.isMadrassaNazraOnly(branchId)))
-                                    (() {
-                                      final feeEnabled = branch['madrassaFeeEnabled'] ?? (branch['sessionsConfig'] is Map ? branch['sessionsConfig']['madrassaFeeEnabled'] : null) ?? LocalStorageService.isMadrassaFeeEnabled(branchId);
-                                      return _buildBadge(
-                                        feeEnabled ? '💰 Madrassa: FEES ACTIVE 🟢' : '💰 Madrassa: FREE (NO FEES) 🟡',
-                                        feeEnabled ? SoftPalette.green400 : SoftPalette.orange350,
-                                        t,
-                                      );
-                                    })(),
-                                  (() {
-                                    final sessions = CampSessionService.getMadrassaSessions(branchId);
-                                    final labels = sessions.map((s) => s == 'morning' ? '☀️ Morning' : (s == 'evening' ? '🌅 Evening' : '🌙 Night')).join(' • ');
-                                    return _buildBadge(
-                                      '🕒 ${sessions.length} Shift${sessions.length > 1 ? "s" : ""}: ${labels.isNotEmpty ? labels : "Morning"}',
-                                      SoftPalette.teal550,
-                                      t,
-                                    );
-                                  })(),
-                                ],
-                              ],
-                            ),
-
-                            // Sub-facility detail chips
-                            if (dispList.isNotEmpty || dastList.isNotEmpty || madrList.isNotEmpty || schList.isNotEmpty) ...[
-                              const SizedBox(height: 14),
-                              Wrap(
-                                spacing: 6,
-                                runSpacing: 6,
-                                children: [
-                                  ...dispList.map((d) => _buildDetailChip(d, Icons.local_hospital_outlined, t.accent, t)),
-                                  ...dastList.map((d) => _buildDetailChip(d, Icons.restaurant_rounded, SoftPalette.amber300, t)),
-                                  ...madrList.map((d) => _buildDetailChip(d, Icons.menu_book_rounded, SoftPalette.teal500, t)),
-                                  ...schList.map((d)  => _buildDetailChip(d, Icons.school_rounded, SoftPalette.indigo600, t)),
-                                ],
-                              ),
-                            ],
-
-                            // Dedicated Camps & Field Sub-Locations Section
-                            if (campsList.isNotEmpty) ...[
-                              const SizedBox(height: 16),
-                              Container(
-                                width: double.infinity,
-                                padding: const EdgeInsets.all(14),
-                                decoration: BoxDecoration(
-                                  color: SoftPalette.sky500.withValues(alpha: 0.04),
-                                  borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(color: SoftPalette.sky500.withValues(alpha: 0.22)),
-                                ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(
-                                      children: [
-                                        const Icon(Icons.holiday_village_rounded, size: 18, color: SoftPalette.sky500),
-                                        const SizedBox(width: 8),
-                                        Text(
-                                          '🏕️ Camps & Field Sub-Locations (${campsList.length})',
-                                          style: TextStyle(
-                                            fontSize: 14,
-                                            fontWeight: FontWeight.bold,
-                                            color: isOffboarded ? t.textSecondary : t.textPrimary,
-                                          ),
-                                        ),
-                                        const Spacer(),
-                                        TextButton.icon(
-                                          onPressed: () => _openAddOrEditCampDialog(context, branchId, branchName),
-                                          icon: const Icon(Icons.add_rounded, size: 15, color: SoftPalette.sky500),
-                                          label: const Text('Add Camp', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: SoftPalette.sky500)),
-                                        ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 10),
-                                    Wrap(
-                                      spacing: 10,
-                                      runSpacing: 10,
-                                      children: campsList.map((camp) {
-                                        final campName = (camp['name'] ?? camp['id'] ?? 'Camp').toString();
-                                        final isCampClosed = camp['isClosed'] == true || camp['status'] == 'closed';
-                                        final rawDepts = camp['departments'];
-                                        final depts = rawDepts is List ? rawDepts.map((d) => d.toString().toLowerCase()).toList() : ['dispensary'];
-                                        final rawSessions = camp['sessions'];
-                                        final sessions = rawSessions is List ? rawSessions.map((s) => s.toString().toLowerCase()).toList() : ['morning'];
-
-                                        return Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                                          decoration: BoxDecoration(
-                                            color: isCampClosed
-                                                ? (Theme.of(context).brightness == Brightness.dark ? SoftPalette.slate800 : SoftPalette.gray100)
-                                                : t.bgCard,
-                                            borderRadius: BorderRadius.circular(10),
-                                            border: Border.all(
-                                              color: isCampClosed
-                                                  ? context.adapt(SoftPalette.gray350).withValues(alpha: 0.4)
-                                                  : SoftPalette.sky500.withValues(alpha: 0.3),
-                                            ),
-                                          ),
-                                          child: Column(
-                                            crossAxisAlignment: CrossAxisAlignment.start,
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              Row(
-                                                mainAxisSize: MainAxisSize.min,
-                                                children: [
-                                                  Icon(
-                                                    isCampClosed ? Icons.archive_outlined : Icons.holiday_village_outlined,
-                                                    size: 16,
-                                                    color: isCampClosed ? context.adapt(SoftPalette.gray350) : SoftPalette.sky500,
-                                                  ),
-                                                  const SizedBox(width: 6),
-                                                  Text(
-                                                    campName,
-                                                    style: TextStyle(
-                                                      fontWeight: FontWeight.bold,
-                                                      fontSize: 13,
-                                                      color: isCampClosed ? t.textTertiary : t.textPrimary,
-                                                      decoration: isCampClosed ? TextDecoration.lineThrough : null,
-                                                    ),
-                                                  ),
-                                                  const SizedBox(width: 8),
-                                                  Container(
-                                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                                    decoration: BoxDecoration(
-                                                      color: isCampClosed
-                                                          ? SoftPalette.red400.withValues(alpha: 0.1)
-                                                          : SoftPalette.green400.withValues(alpha: 0.1),
-                                                      borderRadius: BorderRadius.circular(4),
-                                                    ),
-                                                    child: Text(
-                                                      isCampClosed ? 'CLOSED 🔴' : 'ACTIVE 🟢',
-                                                      style: TextStyle(
-                                                        fontSize: 9,
-                                                        fontWeight: FontWeight.bold,
-                                                        color: isCampClosed ? SoftPalette.red400 : SoftPalette.green400,
-                                                      ),
-                                                    ),
-                                                  ),
-                                                  const SizedBox(width: 8),
-                                                  // Edit button
-                                                  InkWell(
-                                                    onTap: () => _openAddOrEditCampDialog(context, branchId, branchName, existingCamp: camp),
-                                                    borderRadius: BorderRadius.circular(6),
-                                                    child: Padding(
-                                                      padding: const EdgeInsets.all(4.0),
-                                                      child: Icon(Icons.edit_outlined, size: 15, color: t.accent),
-                                                    ),
-                                                  ),
-                                                  // Close/Reactivate button
-                                                  InkWell(
-                                                    onTap: () => _toggleCampClose(context, branchId, branchName, camp),
-                                                    borderRadius: BorderRadius.circular(6),
-                                                    child: Padding(
-                                                      padding: const EdgeInsets.all(4.0),
-                                                      child: Icon(
-                                                        isCampClosed ? Icons.published_with_changes_rounded : Icons.lock_outline_rounded,
-                                                        size: 15,
-                                                        color: isCampClosed ? SoftPalette.green400 : SoftPalette.amber300,
-                                                      ),
-                                                    ),
-                                                  ),
-                                                  // Delete button
-                                                  InkWell(
-                                                    onTap: () => _deleteCamp(context, branchId, branchName, camp),
-                                                    borderRadius: BorderRadius.circular(6),
-                                                    child: const Padding(
-                                                      padding: EdgeInsets.all(4.0),
-                                                      child: Icon(Icons.delete_outline_rounded, size: 15, color: SoftPalette.red400),
-                                                    ),
-                                                  ),
-                                                ],
-                                              ),
-                                              const SizedBox(height: 6),
-                                              // Department badges & shifts inside camp
-                                              Wrap(
-                                                spacing: 4,
-                                                runSpacing: 4,
-                                                children: [
-                                                  if (depts.contains('dispensary'))
-                                                    _buildCampDeptBadge('Dispensary 🏥', t.accent),
-                                                  if (depts.contains('dasterkhwaan'))
-                                                    _buildCampDeptBadge('Dasterkhwaan 🍽️', SoftPalette.amber300),
-                                                  if (depts.contains('madrassa'))
-                                                    _buildCampDeptBadge('Madrassa 📖', SoftPalette.teal500),
-                                                  if (depts.contains('school'))
-                                                    _buildCampDeptBadge('School 🏫', SoftPalette.indigo600),
-                                                  ...sessions.map((s) => _buildCampDeptBadge(
-                                                    s == 'morning' ? '☀️ Morning' : (s == 'evening' ? '🌅 Evening' : '🌙 Night'),
-                                                    SoftPalette.slate500,
-                                                  )),
-                                                ],
-                                              ),
-                                              if (isCampClosed && (camp['closureReason'] ?? '').toString().isNotEmpty) ...[
-                                                const SizedBox(height: 4),
-                                                Text(
-                                                  'Closure note: ${camp['closureReason']}',
-                                                  style: TextStyle(fontSize: 11, fontStyle: FontStyle.italic, color: context.adapt(SoftPalette.gray350)),
-                                                ),
-                                              ],
-                                            ],
-                                          ),
-                                        );
-                                      }).toList(),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                      );
-                    },
-                  ),
-              ],
+                child: RefreshIndicator(onRefresh: _refreshBranches, child: table),
+              ),
+              detail: (wide && selected != null)
+                  ? _branchPanel(selected, onClose: () => setState(() => _selectedBranchId = null))
+                  : null,
             ),
-          ),
+          );
+        },
+      ),
+    );
+  }
+
+  /// Narrow screens: the record panel as a bottom sheet that follows changes.
+  void _openBranchSheet(String branchId) {
+    OfficeErp.showDetail(
+      context,
+      (sheetCtx) => ValueListenableBuilder<int>(
+        valueListenable: _rev,
+        builder: (_, _, _) => ValueListenableBuilder<Box>(
+          valueListenable: DebouncedBoxListenable.shared(Hive.box(LocalStorageService.branchesBox)),
+          builder: (_, box, _) {
+            Map<String, dynamic>? branch;
+            for (final b in _scopedBranches(box)) {
+              if ((b['id'] ?? '').toString() == branchId) branch = b;
+            }
+            if (branch == null) return const SizedBox.shrink();
+            return _branchPanel(branch, onClose: () => Navigator.pop(sheetCtx));
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _branchPanel(Map<String, dynamic> branch, {VoidCallback? onClose}) {
+    final c = context.comfort;
+    final branchId = (branch['id'] ?? '').toString();
+    final branchName = (branch['name'] ?? 'Branch').toString();
+    final isOffboarded = branch['isOffboarded'] == true;
+    final f = _facilitiesOf(branch);
+    final vitalsOn = _vitalsTokenOn(branch, branchId);
+    final donationOn = _donationBoxOn(branch, branchId);
+
+    Widget sectionTitle(String text, {Widget? trailing}) => Padding(
+          padding: const EdgeInsets.only(top: Gsp.sp4, bottom: Gsp.sp2),
+          child: Row(children: [
+            Expanded(child: Text(text.toUpperCase(), style: GText.overline(c.textMuted))),
+            ?trailing,
+          ]),
         );
-      },
-    ),
-  );
-}
 
-  Widget _buildKpiCard(String label, String value, IconData icon, Color color, RoleThemeData t) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      decoration: BoxDecoration(
-        color: t.bgCard,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: t.bgRule),
-      ),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(10),
+    Widget box(List<Widget> rows) => Container(
+          decoration: BoxDecoration(borderRadius: OfficeErp.radius, border: Border.all(color: c.border)),
+          child: Column(children: [
+            for (final (i, r) in rows.indexed)
+              DecoratedBox(
+                decoration: BoxDecoration(border: i == 0 ? null : Border(top: BorderSide(color: c.border))),
+                child: r,
+              ),
+          ]),
+        );
+
+    Widget policyRow(IconData icon, String label, String state, bool on, Future<void> Function() toggle) => Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(Gsp.sp3, Gsp.sp1, Gsp.sp1, Gsp.sp1),
+          child: Row(children: [
+            Icon(icon, size: 16, color: c.textSecondary),
+            const SizedBox(width: Gsp.sp2),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(label, style: GText.body2(c.textPrimary)),
+                Text(state, style: GText.caption(on ? c.success : c.danger).copyWith(fontWeight: FontWeight.w600)),
+              ]),
             ),
-            child: Icon(icon, color: color, size: 22),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(value, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: t.textPrimary)),
-                Text(label, style: TextStyle(fontSize: 11, color: t.textTertiary, fontWeight: FontWeight.w600)),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+            Switch(value: on, onChanged: (_) => toggle()),
+          ]),
+        );
 
-  Widget _buildBadge(String text, Color color, RoleThemeData t) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: color.withValues(alpha: 0.25)),
-      ),
-      child: Text(
-        text,
-        style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: color),
-      ),
-    );
-  }
-
-  Widget _buildDetailChip(Map item, IconData icon, Color color, RoleThemeData t) {
-    final name = (item['name'] ?? item['id'] ?? '').toString();
-    final rawSessions = item['sessions'];
-    List<String> sessions = [];
-    if (rawSessions is List) {
-      sessions = rawSessions.map((e) => e.toString().toLowerCase()).toList();
+    Widget unitRow(IconData icon, Map item) {
+      final name = (item['name'] ?? item['id'] ?? '').toString();
+      final rawSessions = item['sessions'];
+      final sessions = rawSessions is List ? rawSessions.map((e) => e.toString().toLowerCase()).toList() : <String>[];
+      const order = ['morning', 'evening', 'night', 'lunch', 'dinner', 'iftar', 'afternoon'];
+      final shown = [
+        for (final s in order)
+          if (sessions.contains(s)) s[0].toUpperCase() + s.substring(1),
+      ];
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: Gsp.sp2),
+        child: Row(children: [
+          Icon(icon, size: 15, color: c.textMuted),
+          const SizedBox(width: Gsp.sp2),
+          Expanded(child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.body2(c.textPrimary))),
+          if (shown.isNotEmpty) Text(shown.join(' · '), style: GText.caption(c.textMuted)),
+        ]),
+      );
     }
-    String sessionIcons = '';
-    if (sessions.contains('morning')) sessionIcons += '☀️ ';
-    if (sessions.contains('evening')) sessionIcons += '🌅 ';
-    if (sessions.contains('night')) sessionIcons += '🌙 ';
-    if (sessions.contains('lunch')) sessionIcons += '🍲 ';
-    if (sessions.contains('dinner')) sessionIcons += '🍛 ';
-    if (sessions.contains('iftar')) sessionIcons += '🌙 ';
-    if (sessions.contains('afternoon')) sessionIcons += '🌅 ';
 
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: color.withValues(alpha: 0.3)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 13, color: color),
-          const SizedBox(width: 5),
-          Text(
-            name,
-            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: t.textPrimary),
-          ),
-          if (sessionIcons.isNotEmpty) ...[
-            const SizedBox(width: 6),
-            Text(
-              sessionIcons.trim(),
-              style: const TextStyle(fontSize: 11),
+    String sessionLabel(String s) => s == 'morning' ? 'Morning' : (s == 'evening' ? 'Evening' : 'Night');
+
+    // Madrassa programme facts (same rules as the old badges).
+    final madrassaFacts = <(String, String)>[];
+    if (f.madr.isNotEmpty) {
+      final mode = branch['madrassaProgramMode'] ??
+          branch['madrassaMode'] ??
+          (branch['sessionsConfig'] is Map ? (branch['sessionsConfig']['madrassaProgramMode'] ?? branch['sessionsConfig']['madrassaMode']) : null) ??
+          LocalStorageService.getMadrassaProgramMode(branchId);
+
+      final isNazra = mode == 'nazra_only' ||
+          branch['isNazraOnly'] == true ||
+          branch['madrassaNazraOnly'] == true ||
+          (branch['sessionsConfig'] is Map &&
+              (branch['sessionsConfig']['isNazraOnly'] == true ||
+                  (branch['sessionsConfig']['madrassa'] is Map &&
+                      branch['sessionsConfig']['madrassa']['isNazraOnly'] == true)));
+
+      final isHifz = mode == 'hifz_only';
+      madrassaFacts.add((
+        'Programme',
+        isNazra
+            ? 'Only Nazra System (صرف ناظرہ)'
+            : (isHifz ? 'Only Hifz Campus (صرف حفظ)' : 'Both Hifz & Nazra (حفظ و ناظرہ)'),
+      ));
+      if (!(branch['isNazraOnly'] == true || branch['madrassaNazraOnly'] == true || LocalStorageService.isMadrassaNazraOnly(branchId))) {
+        final feeEnabled = branch['madrassaFeeEnabled'] ?? (branch['sessionsConfig'] is Map ? branch['sessionsConfig']['madrassaFeeEnabled'] : null) ?? LocalStorageService.isMadrassaFeeEnabled(branchId);
+        madrassaFacts.add(('Fees', feeEnabled ? 'Madrassa: FEES ACTIVE' : 'Madrassa: FREE (NO FEES)'));
+      }
+      final sessions = CampSessionService.getMadrassaSessions(branchId);
+      final labels = sessions.map(sessionLabel).join(' • ');
+      madrassaFacts.add(('Shifts', '${sessions.length} Shift${sessions.length > 1 ? "s" : ""}: ${labels.isNotEmpty ? labels : "Morning"}'));
+    }
+
+    final units = <Widget>[
+      ...f.disp.map((d) => unitRow(GIcons.dispensary, d)),
+      ...f.dast.map((d) => unitRow(GIcons.food, d)),
+      ...f.madr.map((d) => unitRow(GIcons.quran, d)),
+      ...f.sch.map((d) => unitRow(GIcons.student, d)),
+    ];
+
+    return OfficeErpDetailPanel(
+      title: branchName,
+      subtitle: 'ID: $branchId',
+      onClose: onClose,
+      chips: [
+        isOffboarded ? OfficeErpChip('Offboarded', color: c.warning) : OfficeErpChip('Active', color: c.success),
+      ],
+      actions: [
+        FilledButton.icon(
+          onPressed: () => _openFacilityEditor(context, branchId, branchName, branch),
+          icon: const Icon(GIcons.lock, size: 16),
+          label: const Text('Configure Facilities'),
+        ),
+        OutlinedButton.icon(
+          onPressed: () => _openAddOrEditCampDialog(context, branchId, branchName),
+          icon: const Icon(GIcons.location, size: 16),
+          label: const Text('Add Camp'),
+        ),
+        PopupMenuButton<String>(
+          tooltip: 'Branch Options',
+          icon: Icon(GIcons.more, color: c.textSecondary),
+          onSelected: (val) {
+            switch (val) {
+              case 'timings':
+                _openDasterkhwaanTimingsDialog(context, branchId, branchName, branch);
+                break;
+              case 'contacts':
+                _openBranchContactsDialog(context, branchId, branchName, branch);
+                break;
+              case 'offboard':
+                _offboardBranch(context, branchId, branchName, isOffboarded);
+                break;
+            }
+          },
+          itemBuilder: (ctx) => [
+            PopupMenuItem(
+              value: 'timings',
+              height: 38,
+              child: Row(children: [
+                Icon(GIcons.time, size: 16, color: ctx.comfort.textSecondary),
+                const SizedBox(width: 10),
+                const Text('Dasterkhwaan Timings'),
+              ]),
             ),
+            PopupMenuItem(
+              value: 'contacts',
+              height: 38,
+              child: Row(children: [
+                Icon(GIcons.phone, size: 16, color: ctx.comfort.textSecondary),
+                const SizedBox(width: 10),
+                const Text('Helpline & Complaint Contact'),
+              ]),
+            ),
+            if (_isAdminOrExecutive)
+              PopupMenuItem(
+                value: 'offboard',
+                height: 38,
+                child: Row(children: [
+                  Icon(
+                    isOffboarded ? GIcons.refresh : GIcons.lock,
+                    size: 16,
+                    color: isOffboarded ? ctx.comfort.success : ctx.comfort.warning,
+                  ),
+                  const SizedBox(width: 10),
+                  Text(isOffboarded ? 'Reactivate Branch' : 'Offboard & Archive'),
+                ]),
+              ),
           ],
+        ),
+      ],
+      children: [
+        OfficeErpFacts(title: 'Contact', facts: [('Helpline', _helplineOf(branch))]),
+
+        sectionTitle('Facilities'),
+        box([
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: Gsp.sp2),
+            child: Wrap(spacing: Gsp.sp3, runSpacing: Gsp.sp1, children: [
+              Text('${f.disp.length} Dispensary', style: GText.caption(c.textSecondary)),
+              Text('${f.dast.length} Dasterkhwaan', style: GText.caption(c.textSecondary)),
+              Text('${f.madr.length} Madrassa', style: GText.caption(c.textSecondary)),
+              Text('${f.sch.length} School', style: GText.caption(c.textSecondary)),
+            ]),
+          ),
+          ...units,
+        ]),
+
+        sectionTitle('Policies'),
+        box([
+          policyRow(GIcons.token, 'Dual Vitals Tokens', vitalsOn ? 'ON' : 'OFF', vitalsOn, () => _toggleVitalsToken(branch, branchId)),
+          policyRow(GIcons.donationBox, 'Donation Box', donationOn ? 'ALLOWED' : 'RESTRICTED', donationOn, () => _toggleDonationBox(branch, branchId)),
+        ]),
+
+        if (madrassaFacts.isNotEmpty) OfficeErpFacts(title: 'Madrassa', facts: madrassaFacts),
+
+        if (f.camps.isNotEmpty) ...[
+          sectionTitle(
+            'Camps & Field Sub-Locations (${f.camps.length})',
+            trailing: TextButton.icon(
+              style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+              onPressed: () => _openAddOrEditCampDialog(context, branchId, branchName),
+              icon: const Icon(GIcons.add, size: 15),
+              label: const Text('Add Camp'),
+            ),
+          ),
+          box([
+            for (final camp in f.camps) _campRow(branchId, branchName, camp),
+          ]),
         ],
-      ),
+      ],
     );
   }
 
-  Widget _buildCampDeptBadge(String label, Color color) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: color.withValues(alpha: 0.3)),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: color),
-      ),
+  Widget _campRow(String branchId, String branchName, Map<String, dynamic> camp) {
+    final c = context.comfort;
+    final campName = (camp['name'] ?? camp['id'] ?? 'Camp').toString();
+    final isCampClosed = camp['isClosed'] == true || camp['status'] == 'closed';
+    final rawDepts = camp['departments'];
+    final depts = rawDepts is List ? rawDepts.map((d) => d.toString().toLowerCase()).toList() : ['dispensary'];
+    final rawSessions = camp['sessions'];
+    final sessions = rawSessions is List ? rawSessions.map((s) => s.toString().toLowerCase()).toList() : ['morning'];
+
+    final deptLabels = [
+      if (depts.contains('dispensary')) 'Dispensary',
+      if (depts.contains('dasterkhwaan')) 'Dasterkhwaan',
+      if (depts.contains('madrassa')) 'Madrassa',
+      if (depts.contains('school')) 'School',
+    ];
+    final shiftLabels = sessions.map((s) => s == 'morning' ? 'Morning' : (s == 'evening' ? 'Evening' : 'Night'));
+
+    return Padding(
+      padding: const EdgeInsetsDirectional.fromSTEB(Gsp.sp3, Gsp.sp2, Gsp.sp1, Gsp.sp2),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 2),
+          child: Icon(isCampClosed ? GIcons.lock : GIcons.location, size: 16, color: isCampClosed ? c.textMuted : c.textSecondary),
+        ),
+        const SizedBox(width: Gsp.sp2),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Wrap(spacing: Gsp.sp2, runSpacing: 2, crossAxisAlignment: WrapCrossAlignment.center, children: [
+              Text(
+                campName,
+                style: GText.body2Bold(isCampClosed ? c.textMuted : c.textPrimary)
+                    .copyWith(decoration: isCampClosed ? TextDecoration.lineThrough : null),
+              ),
+              isCampClosed ? OfficeErpChip('Closed', color: c.danger) : OfficeErpChip('Active', color: c.success),
+            ]),
+            Text(
+              [...deptLabels, ...shiftLabels].join(' · '),
+              style: GText.caption(c.textMuted),
+            ),
+            if (isCampClosed && (camp['closureReason'] ?? '').toString().isNotEmpty)
+              Text(
+                'Closure note: ${camp['closureReason']}',
+                style: GText.caption(c.textMuted).copyWith(fontStyle: FontStyle.italic),
+              ),
+          ]),
+        ),
+        IconButton(
+          tooltip: 'Edit camp',
+          visualDensity: VisualDensity.compact,
+          onPressed: () => _openAddOrEditCampDialog(context, branchId, branchName, existingCamp: camp),
+          icon: Icon(GIcons.edit, size: 16, color: c.textSecondary),
+        ),
+        IconButton(
+          tooltip: isCampClosed ? 'Reactivate camp' : 'Close camp',
+          visualDensity: VisualDensity.compact,
+          onPressed: () => _toggleCampClose(context, branchId, branchName, camp),
+          icon: Icon(isCampClosed ? GIcons.refresh : GIcons.lock, size: 16, color: isCampClosed ? c.success : c.warning),
+        ),
+        IconButton(
+          tooltip: 'Delete camp',
+          visualDensity: VisualDensity.compact,
+          onPressed: () => _deleteCamp(context, branchId, branchName, camp),
+          icon: Icon(GIcons.delete, size: 16, color: c.danger),
+        ),
+      ]),
     );
   }
 }
 
+/// Facility lists of one branch, read once per build.
+class _BranchFacilities {
+  const _BranchFacilities(this.disp, this.dast, this.madr, this.sch, this.camps);
+  final List<Map<String, dynamic>> disp;
+  final List<Map<String, dynamic>> dast;
+  final List<Map<String, dynamic>> madr;
+  final List<Map<String, dynamic>> sch;
+  final List<Map<String, dynamic>> camps;
+}

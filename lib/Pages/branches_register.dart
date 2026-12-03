@@ -2,18 +2,17 @@
 
 import 'package:flutter/material.dart';
 import 'package:gmwf/pages/home/home_module_host.dart';
-import 'package:gmwf/design/tokens/soft_palette.dart';
+import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
+import 'package:gmwf/design/components/app_toast.dart';
+import 'package:gmwf/widgets/erp/office_erp.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 
-import '../theme/app_theme.dart';
-import '../theme/role_theme_provider.dart';
 import '../services/local_storage_service.dart';
 import '../services/finance_local_storage.dart';
 import '../services/cloud_messaging_service.dart';
 import 'admin/branch_facility_editor.dart';
 import 'users.dart';
-import '../design/design_system.dart';
 
 class BranchesRegister extends StatefulWidget {
   const BranchesRegister({super.key});
@@ -28,7 +27,6 @@ class _DepartmentItem {
   final String description;
   final String tag;
   final IconData icon;
-  final Color color;
   final bool isCore;
   final bool isCustom;
 
@@ -38,7 +36,6 @@ class _DepartmentItem {
     required this.description,
     required this.tag,
     required this.icon,
-    required this.color,
     this.isCore = false,
     this.isCustom = false,
   });
@@ -62,7 +59,6 @@ class _BranchesRegisterState extends State<BranchesRegister>
       description: 'Branch coordination, staff payroll, biometric attendance, finance & operational management.',
       tag: 'CORE DEPARTMENT • MANDATORY',
       icon: Icons.business_rounded,
-      color: SoftPalette.slate600, // Slate
       isCore: true,
     ),
     _DepartmentItem(
@@ -71,7 +67,6 @@ class _BranchesRegisterState extends State<BranchesRegister>
       description: 'Outpatient clinic, doctor consultations, vitals, OPD queue, patient history & medicine inventory.',
       tag: 'HEALTHCARE & PHARMACY',
       icon: Icons.local_hospital_rounded,
-      color: SoftPalette.teal500, // Teal
     ),
     _DepartmentItem(
       id: 'dasterkhwaan',
@@ -79,7 +74,6 @@ class _BranchesRegisterState extends State<BranchesRegister>
       description: 'Community kitchen, daily meal distribution, ration inventory & food log tracking.',
       tag: 'COMMUNITY KITCHEN & MEALS',
       icon: Icons.restaurant_rounded,
-      color: SoftPalette.orange400, // Orange
     ),
     _DepartmentItem(
       id: 'madrassa',
@@ -87,7 +81,6 @@ class _BranchesRegisterState extends State<BranchesRegister>
       description: 'Islamic education, Quran Nazra & Hifz programs, student registers, teacher attendance & fee records.',
       tag: 'ISLAMIC EDUCATION',
       icon: Icons.menu_book_rounded,
-      color: SoftPalette.violet550, // Deep Purple
     ),
     _DepartmentItem(
       id: 'school',
@@ -95,7 +88,6 @@ class _BranchesRegisterState extends State<BranchesRegister>
       description: 'Formal academic education, multi-grade student enrollment, class curricula & teacher coordination.',
       tag: 'ACADEMIC SCHOOLING',
       icon: Icons.school_rounded,
-      color: SoftPalette.blue550, // Blue
     ),
   ];
 
@@ -139,7 +131,6 @@ class _BranchesRegisterState extends State<BranchesRegister>
               description: 'Custom branch operational department.',
               tag: 'CUSTOM DEPARTMENT',
               icon: Icons.category_rounded,
-              color: SoftPalette.cyan500,
               isCustom: true,
             ),
           );
@@ -213,61 +204,27 @@ class _BranchesRegisterState extends State<BranchesRegister>
 
   void _showAddCustomDepartmentDialog() {
     _customDeptController.clear();
-    final t = RoleThemeScope.dataOf(context);
-
     showDialog(
       context: context,
       builder: (ctx) {
-        return AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          backgroundColor: t.bgCard,
-          title: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: t.accent.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(Icons.add_circle_outline_rounded, color: t.accent, size: 20),
-              ),
-              const SizedBox(width: 10),
-              Text(
-                'Add Custom Department',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: t.textPrimary),
-              ),
-            ],
-          ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: _customDeptController,
-                autofocus: true,
-                style: TextStyle(color: t.textPrimary, fontSize: 14),
-                decoration: InputDecoration(
-                  hintText: 'e.g. Vocational Center, Ambulance Fleet',
-                  hintStyle: TextStyle(color: t.textTertiary, fontSize: 13),
-                  filled: true,
-                  fillColor: t.bgCardAlt,
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: t.bgRule)),
-                  enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: t.bgRule)),
-                  focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: t.accent, width: 2)),
-                ),
-              ),
-            ],
+        return _BrDialog(
+          icon: Icons.add_circle_outline_rounded,
+          title: 'Add Custom Department',
+          maxWidth: 440,
+          onClose: () => Navigator.pop(ctx),
+          body: TextField(
+            controller: _customDeptController,
+            autofocus: true,
+            decoration: const InputDecoration(
+              hintText: 'e.g. Vocational Center, Ambulance Fleet',
+            ),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx),
-              child: Text('Cancel', style: TextStyle(color: t.textTertiary)),
+              child: const Text('Cancel'),
             ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: t.accent,
-                foregroundColor: SoftPalette.gray50,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-              ),
+            FilledButton(
               onPressed: () async {
                 final text = _customDeptController.text.trim();
                 if (text.isEmpty) return;
@@ -289,7 +246,6 @@ class _BranchesRegisterState extends State<BranchesRegister>
                       description: 'Custom branch operational department.',
                       tag: 'CUSTOM DEPARTMENT',
                       icon: Icons.category_rounded,
-                      color: SoftPalette.cyan500,
                       isCustom: true,
                     ),
                   );
@@ -515,131 +471,156 @@ class _BranchesRegisterState extends State<BranchesRegister>
     String branchName,
     List<String> departments,
   ) async {
-    final t = RoleThemeScope.dataOf(context);
-
     await showDialog(
       context: context,
       barrierDismissible: false,
       builder: (ctx) {
-        return AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          backgroundColor: t.bgCard,
-          title: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: SoftPalette.green400.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: const Icon(Icons.check_circle_rounded, color: SoftPalette.green400, size: 24),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Branch Registered!',
-                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: t.textPrimary),
-                    ),
-                    Text(
-                      'Saved locally & synced to cloud instantly',
-                      style: TextStyle(fontSize: 12, color: SoftPalette.green500, fontWeight: FontWeight.w600),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 480),
+        final c = ctx.comfort;
+        return Dialog(
+          insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+          clipBehavior: Clip.antiAlias,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 540),
             child: Column(
               mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                // Header
                 Container(
-                  padding: const EdgeInsets.all(14),
+                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 14),
                   decoration: BoxDecoration(
-                    color: t.bgCardAlt,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: t.bgRule),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Icon(Icons.store_rounded, size: 18, color: t.accent),
-                          const SizedBox(width: 8),
-                          Text(
-                            branchName,
-                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: t.textPrimary),
-                          ),
-                          const Spacer(),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: t.accent.withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Text(
-                              branchId,
-                              style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: t.accent, fontFamily: 'monospace'),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        'Active Departments: ${departments.map((d) => d[0].toUpperCase() + d.substring(1)).join(', ')}',
-                        style: TextStyle(fontSize: 12, color: t.textSecondary),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 14),
-
-                // Notice: HQ Manager Notified
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: SoftPalette.sky500.withValues(alpha: 0.08),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: SoftPalette.sky500.withValues(alpha: 0.25)),
+                    border: Border(bottom: BorderSide(color: c.border)),
                   ),
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Icon(Icons.notifications_active_rounded, color: SoftPalette.sky500, size: 20),
-                      const SizedBox(width: 10),
+                      Container(
+                        width: 32,
+                        height: 32,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: c.success.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Icon(Icons.check_circle_rounded, color: c.success, size: 18),
+                      ),
+                      const SizedBox(width: 12),
                       Expanded(
-                        child: Text(
-                          'An alert has been dispatched to the HQ Manager & Administrators to assign staff members and configure operational facility timing.',
-                          style: TextStyle(fontSize: 12, color: t.textPrimary, height: 1.35),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Branch Registered!',
+                              style: Theme.of(ctx).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: c.textPrimary),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              'Saved locally & synced to cloud instantly',
+                              style: TextStyle(fontSize: 12, color: c.textSecondary),
+                            ),
+                          ],
                         ),
                       ),
                     ],
                   ),
                 ),
-              ],
-            ),
-          ),
-          actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-          actions: [
-            Wrap(
+
+                // Body
+                Flexible(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: c.surfaceSunken,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: c.border),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Icon(Icons.store_rounded, size: 18, color: c.textSecondary),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      branchName,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: c.textPrimary),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                    decoration: BoxDecoration(
+                                      color: c.textMuted.withValues(alpha: 0.12),
+                                      borderRadius: BorderRadius.circular(4),
+                                    ),
+                                    child: Text(
+                                      branchId,
+                                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: c.textSecondary, fontFamily: 'monospace'),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                'Active Departments: ${departments.map((d) => d[0].toUpperCase() + d.substring(1)).join(', ')}',
+                                style: TextStyle(fontSize: 12, color: c.textSecondary),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+
+                        // Notice: HQ Manager Notified
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: c.info.withValues(alpha: 0.10),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: c.info.withValues(alpha: 0.35)),
+                          ),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Icon(Icons.notifications_active_rounded, color: c.info, size: 18),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  'An alert has been dispatched to the HQ Manager & Administrators to assign staff members and configure operational facility timing.',
+                                  style: TextStyle(fontSize: 12, color: c.textSecondary, height: 1.4),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+
+                // Footer
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                  decoration: BoxDecoration(
+                    border: Border(top: BorderSide(color: c.border)),
+                  ),
+                  child: Wrap(
               spacing: 8,
               runSpacing: 8,
               alignment: WrapAlignment.end,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 OutlinedButton.icon(
                   icon: const Icon(Icons.tune_rounded, size: 16),
                   label: const Text('Configure Facilities'),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: t.accent,
-                    side: BorderSide(color: t.accent.withValues(alpha: 0.4)),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                  ),
                   onPressed: () {
                     Navigator.pop(ctx); // Close dialog
                     Navigator.pop(context, true); // Pop registration screen
@@ -653,11 +634,6 @@ class _BranchesRegisterState extends State<BranchesRegister>
                 OutlinedButton.icon(
                   icon: const Icon(Icons.person_add_rounded, size: 16),
                   label: const Text('Assign Users & Staff'),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: SoftPalette.sky500,
-                    side: BorderSide(color: SoftPalette.sky500.withValues(alpha: 0.4)),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                  ),
                   onPressed: () {
                     Navigator.pop(ctx);
                     Navigator.pop(context, true);
@@ -667,12 +643,7 @@ class _BranchesRegisterState extends State<BranchesRegister>
                     );
                   },
                 ),
-                ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: t.accent,
-                    foregroundColor: SoftPalette.gray50,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                  ),
+                FilledButton(
                   onPressed: () {
                     Navigator.pop(ctx);
                     Navigator.pop(context, true);
@@ -681,7 +652,10 @@ class _BranchesRegisterState extends State<BranchesRegister>
                 ),
               ],
             ),
-          ],
+                ),
+              ],
+            ),
+          ),
         );
       },
     );
@@ -689,7 +663,7 @@ class _BranchesRegisterState extends State<BranchesRegister>
 
   void _snack(String msg, {bool error = false, bool success = false, bool info = false}) {
     if (!mounted) return;
-    final t = RoleThemeScope.dataOf(context);
+    final c = context.comfort;
     AppToast.showSnackBar(context, SnackBar(
       content: Row(children: [
         Icon(
@@ -698,19 +672,19 @@ class _BranchesRegisterState extends State<BranchesRegister>
               : success
                   ? Icons.check_circle_outline
                   : Icons.info_outline,
-          color: SoftPalette.gray50,
+          color: c.onBrand,
           size: 18,
         ),
         const SizedBox(width: 10),
         Expanded(child: Text(msg, style: const TextStyle(fontSize: 13))),
       ]),
       backgroundColor: error
-          ? t.danger
+          ? c.danger
           : success
-              ? SoftPalette.green500
+              ? c.success
               : info
-                  ? SoftPalette.sky500
-                  : SoftPalette.slate700,
+                  ? c.info
+                  : null,
       behavior: SnackBarBehavior.floating,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       margin: const EdgeInsets.all(16),
@@ -720,327 +694,220 @@ class _BranchesRegisterState extends State<BranchesRegister>
 
   @override
   Widget build(BuildContext context) {
-    final t = RoleThemeScope.dataOf(context);
-    final isDesktop = GBreakpoint.isDesktop(context);
+    final c = context.comfort;
+    final hosted = HomeModuleHost.isModuleRoot(context);
     final branchName = _branchController.text.trim();
     final branchId = _sanitizeBranchId(branchName);
 
     return Scaffold(
-      backgroundColor: t.bg,
+      backgroundColor: c.background,
       body: Stack(
         children: [
           SafeArea(
-            child: Column(
-              children: [
-                // ── Integrated Clean Page Header (No duplicate app bar banner) ──
-                // The executive shell already shows the title (and navigation).
-                if (!HomeModuleHost.isModuleRoot(context)) _buildHeaderBar(t),
-
-                // ── Responsive Form Area ──────────────────────────────────────
-                Expanded(
-                  child: FadeTransition(
-                    opacity: _fadeAnim,
-                    child: SingleChildScrollView(
-                      physics: const BouncingScrollPhysics(),
-                      padding: EdgeInsets.symmetric(
-                        horizontal: isDesktop ? 32 : 16,
-                        vertical: 16,
-                      ),
-                      child: Center(
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 1240),
-                          child: Form(
-                            key: _formKey,
-                            child: isDesktop
-                                ? _buildDesktopTwoColumnLayout(t, branchName, branchId)
-                                : _buildMobileSingleColumnLayout(t, branchName, branchId),
-                          ),
-                        ),
+            child: FadeTransition(
+              opacity: _fadeAnim,
+              child: OfficeErpPage(
+                title: 'Register New Branch',
+                subtitle: 'Set branch name and included operational departments • HQ Manager will be auto-notified',
+                icon: Icons.add_business_rounded,
+                breadcrumbs: const ['Administration', 'Branches'],
+                actions: [
+                  if (!hosted)
+                    OutlinedButton.icon(
+                      onPressed: () => Navigator.pop(context),
+                      icon: const Icon(GIcons.back, size: 16),
+                      label: const Text('Back'),
+                    ),
+                ],
+                scroll: true,
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 1240),
+                    child: Form(
+                      key: _formKey,
+                      child: LayoutBuilder(
+                        builder: (context, box) => box.maxWidth >= 900
+                            ? _buildDesktopTwoColumnLayout(branchName, branchId)
+                            : _buildMobileSingleColumnLayout(branchName, branchId),
                       ),
                     ),
                   ),
                 ),
-              ],
+              ),
             ),
           ),
 
           // Loading Overlay
           if (_loading)
             Container(
-              color: SoftPalette.gray900A54,
+              color: c.textPrimary.withValues(alpha: 0.35),
               child: Center(
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 44, vertical: 36),
+                  padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 24),
                   decoration: BoxDecoration(
-                    color: t.bgCard,
-                    borderRadius: BorderRadius.circular(24),
-                    boxShadow: const [
-                      BoxShadow(color: SoftPalette.gray900A26, blurRadius: 30, offset: Offset(0, 10))
-                    ],
+                    color: c.surface,
+                    borderRadius: OfficeErp.radius,
+                    border: Border.all(color: c.border),
                   ),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       SizedBox(
-                        width: 50,
-                        height: 50,
-                        child: CircularProgressIndicator(
-                          color: t.accent,
-                          strokeWidth: 4,
-                          backgroundColor: t.accentMuted,
-                        ),
+                        width: 36,
+                        height: 36,
+                        child: CircularProgressIndicator(color: c.brand, strokeWidth: 3),
                       ),
-                      const SizedBox(height: 20),
-                      Text(
-                        'Creating Branch',
-                        style: TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w700,
-                          color: t.textPrimary,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        'Updating local storage & dispatching HQ alerts...',
-                        style: TextStyle(fontSize: 13, color: t.textTertiary),
-                      ),
+                      const SizedBox(height: Gsp.sp4),
+                      Text('Creating Branch', style: GText.body1Bold(c.textPrimary)),
+                      const SizedBox(height: Gsp.sp1),
+                      Text('Updating local storage & dispatching HQ alerts...', style: GText.caption(c.textMuted)),
                     ],
                   ),
                 ),
               ),
             ),
-        ],
-      ),
-    );
-  }
-
-  // ── Integrated Header Bar (Replaces the clunky blue banner) ────────────────
-  Widget _buildHeaderBar(RoleThemeData t) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-      decoration: BoxDecoration(
-        color: t.bgCard,
-        border: Border(bottom: BorderSide(color: t.bgRule)),
-      ),
-      child: Row(
-        children: [
-          GestureDetector(
-            onTap: () => Navigator.pop(context),
-            child: Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: t.bgCardAlt,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: t.bgRule),
-              ),
-              child: Icon(Icons.arrow_back_rounded, color: t.textPrimary, size: 20),
-            ),
-          ),
-          const SizedBox(width: 14),
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: t.accent.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Icon(Icons.add_business_rounded, color: t.accent, size: 22),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Text(
-                      'Register New Branch',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w800,
-                        color: t.textPrimary,
-                        letterSpacing: -0.2,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: SoftPalette.green400.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(color: SoftPalette.green400.withValues(alpha: 0.3)),
-                      ),
-                      child: const Text(
-                        'INSTANT LOCAL CACHE',
-                        style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: SoftPalette.green400),
-                      ),
-                    ),
-                  ],
-                ),
-                Text(
-                  'Set branch name and included operational departments • HQ Manager will be auto-notified',
-                  style: TextStyle(fontSize: 12, color: t.textTertiary),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
-            ),
-          ),
         ],
       ),
     );
   }
 
   // ── Desktop Two-Column Layout ─────────────────────────────────────────────
-  Widget _buildDesktopTwoColumnLayout(RoleThemeData t, String branchName, String branchId) {
+  Widget _buildDesktopTwoColumnLayout(String branchName, String branchId) {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Left Column: Identity, HQ Notification notice & Overview (width: 380px)
+        // Left Column: identity, HQ notice, summary, submit
         SizedBox(
           width: 380,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _buildBranchDetailsCard(t, branchId),
-              const SizedBox(height: 16),
-              _buildHqDispatchCard(t),
-              const SizedBox(height: 16),
-              _buildSummaryCard(t, branchName, branchId),
-              const SizedBox(height: 20),
-              _buildSubmitButton(t),
+              _buildBranchDetailsCard(branchId),
+              const SizedBox(height: Gsp.sp3),
+              _buildHqDispatchCard(),
+              const SizedBox(height: Gsp.sp3),
+              _buildSummaryCard(branchName, branchId),
+              const SizedBox(height: Gsp.sp4),
+              _buildSubmitButton(),
             ],
           ),
         ),
 
-        const SizedBox(width: 24),
+        const SizedBox(width: Gsp.sp4),
 
-        // Right Column: Operational Departments Configuration (Expanded)
-        Expanded(
-          child: _buildDepartmentsCard(t),
-        ),
+        // Right Column: operational departments
+        Expanded(child: _buildDepartmentsCard()),
       ],
     );
   }
 
   // ── Mobile / Narrow Single-Column Layout ──────────────────────────────────
-  Widget _buildMobileSingleColumnLayout(RoleThemeData t, String branchName, String branchId) {
+  Widget _buildMobileSingleColumnLayout(String branchName, String branchId) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _buildBranchDetailsCard(t, branchId),
-        const SizedBox(height: 16),
-        _buildDepartmentsCard(t),
-        const SizedBox(height: 16),
-        _buildHqDispatchCard(t),
-        const SizedBox(height: 16),
-        _buildSummaryCard(t, branchName, branchId),
-        const SizedBox(height: 24),
-        _buildSubmitButton(t),
+        _buildBranchDetailsCard(branchId),
+        const SizedBox(height: Gsp.sp3),
+        _buildDepartmentsCard(),
+        const SizedBox(height: Gsp.sp3),
+        _buildHqDispatchCard(),
+        const SizedBox(height: Gsp.sp3),
+        _buildSummaryCard(branchName, branchId),
+        const SizedBox(height: Gsp.sp4),
+        _buildSubmitButton(),
       ],
     );
   }
 
-  // ── Card 1: Branch Details ────────────────────────────────────────────────
-  Widget _buildBranchDetailsCard(RoleThemeData t, String branchId) {
+  /// A bordered group with a slim title bar (same as the Users screens).
+  Widget _group({
+    required String title,
+    required IconData icon,
+    String? subtitle,
+    Widget? trailing,
+    required Widget child,
+    EdgeInsetsGeometry padding = const EdgeInsets.all(Gsp.sp4),
+  }) {
+    final c = context.comfort;
     return Container(
-      decoration: BoxDecoration(
-        color: t.bgCard,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: t.bgRule),
-        boxShadow: [
-          BoxShadow(
-            color: SoftPalette.gray900.withValues(alpha: 0.03),
-            blurRadius: 12,
-            offset: const Offset(0, 3),
-          ),
-        ],
-      ),
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(color: c.surface, borderRadius: OfficeErp.radius, border: Border.all(color: c.border)),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-            decoration: BoxDecoration(border: Border(bottom: BorderSide(color: t.bgRule))),
+          Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(Gsp.sp4, Gsp.sp3, Gsp.sp3, Gsp.sp3),
             child: Row(
               children: [
-                Icon(Icons.storefront_rounded, color: t.accent, size: 18),
-                const SizedBox(width: 8),
-                Text(
-                  'Branch Identity',
-                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: t.textPrimary),
+                Icon(icon, size: 16, color: c.textSecondary),
+                const SizedBox(width: Gsp.sp2),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(title, style: GText.body1Bold(c.textPrimary)),
+                      if (subtitle != null) Text(subtitle, style: GText.caption(c.textMuted)),
+                    ],
+                  ),
                 ),
+                ?trailing,
               ],
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                TextFormField(
-                  controller: _branchController,
-                  style: TextStyle(
-                    fontSize: 15,
-                    color: t.textPrimary,
-                    fontWeight: FontWeight.w600,
-                  ),
-                  decoration: InputDecoration(
-                    labelText: 'Branch Name *',
-                    labelStyle: TextStyle(fontSize: 13, color: t.textTertiary),
-                    floatingLabelStyle: TextStyle(
-                      fontSize: 12,
-                      color: t.accent,
-                      fontWeight: FontWeight.w700,
-                    ),
-                    hintText: 'e.g. Lahore Center, Gujrat City',
-                    hintStyle: TextStyle(fontSize: 13, color: t.textTertiary.withValues(alpha: 0.6)),
-                    prefixIcon: Icon(Icons.apartment_rounded, color: t.textTertiary, size: 20),
-                    filled: true,
-                    fillColor: t.bgCardAlt,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: t.bgRule)),
-                    enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: t.bgRule)),
-                    focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: t.accent, width: 2)),
-                    errorBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: t.danger)),
-                    focusedErrorBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: t.danger, width: 2)),
-                  ),
-                  validator: (val) {
-                    final clean = val?.trim() ?? '';
-                    if (clean.isEmpty) return 'Branch name is required';
-                    if (clean.length < 2) return 'At least 2 characters required';
-                    return null;
-                  },
-                ),
-                const SizedBox(height: 10),
+          Divider(height: 1, color: c.border),
+          Padding(padding: padding, child: child),
+        ],
+      ),
+    );
+  }
 
-                // Identifier Preview Chip
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: t.bgCardAlt,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: t.bgRule),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(Icons.tag_rounded, size: 16, color: t.textTertiary),
-                      const SizedBox(width: 8),
-                      Text(
-                        'Branch ID: ',
-                        style: TextStyle(fontSize: 11, color: t.textTertiary, fontWeight: FontWeight.w500),
-                      ),
-                      Expanded(
-                        child: Text(
-                          branchId.isEmpty ? '—' : branchId,
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                            color: branchId.isEmpty ? t.textTertiary : t.accent,
-                            fontFamily: 'monospace',
-                          ),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
+  // ── Card 1: Branch Details ────────────────────────────────────────────────
+  Widget _buildBranchDetailsCard(String branchId) {
+    final c = context.comfort;
+    return _group(
+      title: 'Branch Identity',
+      icon: Icons.storefront_rounded,
+      trailing: OfficeErpChip('INSTANT LOCAL CACHE', color: c.success),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextFormField(
+            controller: _branchController,
+            style: GText.body2(c.textPrimary),
+            decoration: const InputDecoration(
+              isDense: true,
+              labelText: 'Branch Name *',
+              hintText: 'e.g. Lahore Center, Gujrat City',
+              prefixIcon: Icon(Icons.apartment_rounded, size: 18),
+            ),
+            validator: (val) {
+              final clean = val?.trim() ?? '';
+              if (clean.isEmpty) return 'Branch name is required';
+              if (clean.length < 2) return 'At least 2 characters required';
+              return null;
+            },
+          ),
+          const SizedBox(height: Gsp.sp2),
+
+          // Identifier preview
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: Gsp.sp2),
+            decoration: BoxDecoration(
+              color: c.surfaceSunken,
+              borderRadius: OfficeErp.radius,
+              border: Border.all(color: c.border),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.tag_rounded, size: 16, color: c.textMuted),
+                const SizedBox(width: Gsp.sp2),
+                Text('Branch ID: ', style: GText.caption(c.textMuted)),
+                Expanded(
+                  child: Text(
+                    branchId.isEmpty ? '—' : branchId,
+                    style: GText.label(branchId.isEmpty ? c.textMuted : c.textPrimary).copyWith(fontFamily: 'monospace'),
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
               ],
@@ -1051,56 +918,38 @@ class _BranchesRegisterState extends State<BranchesRegister>
     );
   }
 
-  // ── Card 2: HQ Dispatch Card ──────────────────────────────────────────────
-  Widget _buildHqDispatchCard(RoleThemeData t) {
+  // ── Card 2: HQ Dispatch notice ───────────────────────────────────────────
+  Widget _buildHqDispatchCard() {
+    final c = context.comfort;
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(Gsp.sp3),
       decoration: BoxDecoration(
-        color: SoftPalette.sky500.withValues(alpha: 0.07),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: SoftPalette.sky500.withValues(alpha: 0.25)),
+        color: c.info.withValues(alpha: 0.08),
+        borderRadius: OfficeErp.radius,
+        border: Border.all(color: c.info.withValues(alpha: 0.30)),
       ),
-      child: Column(
+      child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(
-                  color: SoftPalette.sky500.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(8),
+          Icon(Icons.manage_accounts_rounded, color: c.info, size: 18),
+          const SizedBox(width: Gsp.sp2),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(child: Text('HQ Manager Assignment', style: GText.body2Bold(c.textPrimary))),
+                    OfficeErpChip('AUTO-DISPATCH', color: c.info),
+                  ],
                 ),
-                child: const Icon(Icons.manage_accounts_rounded, color: SoftPalette.sky500, size: 18),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  'HQ Manager Assignment',
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.bold,
-                    color: t.textPrimary,
-                  ),
+                const SizedBox(height: Gsp.sp1),
+                Text(
+                  'Upon creation, HQ Managers and Executive Administrators will be automatically notified to assign staff, link user accounts, and review facility schedules for this branch.',
+                  style: GText.caption(c.textSecondary).copyWith(height: 1.35),
                 ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(
-                  color: SoftPalette.sky500.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: const Text(
-                  'AUTO-DISPATCH',
-                  style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: SoftPalette.sky500),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Text(
-            'Upon creation, HQ Managers and Executive Administrators will be automatically notified to assign staff, link user accounts, and review facility schedules for this branch.',
-            style: TextStyle(fontSize: 12, color: t.textSecondary, height: 1.35),
+              ],
+            ),
           ),
         ],
       ),
@@ -1108,373 +957,238 @@ class _BranchesRegisterState extends State<BranchesRegister>
   }
 
   // ── Card 3: Summary Preview ───────────────────────────────────────────────
-  Widget _buildSummaryCard(RoleThemeData t, String branchName, String branchId) {
+  Widget _buildSummaryCard(String branchName, String branchId) {
+    final c = context.comfort;
     final selectedNames = _allDepartments
         .where((d) => _selectedDepartmentIds.contains(d.id))
         .map((d) => d.name)
         .toList();
 
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: t.bgCard,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: t.bgRule),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(Icons.fact_check_outlined, color: t.accent, size: 18),
-              const SizedBox(width: 8),
-              Text(
-                'Registration Summary',
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: t.textPrimary),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Text('Name:', style: TextStyle(fontSize: 12, color: t.textTertiary)),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  branchName.isEmpty ? '—' : branchName,
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: t.textPrimary),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Row(
+    Widget row(String label, String value, {bool last = false}) => Container(
+          padding: const EdgeInsets.symmetric(horizontal: Gsp.sp4, vertical: Gsp.sp2),
+          decoration: BoxDecoration(border: last ? null : Border(bottom: BorderSide(color: c.border))),
+          child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Departments:', style: TextStyle(fontSize: 12, color: t.textTertiary)),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  selectedNames.isEmpty ? 'Office (Core Only)' : selectedNames.join(', '),
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: t.accent),
-                ),
-              ),
+              SizedBox(width: 100, child: Text(label, style: GText.caption(c.textMuted))),
+              Expanded(child: Text(value, style: GText.body2Bold(c.textPrimary))),
             ],
           ),
+        );
+
+    return _group(
+      title: 'Registration Summary',
+      icon: Icons.fact_check_outlined,
+      padding: EdgeInsets.zero,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          row('Name:', branchName.isEmpty ? '—' : branchName),
+          row('Departments:', selectedNames.isEmpty ? 'Office (Core Only)' : selectedNames.join(', '), last: true),
         ],
       ),
     );
   }
 
   // ── Card 4: Operational Departments Configuration ─────────────────────────
-  Widget _buildDepartmentsCard(RoleThemeData t) {
+  Widget _buildDepartmentsCard() {
+    final c = context.comfort;
     final allSelected = _areAllOptionalSelected;
 
-    return Container(
-      decoration: BoxDecoration(
-        color: t.bgCard,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: t.bgRule),
-        boxShadow: [
-          BoxShadow(
-            color: SoftPalette.gray900.withValues(alpha: 0.03),
-            blurRadius: 12,
-            offset: const Offset(0, 3),
-          ),
-        ],
-      ),
+    return _group(
+      title: 'Operational Departments',
+      subtitle: 'Office is mandatory; select additional facilities to include in this branch',
+      icon: Icons.hub_rounded,
+      trailing: OfficeErpChip('${_selectedDepartmentIds.length} Included', color: c.brand),
+      padding: EdgeInsets.zero,
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Header with Selected count badge
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-            decoration: BoxDecoration(border: Border(bottom: BorderSide(color: t.bgRule))),
-            child: Row(
-              children: [
-                Icon(Icons.hub_rounded, color: SoftPalette.sky500, size: 20),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Text(
-                            'Operational Departments',
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w700,
-                              color: t.textPrimary,
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: t.accent.withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: Text(
-                              '${_selectedDepartmentIds.length} Included',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.bold,
-                                color: t.accent,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      Text(
-                        'Office is mandatory; select additional facilities to include in this branch',
-                        style: TextStyle(fontSize: 12, color: t.textTertiary),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-
+          // Toolbar: Select All / Deselect All, preset, custom department
           Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: Gsp.sp2),
+            child: Wrap(
+              spacing: Gsp.sp2,
+              runSpacing: Gsp.sp2,
               children: [
-                // Toolbar with Select All / Deselect All toggle & Presets
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    // Dynamic Toggle: "Select All" <-> "Deselect All"
-                    ActionChip(
-                      avatar: Icon(
-                        allSelected ? Icons.deselect_rounded : Icons.select_all_rounded,
-                        size: 16,
-                        color: allSelected ? t.danger : t.accent,
-                      ),
-                      label: Text(
-                        allSelected ? 'Deselect All' : 'Select All',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                          color: allSelected ? t.danger : t.accent,
-                        ),
-                      ),
-                      onPressed: _toggleSelectAll,
-                      backgroundColor: allSelected
-                          ? t.danger.withValues(alpha: 0.1)
-                          : t.accent.withValues(alpha: 0.1),
-                      side: BorderSide(
-                        color: allSelected
-                            ? t.danger.withValues(alpha: 0.3)
-                            : t.accent.withValues(alpha: 0.3),
-                      ),
-                    ),
-
-                    ActionChip(
-                      avatar: const Icon(Icons.medical_services_outlined, size: 16),
-                      label: const Text('Dispensary + Kitchen', style: TextStyle(fontSize: 12)),
-                      onPressed: _selectPresetDispensaryDasterkhwaan,
-                      backgroundColor: t.bgCardAlt,
-                      side: BorderSide(color: t.bgRule),
-                    ),
-
-                    ActionChip(
-                      avatar: const Icon(Icons.add_rounded, size: 16),
-                      label: const Text('Custom Department', style: TextStyle(fontSize: 12)),
-                      onPressed: _showAddCustomDepartmentDialog,
-                      backgroundColor: SoftPalette.cyan350.withValues(alpha: 0.08),
-                      side: BorderSide(color: SoftPalette.cyan350.withValues(alpha: 0.3)),
-                    ),
-                  ],
+                OutlinedButton.icon(
+                  onPressed: _toggleSelectAll,
+                  icon: Icon(allSelected ? Icons.deselect_rounded : Icons.select_all_rounded, size: 16),
+                  label: Text(allSelected ? 'Deselect All' : 'Select All'),
                 ),
-
-                const SizedBox(height: 16),
-
-                // Department Cards List
-                ListView.separated(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  itemCount: _allDepartments.length,
-                  separatorBuilder: (context, index) => const SizedBox(height: 10),
-                  itemBuilder: (context, index) {
-                    final dept = _allDepartments[index];
-                    final isSelected = _selectedDepartmentIds.contains(dept.id);
-                    final isLocked = dept.isCore || dept.id == 'office';
-
-                    return InkWell(
-                      onTap: () => _toggleDepartment(dept),
-                      borderRadius: BorderRadius.circular(14),
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 200),
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                        decoration: BoxDecoration(
-                          color: isSelected
-                              ? dept.color.withValues(alpha: 0.08)
-                              : t.bgCardAlt,
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(
-                            color: isSelected
-                                ? dept.color.withValues(alpha: 0.7)
-                                : t.bgRule,
-                            width: isSelected ? 1.8 : 1.0,
-                          ),
-                        ),
-                        child: Row(
-                          children: [
-                            // Department Icon
-                            Container(
-                              padding: const EdgeInsets.all(10),
-                              decoration: BoxDecoration(
-                                color: dept.color.withValues(alpha: 0.15),
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: Icon(dept.icon, color: dept.color, size: 22),
-                            ),
-                            const SizedBox(width: 14),
-
-                            // Name & Description
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    children: [
-                                      Text(
-                                        dept.name,
-                                        style: TextStyle(
-                                          fontSize: 15,
-                                          fontWeight: FontWeight.bold,
-                                          color: isSelected ? t.textPrimary : t.textSecondary,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                        decoration: BoxDecoration(
-                                          color: isLocked
-                                              ? context.adapt(SoftPalette.slate600).withValues(alpha: 0.18)
-                                              : dept.color.withValues(alpha: 0.12),
-                                          borderRadius: BorderRadius.circular(6),
-                                        ),
-                                        child: Text(
-                                          dept.tag,
-                                          style: TextStyle(
-                                            fontSize: 9,
-                                            fontWeight: FontWeight.bold,
-                                            color: isLocked ? context.adapt(SoftPalette.slate600) : dept.color,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 3),
-                                  Text(
-                                    dept.description,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: t.textTertiary,
-                                      height: 1.3,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-
-                            const SizedBox(width: 10),
-
-                            // Switch / Check indicator
-                            if (isLocked)
-                              Tooltip(
-                                message: 'Office & Admin is required for every branch and cannot be deselected.',
-                                child: Container(
-                                  padding: const EdgeInsets.all(6),
-                                  decoration: BoxDecoration(
-                                    color: SoftPalette.gray350.withValues(alpha: 0.15),
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  child: const Icon(Icons.lock_rounded, size: 16, color: SoftPalette.gray350),
-                                ),
-                              )
-                            else
-                              AnimatedContainer(
-                                duration: const Duration(milliseconds: 180),
-                                width: 26,
-                                height: 26,
-                                decoration: BoxDecoration(
-                                  color: isSelected ? dept.color : Colors.transparent,
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: isSelected ? dept.color : t.textTertiary.withValues(alpha: 0.4),
-                                    width: 2,
-                                  ),
-                                ),
-                                child: isSelected
-                                    ? const Icon(Icons.check_rounded, color: SoftPalette.gray50, size: 16)
-                                    : null,
-                              ),
-                          ],
-                        ),
-                      ),
-                    );
-                  },
+                OutlinedButton.icon(
+                  onPressed: _selectPresetDispensaryDasterkhwaan,
+                  icon: const Icon(Icons.medical_services_outlined, size: 16),
+                  label: const Text('Dispensary + Kitchen'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: _showAddCustomDepartmentDialog,
+                  icon: const Icon(Icons.add_rounded, size: 16),
+                  label: const Text('Custom Department'),
                 ),
               ],
             ),
           ),
+          Divider(height: 1, color: c.border),
+
+          // Department rows
+          for (final (index, dept) in _allDepartments.indexed)
+            _departmentRow(dept, last: index == _allDepartments.length - 1),
         ],
       ),
     );
   }
 
-  // ── Submit Button ────────────────────────────────────────────────────────
-  Widget _buildSubmitButton(RoleThemeData t) {
-    return GestureDetector(
-      onTap: _loading ? null : _registerBranch,
-      child: Container(
-        height: 54,
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            colors: [t.accent, t.accentLight],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
+  Widget _departmentRow(_DepartmentItem dept, {required bool last}) {
+    final c = context.comfort;
+    final isSelected = _selectedDepartmentIds.contains(dept.id);
+    final isLocked = dept.isCore || dept.id == 'office';
+
+    return Material(
+      color: isSelected ? c.brandSoft.withValues(alpha: 0.5) : c.surface,
+      child: InkWell(
+        onTap: () => _toggleDepartment(dept),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 56),
+          padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: Gsp.sp2),
+          decoration: BoxDecoration(
+            border: last ? null : Border(bottom: BorderSide(color: c.border)),
           ),
-          borderRadius: BorderRadius.circular(14),
-          boxShadow: [
-            BoxShadow(
-              color: t.accent.withValues(alpha: 0.32),
-              blurRadius: 14,
-              offset: const Offset(0, 5),
+          child: Row(
+            children: [
+              // Tick / lock
+              SizedBox(
+                width: 36,
+                child: isLocked
+                    ? Tooltip(
+                        message: 'Office & Admin is required for every branch and cannot be deselected.',
+                        child: Icon(Icons.lock_rounded, size: 18, color: c.textMuted),
+                      )
+                    : Checkbox(
+                        value: isSelected,
+                        visualDensity: VisualDensity.compact,
+                        onChanged: (_) => _toggleDepartment(dept),
+                      ),
+              ),
+              const SizedBox(width: Gsp.sp2),
+              Icon(dept.icon, color: isSelected ? c.brand : c.textMuted, size: 20),
+              const SizedBox(width: Gsp.sp3),
+
+              // Name & description
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Wrap(
+                      spacing: Gsp.sp2,
+                      runSpacing: 2,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(dept.name, style: GText.body2Bold(isSelected ? c.textPrimary : c.textSecondary)),
+                        OfficeErpChip(dept.tag, color: isLocked ? c.textSecondary : (dept.isCustom ? c.info : c.textMuted)),
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Text(dept.description, style: GText.caption(c.textMuted).copyWith(height: 1.3)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ── Submit Button ────────────────────────────────────────────────────────
+  Widget _buildSubmitButton() {
+    final c = context.comfort;
+    return SizedBox(
+      height: 44,
+      child: FilledButton.icon(
+        onPressed: _loading ? null : _registerBranch,
+        icon: _loading
+            ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: c.onBrand))
+            : const Icon(Icons.add_business_rounded, size: 18),
+        label: const Text('Register Branch & Dispatch HQ Alert'),
+      ),
+    );
+  }
+}
+
+/// Dialog shell of the Office ERP (same as `office/offboard_dialog.dart`):
+/// icon + title header, scrolling body, actions in a bordered footer.
+class _BrDialog extends StatelessWidget {
+  const _BrDialog({
+    required this.icon,
+    required this.title,
+    required this.body,
+    required this.actions,
+    this.onClose,
+    this.maxWidth = 520,
+  });
+
+  final IconData icon;
+  final String title;
+  final Widget body;
+  final List<Widget> actions;
+  final VoidCallback? onClose;
+  final double maxWidth;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.comfort;
+    return Dialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      clipBehavior: Clip.antiAlias,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: maxWidth),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              padding: const EdgeInsetsDirectional.fromSTEB(20, 16, 12, 14),
+              decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border))),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 32,
+                    height: 32,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(color: c.brand.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(8)),
+                    child: Icon(icon, color: c.brand, size: 18),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 5),
+                      child: Text(
+                        title,
+                        style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: c.textPrimary),
+                      ),
+                    ),
+                  ),
+                  if (onClose != null) IconButton(onPressed: onClose, icon: Icon(GIcons.close, color: c.textSecondary)),
+                ],
+              ),
+            ),
+            Flexible(child: SingleChildScrollView(padding: const EdgeInsets.all(20), child: body)),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+              decoration: BoxDecoration(border: Border(top: BorderSide(color: c.border))),
+              child: Wrap(
+                alignment: WrapAlignment.end,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 12,
+                runSpacing: 8,
+                children: actions,
+              ),
             ),
           ],
         ),
-        child: _loading
-            ? const Center(
-                child: SizedBox(
-                  width: 24,
-                  height: 24,
-                  child: CircularProgressIndicator(strokeWidth: 2.5, color: SoftPalette.gray50),
-                ),
-              )
-            : const Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(Icons.add_business_rounded, color: SoftPalette.gray50, size: 20),
-                  SizedBox(width: 10),
-                  Text(
-                    'Register Branch & Dispatch HQ Alert',
-                    style: TextStyle(
-                      color: SoftPalette.gray50,
-                      fontSize: 15,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 0.3,
-                    ),
-                  ),
-                ],
-              ),
       ),
     );
   }

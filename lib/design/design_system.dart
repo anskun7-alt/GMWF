@@ -14,9 +14,11 @@
 //           AppResponsiveLayout, AppResponsivePadding, AppResponsiveGrid
 //
 // ── Design System v2 — "clean modern" (2026-10) ──────────────────────────────
-//   • One neutral canvas per mode for every role (RoleThemeData.toLight/
-//     toDarkMode): slate100 canvas, slate50 cards, slate150 1px hairline.
-//     Dark: slate900 canvas, slate800 cards. Role identity = the accent only.
+//   • One neutral canvas per mode for every role. Since 2026-12-03 the old
+//     colour layer (RoleThemeScope.dataOf, RoleThemeData.toLight/toDarkMode,
+//     AppColors, AppToast, AppCard/AppChip/StatCard/AppSegmentedControl) takes
+//     every colour from the active theme (GMWF / Nexus / Twilight + dark
+//     mode, gmwf_ui) and the saved custom accent.
 //   • Surfaces are separated by a 1px border; shadows (GShadow s1–s4) are soft
 //     and layered. The old neumorphic dual shadows are retired —
 //     Neumorphic3DStyle / RoleCard / GShadow.raised now return the flat scale.

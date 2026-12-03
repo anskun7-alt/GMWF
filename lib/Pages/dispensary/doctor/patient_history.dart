@@ -2514,7 +2514,8 @@ class _CompactLatestCard extends StatelessWidget {
       child: Row(children: [
         MedicineIconBadge(
           name: med.name,
-          type: isInj ? 'injection' : '',
+          // The real form, so the icon is coloured like everywhere else.
+          type: med.type.isNotEmpty ? med.type : (isInj ? 'injection' : ''),
           size: 20,
           iconSize: 12,
           borderRadius: 5,
@@ -2874,19 +2875,12 @@ class _HistoryCardState extends State<_HistoryCard> {
                         ),
                         child: Row(
                           children: [
-                            Container(
-                              width: 22,
-                              height: 22,
-                              alignment: Alignment.center,
-                              decoration: BoxDecoration(
-                                color: accent.withValues(alpha: isDark ? 0.22 : 0.12),
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Icon(
-                                isInj ? Icons.vaccines_rounded : Icons.medication_rounded,
-                                size: 12,
-                                color: accent,
-                              ),
+                            // Coloured by form, like the doctor panel and inventory.
+                            MedicineIconBadge(
+                              name: m.name,
+                              type: m.type.isNotEmpty ? m.type : (isInj ? 'injection' : ''),
+                              size: 22,
+                              iconSize: 12,
                             ),
                             const SizedBox(width: 9),
                             Expanded(

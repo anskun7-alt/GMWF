@@ -1,5 +1,6 @@
 // lib/pages/dispensary/dispensar/inventory_update.dart
 
+import 'package:gmwf/utils/formatters.dart' show ExpiryInputFormatter;
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -12,6 +13,8 @@ import 'package:gmwf/services/local_storage_service.dart';
 import 'package:gmwf/services/sync_service.dart';
 import 'package:gmwf/services/camp_session_service.dart';
 import 'package:gmwf/services/master_proforma_service.dart';
+import 'package:gmwf/services/stock/proforma_branch_access.dart';
+import 'package:gmwf/pages/dispensary/proforma_access/proforma_add_medicine_wizard.dart';
 import 'package:gmwf/services/stock/expiry_rules.dart';
 import 'package:gmwf/services/stock/stock_log.dart';
 import 'package:gmwf/services/stock/stock_actions.dart';
@@ -56,10 +59,7 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
     with TickerProviderStateMixin {
   // ── Palette ───────────────────────────────────────────────────────────────
   Color get _teal => context.comfort.brand;
-  static const _green600 = SoftPalette.green550;
   static const _red = SoftPalette.red500; // Vibrant red
-  static const _textDark = SoftPalette.slate800;
-  static const _textMid = SoftPalette.slate600;
   static const _shadow = SoftPalette.teal600A9;
 
   late TabController _tabCtrl;
@@ -359,6 +359,7 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
     _fadeCtrl.forward();
 
     _regNameCtrl.addListener(_onRegNameChanged);
+    ProformaBranchAccess.revision.addListener(_onProformaAccessChanged);
     CampSessionService.activeCampNotifier.addListener(_onActiveCampChanged);
     _loadAllMedicines();
   }
@@ -378,6 +379,7 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
     debugPrint('[InventoryUpdate] page State disposed (showMode ${widget.showMode}, embedded ${widget.isEmbedded})');
     CampSessionService.activeCampNotifier.removeListener(_onActiveCampChanged);
     _regNameCtrl.removeListener(_onRegNameChanged);
+    ProformaBranchAccess.revision.removeListener(_onProformaAccessChanged);
     _tabCtrl.dispose();
     _fadeCtrl.dispose();
     _searchCtrl.dispose();
@@ -475,7 +477,7 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
 
       final matchesName = (itemN == cleanN);
       final matchesType = (itemT == cleanT);
-      final matchesDose = (cleanD.isEmpty || itemD == cleanD || itemD == 'standard');
+      final matchesDose = (cleanD.isEmpty || itemD == cleanD || itemD.isEmpty || itemD == 'standard');
 
       if (matchesName && matchesType && matchesDose) {
         return item;
@@ -649,7 +651,7 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
         color: c.background,
         child: widget.showMode == 1
             ? _addStockTab()
-            : (_canRegisterMedicine ? _registerTab() : _addStockTab()),
+            : (_canRegisterMedicine ? _registerWizardTab() : _addStockTab()),
       );
     }
     return Scaffold(
@@ -660,7 +662,7 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
         child: _canRegisterMedicine
             ? TabBarView(
                 controller: _tabCtrl,
-                children: [_addStockTab(), _registerTab()],
+                children: [_addStockTab(), _registerWizardTab()],
               )
             : _addStockTab(),
       ),
@@ -784,6 +786,10 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
     return {'uid': user.uid, 'username': username};
   }
 
+  void _onProformaAccessChanged() {
+    if (mounted) _loadAllMedicines();
+  }
+
   // ── Load all medicines on start (Hive-first for instant offline updates) ───
   Future<void> _loadAllMedicines() async {
     setState(() => _isSearching = true);
@@ -826,6 +832,8 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
       }
 
       for (final item in localItems) {
+        // HQ hid this medicine for the branch (Proforma per branch): stock is kept, not listed.
+        if (ProformaBranchAccess.isItemHidden(_effectiveBranchId, item)) continue;
         processItem(item);
       }
 
@@ -890,7 +898,7 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
       final barcode = (item['barcode'] ?? item['rollNo'] ?? item['code'] ?? '').toString().toLowerCase();
       final packBarcode = (item['packBarcode'] ?? '').toString().toLowerCase();
       final bNum = int.tryParse(barcode);
-      final numMatch = qNum != null && bNum != null && qNum == bNum;
+      final numMatch = (qNum != null && bNum != null && qNum == bNum) || MasterProformaService.barcodeMatchesQuery(barcode, q);
 
       return name.contains(q) ||
           formula.contains(q) ||
@@ -1005,12 +1013,11 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
         context: context,
         barrierDismissible: false,
         builder: (context) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           title: Row(
-            children: const [
-              Icon(FontAwesomeIcons.circleExclamation, color: SoftPalette.orange400, size: 26),
-              SizedBox(width: 10),
-              Text('Medicine Exists in Catalog'),
+            children: [
+              Icon(FontAwesomeIcons.circleExclamation, color: context.comfort.warning, size: 22),
+              const SizedBox(width: 10),
+              const Expanded(child: Text('Medicine Exists in Catalog')),
             ],
           ),
           content: Column(
@@ -1019,28 +1026,24 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
             children: [
               Text(
                 'The medicine formula "${profFormula.isNotEmpty ? profFormula : profName}" ($type) is already registered in our Medicine Catalog!',
-                style: TextStyle(fontWeight: FontWeight.bold, color: context.adapt(_textDark)),
+                style: TextStyle(fontWeight: FontWeight.bold, color: context.comfort.textPrimary),
               ),
               const SizedBox(height: 8),
               if (profCode.isNotEmpty)
-                Text('Catalog Code: $profCode', style: TextStyle(fontSize: 13, color: context.adapt(_textMid))),
+                Text('Catalog Code: $profCode', style: TextStyle(fontSize: 13, color: context.comfort.textSecondary)),
               const SizedBox(height: 12),
-              const Text(
+              Text(
                 'Duplicate registration is blocked. Please select this medicine from Add Medicine instead.',
-                style: TextStyle(fontSize: 13, color: _red, fontWeight: FontWeight.w500),
+                style: TextStyle(fontSize: 13, color: context.comfort.danger, fontWeight: FontWeight.w500),
               ),
             ],
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(context).pop(false),
-              child: Text('Cancel', style: TextStyle(color: context.adapt(_textMid))),
+              child: const Text('Cancel'),
             ),
-            ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: _teal,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-              ),
+            FilledButton.icon(
               onPressed: () {
                 Navigator.of(context).pop(false);
                 Navigator.push(
@@ -1054,8 +1057,8 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
                   ),
                 );
               },
-              icon: const Icon(Icons.playlist_add_rounded, size: 16, color: SoftPalette.gray50),
-              label: const Text('Open Add Medicine', style: TextStyle(color: SoftPalette.gray50)),
+              icon: const Icon(Icons.playlist_add_rounded, size: 16),
+              label: const Text('Open Add Medicine'),
             ),
           ],
         ),
@@ -1080,13 +1083,12 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
         final choice = await showDialog<String>(
           context: context,
           barrierDismissible: false,
-          builder: (context) => AlertDialog(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          builder: (context) { final c = context.comfort; return AlertDialog(
             title: Row(
-              children: const [
-                Icon(FontAwesomeIcons.lightbulb, color: SoftPalette.blue500, size: 24),
-                SizedBox(width: 10),
-                Text('Did You Mean...?'),
+              children: [
+                Icon(FontAwesomeIcons.lightbulb, color: c.info, size: 22),
+                const SizedBox(width: 10),
+                const Expanded(child: Text('Did You Mean...?')),
               ],
             ),
             content: Column(
@@ -1095,12 +1097,12 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
               children: [
                 RichText(
                   text: TextSpan(
-                    style: TextStyle(fontSize: 14, color: context.adapt(_textDark)),
+                    style: TextStyle(fontSize: 14, color: c.textPrimary),
                     children: [
                       const TextSpan(text: 'You entered '),
                       TextSpan(
                         text: '"$name"',
-                        style: const TextStyle(fontWeight: FontWeight.bold, color: _red),
+                        style: TextStyle(fontWeight: FontWeight.bold, color: c.danger),
                       ),
                       const TextSpan(text: ', which is very similar to our standard catalog medicine:'),
                     ],
@@ -1110,52 +1112,50 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
                 Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: context.adapt(SoftPalette.green100m),
+                    color: c.successBg,
                     borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: context.adapt(SoftPalette.green300)),
+                    border: Border.all(color: c.success.withValues(alpha: 0.35)),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Row(
                         children: [
-                          const Icon(FontAwesomeIcons.pills, size: 16, color: _green600),
+                          Icon(FontAwesomeIcons.pills, size: 16, color: c.success),
                           const SizedBox(width: 8),
-                          Text(
-                            bestName,
-                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: _green600),
+                          Expanded(
+                            child: Text(
+                              bestName,
+                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: c.success),
+                            ),
                           ),
                         ],
                       ),
                       if (bestMatch['formula'] != null && bestMatch['formula'].toString().isNotEmpty)
-                        Text('Formula: ${bestMatch['formula']}', style: TextStyle(fontSize: 12, color: context.adapt(_textMid))),
+                        Text('Formula: ${bestMatch['formula']}', style: TextStyle(fontSize: 12, color: c.textSecondary)),
                       if (bestMatch['type'] != null)
-                        Text('Type: ${bestMatch['type']} | Dose: ${bestMatch['dose'] ?? 'Standard'}', style: TextStyle(fontSize: 12, color: context.adapt(_textMid))),
+                        Text('Type: ${bestMatch['type']}${(bestMatch['dose'] ?? '').toString().trim().isEmpty ? '' : ' | Dose: ${bestMatch['dose']}'}', style: TextStyle(fontSize: 12, color: c.textSecondary)),
                     ],
                   ),
                 ),
                 const SizedBox(height: 14),
                 Text(
                   'Would you like to use the suggested standard medicine or register your new custom spelling?',
-                  style: TextStyle(fontSize: 13, color: context.adapt(_textMid)),
+                  style: TextStyle(fontSize: 13, color: c.textSecondary),
                 ),
               ],
             ),
             actions: [
               TextButton(
                 onPressed: () => Navigator.of(context).pop('custom'),
-                child: Text('Keep Custom "$name"', style: TextStyle(color: context.adapt(_textMid))),
+                child: Text('Keep Custom "$name"'),
               ),
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: _green600,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                ),
+              FilledButton(
                 onPressed: () => Navigator.of(context).pop('suggested'),
-                child: Text('Use "$bestName"', style: const TextStyle(color: SoftPalette.gray50, fontWeight: FontWeight.bold)),
+                child: Text('Use "$bestName"'),
               ),
             ],
-          ),
+          ); },
         );
 
         if (choice == 'suggested') {
@@ -2350,8 +2350,9 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
   }
 
   Widget _buildUniformDoseBadge(String dose, GComfortColors c, {double? width}) {
-    final cleanDose = dose.trim().isNotEmpty ? dose.trim() : 'Standard';
-    final isStandard = dose.trim().isEmpty || cleanDose.toLowerCase() == 'standard';
+    // No dose shows a dash (user, 2026-12-02: the word "Standard" is not used).
+    final isStandard = dose.trim().isEmpty || dose.trim().toLowerCase() == 'standard';
+    final cleanDose = isStandard ? '—' : dose.trim();
     return Container(
       width: width,
       height: 28,
@@ -2605,7 +2606,7 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
                             const SizedBox(height: 4),
                             Row(
                               children: [
-                                _buildUniformBarcodeBadge(barcode, c),
+                                _buildUniformBarcodeBadge(MasterProformaService.displayBarcode(barcode, (med['type'] ?? '').toString()), c),
                                 if (_hasMultiCamps && campTag.isNotEmpty) ...[
                                   const SizedBox(width: 6),
                                   Container(
@@ -2720,7 +2721,7 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
                             runSpacing: 4,
                             crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
-                              _buildUniformBarcodeBadge(barcode, c),
+                              _buildUniformBarcodeBadge(MasterProformaService.displayBarcode(barcode, (med['type'] ?? '').toString()), c),
                               if (_hasMultiCamps && campTag.isNotEmpty)
                                 Container(
                                   height: 21,
@@ -2972,6 +2973,7 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
     // Default new expiry date: 1 year from now
     DateTime newExpiryDate = DateTime(DateTime.now().year + 1, DateTime.now().month, 1); // expiry day is always 01
     final newExpiryCtrl = TextEditingController(text: DateFormat('dd-MM-yyyy').format(newExpiryDate));
+    _bookMonth = null; // automatic unless chosen in this dialog
 
     showDialog(
       context: context,
@@ -2988,67 +2990,72 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
               : (isNewBatchMode ? 0 : curQty);
 
           return Dialog(
-            backgroundColor: c.surface,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-              side: BorderSide(color: c.border),
-            ),
+            insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+            clipBehavior: Clip.antiAlias,
             child: ConstrainedBox(
               constraints: BoxConstraints(
                 maxWidth: 520,
                 maxHeight: MediaQuery.of(ctx).size.height * 0.92,
               ),
-              child: Padding(
-                padding: const EdgeInsets.all(22),
-                child: SingleChildScrollView(
-                  physics: const BouncingScrollPhysics(),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // Header
+                  Container(
+                    padding: const EdgeInsets.fromLTRB(20, 16, 12, 14),
+                    decoration: BoxDecoration(
+                      border: Border(bottom: BorderSide(color: c.border)),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Container(
+                          width: 32,
+                          height: 32,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: c.brand.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Icon(Icons.add_box_rounded, color: c.brand, size: 18),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Add Stock to Inventory',
+                                style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
+                                      fontWeight: FontWeight.w700,
+                                      color: c.textPrimary,
+                                    ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                'Select an existing expiry date or create a new batch',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: c.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          icon: Icon(Icons.close_rounded, color: c.textSecondary),
+                          onPressed: () => Navigator.of(dialogCtx).pop(),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Flexible(
+                    child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(20),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      // Header
-                      Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(10),
-                            decoration: BoxDecoration(
-                              color: c.brandSoft,
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Icon(Icons.add_box_rounded, color: c.brand, size: 22),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'Add Stock to Inventory',
-                                  style: TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w700,
-                                    color: c.textPrimary,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  'Select an existing expiry date or create a new batch',
-                                  style: TextStyle(
-                                    fontSize: 11.5,
-                                    color: c.textSecondary,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          IconButton(
-                            icon: Icon(Icons.close_rounded, color: c.textMuted, size: 20),
-                            onPressed: () => Navigator.of(dialogCtx).pop(),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 16),
-
                       // Med Info Card
                       Builder(builder: (_) {
                         final rawTypeCol = _typeColor(medType);
@@ -3084,7 +3091,7 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
                                       spacing: 6,
                                       runSpacing: 4,
                                       children: [
-                                        _buildUniformBarcodeBadge(barcodeStr, c),
+                                        _buildUniformBarcodeBadge(MasterProformaService.displayBarcode(barcodeStr, (med['type'] ?? '').toString()), c),
                                         _buildUniformCategoryBadge(medType, typeCol, _isDark),
                                         _buildUniformDoseBadge(medDose, c),
                                       ],
@@ -3258,15 +3265,7 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
                                   decoration: BoxDecoration(
                                     color: !isNewBatchMode ? c.surface : Colors.transparent,
                                     borderRadius: BorderRadius.circular(8),
-                                    boxShadow: !isNewBatchMode
-                                        ? [
-                                            BoxShadow(
-                                              color: Colors.black.withValues(alpha: 0.05),
-                                              blurRadius: 4,
-                                              offset: const Offset(0, 1),
-                                            ),
-                                          ]
-                                        : null,
+                                    border: Border.all(color: !isNewBatchMode ? c.border : Colors.transparent),
                                   ),
                                   alignment: Alignment.center,
                                   child: Row(
@@ -3323,15 +3322,7 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
                                   decoration: BoxDecoration(
                                     color: isNewBatchMode ? c.surface : Colors.transparent,
                                     borderRadius: BorderRadius.circular(8),
-                                    boxShadow: isNewBatchMode
-                                        ? [
-                                            BoxShadow(
-                                              color: Colors.black.withValues(alpha: 0.05),
-                                              blurRadius: 4,
-                                              offset: const Offset(0, 1),
-                                            ),
-                                          ]
-                                        : null,
+                                    border: Border.all(color: isNewBatchMode ? c.border : Colors.transparent),
                                   ),
                                   alignment: Alignment.center,
                                   child: Row(
@@ -3617,6 +3608,10 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
                       ],
                       const SizedBox(height: 14),
 
+                      // Month this stock is booked under in the month-wise ledger.
+                      _bookMonthPicker(c, () => setDialogState(() {})),
+                      const SizedBox(height: 14),
+
                       // Quantity Input with Steppers & Quick Increment Chips
                       Text(
                         'Quantity to Add:',
@@ -3759,30 +3754,29 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
                           ),
                         );
                       }),
-                      const SizedBox(height: 18),
+                    ],
+                  ),
+                    ),
+                  ),
 
-                      // Submit & Cancel Buttons
-                      Row(
+                  // Submit & Cancel Buttons
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                    decoration: BoxDecoration(
+                      border: Border(top: BorderSide(color: c.border)),
+                    ),
+                    child: Wrap(
+                        alignment: WrapAlignment.end,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 12,
+                        runSpacing: 8,
                         children: [
-                          Expanded(
-                            child: OutlinedButton(
+                          TextButton(
                               onPressed: isSubmitting ? null : () => Navigator.of(dialogCtx).pop(),
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: c.textSecondary,
-                                side: BorderSide(color: c.borderStrong),
-                                padding: const EdgeInsets.symmetric(vertical: 12),
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                              ),
-                              child: Text(
-                                'Cancel',
-                                style: TextStyle(color: c.textSecondary, fontWeight: FontWeight.w700),
-                              ),
-                            ),
+                              child: const Text('Cancel'),
                           ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            flex: 2,
-                            child: ElevatedButton.icon(
+                          FilledButton.icon(
                               onPressed: isSubmitting
                                   ? null
                                   : () async {
@@ -3821,27 +3815,70 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
                                 _hasMultiCamps && campLabel.isNotEmpty && campLabel != 'Inventory'
                                     ? 'Add Stock to $campLabel'
                                     : 'Add Stock to Inventory',
-                                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
                               ),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: c.brand,
-                                foregroundColor: c.onBrand,
-                                padding: const EdgeInsets.symmetric(vertical: 12),
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                                elevation: 0,
-                              ),
-                            ),
                           ),
                         ],
-                      ),
-                    ],
+                    ),
                   ),
-                ),
+                ],
               ),
             ),
           );
         },
       ),
+    );
+  }
+
+  /// Month ("yyyy-MM") the stock being added is booked under in the month-wise ledger.
+  /// null = automatic (the month it is entered in). Reset each time the dialog opens.
+  String? _bookMonth;
+
+  Widget _bookMonthPicker(GComfortColors c, VoidCallback refresh) {
+    final now = DateTime.now();
+    final options = <String?>[
+      null,
+      for (var i = 1; i <= 11; i++) DateFormat('yyyy-MM').format(DateTime(now.year, now.month - i)),
+    ];
+    String label(String? m) {
+      if (m == null) return 'Automatic — ${DateFormat('MMMM yyyy').format(now)}';
+      final p = m.split('-');
+      return DateFormat('MMMM yyyy').format(DateTime(int.parse(p[0]), int.parse(p[1])));
+    }
+
+    return Row(
+      children: [
+        Text('Stock month:',
+            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: c.textSecondary)),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Container(
+            height: 38,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            decoration: BoxDecoration(
+              color: c.surfaceSunken,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: _bookMonth == null ? c.border : c.brand),
+            ),
+            child: DropdownButtonHideUnderline(
+              child: DropdownButton<String?>(
+                value: _bookMonth,
+                isExpanded: true,
+                isDense: true,
+                dropdownColor: c.surface,
+                icon: Icon(GIcons.calendar, size: 16, color: c.brand),
+                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: c.textPrimary),
+                items: [
+                  for (final m in options) DropdownMenuItem<String?>(value: m, child: Text(label(m))),
+                ],
+                onChanged: (v) {
+                  _bookMonth = v;
+                  refresh();
+                },
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 
@@ -3876,7 +3913,7 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
           _snack('Invalid batch ID', err: true);
           return;
         }
-        await StockActions.restock(pool, medId, qty.toDouble(), ref: 'add stock');
+        await StockActions.restock(pool, medId, qty.toDouble(), ref: 'add stock', month: _bookMonth);
 
         final logData = {
           'action': 'add_stock',
@@ -3928,7 +3965,7 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
 
       if (matchExisting != null) {
         final medId = (matchExisting['medicineId'] ?? matchExisting['id'] ?? matchExisting['_docId'])?.toString() ?? '';
-        await StockActions.restock(pool, medId, qty.toDouble(), ref: 'add stock');
+        await StockActions.restock(pool, medId, qty.toDouble(), ref: 'add stock', month: _bookMonth);
 
         final logData = {
           'action': 'add_stock',
@@ -4006,6 +4043,7 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
         stockData,
         initialQty: qty.toDouble(),
         ref: 'add stock (new expiry)',
+        month: _bookMonth,
         opKey: 'add_stock_${DateTime.now().microsecondsSinceEpoch}',
       );
 
@@ -4107,6 +4145,51 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
   // ══════════════════════════════════════════════════════════════════════════
   // TAB 2 — Register New Medicine
   // ══════════════════════════════════════════════════════════════════════════
+  /// Register New (user, 2026-12-02): new medicines are added only through the Proforma per
+  /// branch wizard, so they reach every branch. This tab explains that and opens the wizard.
+  Widget _registerWizardTab() {
+    final c = context.comfort;
+    final allowed = ProformaBranchAccess.canManage(null);
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 520),
+        child: Padding(
+          padding: const EdgeInsets.all(Gsp.sp6),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Icon(allowed ? GIcons.catalogue : GIcons.lock, size: 48, color: allowed ? c.brand : c.warning),
+            const SizedBox(height: Gsp.sp3),
+            Text('Add a new medicine to the proforma', textAlign: TextAlign.center, style: GText.h3(c.textPrimary)),
+            const SizedBox(height: Gsp.sp2),
+            Text(
+              allowed
+                  ? 'A short form asks for the name, kind, form, doses, price and which branches see it. '
+                      'The medicine gets the next free barcode and reaches every branch.\n'
+                      'To receive stock afterwards, use Add Medicine.'
+                  : 'Only HQ, admins, branch managers and supervisors can add medicines to the proforma.',
+              textAlign: TextAlign.center,
+              style: GText.body2(c.textSecondary),
+            ),
+            if (allowed) ...[
+              const SizedBox(height: Gsp.sp4),
+              FilledButton.icon(
+                onPressed: () async {
+                  final added = await showProformaAddMedicineWizard(context, branchId: _effectiveBranchId);
+                  if (added != null && added.isNotEmpty) {
+                    _snack('Added ${added.length} medicine row(s) to the proforma.');
+                  }
+                },
+                icon: const Icon(GIcons.add),
+                label: const Text('New medicine'),
+              ),
+            ],
+          ]),
+        ),
+      ),
+    );
+  }
+
+  // Old register form, kept unused (new medicines go through the wizard above).
+  // ignore: unused_element
   Widget _registerTab() {
     final c = context.comfort;
     final isCompact = GBreakpoint.isCompact(context);
@@ -4855,6 +4938,8 @@ class _EditRequestSheetState extends State<_EditRequestSheet> {
                             controller: _expiryCtrl,
                             label: 'Expiry (MM-YYYY)',
                             icon: GIcons.calendar,
+                            // Type digits only; the dash is added automatically.
+                            inputFormatters: const [ExpiryInputFormatter(allowDay: false)],
                             // Only a changed expiry is checked against "after this month".
                             validator: (v) => (v ?? '').trim() == originalExpiry
                                 ? null
@@ -5108,6 +5193,116 @@ class _StructuredMedicineRowCardState extends State<_StructuredMedicineRowCard> 
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+
+/// Dialog shell of `lib/pages/office/offboard_dialog.dart`: icon tile + title +
+/// subtitle + close in a bordered header, scrolling body, bordered footer with
+/// the buttons at the end. Colours come from the active theme only.
+class _UpdDialogShell extends StatelessWidget {
+  final IconData icon;
+  final Color? tone;
+  final String title;
+  final String? subtitle;
+  final Widget body;
+  final List<Widget> actions;
+  final double maxWidth;
+  final bool showClose;
+
+  const _UpdDialogShell({
+    required this.icon,
+    required this.title,
+    required this.body,
+    required this.actions,
+    this.tone,
+    this.subtitle,
+    this.maxWidth = 520,
+    this.showClose = true,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.comfort;
+    final t = tone ?? c.brand;
+    return Dialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      clipBehavior: Clip.antiAlias,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: maxWidth),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              padding: const EdgeInsetsDirectional.fromSTEB(20, 16, 12, 14),
+              decoration: BoxDecoration(
+                border: Border(bottom: BorderSide(color: c.border)),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 32,
+                    height: 32,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: t.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Icon(icon, color: t, size: 18),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title,
+                          style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: c.textPrimary),
+                        ),
+                        if (subtitle != null) ...[
+                          const SizedBox(height: 2),
+                          Text(subtitle!, style: TextStyle(fontSize: 12, color: c.textSecondary)),
+                        ],
+                      ],
+                    ),
+                  ),
+                  if (showClose)
+                    IconButton(
+                      onPressed: () => Navigator.pop(context),
+                      icon: Icon(GIcons.close, color: c.textSecondary),
+                    ),
+                ],
+              ),
+            ),
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(20),
+                child: DefaultTextStyle.merge(
+                  style: TextStyle(color: c.textPrimary),
+                  child: body,
+                ),
+              ),
+            ),
+            if (actions.isNotEmpty)
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                decoration: BoxDecoration(
+                  border: Border(top: BorderSide(color: c.border)),
+                ),
+                child: Wrap(
+                  alignment: WrapAlignment.end,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 12,
+                  runSpacing: 8,
+                  children: actions,
+                ),
+              ),
+          ],
         ),
       ),
     );

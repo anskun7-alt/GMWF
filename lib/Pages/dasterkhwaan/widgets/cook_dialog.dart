@@ -13,7 +13,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:gmwf/design/tokens/soft_palette.dart';
 import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:gmwf/design/components/app_toast.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -35,7 +34,7 @@ Future<bool> commitKitchenBatch(BuildContext ctx, CloudBatch batch) async {
         content: Text(e is FirebaseException && e.code == 'resource-exhausted'
             ? 'Not saved: today\'s cloud write limit is used up. Try again after the daily reset.'
             : 'Not saved: could not reach the cloud. Check the internet and try again.'),
-        backgroundColor: kAccent,
+        backgroundColor: ctx.comfort.danger,
         behavior: SnackBarBehavior.floating,
         margin: const EdgeInsets.all(16),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -45,19 +44,6 @@ Future<bool> commitKitchenBatch(BuildContext ctx, CloudBatch batch) async {
   }
 }
 
-// ─── Palette (shared across files) ──────────────────────────────────────────
-const Color kPrimary   = SoftPalette.slate800;
-const Color kAccent    = SoftPalette.red400;
-const Color kSuccess   = SoftPalette.green350;
-const Color kWarning   = SoftPalette.amber300;
-const Color kInfo      = SoftPalette.blue500;
-const Color kPurple    = SoftPalette.violet500;
-const Color kSurface   = SoftPalette.gray50;
-const Color kCardBg    = SoftPalette.gray50;
-const Color kTextDark  = SoftPalette.slate900;
-const Color kTextMid   = SoftPalette.slate600;
-const Color kTextLight = SoftPalette.slate350;
-const Color kTeal      = SoftPalette.teal500;
 
 // ─── Shared decoration helpers ───────────────────────────────────────────────
 InputDecoration kInputDeco(String label, IconData icon, BuildContext context) => InputDecoration(

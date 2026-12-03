@@ -58,6 +58,7 @@ class StockSync {
   static Timer? _uploadTimer;
   static Timer? _hourly;
   static Timer? _weekly;
+  static Timer? _auto;
   static Timer? _baseFlush;
   static final Set<String> _baseChanged = <String>{};
   static final Map<String, StreamSubscription> _listeners = {};
@@ -140,6 +141,8 @@ class StockSync {
     _started = true;
     _hourly = Timer.periodic(const Duration(hours: 1), (_) => unawaited(_hourlyTick()));
     _weekly = Timer.periodic(const Duration(hours: 6), (_) => unawaited(weeklyCheckIfDue()));
+    // Desks compare their stock list with the server every few minutes (see autoCheck).
+    _auto = Timer.periodic(const Duration(minutes: 3), (_) => autoCheck(null));
     _ledgerSub = StockLedger.changes.listen(_onLedgerChanged);
     if (branchId != null) _followCloud(branchId);
     // Movements left from the last run go out soon.
@@ -150,6 +153,7 @@ class StockSync {
     _uploadTimer?.cancel();
     _hourly?.cancel();
     _weekly?.cancel();
+    _auto?.cancel();
     _baseFlush?.cancel();
     _ledgerSub?.cancel();
     for (final s in _listeners.values) {
@@ -681,6 +685,28 @@ class StockSync {
 
   static void requestSnapshot(String branchId) => sendChecksums(branchId, reason: 'refresh', forceAll: true);
 
+  static DateTime? _lastAutoCheck;
+
+  /// A desk asks the server "is my stock list the same as yours?" by itself, so a medicine
+  /// added or changed while a message was missed appears without anyone pressing Refresh
+  /// (user, 2026-12-02). Cheap: only totals go out, and the server answers only when they
+  /// differ. Runs every few minutes and when a medicine list is opened; at most once per
+  /// [minGap]. Does nothing on the server or on a PC without a LAN link.
+  static void autoCheck(String? branchId, {Duration minGap = const Duration(seconds: 45)}) {
+    if (!isLanClient) return;
+    final branch = (branchId == null || branchId.trim().isEmpty)
+        ? LocalStorageService.getActiveUserBranchId()
+        : branchId;
+    if (branch.trim().isEmpty) return;
+    final now = DateTime.now();
+    if (_lastAutoCheck != null && now.difference(_lastAutoCheck!) < minGap) return;
+    _lastAutoCheck = now;
+    // Same order as on connect: this desk's movements the server may not have go first.
+    final mine = StockLedger.unconfirmed(branch: StockPool.normalizeBranch(branch));
+    if (mine.isNotEmpty) sendMoves(mine);
+    sendChecksums(branch, reason: 'auto');
+  }
+
   static void sendChecksums(String branchId, {String reason = 'weekly', bool forceAll = false}) {
     final pools = StockPool.allFor(branchId);
     if (pools.isEmpty) return;
@@ -745,7 +771,9 @@ class StockSync {
     }
     if (differing.isEmpty) return;
     // Record what differed (shown in the weekly report) before sending the fix.
-    if (reason != 'refresh' && reason != 'wipe_sync') {
+    // ('auto' is the desk's own few-minute check: a difference there is usually a message
+    // still on its way, not a fault, so it is corrected without filling the report.)
+    if (reason != 'refresh' && reason != 'wipe_sync' && reason != 'auto') {
       for (final pool in differing) {
         final theirs = figures[pool] is Map ? Map<String, dynamic>.from(figures[pool] as Map) : const <String, dynamic>{};
         await StockDriftLog.recordDeskDiff(pool: pool, device: device, deskFigures: theirs, reason: reason);

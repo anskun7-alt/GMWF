@@ -10,6 +10,7 @@
 //   ServerLogsView       Observability › System logs
 //   ServerNetworkView    Observability › Network & interfaces
 
+import 'package:gmwf/design/components/app_toast.dart' as toast; // the app's notifications
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:gmwf_ui/gmwf_ui.dart';
@@ -66,7 +67,7 @@ Widget _avatar(BuildContext context, String name, {double radius = 14}) {
 
 void _copy(BuildContext context, String text, String what) {
   Clipboard.setData(ClipboardData(text: text));
-  ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text('$what copied'), duration: const Duration(seconds: 2)));
+  toast.AppToast.fromSnackBar(SnackBar(content: Text('$what copied'), duration: const Duration(seconds: 2)));
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

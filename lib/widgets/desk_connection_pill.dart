@@ -10,7 +10,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:gmwf/design/tokens/comfort_colors.dart';
-import 'package:gmwf/design/tokens/soft_palette.dart';
 import 'package:gmwf/utils/debounced_box_listenable.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:intl/intl.dart';
@@ -82,10 +81,10 @@ class _DeskState {
   static String _count(int n) => NumberFormat.decimalPattern('en_PK').format(n);
 }
 
-Color _toneColor(_Tone t) => switch (t) {
-      _Tone.good => SoftPalette.emerald500,
-      _Tone.busy => SoftPalette.amber500,
-      _Tone.bad => SoftPalette.red400,
+Color _toneColor(GComfortColors c, _Tone t) => switch (t) {
+      _Tone.good => c.success,
+      _Tone.busy => c.warning,
+      _Tone.bad => c.danger,
     };
 
 /// Rebuilds [builder] every 2 s and whenever the cloud queue or quota changes.
@@ -149,9 +148,10 @@ class DeskConnectionPill extends StatelessWidget {
       final s = _DeskState(status: connectionStatus, isOnline: isOnline);
       final (lanLabel, lanTone) = s.lan;
       final (cloudLabel, cloudTone) = s.cloud;
-      final dot = _toneColor(s.worst);
-      final muted = isDark ? SoftPalette.slate350 : SoftPalette.slate550;
-      final strong = isDark ? SoftPalette.gray50 : SoftPalette.slate800;
+      final c = context.comfort;
+      final dot = _toneColor(c, s.worst);
+      final muted = c.textSecondary;
+      final strong = c.textPrimary;
 
       final searching = s.lanSearching;
       final indicator = SizedBox(
@@ -164,7 +164,7 @@ class DeskConnectionPill extends StatelessWidget {
 
       // Internet: always visible as a wifi icon (green online, red offline).
       final net = Icon(isOnline ? Icons.wifi_rounded : Icons.wifi_off_rounded,
-          size: 14, color: isOnline ? SoftPalette.emerald500 : SoftPalette.red400);
+          size: 14, color: isOnline ? c.success : c.danger);
 
       final Widget content;
       if (compact) {
@@ -185,14 +185,14 @@ class DeskConnectionPill extends StatelessWidget {
           const SizedBox(width: 8),
           Column(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(line1,
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: line1Tone == _Tone.good ? strong : _toneColor(line1Tone))),
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: line1Tone == _Tone.good ? strong : _toneColor(c, line1Tone))),
             if (s.hasLan && !dense)
               Row(mainAxisSize: MainAxisSize.min, children: [
                 Icon(isOnline ? Icons.wifi_rounded : Icons.wifi_off_rounded,
-                    size: 11, color: isOnline ? SoftPalette.emerald500 : SoftPalette.red400),
+                    size: 11, color: isOnline ? c.success : c.danger),
                 const SizedBox(width: 3),
                 Text(cloudLabel,
-                    style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w500, color: cloudTone == _Tone.good ? muted : _toneColor(cloudTone))),
+                    style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w500, color: cloudTone == _Tone.good ? muted : _toneColor(c, cloudTone))),
               ]),
           ]),
           // Narrow (one line): never hide the internet / cloud state; icons + count.
@@ -202,7 +202,7 @@ class DeskConnectionPill extends StatelessWidget {
             if (s.cloudPending > 0) ...[
               const SizedBox(width: 3),
               Text(_DeskState._count(s.cloudPending),
-                  style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: _toneColor(cloudTone))),
+                  style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: _toneColor(c, cloudTone))),
             ],
           ],
           const SizedBox(width: 6),
@@ -228,9 +228,9 @@ class DeskConnectionPill extends StatelessWidget {
               constraints: const BoxConstraints(minHeight: 40),
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
               decoration: BoxDecoration(
-                color: isDark ? SoftPalette.slate900 : SoftPalette.gray50,
+                color: c.surfaceSunken,
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: isDark ? SoftPalette.slate700 : SoftPalette.slate150),
+                border: Border.all(color: c.border),
               ),
               child: content,
             ),
@@ -268,12 +268,12 @@ abstract final class DeskSyncPanel {
                   const SizedBox(width: 8),
                   Text(title, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: strong)),
                   const Spacer(),
-                  Container(width: 8, height: 8, decoration: BoxDecoration(shape: BoxShape.circle, color: _toneColor(state.$2))),
+                  Container(width: 8, height: 8, decoration: BoxDecoration(shape: BoxShape.circle, color: _toneColor(tk, state.$2))),
                   const SizedBox(width: 6),
                   Flexible(
                     child: Text(state.$1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: state.$2 == _Tone.good ? strong : _toneColor(state.$2))),
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: state.$2 == _Tone.good ? strong : _toneColor(tk, state.$2))),
                   ),
                 ]),
                 for (final l in lines) ...[
@@ -302,24 +302,36 @@ abstract final class DeskSyncPanel {
         final time = DateFormat('h:mm a');
         return Dialog(
           insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+          clipBehavior: Clip.antiAlias,
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 440),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              // Header (offboard_dialog shell).
+              Container(
+                padding: const EdgeInsetsDirectional.fromSTEB(18, 12, 8, 12),
+                decoration: BoxDecoration(border: Border(bottom: BorderSide(color: rule))),
+                child: Row(children: [
+                  Container(
+                    width: 32,
+                    height: 32,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(color: tk.brandSoft, borderRadius: BorderRadius.circular(8)),
+                    child: Icon(Icons.cloud_sync_rounded, size: 18, color: accent),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(child: Text('Connection & sync', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: strong))),
+                  IconButton(
+                    tooltip: 'Close',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => Navigator.of(ctx).pop(),
+                    icon: Icon(Icons.close_rounded, size: 20, color: muted),
+                  ),
+                ]),
+              ),
+              Flexible(
               child: _Live(builder: (context) {
                 final s = _DeskState(status: connectionStatus, isOnline: isOnline);
-                return SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  Row(children: [
-                    Text('Connection & sync', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: strong)),
-                    const Spacer(),
-                    IconButton(
-                      tooltip: 'Close',
-                      visualDensity: VisualDensity.compact,
-                      onPressed: () => Navigator.of(ctx).pop(),
-                      icon: Icon(Icons.close_rounded, size: 20, color: muted),
-                    ),
-                  ]),
-                  const SizedBox(height: 8),
+                return SingleChildScrollView(padding: const EdgeInsets.fromLTRB(18, 14, 18, 14), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                   if (s.hasLan) ...[
                     section(
                       'Local server',
@@ -360,7 +372,8 @@ abstract final class DeskSyncPanel {
                   ),
                 ]));
               }),
-            ),
+              ),
+            ]),
           ),
         );
       },

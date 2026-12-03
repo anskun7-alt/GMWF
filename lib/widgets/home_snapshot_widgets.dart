@@ -50,7 +50,7 @@ BoxDecoration _dashCardDecoration(
 }) {
   final isDark = t.isDarkCanvas;
   final borderCol = hovered
-      ? (highlightColor ?? t.accent).withValues(alpha: isDark ? 0.58 : 0.48)
+      ? (highlightColor ?? t.accent).withValues(alpha: 0.53)
       : _dashBorder(t);
   return BoxDecoration(
     color: _dashSurface(t),
@@ -352,7 +352,7 @@ class _HomeStatTileState extends State<HomeStatTile>
           end: Alignment.bottomRight,
           colors: [
             Color.alphaBlend(
-              categoryColor.withValues(alpha: _hov ? (isDark ? 0.14 : 0.065) : (isDark ? 0.07 : 0.03)),
+              categoryColor.withValues(alpha: _hov ? 0.103 : 0.05),
               _dashSurface(t),
             ),
             _dashSurface(t),
@@ -362,7 +362,7 @@ class _HomeStatTileState extends State<HomeStatTile>
             ? [
                 ...GShadow.s2(isDark),
                 BoxShadow(
-                  color: categoryColor.withValues(alpha: isDark ? 0.20 : 0.11),
+                  color: categoryColor.withValues(alpha: 0.155),
                   blurRadius: 14,
                   offset: const Offset(0, 4),
                 ),
@@ -417,10 +417,10 @@ class _HomeStatTileState extends State<HomeStatTile>
                         width: 30,
                         height: 30,
                         decoration: BoxDecoration(
-                          color: categoryColor.withValues(alpha: isDark ? 0.20 : 0.13),
+                          color: categoryColor.withValues(alpha: 0.165),
                           borderRadius: BorderRadius.circular(Gr.r2),
                           border: Border.all(
-                            color: categoryColor.withValues(alpha: isDark ? 0.36 : 0.24),
+                            color: categoryColor.withValues(alpha: 0.3),
                             width: 0.9,
                           ),
                         ),
@@ -503,7 +503,7 @@ class _HomeStatTileState extends State<HomeStatTile>
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
                           decoration: BoxDecoration(
-                            color: deltaColor.withValues(alpha: isDark ? 0.16 : 0.10),
+                            color: deltaColor.withValues(alpha: 0.13),
                             borderRadius: BorderRadius.circular(Gr.r1),
                           ),
                           child: Row(
@@ -665,7 +665,8 @@ class _FlatDonutPainter extends CustomPainter {
   final List<double> values;
   final List<Color> colors;
   final double progress;
-  _FlatDonutPainter({required this.values, required this.colors, required this.progress});
+  final Color emptyColor;
+  _FlatDonutPainter({required this.values, required this.colors, required this.progress, required this.emptyColor});
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -681,7 +682,7 @@ class _FlatDonutPainter extends CustomPainter {
       ..strokeCap = StrokeCap.butt;
 
     if (total == 0) {
-      paint.color = SoftPalette.gray350.withValues(alpha: 0.18);
+      paint.color = emptyColor;
       canvas.drawArc(Rect.fromCircle(center: center, radius: radius), 0, 2 * pi, false, paint);
       return;
     }
@@ -741,7 +742,7 @@ class _FlatAnimatedDonutState extends State<_FlatAnimatedDonut> with SingleTicke
           child: Stack(alignment: Alignment.center, children: [
             CustomPaint(
                 size: Size(widget.size, widget.size),
-                painter: _FlatDonutPainter(values: widget.values, colors: widget.colors, progress: _anim.value)),
+                painter: _FlatDonutPainter(values: widget.values, colors: widget.colors, progress: _anim.value, emptyColor: context.comfort.textMuted.withValues(alpha: 0.18))),
             widget.center,
           ]),
         ),
@@ -762,7 +763,7 @@ class HomePatientDonutCard extends StatelessWidget {
 
     final values = total == 0 ? [0.0] : [s.zakat.toDouble(), s.nonZakat.toDouble(), s.gmwf.toDouble()];
     final colors = total == 0 
-        ? [SoftPalette.gray150] 
+        ? [context.comfort.border] 
         : [t.zakat, t.nonZakat, t.gmwf];
 
     return Container(
@@ -785,15 +786,15 @@ class HomePatientDonutCard extends StatelessWidget {
             colors: colors,
             center: Column(mainAxisSize: MainAxisSize.min, children: [
               Text('$total', style: TextStyle(color: total == 0 ? t.textTertiary : t.textPrimary, fontSize: 24, fontWeight: FontWeight.w900)),
-              const Text('patients', style: TextStyle(color: DS.neutral, fontSize: 11)),
+              Text('patients', style: TextStyle(color: context.comfort.textMuted, fontSize: 11)),
             ]),
           );
           final legend = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            _flatLegendRow(total == 0 ? SoftPalette.gray300 : t.zakat, BranchLabels.zakat(), s.zakat, zPct),
+            _flatLegendRow(context, total == 0 ? context.comfort.textMuted : t.zakat, BranchLabels.zakat(), s.zakat, zPct),
             const SizedBox(height: 10),
-            _flatLegendRow(total == 0 ? SoftPalette.gray300 : t.nonZakat, BranchLabels.nonZakat(), s.nonZakat, nPct),
+            _flatLegendRow(context, total == 0 ? context.comfort.textMuted : t.nonZakat, BranchLabels.nonZakat(), s.nonZakat, nPct),
             const SizedBox(height: 10),
-            _flatLegendRow(total == 0 ? SoftPalette.gray300 : t.gmwf, 'GMWF', s.gmwf, gPct),
+            _flatLegendRow(context, total == 0 ? context.comfort.textMuted : t.gmwf, 'GMWF', s.gmwf, gPct),
           ]);
           if (isWide) {
             return Row(children: [donut, const SizedBox(width: DS.s3), Expanded(child: legend)]);
@@ -804,13 +805,13 @@ class HomePatientDonutCard extends StatelessWidget {
     );
   }
 
-  Widget _flatLegendRow(Color color, String label, int count, int pct) => Row(children: [
+  Widget _flatLegendRow(BuildContext context, Color color, String label, int count, int pct) => Row(children: [
         Container(width: 8, height: 8, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
         const SizedBox(width: 8),
-        Expanded(child: Text(label, style: TextStyle(color: color == SoftPalette.gray300 ? SoftPalette.gray350 : SoftPalette.slate700, fontSize: 12, fontWeight: FontWeight.w600))),
+        Expanded(child: Text(label, style: TextStyle(color: color == context.comfort.textMuted ? context.comfort.textMuted : context.comfort.textSecondary, fontSize: 12, fontWeight: FontWeight.w600))),
         Text('$count', style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w800)),
         const SizedBox(width: 6),
-        Text('$pct%', style: const TextStyle(color: DS.neutral, fontSize: 11)),
+        Text('$pct%', style: TextStyle(color: context.comfort.textMuted, fontSize: 11)),
       ]);
 }
 
@@ -936,10 +937,10 @@ class HomeBranchPerformanceTable extends StatelessWidget {
                     padding:
                         const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
                     decoration: BoxDecoration(
-                      color: liveCol.withValues(alpha: isDark ? 0.16 : 0.10),
+                      color: liveCol.withValues(alpha: 0.13),
                       borderRadius: BorderRadius.circular(Gr.rFull),
                       border: Border.all(
-                        color: liveCol.withValues(alpha: isDark ? 0.35 : 0.25),
+                        color: liveCol.withValues(alpha: 0.3),
                       ),
                     ),
                     child: Text(
@@ -1110,7 +1111,7 @@ class _BranchPerformanceRowState extends State<_BranchPerformanceRow> {
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 150),
           color: _hov
-              ? _dashSubtleSurface(t).withValues(alpha: isDark ? 0.65 : 0.75)
+              ? _dashSubtleSurface(t).withValues(alpha: 0.7)
               : Colors.transparent,
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 9),
           child: Row(
@@ -1249,7 +1250,7 @@ class _BranchPerformanceRowState extends State<_BranchPerformanceRow> {
       margin: const EdgeInsets.only(top: 2),
       padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: isDark ? 0.16 : 0.10),
+        color: color.withValues(alpha: 0.13),
         borderRadius: BorderRadius.circular(Gr.r1),
       ),
       child: Row(
@@ -1287,18 +1288,18 @@ class _RankBadge extends StatelessWidget {
 
     if (rank <= 3) {
       final Color tone = switch (rank) {
-        1 => isDark ? SoftPalette.brightGold : SoftPalette.warmMarigold,
-        2 => isDark ? SoftPalette.brightCobalt : SoftPalette.cobaltBlue,
-        _ => isDark ? SoftPalette.brightCoral : SoftPalette.roseCoral,
+        1 => context.comfort.warning,
+        2 => context.comfort.info,
+        _ => context.comfort.danger,
       };
       return Container(
         width: 24,
         height: 24,
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(Gr.r2),
-          color: tone.withValues(alpha: isDark ? 0.18 : 0.12),
+          color: tone.withValues(alpha: 0.15),
           border: Border.all(
-            color: tone.withValues(alpha: isDark ? 0.45 : 0.35),
+            color: tone.withValues(alpha: 0.4),
             width: 1.0,
           ),
         ),
@@ -1371,9 +1372,9 @@ class _HomeBestBranchSpotlightState extends State<HomeBestBranchSpotlight> {
     final isDark = t.isDarkCanvas;
     final hasGrowth = widget.growthPct != null;
     final isUp = hasGrowth && widget.growthPct! >= 0;
-    final amberTone = isDark ? SoftPalette.brightGold : SoftPalette.warmMarigold;
-    final patientsTone = isDark ? SoftPalette.brightCobalt : SoftPalette.cobaltBlue;
-    final donationsTone = isDark ? SoftPalette.brightCoral : SoftPalette.roseCoral;
+    final amberTone = context.comfort.warning;
+    final patientsTone = context.comfort.info;
+    final donationsTone = context.comfort.danger;
     final successCol = GColor.successOf(isDark);
     final dangerCol = GColor.dangerOf(isDark);
 
@@ -1403,8 +1404,8 @@ class _HomeBestBranchSpotlightState extends State<HomeBestBranchSpotlight> {
             borderRadius: BorderRadius.circular(Gr.r4),
             border: Border.all(
               color: _hov
-                  ? amberTone.withValues(alpha: isDark ? 0.72 : 0.75)
-                  : amberTone.withValues(alpha: isDark ? 0.35 : 0.42),
+                  ? amberTone.withValues(alpha: 0.735)
+                  : amberTone.withValues(alpha: 0.385),
               width: _hov ? 1.3 : 1.0,
             ),
             boxShadow: _hov ? GShadow.s2(isDark) : GShadow.s1(isDark),
@@ -1424,8 +1425,8 @@ class _HomeBestBranchSpotlightState extends State<HomeBestBranchSpotlight> {
                         begin: Alignment.topLeft,
                         end: Alignment.bottomRight,
                         colors: [
-                          amberTone.withValues(alpha: isDark ? 0.14 : 0.11),
-                          amberTone.withValues(alpha: isDark ? 0.04 : 0.025),
+                          amberTone.withValues(alpha: 0.125),
+                          amberTone.withValues(alpha: 0.032),
                         ],
                       ),
                     ),
@@ -1442,11 +1443,11 @@ class _HomeBestBranchSpotlightState extends State<HomeBestBranchSpotlight> {
                                     horizontal: 8, vertical: 3),
                                 decoration: BoxDecoration(
                                   color: amberTone
-                                      .withValues(alpha: isDark ? 0.22 : 0.14),
+                                      .withValues(alpha: 0.18),
                                   borderRadius: BorderRadius.circular(Gr.rFull),
                                   border: Border.all(
                                     color: amberTone
-                                        .withValues(alpha: isDark ? 0.45 : 0.38),
+                                        .withValues(alpha: 0.415),
                                   ),
                                 ),
                                 child: Row(
@@ -1506,7 +1507,7 @@ class _HomeBestBranchSpotlightState extends State<HomeBestBranchSpotlight> {
                               shape: BoxShape.circle,
                               border: Border.all(
                                 color: amberTone
-                                    .withValues(alpha: isDark ? 0.50 : 0.55),
+                                    .withValues(alpha: 0.525),
                                 width: 1.2,
                               ),
                             ),
@@ -1708,9 +1709,9 @@ class HomePatientsByCategoryDonut extends StatelessWidget {
   Widget build(BuildContext context) {
     final int total = s.zakat + s.nonZakat + s.gmwf;
     final bool isDark = t.isDarkCanvas;
-    final zakatCol = isDark ? SoftPalette.brightMint : SoftPalette.jadeEmerald;
-    final nonZakatCol = isDark ? SoftPalette.brightCobalt : SoftPalette.cobaltBlue;
-    final gmwfCol = isDark ? SoftPalette.brightGold : SoftPalette.warmMarigold;
+    final zakatCol = context.comfort.success;
+    final nonZakatCol = context.comfort.info;
+    final gmwfCol = context.comfort.warning;
     final successCol = GColor.successOf(isDark);
 
     return Container(
@@ -1839,11 +1840,11 @@ class HomePatientsByCategoryDonut extends StatelessWidget {
                         const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
                     decoration: BoxDecoration(
                       color:
-                          successCol.withValues(alpha: isDark ? 0.16 : 0.10),
+                          successCol.withValues(alpha: 0.13),
                       borderRadius: BorderRadius.circular(Gr.rFull),
                       border: Border.all(
                         color:
-                            successCol.withValues(alpha: isDark ? 0.35 : 0.25),
+                            successCol.withValues(alpha: 0.3),
                       ),
                     ),
                     child: Text(
@@ -1962,7 +1963,7 @@ class HomePatientsByCategoryDonut extends StatelessWidget {
                 padding:
                     const EdgeInsets.symmetric(horizontal: 5.5, vertical: 1.5),
                 decoration: BoxDecoration(
-                  color: color.withValues(alpha: isDark ? 0.18 : 0.12),
+                  color: color.withValues(alpha: 0.15),
                   borderRadius: BorderRadius.circular(Gr.r1),
                 ),
                 child: Text(
@@ -2363,15 +2364,11 @@ class HomeRecentPatientsTable extends StatelessWidget {
                     final timeStr = DateFormat('hh:mm a').format(a.timestamp);
 
                     Color catColor =
-                        isDark ? SoftPalette.brightMint : SoftPalette.jadeEmerald;
+                        context.comfort.success;
                     if (rawCat.toLowerCase().contains('non')) {
-                      catColor = isDark
-                          ? SoftPalette.brightCobalt
-                          : SoftPalette.cobaltBlue;
+                      catColor = context.comfort.info;
                     } else if (rawCat.toLowerCase().contains('gmwf')) {
-                      catColor = isDark
-                          ? SoftPalette.brightGold
-                          : SoftPalette.warmMarigold;
+                      catColor = context.comfort.warning;
                     }
 
                     return Padding(
@@ -2416,11 +2413,11 @@ class HomeRecentPatientsTable extends StatelessWidget {
                                     horizontal: 7, vertical: 2.5),
                                 decoration: BoxDecoration(
                                   color: catColor
-                                      .withValues(alpha: isDark ? 0.18 : 0.11),
+                                      .withValues(alpha: 0.145),
                                   borderRadius: BorderRadius.circular(Gr.r1),
                                   border: Border.all(
                                     color: catColor
-                                        .withValues(alpha: isDark ? 0.35 : 0.25),
+                                        .withValues(alpha: 0.3),
                                   ),
                                 ),
                                 child: Text(
@@ -2664,12 +2661,12 @@ class _HomeRevenueLineChartState extends State<HomeRevenueLineChart> {
     final isDark = widget.t.isDarkCanvas;
     return switch (id) {
       _TrendSeriesId.donations =>
-        isDark ? SoftPalette.brightMint : SoftPalette.jadeEmerald,
+        context.comfort.success,
       _TrendSeriesId.patientsRev => widget.t.accent,
       _TrendSeriesId.tokens =>
-        isDark ? SoftPalette.brightCobalt : SoftPalette.cobaltBlue,
+        context.comfort.info,
       _TrendSeriesId.staff =>
-        isDark ? SoftPalette.softLavender : SoftPalette.royalViolet,
+        context.comfort.info,
     };
   }
 
@@ -3345,11 +3342,11 @@ class _HomePatientsByBranchBarChartState
     final isDark = t.isDarkCanvas;
     final branchBarPalette = [
       t.accent,
-      isDark ? SoftPalette.brightMint : SoftPalette.jadeEmerald,
-      isDark ? SoftPalette.brightCobalt : SoftPalette.cobaltBlue,
-      isDark ? SoftPalette.softLavender : SoftPalette.royalViolet,
-      isDark ? SoftPalette.brightGold : SoftPalette.warmMarigold,
-      isDark ? SoftPalette.brightCoral : SoftPalette.roseCoral,
+      context.comfort.success,
+      context.comfort.info,
+      context.comfort.info,
+      context.comfort.warning,
+      context.comfort.danger,
     ];
 
     return Container(
@@ -3607,32 +3604,24 @@ class HomeRecentActivityFeed extends StatelessWidget {
                     final isDon = act.type == 'donation';
                     final isToken = act.type == 'token';
 
-                    Color iconColor = isDark
-                        ? SoftPalette.brightCobalt
-                        : SoftPalette.cobaltBlue;
+                    Color iconColor = context.comfort.info;
                     IconData iconData = Icons.confirmation_number_rounded;
                     String badgeLabel = 'TOKEN';
 
                     if (isDon) {
-                      iconColor = isDark
-                          ? SoftPalette.brightMint
-                          : SoftPalette.jadeEmerald;
+                      iconColor = context.comfort.success;
                       iconData = Icons.volunteer_activism_rounded;
                       badgeLabel = 'DONATION';
                     } else if (act.type == 'reception' ||
                         act.title.contains('Register') ||
                         act.title.contains('Patient')) {
-                      iconColor = isDark
-                          ? SoftPalette.softLavender
-                          : SoftPalette.royalViolet;
+                      iconColor = context.comfort.info;
                       iconData = Icons.person_add_rounded;
                       badgeLabel = 'PATIENT';
                     } else if (act.type == 'revenue' ||
                         act.title.contains('Revenue') ||
                         act.title.contains('Record')) {
-                      iconColor = isDark
-                          ? SoftPalette.brightGold
-                          : SoftPalette.warmMarigold;
+                      iconColor = context.comfort.warning;
                       iconData = Icons.payments_rounded;
                       badgeLabel = 'REVENUE';
                     }
@@ -3664,11 +3653,11 @@ class HomeRecentActivityFeed extends StatelessWidget {
                               height: 28,
                               decoration: BoxDecoration(
                                 color: iconColor
-                                    .withValues(alpha: isDark ? 0.19 : 0.12),
+                                    .withValues(alpha: 0.155),
                                 borderRadius: BorderRadius.circular(Gr.r2),
                                 border: Border.all(
                                   color: iconColor
-                                      .withValues(alpha: isDark ? 0.34 : 0.22),
+                                      .withValues(alpha: 0.28),
                                   width: 0.9,
                                 ),
                               ),
@@ -3692,7 +3681,7 @@ class HomeRecentActivityFeed extends StatelessWidget {
                                         margin: const EdgeInsets.only(right: 6),
                                         decoration: BoxDecoration(
                                           color: iconColor.withValues(
-                                              alpha: isDark ? 0.18 : 0.10),
+                                              alpha: 0.14),
                                           borderRadius:
                                               BorderRadius.circular(4),
                                         ),
@@ -3839,18 +3828,18 @@ class QuickActionsRow extends StatelessWidget {
 
     final bool isDark = t.isDarkCanvas;
     final List<Map<String, dynamic>> targetActions = [
-      {'id': 'branches', 'label': 'Branches', 'icon': Icons.store_outlined, 'color': isDark ? SoftPalette.brightCyan : SoftPalette.deepCyan},
-      {'id': 'employees', 'label': 'Staff Attendance', 'icon': Icons.badge_outlined, 'color': isDark ? SoftPalette.softIndigo : SoftPalette.luminousIndigo},
-      {'id': 'madrassa_attendance', 'label': 'Madrassa Attend.', 'icon': Icons.how_to_reg_rounded, 'color': isDark ? SoftPalette.brightOrchid : SoftPalette.plumOrchid},
-      {'id': 'madrassa_students', 'label': 'Madrassa Students', 'icon': Icons.groups_rounded, 'color': isDark ? SoftPalette.brightMint : SoftPalette.jadeEmerald},
-      {'id': 'school_attendance', 'label': 'School Students', 'icon': Icons.school_rounded, 'color': isDark ? SoftPalette.brightCobalt : SoftPalette.cobaltBlue},
-      {'id': 'school_teacher_attendance', 'label': 'School Faculty', 'icon': Icons.co_present_rounded, 'color': isDark ? SoftPalette.softLavender : SoftPalette.royalViolet},
-      {'id': 'office_boy', 'label': foodTokensCount > 0 ? 'Food Tokens ($foodTokensCount)' : 'Food Tokens', 'icon': Icons.room_service_rounded, 'color': isDark ? SoftPalette.brightGold : SoftPalette.warmMarigold},
-      {'id': 'dasterkhwaan_inventory', 'label': 'Dasterkhwaan', 'icon': Icons.inventory_2_outlined, 'color': isDark ? SoftPalette.brightCoral : SoftPalette.roseCoral},
-      {'id': 'inventory', 'label': 'Med Inventory', 'icon': Icons.medication_liquid_rounded, 'color': isDark ? SoftPalette.sky350 : SoftPalette.sky550},
-      {'id': 'finance', 'label': 'Finance & HR', 'icon': Icons.monetization_on_rounded, 'color': isDark ? SoftPalette.brightCoral : SoftPalette.roseCoral},
-      {'id': 'donations', 'label': 'Add Donation', 'icon': Icons.volunteer_activism_rounded, 'color': isDark ? SoftPalette.brightMint : SoftPalette.jadeEmerald},
-      {'id': 'patients_registration', 'label': 'Add Patient', 'icon': Icons.person_add_rounded, 'color': isDark ? SoftPalette.softLavender : SoftPalette.royalViolet},
+      {'id': 'branches', 'label': 'Branches', 'icon': Icons.store_outlined, 'color': context.comfort.info},
+      {'id': 'employees', 'label': 'Staff Attendance', 'icon': Icons.badge_outlined, 'color': context.comfort.brand},
+      {'id': 'madrassa_attendance', 'label': 'Madrassa Attend.', 'icon': Icons.how_to_reg_rounded, 'color': context.comfort.info},
+      {'id': 'madrassa_students', 'label': 'Madrassa Students', 'icon': Icons.groups_rounded, 'color': context.comfort.success},
+      {'id': 'school_attendance', 'label': 'School Students', 'icon': Icons.school_rounded, 'color': context.comfort.info},
+      {'id': 'school_teacher_attendance', 'label': 'School Faculty', 'icon': Icons.co_present_rounded, 'color': context.comfort.info},
+      {'id': 'office_boy', 'label': foodTokensCount > 0 ? 'Food Tokens ($foodTokensCount)' : 'Food Tokens', 'icon': Icons.room_service_rounded, 'color': context.comfort.warning},
+      {'id': 'dasterkhwaan_inventory', 'label': 'Dasterkhwaan', 'icon': Icons.inventory_2_outlined, 'color': context.comfort.danger},
+      {'id': 'inventory', 'label': 'Med Inventory', 'icon': Icons.medication_liquid_rounded, 'color': context.comfort.info},
+      {'id': 'finance', 'label': 'Finance & HR', 'icon': Icons.monetization_on_rounded, 'color': context.comfort.danger},
+      {'id': 'donations', 'label': 'Add Donation', 'icon': Icons.volunteer_activism_rounded, 'color': context.comfort.success},
+      {'id': 'patients_registration', 'label': 'Add Patient', 'icon': Icons.person_add_rounded, 'color': context.comfort.info},
     ];
 
     final activeActions = targetActions.where((action) {
@@ -4056,7 +4045,7 @@ class QuickActionsRow extends StatelessWidget {
                               end: Alignment.bottomRight,
                               colors: [
                                 Color.alphaBlend(
-                                  color.withValues(alpha: isDark ? 0.12 : 0.07),
+                                  color.withValues(alpha: 0.095),
                                   _dashSubtleSurface(t),
                                 ),
                                 _dashSurface(t),
@@ -4065,7 +4054,7 @@ class QuickActionsRow extends StatelessWidget {
                             borderRadius: BorderRadius.circular(Gr.r3),
                             border: Border.all(
                               color: color.withValues(
-                                  alpha: isDark ? 0.34 : 0.25),
+                                  alpha: 0.295),
                               width: 1.0,
                             ),
                           ),
@@ -4077,7 +4066,7 @@ class QuickActionsRow extends StatelessWidget {
                                 height: 26,
                                 decoration: BoxDecoration(
                                   color: color.withValues(
-                                      alpha: isDark ? 0.22 : 0.13),
+                                      alpha: 0.175),
                                   borderRadius: BorderRadius.circular(Gr.r2),
                                 ),
                                 child: Icon(action['icon'] as IconData,
@@ -4206,16 +4195,14 @@ class _BranchManagerTrophyBannerState extends State<BranchManagerTrophyBanner>
             : 'Proud of ${widget.branchName} team for securing a top-3 spot in yesterday\'s performance!');
 
     final goldColor = isTop
-        ? SoftPalette.amber300
-        : (isSecond ? SoftPalette.blue350 : SoftPalette.orange350);
+        ? context.comfort.warning
+        : (isSecond ? context.comfort.info : context.comfort.warning);
 
-    final bannerBg = widget.isDark
-        ? SoftPalette.slate800
-        : (isTop ? SoftPalette.yellow50m : SoftPalette.gray50);
+    final bannerBg = isTop ? context.comfort.warningBg : context.comfort.surface;
 
     final bannerBorder = isTop
-        ? SoftPalette.amber300
-        : (isSecond ? SoftPalette.blue300 : SoftPalette.amber200);
+        ? context.comfort.warning
+        : (isSecond ? context.comfort.info : context.comfort.warning);
 
     return FadeTransition(
       opacity: _fadeAnim,
@@ -4230,7 +4217,7 @@ class _BranchManagerTrophyBannerState extends State<BranchManagerTrophyBanner>
             border: Border.all(color: bannerBorder.withValues(alpha: 0.7), width: 1.5),
             boxShadow: [
               BoxShadow(
-                color: goldColor.withValues(alpha: widget.isDark ? 0.22 : 0.12),
+                color: goldColor.withValues(alpha: 0.17),
                 blurRadius: 18,
                 offset: const Offset(0, 4),
               ),
@@ -4312,7 +4299,7 @@ class _BranchManagerTrophyBannerState extends State<BranchManagerTrophyBanner>
                       style: TextStyle(
                         fontSize: 11.5,
                         fontWeight: FontWeight.w500,
-                        color: widget.isDark ? SoftPalette.slate350 : SoftPalette.slate600,
+                        color: context.comfort.textSecondary,
                       ),
                     ),
                   ],
@@ -4321,7 +4308,7 @@ class _BranchManagerTrophyBannerState extends State<BranchManagerTrophyBanner>
               const SizedBox(width: 8),
               IconButton(
                 icon: const Icon(Icons.close_rounded, size: 18),
-                color: widget.isDark ? SoftPalette.gray50A54 : SoftPalette.gray500,
+                color: context.comfort.textMuted,
                 tooltip: 'Close',
                 onPressed: _handleManualClose,
               ),
@@ -4359,8 +4346,8 @@ class AppreciationTrophyDialog extends StatelessWidget {
         : (isSecond ? 'Outstanding Achievement!' : 'Great Work!');
 
     final heading = isTop
-        ? '#1 TOP PERFORMING BRANCH'
-        : (isSecond ? '#2 OUTSTANDING SILVER BRANCH' : '#3 BRONZE PERFORMING BRANCH');
+        ? '#1 Top performing branch'
+        : (isSecond ? '#2 Outstanding silver branch' : '#3 Bronze performing branch');
 
     final message = isTop
         ? 'Congratulations to the entire $branchName team for delivering exceptional community care and ranking #1 across all GMWF branches yesterday!'
@@ -4368,15 +4355,11 @@ class AppreciationTrophyDialog extends StatelessWidget {
             ? 'Exceptional effort by $branchName, securing the 2nd highest performance rank across all branches yesterday! Keep up the tremendous work!'
             : 'Fantastic dedication by $branchName team for securing a spot in the top 3 performing branches yesterday!');
 
-    // Separate, distinct theme colors per position:
-    // Rank 1: Rich Golden Amber
-    // Rank 2: Silver / Sky Blue
-    // Rank 3: Warm Bronze / Copper
-    final primaryColor = isTop
-        ? SoftPalette.amber300
-        : (isSecond ? SoftPalette.sky500 : SoftPalette.orange400);
-
     final c = context.comfort;
+
+    // Medal tone from the theme: gold and bronze use the theme's amber
+    // (warning), silver its blue (info).
+    final primaryColor = isSecond ? c.info : c.warning;
 
     return Dialog(
       backgroundColor: Colors.transparent,
@@ -4393,148 +4376,163 @@ class AppreciationTrophyDialog extends StatelessWidget {
           child: Stack(
             alignment: Alignment.center,
             children: [
-              // 1. Main Appreciation Dialog Modal Card
+              // 1. Main Appreciation Dialog Modal Card — Office dialog shell
+              //    (offboard_dialog.dart): header with icon tile, title and
+              //    close; scrolling body; footer with the one action.
               GestureDetector(
                 onTap: () {}, // Prevent taps on modal card from dismissing
                 child: Container(
                   constraints: const BoxConstraints(maxWidth: 440),
-                  margin: const EdgeInsets.symmetric(horizontal: 16),
-                  padding: const EdgeInsets.all(24),
+                  margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+                  clipBehavior: Clip.antiAlias,
                   decoration: BoxDecoration(
                     color: c.surface,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: primaryColor.withValues(alpha: 0.45)),
-                    boxShadow: [
-                      BoxShadow(
-                        color: primaryColor.withValues(alpha: isDark ? 0.22 : 0.14),
-                        blurRadius: 28,
-                        offset: const Offset(0, 8),
-                      ),
-                    ],
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: c.border),
                   ),
-                  child: SingleChildScrollView(
-                   child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      // Trophy Animation - Radiant Gold (#1), Platinum Silver (#2), Rich Bronze (#3)
-                      SizedBox(
-                        width: 130,
-                        height: 130,
-                        child: RepaintBoundary(child: isTop
-                            ? Lottie.asset(
-                                'assets/animations/Trophy.json',
-                                fit: BoxFit.contain,
-                                repeat: !GDecor.reduceMotion,
-                                errorBuilder: (_, _, _) => Icon(
-                                  Icons.emoji_events_rounded,
-                                  size: 80,
-                                  color: primaryColor,
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        // Header
+                        Container(
+                          padding: const EdgeInsets.fromLTRB(20, 16, 12, 14),
+                          decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border))),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Container(
+                                width: 32,
+                                height: 32,
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  color: primaryColor.withValues(alpha: 0.12),
+                                  borderRadius: BorderRadius.circular(8),
                                 ),
-                              )
-                            : (isSecond
-                                ? ColorFiltered(
-                                    colorFilter: const ColorFilter.matrix(<double>[
-                                      0.33, 0.33, 0.33, 0, 50,
-                                      0.33, 0.33, 0.33, 0, 55,
-                                      0.33, 0.33, 0.33, 0, 70,
-                                      0,    0,    0,    1, 0,
-                                    ]),
-                                    child: Lottie.asset(
-                                      'assets/animations/Trophy.json',
-                                      fit: BoxFit.contain,
-                                      repeat: !GDecor.reduceMotion,
-                                      errorBuilder: (_, _, _) => Icon(
-                                        Icons.workspace_premium_rounded,
-                                        size: 80,
-                                        color: primaryColor,
-                                      ),
+                                child: Icon(Icons.emoji_events_rounded, color: primaryColor, size: 18),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      title,
+                                      style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: c.textPrimary),
                                     ),
-                                  )
-                                : ColorFiltered(
-                                    colorFilter: const ColorFilter.matrix(<double>[
-                                      0.85, 0.20, 0.00, 0, 40,
-                                      0.40, 0.35, 0.00, 0, 10,
-                                      0.10, 0.10, 0.30, 0, 0,
-                                      0,    0,    0,    1, 0,
-                                    ]),
-                                    child: Lottie.asset(
-                                      'assets/animations/Trophy.json',
-                                      fit: BoxFit.contain,
-                                      repeat: !GDecor.reduceMotion,
-                                      errorBuilder: (_, _, _) => Icon(
-                                        Icons.military_tech_rounded,
-                                        size: 80,
-                                        color: primaryColor,
-                                      ),
-                                    ),
-                                  ))),
-                      ),
-                      const SizedBox(height: 12),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4.5),
-                        decoration: BoxDecoration(
-                          color: primaryColor.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(20),
-                          border: Border.all(color: primaryColor.withValues(alpha: 0.35)),
-                        ),
-                        child: Text(
-                          heading,
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w800,
-                            color: c.textPrimary,
-                            letterSpacing: 0.8,
+                                    const SizedBox(height: 2),
+                                    Text(heading, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: primaryColor)),
+                                  ],
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: 'Close',
+                                onPressed: () => Navigator.of(context).pop(),
+                                icon: Icon(Icons.close_rounded, color: c.textSecondary),
+                              ),
+                            ],
                           ),
                         ),
-                      ),
-                      const SizedBox(height: 10),
-                      Text(
-                        title,
-                        style: TextStyle(
-                          fontSize: 22,
-                          fontWeight: FontWeight.w800,
-                          color: c.textPrimary,
-                          letterSpacing: -0.5,
+                        // Body
+                        Flexible(
+                          child: SingleChildScrollView(
+                            padding: const EdgeInsets.all(20),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                // Trophy Animation - Radiant Gold (#1), Platinum Silver (#2), Rich Bronze (#3)
+                                SizedBox(
+                                  width: 110,
+                                  height: 110,
+                                  child: RepaintBoundary(child: isTop
+                                      ? Lottie.asset(
+                                          'assets/animations/Trophy.json',
+                                          fit: BoxFit.contain,
+                                          repeat: !GDecor.reduceMotion,
+                                          errorBuilder: (_, _, _) => Icon(
+                                            Icons.emoji_events_rounded,
+                                            size: 72,
+                                            color: primaryColor,
+                                          ),
+                                        )
+                                      : (isSecond
+                                          ? ColorFiltered(
+                                              colorFilter: const ColorFilter.matrix(<double>[
+                                                0.33, 0.33, 0.33, 0, 50,
+                                                0.33, 0.33, 0.33, 0, 55,
+                                                0.33, 0.33, 0.33, 0, 70,
+                                                0,    0,    0,    1, 0,
+                                              ]),
+                                              child: Lottie.asset(
+                                                'assets/animations/Trophy.json',
+                                                fit: BoxFit.contain,
+                                                repeat: !GDecor.reduceMotion,
+                                                errorBuilder: (_, _, _) => Icon(
+                                                  Icons.workspace_premium_rounded,
+                                                  size: 72,
+                                                  color: primaryColor,
+                                                ),
+                                              ),
+                                            )
+                                          : ColorFiltered(
+                                              colorFilter: const ColorFilter.matrix(<double>[
+                                                0.85, 0.20, 0.00, 0, 40,
+                                                0.40, 0.35, 0.00, 0, 10,
+                                                0.10, 0.10, 0.30, 0, 0,
+                                                0,    0,    0,    1, 0,
+                                              ]),
+                                              child: Lottie.asset(
+                                                'assets/animations/Trophy.json',
+                                                fit: BoxFit.contain,
+                                                repeat: !GDecor.reduceMotion,
+                                                errorBuilder: (_, _, _) => Icon(
+                                                  Icons.military_tech_rounded,
+                                                  size: 72,
+                                                  color: primaryColor,
+                                                ),
+                                              ),
+                                            ))),
+                                ),
+                                const SizedBox(height: 8),
+                                Text(
+                                  branchName,
+                                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: c.textPrimary),
+                                  textAlign: TextAlign.center,
+                                ),
+                                const SizedBox(height: 8),
+                                Text(
+                                  message,
+                                  style: TextStyle(fontSize: 13, color: c.textSecondary, height: 1.4),
+                                  textAlign: TextAlign.center,
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
-                        textAlign: TextAlign.center,
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        branchName,
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                          color: primaryColor,
+                        // Footer
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                          decoration: BoxDecoration(border: Border(top: BorderSide(color: c.border))),
+                          child: Wrap(
+                            alignment: WrapAlignment.end,
+                            children: [
+                              FilledButton.icon(
+                                onPressed: () => Navigator.of(context).pop(),
+                                icon: const Icon(Icons.celebration_rounded, size: 18),
+                                label: const Text('View Performance'),
+                              ),
+                            ],
+                          ),
                         ),
-                        textAlign: TextAlign.center,
-                      ),
-                      const SizedBox(height: 12),
-                      Text(
-                        message,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w500,
-                          color: c.textSecondary,
-                          height: 1.4,
-                        ),
-                        textAlign: TextAlign.center,
-                      ),
-                      const SizedBox(height: 24),
-                      SizedBox(
-                        width: double.infinity,
-                        child: FilledButton.icon(
-                          onPressed: () => Navigator.of(context).pop(),
-                          icon: const Icon(Icons.celebration_rounded, size: 18),
-                          label: const Text('View Performance'),
-                        ),
-                      ),
-                    ],
-                   ),
+                      ],
+                    ),
                   ),
                 ),
               ),
 
-              // 2. Party celebration animation ON TOP OF THE DIALOG — sized to fit elegantly around modal
+// 2. Party celebration animation ON TOP OF THE DIALOG — sized to fit elegantly around modal
               if (isTop)
                 IgnorePointer(
                   child: SizedBox(
@@ -5912,7 +5910,7 @@ class _HomeSnapshotDashboardState extends ConsumerState<HomeSnapshotDashboard> {
             AppToast.showSnackBar(context, 
               SnackBar(
                 content: Text('⚠️ Access restricted to your assigned branch (${RecentActivityService.resolveBranchName(userBranchId)}).'),
-                backgroundColor: SoftPalette.orange400,
+                backgroundColor: context.comfort.warning,
                 behavior: SnackBarBehavior.floating,
                 duration: const Duration(seconds: 3),
               ),
@@ -5946,7 +5944,7 @@ class _HomeSnapshotDashboardState extends ConsumerState<HomeSnapshotDashboard> {
           value: fmtNum(today.donations),
           prefix: 'Rs ',
           icon: Icons.volunteer_activism_rounded,
-          color: isDark ? SoftPalette.brightMint : SoftPalette.jadeEmerald,
+          color: context.comfort.success,
           deltaPct: yesterday.donations == 0
               ? null
               : ((today.donations - yesterday.donations) / yesterday.donations) * 100,
@@ -5963,7 +5961,7 @@ class _HomeSnapshotDashboardState extends ConsumerState<HomeSnapshotDashboard> {
           label: 'Patients Today',
           value: fmtNum(todayPatients),
           icon: Icons.people_alt_rounded,
-          color: isDark ? SoftPalette.softLavender : SoftPalette.royalViolet,
+          color: context.comfort.info,
           deltaPct: yesterdayPatients == 0
               ? null
               : ((todayPatients - yesterdayPatients) / yesterdayPatients) * 100,
@@ -5983,7 +5981,7 @@ class _HomeSnapshotDashboardState extends ConsumerState<HomeSnapshotDashboard> {
           label: 'Madrassa Attendance',
           value: fmtNum(data.madrassaPresentCount),
           icon: Icons.menu_book_rounded,
-          color: isDark ? SoftPalette.brightCyan : SoftPalette.deepCyan,
+          color: context.comfort.info,
           deltaPct: data.madrassaYesterdayPresentCount == 0
               ? null
               : (((data.madrassaPresentCount - data.madrassaYesterdayPresentCount) / data.madrassaYesterdayPresentCount) * 100),
@@ -5998,7 +5996,7 @@ class _HomeSnapshotDashboardState extends ConsumerState<HomeSnapshotDashboard> {
           label: 'Madrassa Teachers',
           value: fmtNum(data.madrassaTeacherPresentCount),
           icon: Icons.record_voice_over_rounded,
-          color: isDark ? SoftPalette.brightOrchid : SoftPalette.plumOrchid,
+          color: context.comfort.info,
           deltaPct: data.madrassaTeacherYesterdayPresentCount == 0
               ? null
               : (((data.madrassaTeacherPresentCount - data.madrassaTeacherYesterdayPresentCount) / data.madrassaTeacherYesterdayPresentCount) * 100),
@@ -6013,7 +6011,7 @@ class _HomeSnapshotDashboardState extends ConsumerState<HomeSnapshotDashboard> {
           label: 'Staff Attendance',
           value: fmtNum(data.empPresentCount),
           icon: Icons.co_present_rounded,
-          color: isDark ? SoftPalette.brightCobalt : SoftPalette.cobaltBlue,
+          color: context.comfort.info,
           subtext: data.empPresentCount > 0
               ? 'Biometric & manual check-ins'
               : 'No staff check-ins today',
@@ -6025,7 +6023,7 @@ class _HomeSnapshotDashboardState extends ConsumerState<HomeSnapshotDashboard> {
           label: 'School Students',
           value: fmtNum(data.studentPresentCount),
           icon: Icons.school_rounded,
-          color: isDark ? SoftPalette.softIndigo : SoftPalette.luminousIndigo,
+          color: context.comfort.brand,
           subtext: data.studentPresentCount > 0
               ? 'Present across campuses'
               : 'No student check-ins',
@@ -6037,7 +6035,7 @@ class _HomeSnapshotDashboardState extends ConsumerState<HomeSnapshotDashboard> {
           label: 'School Teachers',
           value: fmtNum(data.teacherPresentCount),
           icon: Icons.record_voice_over_rounded,
-          color: isDark ? SoftPalette.sky350 : SoftPalette.sky550,
+          color: context.comfort.info,
           subtext: data.teacherPresentCount > 0
               ? 'Faculty present today'
               : 'No faculty check-ins',
@@ -6059,7 +6057,7 @@ class _HomeSnapshotDashboardState extends ConsumerState<HomeSnapshotDashboard> {
           label: isBranchManager ? 'Top Camp Today' : 'Top Branch Today',
           value: topRow != null ? topRow.name : RecentActivityService.resolveBranchName(userBranchId.isNotEmpty ? userBranchId : 'Karachi'),
           icon: Icons.emoji_events_rounded,
-          color: isDark ? SoftPalette.brightGold : SoftPalette.warmMarigold,
+          color: context.comfort.warning,
           subtext: topBranchSubtext,
           t: widget.t,
           onTap: () => openBranchInBranchesModule(topBranchId),
@@ -6069,7 +6067,7 @@ class _HomeSnapshotDashboardState extends ConsumerState<HomeSnapshotDashboard> {
           label: 'Top Branch Today',
           value: topBranchDisplayName,
           icon: Icons.emoji_events_rounded,
-          color: isDark ? SoftPalette.brightGold : SoftPalette.warmMarigold,
+          color: context.comfort.warning,
           subtext: topBranchSubtext,
           t: widget.t,
           onTap: () => openBranchInBranchesModule(topBranchId),
@@ -6079,7 +6077,7 @@ class _HomeSnapshotDashboardState extends ConsumerState<HomeSnapshotDashboard> {
           label: 'Food Tokens Issued',
           value: fmtNum(today.dasterkhwaan),
           icon: Icons.room_service_rounded,
-          color: isDark ? SoftPalette.orange350 : SoftPalette.orange400,
+          color: context.comfort.warning,
           deltaPct: yesterday.dasterkhwaan == 0 ? null : ((today.dasterkhwaan - yesterday.dasterkhwaan) / yesterday.dasterkhwaan) * 100,
           subtext: yesterday.dasterkhwaan == 0
               ? (today.dasterkhwaan > 0 ? 'Meals queued today' : 'No tokens issued today')
@@ -6092,7 +6090,7 @@ class _HomeSnapshotDashboardState extends ConsumerState<HomeSnapshotDashboard> {
           label: 'Dasterkhawaan Stock',
           value: 'View Inventory',
           icon: Icons.inventory_2_outlined,
-          color: isDark ? SoftPalette.brightCoral : SoftPalette.roseCoral,
+          color: context.comfort.danger,
           subtext: today.dasterkhwaanServed > 0
               ? '${today.dasterkhwaanServed} meals served today'
               : 'Open stock & audit log',
@@ -6340,9 +6338,7 @@ class _HomeSnapshotDashboardState extends ConsumerState<HomeSnapshotDashboard> {
                                 value: fmtNum(activeStats.totalRevenue),
                                 prefix: 'Rs ',
                                 icon: Icons.payments_rounded,
-                                color: isDark
-                                    ? SoftPalette.brightMint
-                                    : SoftPalette.jadeEmerald,
+                                color: context.comfort.success,
                                 subtext: rangeSubtitle,
                                 t: widget.t,
                               ),
@@ -6351,9 +6347,7 @@ class _HomeSnapshotDashboardState extends ConsumerState<HomeSnapshotDashboard> {
                                 value: fmtNum(activeStats.donations),
                                 prefix: 'Rs ',
                                 icon: Icons.volunteer_activism_rounded,
-                                color: isDark
-                                    ? SoftPalette.brightCyan
-                                    : SoftPalette.deepCyan,
+                                color: context.comfort.info,
                                 subtext: activeStats.donations > 0 ? rangeSubtitle : 'No donations in range',
                                 t: widget.t,
                                 onTap: () => tryOpenModule('donations'),
@@ -6363,9 +6357,7 @@ class _HomeSnapshotDashboardState extends ConsumerState<HomeSnapshotDashboard> {
                                 value: fmtNum(activeStats.dispensaryRevenue),
                                 prefix: 'Rs ',
                                 icon: Icons.local_pharmacy_rounded,
-                                color: isDark
-                                    ? SoftPalette.brightCobalt
-                                    : SoftPalette.cobaltBlue,
+                                color: context.comfort.info,
                                 subtext: rangeSubtitle,
                                 t: widget.t,
                               ),
@@ -6373,9 +6365,7 @@ class _HomeSnapshotDashboardState extends ConsumerState<HomeSnapshotDashboard> {
                                 label: 'Patients Treated',
                                 value: fmtNum(activeStats.tokens),
                                 icon: Icons.people_alt_rounded,
-                                color: isDark
-                                    ? SoftPalette.softLavender
-                                    : SoftPalette.royalViolet,
+                                color: context.comfort.info,
                                 subtext: '${activeStats.dispensed} prescriptions',
                                 t: widget.t,
                               ),
@@ -6383,9 +6373,7 @@ class _HomeSnapshotDashboardState extends ConsumerState<HomeSnapshotDashboard> {
                                 label: BranchLabels.text('Zakat Patients', filter.branchId),
                                 value: fmtNum(activeStats.zakat),
                                 icon: Icons.assignment_ind_rounded,
-                                color: isDark
-                                    ? SoftPalette.brightGold
-                                    : SoftPalette.warmMarigold,
+                                color: context.comfort.warning,
                                 subtext: activeStats.tokens > 0
                                     ? '${((activeStats.zakat / activeStats.tokens) * 100).toStringAsFixed(0)}% of patients'
                                     : rangeSubtitle,
@@ -6395,9 +6383,7 @@ class _HomeSnapshotDashboardState extends ConsumerState<HomeSnapshotDashboard> {
                                 label: BranchLabels.text('Non-Zakat Patients', filter.branchId),
                                 value: fmtNum(activeStats.nonZakat),
                                 icon: Icons.badge_rounded,
-                                color: isDark
-                                    ? SoftPalette.softIndigo
-                                    : SoftPalette.luminousIndigo,
+                                color: context.comfort.brand,
                                 subtext: activeStats.tokens > 0
                                     ? '${((activeStats.nonZakat / activeStats.tokens) * 100).toStringAsFixed(0)}% of patients'
                                     : rangeSubtitle,
@@ -6408,9 +6394,7 @@ class _HomeSnapshotDashboardState extends ConsumerState<HomeSnapshotDashboard> {
                                 value: fmtNum(activeStats.gmwf),
                                 icon: Icons.favorite_outline_rounded,
                                 imageAsset: 'assets/logo/gmwf-1.webp',
-                                color: isDark
-                                    ? SoftPalette.brightOrchid
-                                    : SoftPalette.plumOrchid,
+                                color: context.comfort.info,
                                 subtext: activeStats.tokens > 0
                                     ? '${((activeStats.gmwf / activeStats.tokens) * 100).toStringAsFixed(0)}% of patients'
                                     : rangeSubtitle,
@@ -6420,9 +6404,7 @@ class _HomeSnapshotDashboardState extends ConsumerState<HomeSnapshotDashboard> {
                                 label: 'Food Tokens Issued',
                                 value: fmtNum(activeStats.dasterkhwaan),
                                 icon: Icons.room_service_rounded,
-                                color: isDark
-                                    ? SoftPalette.brightCoral
-                                    : SoftPalette.roseCoral,
+                                color: context.comfort.danger,
                                 subtext: activeStats.dasterkhwaanServed > 0
                                     ? '${activeStats.dasterkhwaanServed} meals served'
                                     : rangeSubtitle,
@@ -6825,11 +6807,11 @@ class _KarachiCampSnapshotWidgetState extends State<KarachiCampSnapshotWidget> {
         );
 
         final headerAccent =
-            isDark ? SoftPalette.brightCyan : SoftPalette.deepCyan;
+            context.comfort.info;
         final saddarAccent =
-            isDark ? SoftPalette.softLavender : SoftPalette.royalViolet;
+            context.comfort.info;
         final hajiAccent =
-            isDark ? SoftPalette.brightCobalt : SoftPalette.cobaltBlue;
+            context.comfort.info;
 
         return Container(
           padding: const EdgeInsets.all(16),
@@ -6869,10 +6851,10 @@ class _KarachiCampSnapshotWidgetState extends State<KarachiCampSnapshotWidget> {
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                     decoration: BoxDecoration(
-                      color: headerAccent.withValues(alpha: isDark ? 0.16 : 0.10),
+                      color: headerAccent.withValues(alpha: 0.13),
                       borderRadius: BorderRadius.circular(Gr.rFull),
                       border: Border.all(
-                        color: headerAccent.withValues(alpha: isDark ? 0.35 : 0.25),
+                        color: headerAccent.withValues(alpha: 0.3),
                       ),
                     ),
                     child: Text(
@@ -6963,18 +6945,18 @@ class _KarachiCampSnapshotWidgetState extends State<KarachiCampSnapshotWidget> {
     required bool isDark,
   }) {
     final revenueColor =
-        isDark ? SoftPalette.brightMint : SoftPalette.jadeEmerald;
+        context.comfort.success;
     final morningColor =
-        isDark ? SoftPalette.brightGold : SoftPalette.warmMarigold;
+        context.comfort.warning;
     final eveningColor =
-        isDark ? SoftPalette.softIndigo : SoftPalette.luminousIndigo;
+        context.comfort.brand;
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: badgeColor.withValues(alpha: isDark ? 0.14 : 0.06),
+        color: badgeColor.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color: badgeColor.withValues(alpha: isDark ? 0.30 : 0.24),
+          color: badgeColor.withValues(alpha: 0.27),
         ),
       ),
       child: Column(
@@ -7036,7 +7018,7 @@ class _KarachiCampSnapshotWidgetState extends State<KarachiCampSnapshotWidget> {
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                       decoration: BoxDecoration(
-                        color: morningColor.withValues(alpha: isDark ? 0.18 : 0.12),
+                        color: morningColor.withValues(alpha: 0.15),
                         borderRadius: BorderRadius.circular(6),
                       ),
                       child: Row(
@@ -7092,7 +7074,7 @@ class _KarachiCampSnapshotWidgetState extends State<KarachiCampSnapshotWidget> {
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                       decoration: BoxDecoration(
-                        color: eveningColor.withValues(alpha: isDark ? 0.18 : 0.12),
+                        color: eveningColor.withValues(alpha: 0.15),
                         borderRadius: BorderRadius.circular(6),
                       ),
                       child: Row(

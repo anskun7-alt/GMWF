@@ -1,7 +1,6 @@
 // lib/pages/dispensary/user_settings_dialog.dart
 
 import 'package:flutter/material.dart';
-import 'package:gmwf/design/tokens/soft_palette.dart';
 import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:gmwf/design/components/app_toast.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -58,23 +57,29 @@ class DispensaryUserSettingsDialog {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setS) {
+          final c = ctx.comfort;
+          // Dialog shell as in office/offboard_dialog.dart: header with a
+          // bottom rule, scrolling body, footer with a top rule.
           return Dialog(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-            child: Container(
-              width: 440,
-              padding: const EdgeInsets.all(24),
-              child: SingleChildScrollView(
-                child: Form(
-                  key: formKey,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
+            insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+            clipBehavior: Clip.antiAlias,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 440),
+              child: Form(
+                key: formKey,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      padding: const EdgeInsetsDirectional.fromSTEB(20, 16, 12, 14),
+                      decoration: BoxDecoration(
+                        border: Border(bottom: BorderSide(color: c.border)),
+                      ),
+                      child: Row(
                         children: [
                           CircleAvatar(
-                            radius: 22,
-                            backgroundColor: SoftPalette.teal200,
+                            radius: 18,
+                            backgroundColor: c.brandSoft,
                             backgroundImage: (photoUrl != null && photoUrl.isNotEmpty)
                                 ? NetworkImage(photoUrl)
                                 : null,
@@ -83,38 +88,46 @@ class DispensaryUserSettingsDialog {
                                     initialName.isNotEmpty ? initialName[0].toUpperCase() : 'U',
                                     style: TextStyle(
                                       fontWeight: FontWeight.bold,
-                                      color: SoftPalette.teal700,
-                                      fontSize: 18,
+                                      color: c.brand,
+                                      fontSize: 16,
                                     ),
                                   )
                                 : null,
                           ),
-                          const SizedBox(width: 14),
+                          const SizedBox(width: 12),
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                const Text(
+                                Text(
                                   'User Account Settings',
-                                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                                  style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
+                                        fontWeight: FontWeight.w700,
+                                        color: c.textPrimary,
+                                      ),
                                 ),
+                                const SizedBox(height: 2),
                                 Text(
                                   'Change name & password',
-                                  style: TextStyle(fontSize: 12, color: ctx.adapt(SoftPalette.gray500)),
+                                  style: TextStyle(fontSize: 12, color: c.textSecondary),
                                 ),
                               ],
                             ),
                           ),
                           IconButton(
                             onPressed: () => Navigator.pop(ctx),
-                            icon: const Icon(Icons.close_rounded),
+                            icon: Icon(Icons.close_rounded, color: c.textSecondary),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 16),
-                      const Divider(),
-                      const SizedBox(height: 12),
-
+                    ),
+                    Flexible(
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.all(20),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
                       // Display Name
                       const Text(
                         'Display Name / Username',
@@ -185,11 +198,17 @@ class DispensaryUserSettingsDialog {
                           return null;
                         },
                       ),
-
-
-
-                      const SizedBox(height: 24),
-                      Row(
+                          ],
+                        ),
+                      ),
+                    ),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                      decoration: BoxDecoration(
+                        border: Border(top: BorderSide(color: c.border)),
+                      ),
+                      child: Row(
                         children: [
                           Expanded(
                             child: TextButton(
@@ -201,8 +220,8 @@ class DispensaryUserSettingsDialog {
                           Expanded(
                             child: ElevatedButton(
                               style: ElevatedButton.styleFrom(
-                                backgroundColor: SoftPalette.teal550,
-                                foregroundColor: SoftPalette.gray50,
+                                backgroundColor: c.brand,
+                                foregroundColor: c.onBrand,
                                 padding: const EdgeInsets.symmetric(vertical: 14),
                                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                               ),
@@ -322,10 +341,10 @@ class DispensaryUserSettingsDialog {
                                         if (ctx.mounted) Navigator.pop(ctx);
                                         if (onUserUpdated != null) onUserUpdated();
 
-                                        AppToast.showSnackBar(context, 
-                                          const SnackBar(
-                                            content: Text('Account settings updated successfully!'),
-                                            backgroundColor: SoftPalette.teal500,
+                                        AppToast.showSnackBar(context,
+                                          SnackBar(
+                                            content: const Text('Account settings updated successfully!'),
+                                            backgroundColor: c.success,
                                           ),
                                         );
                                       } catch (e) {
@@ -333,24 +352,24 @@ class DispensaryUserSettingsDialog {
                                         AppToast.showSnackBar(ctx, 
                                           SnackBar(
                                             content: Text('Error: ${e.toString().replaceAll('Exception: ', '')}'),
-                                            backgroundColor: SoftPalette.red400,
+                                            backgroundColor: c.danger,
                                           ),
                                         );
                                       }
                                     },
                               child: isSubmitting
-                                  ? const SizedBox(
+                                  ? SizedBox(
                                       width: 18,
                                       height: 18,
-                                      child: CircularProgressIndicator(color: SoftPalette.gray50, strokeWidth: 2),
+                                      child: CircularProgressIndicator(color: c.onBrand, strokeWidth: 2),
                                     )
                                   : const Text('Save Changes', style: TextStyle(fontWeight: FontWeight.bold)),
                             ),
                           ),
                         ],
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
             ),

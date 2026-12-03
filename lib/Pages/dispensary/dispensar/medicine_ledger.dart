@@ -10,6 +10,7 @@ import 'package:hive_flutter/hive_flutter.dart';
 import 'package:gmwf/services/local_storage_service.dart';
 import 'package:gmwf/services/camp_session_service.dart';
 import 'package:gmwf/services/master_proforma_service.dart';
+import 'package:gmwf/services/stock/stock_month_book.dart';
 import 'package:gmwf/services/stock/stock_pool.dart';
 import 'package:gmwf/services/stock/stock_reader.dart';
 import 'package:gmwf/widgets/global_module_wrapper.dart';
@@ -54,9 +55,41 @@ class _MedicineLedgerPageState extends State<MedicineLedgerPage> {
   DateTime _selectedMonth = DateTime.now();
   String _selectedCampFilter = 'all';
 
+  /// 'month' (default): collapsible months from the stock month book.
+  /// 'medicine': the original per-month report with the medicine breakdown and history.
+  static const String _viewModeKey = 'ledger_view_mode';
+  String _viewMode = 'month';
+
+  static const Set<String> _addActions = {
+    'add_stock', 'restock', 'add_from_proforma', 'add_proforma_stock', 'proforma_add', 'proforma_import',
+    'medicine_registered_directly', 'medicine_registered',
+  };
+
+  /// Only real additions count as "added". Other log kinds (dispensed, expiry, requests,
+  /// stock checks, wipes…) have no added quantity; they used to show as "Restock +0.0".
+  static bool _countsAsAdded(String action, dynamic quantityAdded) =>
+      _addActions.contains(action) || (quantityAdded != null && action != 'dispensed');
+
+  void _setViewMode(String mode) {
+    if (mode == _viewMode) return;
+    setState(() => _viewMode = mode);
+    try {
+      if (Hive.isBoxOpen('app_settings')) Hive.box('app_settings').put(_viewModeKey, mode);
+    } catch (_) {}
+  }
+
   @override
   void initState() {
     super.initState();
+    try {
+      if (Hive.isBoxOpen('app_settings') &&
+          Hive.box('app_settings').get(_viewModeKey, defaultValue: 'month') == 'medicine') {
+        _viewMode = 'medicine';
+      }
+    } catch (_) {}
+    StockMonthBook.backfillOnce().then((_) {
+      if (mounted) setState(() {});
+    });
     _selectedMed = widget.initialMedicine;
     if (_hasMultiCamps) {
       final active = CampSessionService.getActiveCamp(widget.branchId);
@@ -114,10 +147,10 @@ class _MedicineLedgerPageState extends State<MedicineLedgerPage> {
     final monthStr = DateFormat('yyyy-MM').format(_selectedMonth);
     final campStr = _selectedCampFilter.toLowerCase();
     if (_selectedMed == null) {
-      return '${widget.branchId}_${campStr}_all_meds_$monthStr';
+      return 'v2_${widget.branchId}_${campStr}_all_meds_$monthStr';
     }
     final medId = _selectedMed!['id'] ?? _selectedMed!['docId'] ?? _selectedMed!['medicineId'] ?? _selectedMed!['name'];
-    return '${widget.branchId}_${campStr}_${medId}_$monthStr';
+    return 'v2_${widget.branchId}_${campStr}_${medId}_$monthStr';
   }
 
   Future<void> _loadReport({bool forceRecalculate = false}) async {
@@ -252,7 +285,7 @@ class _MedicineLedgerPageState extends State<MedicineLedgerPage> {
               'medicineName': medName,
               'campTag': campTag,
             });
-          } else {
+          } else if (_countsAsAdded(action.toString(), q)) {
             totalAdded += qty;
             // Legacy 'proforma' action names mapped at display time so old logs remain readable.
             final isProforma = action == 'add_proforma_stock' || action == 'add_from_proforma' || action == 'proforma_add' || action == 'proforma_import';
@@ -327,7 +360,7 @@ class _MedicineLedgerPageState extends State<MedicineLedgerPage> {
                     'campTag': campTag,
                   });
                 }
-              } else {
+              } else if (_countsAsAdded(action.toString(), q)) {
                 final addQty = q != null
                     ? qty
                     : ((d['quantity'] is num)
@@ -351,6 +384,52 @@ class _MedicineLedgerPageState extends State<MedicineLedgerPage> {
         }
       } catch (_) {}
 
+      // Dispenses recorded by the stock book (one log per token, with the units really taken).
+      // Tokens found here are not counted again from the dispensary records below.
+      final loggedSerials = <String>{};
+      double loggedRemoved = 0;
+      try {
+        final selName = _selectedMed == null
+            ? ''
+            : MasterProformaService.cleanBrandToFormula((_selectedMed!['name'] ?? '').toString()).toLowerCase();
+        for (final d in LocalStorageService.getLocalInventoryLogs(branchId: widget.branchId)) {
+          if (d['action'] != 'dispensed') continue;
+          final ts = DateTime.tryParse((d['createdAt'] ?? d['timestamp'] ?? '').toString())?.toLocal();
+          if (ts == null || ts.year != selectedYear || ts.month != selectedMonthVal) continue;
+          final pool = (d['pool'] ?? '').toString().toLowerCase();
+          if (targetCamp != 'all' && targetCamp.isNotEmpty && pool.contains('/') && !pool.endsWith('/$targetCamp')) {
+            continue;
+          }
+          final serial = (d['serial'] ?? '').toString().trim();
+          if (serial.isNotEmpty) loggedSerials.add(serial.toLowerCase());
+          final items = d['items'];
+          if (items is! List) continue;
+          for (final it in items) {
+            if (it is! Map) continue;
+            final name = (it['name'] ?? '').toString();
+            if (selName.isNotEmpty &&
+                MasterProformaService.cleanBrandToFormula(name).toLowerCase() != selName) {
+              continue;
+            }
+            final iq = it['quantity'];
+            final qty = iq is num ? iq.toDouble() : double.tryParse(iq?.toString() ?? '') ?? 0.0;
+            if (qty <= 0) continue;
+            loggedRemoved += qty;
+            logs.add({
+              'type': 'removed',
+              'qty': qty,
+              'date': ts.toIso8601String(),
+              'user': d['performedByName'] ?? d['performedBy'] ?? 'Dispenser',
+              'msg': 'Dispensed to Patient',
+              'medicineName': name,
+              'patientName': serial.isEmpty ? 'Patient' : 'Token $serial',
+              'serial': serial,
+              'campTag': pool.contains('/') ? pool.split('/').last : '',
+            });
+          }
+        }
+      } catch (_) {}
+
       // 2. Query Removals (Dispensing) over the selected month
       final List<DateTime> daysToFetch = [];
       DateTime start = DateTime(selectedYear, selectedMonthVal, 1);
@@ -362,7 +441,7 @@ class _MedicineLedgerPageState extends State<MedicineLedgerPage> {
         daysToFetch.add(curr);
       }
 
-      double totalRemoved = 0;
+      double totalRemoved = loggedRemoved;
 
       final normBranchPrefix = '${widget.branchId.toLowerCase().trim()}_';
       final fetchFutures = daysToFetch.map((curr) async {
@@ -446,6 +525,7 @@ class _MedicineLedgerPageState extends State<MedicineLedgerPage> {
 
         for (final d in combinedDaily.values) {
           final serial = d['serial']?.toString() ?? '';
+          if (loggedSerials.contains(serial.trim().toLowerCase())) continue; // counted above
 
           // Camp filter check
           if (targetCamp != 'all' && targetCamp.isNotEmpty) {
@@ -622,7 +702,9 @@ class _MedicineLedgerPageState extends State<MedicineLedgerPage> {
       children: [
         _buildFilterHeader(),
         Expanded(
-          child: _isLoading
+          child: _viewMode == 'month'
+              ? _buildMonthView()
+              : _isLoading
               ? Center(child: CircularProgressIndicator(color: c.brand))
               : _reportData == null
                   ? _buildEmptyState('No records found for this period')
@@ -779,10 +861,59 @@ class _MedicineLedgerPageState extends State<MedicineLedgerPage> {
       ),
     );
 
+    Widget modeBtn(String mode, String label, IconData icon) {
+      final on = _viewMode == mode;
+      return InkWell(
+        onTap: () => _setViewMode(mode),
+        borderRadius: BorderRadius.circular(8),
+        child: Container(
+          height: 30,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          decoration: BoxDecoration(
+            color: on ? c.brandSoft : Colors.transparent,
+            borderRadius: BorderRadius.circular(8),
+            border: on ? Border.all(color: c.brand) : null,
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(icon, size: 14, color: on ? c.brand : c.textSecondary),
+            const SizedBox(width: 6),
+            Text(label,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: on ? FontWeight.w700 : FontWeight.w500,
+                  color: on ? c.brandStrong : c.textSecondary,
+                )),
+          ]),
+        ),
+      );
+    }
+
+    final viewToggle = Container(
+      height: 38,
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: c.surfaceSunken,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: c.border),
+      ),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        modeBtn('month', 'Month-wise', Icons.calendar_view_month_rounded),
+        const SizedBox(width: 2),
+        modeBtn('medicine', 'Medicine-wise', Icons.medication_rounded),
+      ]),
+    );
+    final monthMode = _viewMode == 'month';
+
     final refreshBtn = Tooltip(
-      message: 'Recalculate Report',
+      message: monthMode ? 'Refresh' : 'Recalculate Report',
       child: InkWell(
-        onTap: () => _loadReport(forceRecalculate: true),
+        onTap: () {
+          if (monthMode) {
+            _loadMedicines();
+          } else {
+            _loadReport(forceRecalculate: true);
+          }
+        },
         borderRadius: BorderRadius.circular(10),
         child: Container(
           width: 38,
@@ -822,9 +953,11 @@ class _MedicineLedgerPageState extends State<MedicineLedgerPage> {
                   ],
                 ),
                 const SizedBox(height: 8),
+                Center(child: viewToggle),
+                const SizedBox(height: 8),
                 Row(
                   children: [
-                    Expanded(child: Center(child: monthNavigator)),
+                    Expanded(child: monthMode ? const SizedBox.shrink() : Center(child: monthNavigator)),
                     const SizedBox(width: 8),
                     refreshBtn,
                   ],
@@ -839,11 +972,188 @@ class _MedicineLedgerPageState extends State<MedicineLedgerPage> {
                   campSelector,
                 ],
                 const SizedBox(width: 8),
-                monthNavigator,
+                viewToggle,
+                if (!monthMode) ...[
+                  const SizedBox(width: 8),
+                  monthNavigator,
+                ],
                 const SizedBox(width: 8),
                 refreshBtn,
               ],
             ),
+    );
+  }
+
+  // ── Month-wise view (stock month book) ─────────────────────────────────────
+
+  // Up to 3 decimals: nebulization takes part of a bottle (0.5 ml of 20 ml = 0.025), which
+  // one decimal showed as 0.0.
+  static String _fmtQty(double v) {
+    if (v == v.roundToDouble()) return v.toStringAsFixed(0);
+    return v.toStringAsFixed(3).replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '');
+  }
+
+  String _signed(double v) => v > 0 ? '+${_fmtQty(v)}' : _fmtQty(v);
+
+  Widget _buildMonthView() {
+    final c = context.comfort;
+    final pools = _selectedCampFilter != 'all'
+        ? [
+            if (StockPool.of(widget.branchId, _selectedCampFilter,
+                    fallbackCamp: CampSessionService.getActiveCamp(widget.branchId)) case final p?)
+              p
+          ]
+        : StockPool.allFor(widget.branchId);
+
+    // Batch id → display name, so the batches of one medicine are added together.
+    final nameById = <String, String>{
+      for (final m in _allMedicines) (m['id'] ?? '').toString(): (m['name'] ?? '').toString(),
+    };
+    Set<String>? onlyIds;
+    if (_selectedMed != null) {
+      final sel = (_selectedMed!['name'] ?? '').toString().toLowerCase();
+      onlyIds = {
+        for (final m in _allMedicines)
+          if ((m['name'] ?? '').toString().toLowerCase() == sel) (m['id'] ?? '').toString(),
+      };
+    }
+
+    final months = StockMonthBook.months(
+      pools: pools.map((p) => p.key).toSet(),
+      onlyMedicineIds: onlyIds,
+      nameOf: (pool, id, stored) {
+        final n = nameById[id];
+        if (n != null && n.trim().isNotEmpty) return n;
+        final clean = MasterProformaService.cleanBrandToFormula(stored);
+        return clean.isNotEmpty ? clean : stored;
+      },
+    );
+
+    if (months.isEmpty) return _buildEmptyState('No stock movements recorded yet');
+
+    final thisMonth = StockMonthBook.monthKey(DateTime.now());
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 20),
+      children: [
+        for (final e in months.entries) _buildMonthSection(e.key, e.value, expanded: e.key == thisMonth),
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(
+            'Months are kept from the stock movements this PC has received. Older months '
+            '(before this update) are in the Medicine-wise view.',
+            style: TextStyle(fontSize: 11, color: c.textMuted),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildMonthSection(String monthKey, List<StockMonthRow> rows, {required bool expanded}) {
+    final c = context.comfort;
+    final parts = monthKey.split('-');
+    final label = parts.length == 2
+        ? DateFormat('MMMM yyyy').format(DateTime(int.tryParse(parts[0]) ?? 2000, int.tryParse(parts[1]) ?? 1))
+        : monthKey;
+    double added = 0, dispensed = 0, adjusted = 0;
+    for (final r in rows) {
+      added += r.added + r.returned;
+      dispensed += r.dispensed;
+      adjusted += r.adjusted;
+    }
+    final moved = rows.where((r) => r.short <= 0 || r.added + r.dispensed + r.adjusted.abs() > 0).length;
+
+    Widget chip(String text, Color fg, Color bg) => Container(
+          margin: const EdgeInsets.only(left: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+          decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(6)),
+          child: Text(text, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: fg)),
+        );
+
+    Widget cell(String text, {Color? color, bool head = false}) => SizedBox(
+          width: 84,
+          child: Text(
+            text,
+            textAlign: TextAlign.end,
+            style: TextStyle(
+              fontSize: head ? 11 : 12.5,
+              fontWeight: head ? FontWeight.w700 : FontWeight.w600,
+              color: color ?? (head ? c.textSecondary : c.textPrimary),
+            ),
+          ),
+        );
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      decoration: BoxDecoration(
+        color: c.surface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: c.border),
+      ),
+      // Own storage bucket (see _buildConsolidatedBreakdown).
+      child: PageStorage(
+        bucket: PageStorageBucket(),
+        child: Theme(
+          data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+          child: ExpansionTile(
+            key: ValueKey('ledger_month_$monthKey'),
+            initiallyExpanded: expanded,
+            leading: Icon(Icons.calendar_month_rounded, color: c.brand),
+            title: Row(children: [
+              Flexible(
+                child: Text(label,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontWeight: FontWeight.w700, color: c.textPrimary, fontSize: 14)),
+              ),
+              chip('+${_fmtQty(added)}', c.success, c.successBg),
+              chip('-${_fmtQty(dispensed)}', c.info, c.infoBg),
+              if (adjusted != 0) chip('adj ${_signed(adjusted)}', c.warning, c.warningBg),
+            ]),
+            subtitle: Text('$moved medicines moved', style: TextStyle(fontSize: 11.5, color: c.textSecondary)),
+            children: [
+              Divider(height: 1, color: c.border),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 8, 14, 4),
+                child: Row(children: [
+                  Expanded(
+                    child: Text('MEDICINE',
+                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: c.textSecondary)),
+                  ),
+                  cell('ADDED', head: true),
+                  cell('DISPENSED', head: true),
+                  cell('ADJUSTED', head: true),
+                  cell('NET', head: true),
+                ]),
+              ),
+              for (final r in rows)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                  decoration: BoxDecoration(border: Border(top: BorderSide(color: c.border))),
+                  child: Row(children: [
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(r.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: c.textPrimary)),
+                        if (r.short > 0)
+                          Text('Not in stock when needed: ${_fmtQty(r.short)}',
+                              style: TextStyle(fontSize: 11, color: c.danger, fontWeight: FontWeight.w600)),
+                      ]),
+                    ),
+                    cell(r.added + r.returned > 0 ? '+${_fmtQty(r.added + r.returned)}' : '–',
+                        color: r.added + r.returned > 0 ? c.success : c.textMuted),
+                    cell(r.dispensed > 0 ? '-${_fmtQty(r.dispensed)}' : '–',
+                        color: r.dispensed > 0 ? c.info : c.textMuted),
+                    cell(r.adjusted != 0 ? _signed(r.adjusted) : '–',
+                        color: r.adjusted != 0 ? c.warning : c.textMuted),
+                    cell(_signed(r.net), color: r.net >= 0 ? c.success : c.danger),
+                  ]),
+                ),
+              const SizedBox(height: 6),
+            ],
+          ),
+        ),
+      ),
     );
   }
 

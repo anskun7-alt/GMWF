@@ -2,8 +2,8 @@
 
 import 'dart:async';
 import 'package:gmwf/pages/home/home_module_host.dart';
-import 'package:gmwf/design/tokens/soft_palette.dart';
-import 'package:gmwf/design/tokens/comfort_colors.dart';
+import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
+import 'package:gmwf/widgets/erp/office_erp.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf/design/components/app_toast.dart';
 import 'package:flutter/services.dart';
@@ -13,7 +13,6 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:hive/hive.dart';
 
-import '../theme/app_theme.dart';
 import '../theme/role_theme_provider.dart';
 import '../services/auth_service.dart';
 import '../services/camp_session_service.dart';
@@ -23,7 +22,6 @@ import '../services/image_upload_service.dart';
 import '../services/zkteco_network_service.dart';
 import '../widgets/media_upload_tile.dart';
 import '../widgets/global_module_wrapper.dart';
-import '../widgets/app_back_button.dart';
 import '../services/sync_service.dart';
 
 class Register extends StatefulWidget {
@@ -96,7 +94,6 @@ class _RegisterState extends State<Register>
     {
       'name': 'Administration',
       'icon': Icons.admin_panel_settings_rounded,
-      'color': SoftPalette.indigo500,
       'description': 'Executive leadership & central organization',
       'roles': [
         {'label': 'CEO',              'icon': Icons.workspace_premium_rounded,    'type': 'crown',    'value': 'CEO'},
@@ -108,7 +105,6 @@ class _RegisterState extends State<Register>
     {
       'name': 'Office',
       'icon': Icons.business_rounded,
-      'color': SoftPalette.sky400,
       'description': 'Branch management, logistics & operations',
       'roles': [
         {'label': 'Branch Manager',   'icon': Icons.manage_accounts_rounded,      'type': 'normal',   'value': 'Branch Manager'},
@@ -119,7 +115,6 @@ class _RegisterState extends State<Register>
     {
       'name': 'Dispensary',
       'icon': Icons.local_hospital_rounded,
-      'color': SoftPalette.emerald350,
       'description': 'Healthcare, medical staff & clinic reception',
       'roles': [
         {'label': 'Supervisor',       'icon': Icons.manage_accounts_outlined,     'type': 'normal',   'value': 'Supervisor'},
@@ -135,7 +130,6 @@ class _RegisterState extends State<Register>
     {
       'name': 'Dasterkhwaan',
       'icon': Icons.restaurant_rounded,
-      'color': SoftPalette.amber300,
       'description': 'Food distribution & kitchen operations',
       'roles': [
         {'label': 'Kitchen',          'icon': Icons.restaurant_outlined,          'type': 'normal',   'value': 'Kitchen'},
@@ -144,7 +138,6 @@ class _RegisterState extends State<Register>
     {
       'name': 'Madrassa',
       'icon': Icons.menu_book_rounded,
-      'color': SoftPalette.violet500,
       'description': 'Religious education, teachers & administration',
       'roles': [
         {'label': 'Madrassa Principal / Admin', 'icon': Icons.menu_book_rounded, 'type': 'madrassa', 'value': 'Madrassa Admin'},
@@ -155,7 +148,6 @@ class _RegisterState extends State<Register>
     {
       'name': 'School',
       'icon': Icons.school_rounded,
-      'color': SoftPalette.pink400,
       'description': 'Academic education, teachers & principals',
       'roles': [
         {'label': 'School Principal',           'icon': Icons.stars_rounded,      'type': 'school',   'value': 'School Principal'},
@@ -579,7 +571,7 @@ class _RegisterState extends State<Register>
     if (text.length < 6) {
       setState(() {
         _passwordStrengthText = 'Too short (${text.length}/6 characters minimum)';
-        _passwordStrengthColor = SoftPalette.red400;
+        _passwordStrengthColor = context.comfort.danger;
       });
     } else if (text.length < 8) {
       final hasNum = text.contains(RegExp(r'[0-9]'));
@@ -587,12 +579,12 @@ class _RegisterState extends State<Register>
       if (hasNum && hasAlpha) {
         setState(() {
           _passwordStrengthText = 'Fair / Acceptable';
-          _passwordStrengthColor = SoftPalette.amber300;
+          _passwordStrengthColor = context.comfort.warning;
         });
       } else {
         setState(() {
           _passwordStrengthText = 'Basic (mix numbers & letters for better safety)';
-          _passwordStrengthColor = SoftPalette.orange350;
+          _passwordStrengthColor = context.comfort.warning;
         });
       }
     } else {
@@ -601,17 +593,17 @@ class _RegisterState extends State<Register>
       if (hasNum && hasSpecial) {
         setState(() {
           _passwordStrengthText = 'Very Safe & Strong ✓';
-          _passwordStrengthColor = SoftPalette.emerald350;
+          _passwordStrengthColor = context.comfort.success;
         });
       } else if (hasNum) {
         setState(() {
           _passwordStrengthText = 'Safe password ✓';
-          _passwordStrengthColor = SoftPalette.emerald350;
+          _passwordStrengthColor = context.comfort.success;
         });
       } else {
         setState(() {
           _passwordStrengthText = 'Safe (add numbers or symbols to strengthen)';
-          _passwordStrengthColor = SoftPalette.blue500;
+          _passwordStrengthColor = context.comfort.info;
         });
       }
     }
@@ -989,16 +981,16 @@ class _RegisterState extends State<Register>
 
   void _snack(String msg, {bool error = false, bool success = false}) {
     if (!mounted) return;
-    final t = RoleThemeScope.dataOf(context);
+    final c = context.comfort;
     AppToast.showSnackBar(context, SnackBar(
       content: Row(children: [
         Icon(
           error ? Icons.error_outline_rounded : success ? Icons.check_circle_outline_rounded : Icons.info_outline_rounded,
-          color: SoftPalette.gray50, size: 20),
+          color: c.onBrand, size: 20),
         const SizedBox(width: 12),
         Expanded(child: Text(msg, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
       ]),
-      backgroundColor: error ? t.danger : success ? SoftPalette.emerald350 : SoftPalette.slate700,
+      backgroundColor: error ? c.danger : success ? c.success : c.textPrimary,
       behavior: SnackBarBehavior.floating,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       margin: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
@@ -1056,76 +1048,93 @@ class _RegisterState extends State<Register>
 
   @override
   Widget build(BuildContext context) {
-    final t = RoleThemeScope.dataOf(context);
+    final c = context.comfort;
+    final hosted = HomeModuleHost.isModuleRoot(context);
+    final showBack = !hosted && !GlobalModuleWrapper.isWrapped(context) && Navigator.canPop(context);
+
+    const steps = [
+      ('Role & Dept', Icons.category_rounded),
+      ('Credentials', Icons.person_rounded),
+      ('Station & Privileges', Icons.location_city_rounded),
+    ];
 
     return Scaffold(
-      backgroundColor: t.bg,
+      backgroundColor: c.background,
       body: Stack(
         children: [
-          // Background ambient gradient
-          Positioned(
-            top: 0, left: 0, right: 0,
-            child: Container(
-              height: 220,
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [
-                    t.accent.withValues(alpha: 0.88),
-                    t.accentLight.withValues(alpha: 0.95),
-                  ],
-                ),
-              ),
-            ),
-          ),
-
           SafeArea(
             child: Form(
               key: _formKey,
-              child: Column(
-                children: [
-                  // Top Navigation Bar
-                  _buildTopBar(t),
-
-                  // Interactive Stepper (3-step wizard) - only shown in wizard mode
-                  if (!_isSinglePageMode) _buildStepperHeader(t),
-
-                  // Main Form Body
-                  Expanded(
-                    child: FadeTransition(
-                      opacity: _fadeAnim,
-                      child: _isSinglePageMode
-                          ? _buildStepWrapper(
-                              t,
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  _buildStep1PersonalAndAccount(t),
-                                  const SizedBox(height: 24),
-                                  _buildStep0DepartmentAndRole(t),
-                                  const SizedBox(height: 24),
-                                  _buildStep2StationAndBiometrics(t),
-                                  const SizedBox(height: 32),
-                                ],
-                              ),
-                            )
-                          : PageView(
-                              controller: _pageController,
-                              physics: const NeverScrollableScrollPhysics(),
-                              onPageChanged: (page) => setState(() => _currentStep = page),
-                              children: [
-                                _buildStepWrapper(t, _buildStep0DepartmentAndRole(t)),
-                                _buildStepWrapper(t, _buildStep1PersonalAndAccount(t)),
-                                _buildStepWrapper(t, _buildStep2StationAndBiometrics(t)),
-                              ],
-                            ),
+              child: OfficeErpPage(
+                title: 'Register Staff User',
+                subtitle: _isSinglePageMode
+                    ? 'Single-page form · All sections on one screen'
+                    : 'Step-by-step wizard · Step ${_currentStep + 1} of $_totalSteps',
+                icon: Icons.person_add_alt_1_rounded,
+                breadcrumbs: const ['Administration', 'Users'],
+                actions: [
+                  if (showBack)
+                    OutlinedButton.icon(
+                      onPressed: () => Navigator.maybePop(context),
+                      icon: const Icon(GIcons.back, size: 16),
+                      label: const Text('Back'),
+                    ),
+                  // View mode switcher
+                  Tooltip(
+                    message: _isSinglePageMode ? 'Switch to Step-by-Step Wizard' : 'Switch to Single Screen Form',
+                    child: OutlinedButton.icon(
+                      onPressed: () {
+                        setState(() {
+                          _isSinglePageMode = !_isSinglePageMode;
+                        });
+                      },
+                      icon: Icon(_isSinglePageMode ? Icons.view_agenda_rounded : Icons.splitscreen_rounded, size: 16),
+                      label: Text(_isSinglePageMode ? 'Single Screen' : 'Wizard Mode'),
                     ),
                   ),
-
-                  // Sticky Bottom Action Bar
-                  _buildBottomActionBar(t),
+                  IconButton(
+                    tooltip: 'Clear / Reset Form',
+                    icon: const Icon(GIcons.refresh),
+                    onPressed: () => _confirmAndResetForm(),
+                  ),
                 ],
+                // Interactive stepper (3-step wizard) - only shown in wizard mode
+                tabs: _isSinglePageMode
+                    ? null
+                    : OfficeErpTabs(
+                        labels: [for (final s in steps) s.$1],
+                        icons: [
+                          for (final (i, s) in steps.indexed) _currentStep > i ? Icons.check_circle_rounded : s.$2,
+                        ],
+                        selected: _currentStep,
+                        onChanged: _goToStep,
+                      ),
+                flush: true,
+                child: Column(
+                  children: [
+                    // Main form body
+                    Expanded(
+                      child: FadeTransition(
+                        opacity: _fadeAnim,
+                        child: _isSinglePageMode
+                            ? _buildStepWrapper(_buildSinglePageBody())
+                            : PageView(
+                                controller: _pageController,
+                                physics: const NeverScrollableScrollPhysics(),
+                                onPageChanged: (page) => setState(() => _currentStep = page),
+                                children: [
+                                  _buildStepWrapper(_buildStep0DepartmentAndRole()),
+                                  _buildStepWrapper(_buildStep1PersonalAndAccount()),
+                                  _buildStepWrapper(_buildStep2StationAndBiometrics()),
+                                ],
+                              ),
+                      ),
+                    ),
+
+                    // Sticky bottom action bar
+                    _buildBottomActionBar(),
+                  ],
+                ),
               ),
             ),
           ),
@@ -1133,36 +1142,26 @@ class _RegisterState extends State<Register>
           // Loading overlay
           if (_loading)
             Container(
-              color: SoftPalette.gray900A54,
+              color: c.textPrimary.withValues(alpha: 0.35),
               child: Center(
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 32),
+                  padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 24),
                   decoration: BoxDecoration(
-                    color: t.bgCard,
-                    borderRadius: BorderRadius.circular(24),
-                    boxShadow: const [BoxShadow(color: SoftPalette.gray900A38, blurRadius: 30, offset: Offset(0, 10))],
+                    color: c.surface,
+                    borderRadius: OfficeErp.radius,
+                    border: Border.all(color: c.border),
                   ),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       SizedBox(
-                        width: 50, height: 50,
-                        child: CircularProgressIndicator(
-                          color: t.accent,
-                          strokeWidth: 4,
-                          backgroundColor: t.accentMuted,
-                        ),
+                        width: 36, height: 36,
+                        child: CircularProgressIndicator(color: c.brand, strokeWidth: 3),
                       ),
-                      const SizedBox(height: 20),
-                      Text(
-                        'Creating User Account...',
-                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: t.textPrimary),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        'Securing credentials & configuring station access',
-                        style: TextStyle(fontSize: 12, color: t.textTertiary),
-                      ),
+                      const SizedBox(height: Gsp.sp4),
+                      Text('Creating User Account...', style: GText.body1Bold(c.textPrimary)),
+                      const SizedBox(height: Gsp.sp1),
+                      Text('Securing credentials & configuring station access', style: GText.caption(c.textMuted)),
                     ],
                   ),
                 ),
@@ -1173,247 +1172,102 @@ class _RegisterState extends State<Register>
     );
   }
 
-  void _confirmAndResetForm(RoleThemeData t) {
+  /// Single-page mode: all three sections. On wide screens identity + station
+  /// sit on the left and department + role on the right.
+  Widget _buildSinglePageBody() {
+    return LayoutBuilder(builder: (context, box) {
+      if (box.maxWidth >= 1000) {
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _buildStep1PersonalAndAccount(),
+                  const SizedBox(height: Gsp.sp5),
+                  _buildStep2StationAndBiometrics(),
+                ],
+              ),
+            ),
+            const SizedBox(width: Gsp.sp4),
+            Expanded(child: _buildStep0DepartmentAndRole()),
+          ],
+        );
+      }
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _buildStep1PersonalAndAccount(),
+          const SizedBox(height: Gsp.sp5),
+          _buildStep0DepartmentAndRole(),
+          const SizedBox(height: Gsp.sp5),
+          _buildStep2StationAndBiometrics(),
+        ],
+      );
+    });
+  }
+
+  void _confirmAndResetForm() {
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: t.bgCard,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Text('Reset Form?', style: TextStyle(color: t.textPrimary, fontWeight: FontWeight.bold)),
-        content: Text('All entered registration fields will be cleared.', style: TextStyle(color: t.textSecondary)),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: t.danger, foregroundColor: SoftPalette.gray50),
-            onPressed: () {
-              Navigator.pop(ctx);
-              _formKey.currentState?.reset();
-              setState(() {
-                _selectedDepartment   = null;
-                _selectedRole         = null;
-                _profileImageBytes    = null;
-                _profileImageXFile    = null;
-                _degreeFile           = null;
-                _profilePictureBase64 = null;
-                _degreeBase64         = null;
-                _selectedBranch       = null;
-                _selectedDispensary   = null;
-                _selectedDispensaries.clear();
-                _selectedDegree       = null;
-                _selectedStudentId    = null;
-                _currentStep          = 0;
-                _isUsernameAvailable  = null;
-                _isEmailAvailable     = null;
-                _usernameError        = null;
-                _emailError           = null;
-              });
-              if (_pageController.hasClients) {
-                _pageController.jumpToPage(0);
-              }
-              for (final c in [
-                _usernameController, _emailController, _passwordController,
-                _phoneController, _customDegreeController,
-              ]) { c.clear(); }
-            },
-            child: const Text('Reset'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ── Top Bar ────────────────────────────────────────────────────────────────
-  Widget _buildTopBar(RoleThemeData t) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-      child: Row(
-        children: [
-          if (!GlobalModuleWrapper.isWrapped(context)) ...[
-            const AppBackButton(color: SoftPalette.gray50),
-            const SizedBox(width: 8),
-          ],
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: SoftPalette.gray50.withValues(alpha: 0.22),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text(
-                        _isSinglePageMode ? 'SINGLE-PAGE FORM' : 'STEP-BY-STEP WIZARD',
-                        style: const TextStyle(color: SoftPalette.gray50, fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 0.8),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      _isSinglePageMode ? 'All sections on one screen' : 'Step ${_currentStep + 1} of $_totalSteps',
-                      style: TextStyle(color: SoftPalette.gray50.withValues(alpha: 0.85), fontSize: 12, fontWeight: FontWeight.w600),
-                    ),
-                  ],
-                ),
-                // The executive shell already shows the page title.
-                if (!HomeModuleHost.isModuleRoot(context)) const SizedBox(height: 2),
-                if (!HomeModuleHost.isModuleRoot(context)) const Text(
-                  'Register Staff User',
-                  style: TextStyle(color: SoftPalette.gray50, fontSize: 20, fontWeight: FontWeight.w800, letterSpacing: 0.2),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
-            ),
-          ),
-          // View Mode Switcher Button
-          Tooltip(
-            message: _isSinglePageMode ? 'Switch to Step-by-Step Wizard' : 'Switch to Single Screen Form',
-            child: InkWell(
-              borderRadius: BorderRadius.circular(10),
-              onTap: () {
+      builder: (ctx) {
+        final c = ctx.comfort;
+        return _RegDialog(
+          icon: GIcons.refresh,
+          tone: c.danger,
+          title: 'Reset Form?',
+          onClose: () => Navigator.pop(ctx),
+          body: Text('All entered registration fields will be cleared.', style: GText.body2(c.textSecondary)),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: c.danger, foregroundColor: c.onBrand),
+              onPressed: () {
+                Navigator.pop(ctx);
+                _formKey.currentState?.reset();
                 setState(() {
-                  _isSinglePageMode = !_isSinglePageMode;
+                  _selectedDepartment   = null;
+                  _selectedRole         = null;
+                  _profileImageBytes    = null;
+                  _profileImageXFile    = null;
+                  _degreeFile           = null;
+                  _profilePictureBase64 = null;
+                  _degreeBase64         = null;
+                  _selectedBranch       = null;
+                  _selectedDispensary   = null;
+                  _selectedDispensaries.clear();
+                  _selectedDegree       = null;
+                  _selectedStudentId    = null;
+                  _currentStep          = 0;
+                  _isUsernameAvailable  = null;
+                  _isEmailAvailable     = null;
+                  _usernameError        = null;
+                  _emailError           = null;
                 });
+                if (_pageController.hasClients) {
+                  _pageController.jumpToPage(0);
+                }
+                for (final c in [
+                  _usernameController, _emailController, _passwordController,
+                  _phoneController, _customDegreeController,
+                ]) { c.clear(); }
               },
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                decoration: BoxDecoration(
-                  color: SoftPalette.gray50.withValues(alpha: 0.18),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: SoftPalette.gray50.withValues(alpha: 0.3)),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      _isSinglePageMode ? Icons.view_agenda_rounded : Icons.splitscreen_rounded,
-                      color: SoftPalette.gray50,
-                      size: 16,
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      _isSinglePageMode ? 'Single Screen' : 'Wizard Mode',
-                      style: const TextStyle(color: SoftPalette.gray50, fontSize: 12, fontWeight: FontWeight.w600),
-                    ),
-                  ],
-                ),
-              ),
+              child: const Text('Reset'),
             ),
-          ),
-          const SizedBox(width: 6),
-          IconButton(
-            tooltip: 'Clear / Reset Form',
-            icon: const Icon(Icons.refresh_rounded, color: SoftPalette.gray50, size: 22),
-            onPressed: () => _confirmAndResetForm(t),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ── Stepper Header ────────────────────────────────────────────────────────
-  Widget _buildStepperHeader(RoleThemeData t) {
-    final steps = [
-      {'title': 'Role & Dept', 'icon': Icons.category_rounded},
-      {'title': 'Credentials', 'icon': Icons.person_rounded},
-      {'title': 'Station & Privileges', 'icon': Icons.location_city_rounded},
-    ];
-
-    return Container(
-      margin: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: BoxDecoration(
-        color: t.bgCard.withValues(alpha: 0.95),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: t.bgRule),
-        boxShadow: [
-          BoxShadow(color: SoftPalette.gray900.withValues(alpha: 0.05), blurRadius: 10, offset: const Offset(0, 2)),
-        ],
-      ),
-      child: Row(
-        children: List.generate(steps.length, (index) {
-          final isCompleted = _currentStep > index;
-          final isActive = _currentStep == index;
-          final step = steps[index];
-
-          return Expanded(
-            child: InkWell(
-              borderRadius: BorderRadius.circular(10),
-              onTap: () => _goToStep(index),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 250),
-                padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
-                decoration: BoxDecoration(
-                  color: isActive
-                      ? t.accent.withValues(alpha: 0.12)
-                      : isCompleted
-                          ? SoftPalette.emerald350.withValues(alpha: 0.08)
-                          : Colors.transparent,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(
-                    color: isActive
-                        ? t.accent
-                        : isCompleted
-                            ? SoftPalette.emerald350.withValues(alpha: 0.4)
-                            : Colors.transparent,
-                    width: 1.2,
-                  ),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Container(
-                      width: 24, height: 24,
-                      decoration: BoxDecoration(
-                        color: isCompleted
-                            ? SoftPalette.emerald350
-                            : isActive
-                                ? t.accent
-                                : t.bgRule,
-                        shape: BoxShape.circle,
-                      ),
-                      child: Center(
-                        child: isCompleted
-                            ? const Icon(Icons.check_rounded, color: SoftPalette.gray50, size: 14)
-                            : Icon(step['icon'] as IconData, color: isActive ? SoftPalette.gray50 : t.textTertiary, size: 13),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Flexible(
-                      child: Text(
-                        step['title'] as String,
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
-                          color: isActive
-                              ? t.accent
-                              : isCompleted
-                                  ? SoftPalette.emerald350
-                                  : t.textTertiary,
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          );
-        }),
-      ),
+          ],
+        );
+      },
     );
   }
 
   // ── Step Wrapper with Responsive Scroll ──────────────────────────────────
-  Widget _buildStepWrapper(RoleThemeData t, Widget content) {
+  Widget _buildStepWrapper(Widget content) {
     return SingleChildScrollView(
-      physics: const BouncingScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+      padding: const EdgeInsets.fromLTRB(Gsp.sp4, Gsp.sp4, Gsp.sp4, Gsp.sp5),
       child: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 960),
+          constraints: const BoxConstraints(maxWidth: 1280),
           child: content,
         ),
       ),
@@ -1429,8 +1283,77 @@ class _RegisterState extends State<Register>
     return roles;
   }
 
+  /// A selectable bordered tile (department, role, teaching type, shift).
+  Widget _choiceTile({
+    required bool selected,
+    required VoidCallback onTap,
+    required IconData icon,
+    required Widget title,
+    String? subtitle,
+    Widget? trailing,
+    double minHeight = 52,
+    bool radio = true,
+  }) {
+    final c = context.comfort;
+    return Material(
+      color: selected ? c.brandSoft : c.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: OfficeErp.radius,
+        side: BorderSide(color: selected ? c.brand : c.border, width: selected ? 1.5 : 1),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          constraints: BoxConstraints(minHeight: minHeight),
+          padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: Gsp.sp2),
+          child: Row(
+            children: [
+              Icon(icon, size: 18, color: selected ? c.brand : c.textMuted),
+              const SizedBox(width: Gsp.sp3),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    title,
+                    if (subtitle != null)
+                      Text(subtitle, maxLines: 2, overflow: TextOverflow.ellipsis, style: GText.caption(c.textMuted)),
+                  ],
+                ),
+              ),
+              if (trailing != null) ...[const SizedBox(width: Gsp.sp2), trailing],
+              const SizedBox(width: Gsp.sp2),
+              Icon(
+                selected
+                    ? Icons.check_circle_rounded
+                    : (radio ? Icons.radio_button_unchecked_rounded : Icons.check_box_outline_blank_rounded),
+                color: selected ? c.brand : c.borderStrong,
+                size: 18,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Lays tiles out in [cols] columns (one column on narrow screens).
+  Widget _tileGrid(List<Widget> tiles, {int cols = 2, double breakpoint = 520}) {
+    return LayoutBuilder(builder: (context, box) {
+      final n = box.maxWidth >= breakpoint ? cols : 1;
+      final w = (box.maxWidth - Gsp.sp2 * (n - 1)) / n;
+      return Wrap(
+        spacing: Gsp.sp2,
+        runSpacing: Gsp.sp2,
+        children: [for (final t in tiles) SizedBox(width: w.floorToDouble(), child: t)],
+      );
+    });
+  }
+
   // ── Step 0: Department & Role ─────────────────────────────────────────────
-  Widget _buildStep0DepartmentAndRole(RoleThemeData t) {
+  Widget _buildStep0DepartmentAndRole() {
+    final c = context.comfort;
     final selectedDeptData = _selectedDepartment != null
         ? _departments.firstWhere((d) => d['name'] == _selectedDepartment, orElse: () => _departments.first)
         : null;
@@ -1443,309 +1366,150 @@ class _RegisterState extends State<Register>
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _buildSectionTitle(
-          t,
           title: 'Department & Operational Role',
           subtitle: 'Select the operational department to choose the staff role and system permissions.',
           icon: Icons.hub_rounded,
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: Gsp.sp3),
 
-        // Department Selection Cards
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final isWide = constraints.maxWidth >= 600;
-            return GridView.builder(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: isWide ? 3 : 2,
-                crossAxisSpacing: 12,
-                mainAxisSpacing: 12,
-                mainAxisExtent: 96,
-              ),
-              itemCount: _departments.length,
-              itemBuilder: (context, index) {
-                final dept = _departments[index];
-                final isSelected = _selectedDepartment == dept['name'];
-                final deptColor = dept['color'] as Color;
-                final availableRoles = _getAvailableRolesForDept(dept);
-                final roleCount = availableRoles.length;
-
-                return InkWell(
-                  borderRadius: BorderRadius.circular(16),
-                  onTap: () {
-                    setState(() {
-                      _selectedDepartment = dept['name'] as String;
-                      _selectedRole = null;
-                      _selectedDegree = null;
-                      _customDegreeController.clear();
-                      _degreeFile = null;
-                      if (!_requiresBranch()) _selectedBranch = null;
-                    });
-                  },
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 200),
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: isSelected ? deptColor.withValues(alpha: 0.12) : t.bgCard,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(
-                        color: isSelected ? deptColor : t.bgRule,
-                        width: isSelected ? 2 : 1,
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: isSelected ? deptColor.withValues(alpha: 0.18) : SoftPalette.gray900.withValues(alpha: 0.04),
-                          blurRadius: isSelected ? 12 : 6,
-                          offset: const Offset(0, 3),
-                        ),
-                      ],
+        _buildCard(
+          title: 'Department',
+          icon: Icons.apartment_rounded,
+          child: _tileGrid(
+            cols: 3,
+            breakpoint: 600,
+            [
+              for (final dept in _departments)
+                Builder(builder: (context) {
+                  final isSelected = _selectedDepartment == dept['name'];
+                  final roleCount = _getAvailableRolesForDept(dept).length;
+                  return _choiceTile(
+                    selected: isSelected,
+                    icon: dept['icon'] as IconData,
+                    title: Text(
+                      dept['name'] as String,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GText.body2Bold(isSelected ? c.brandStrong : c.textPrimary),
                     ),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 44, height: 44,
-                          decoration: BoxDecoration(
-                            color: isSelected ? deptColor : deptColor.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Icon(
-                            dept['icon'] as IconData,
-                            color: isSelected ? SoftPalette.gray50 : deptColor,
-                            size: 24,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Text(
-                                dept['name'] as String,
-                                style: TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w700,
-                                  color: isSelected ? deptColor : t.textPrimary,
-                                ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              const SizedBox(height: 3),
-                              Text(
-                                roleCount == 1 ? '1 Role' : '$roleCount Roles',
-                                style: TextStyle(fontSize: 11, color: t.textTertiary),
-                              ),
-                            ],
-                          ),
-                        ),
-                        if (isSelected)
-                          Icon(Icons.check_circle_rounded, color: deptColor, size: 18),
-                      ],
-                    ),
-                  ),
-                );
-              },
-            );
-          },
-        ),
-
-        const SizedBox(height: 24),
-
-        // Roles Section
-        if (_selectedDepartment == null)
-          Container(
-            padding: const EdgeInsets.all(28),
-            decoration: BoxDecoration(
-              color: t.bgCard,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: t.bgRule),
-            ),
-            child: Column(
-              children: [
-                Icon(Icons.touch_app_rounded, size: 40, color: t.textTertiary.withValues(alpha: 0.6)),
-                const SizedBox(height: 10),
-                Text(
-                  'Select a Department Above',
-                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: t.textSecondary),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  'Available roles for that department will appear here.',
-                  style: TextStyle(fontSize: 12, color: t.textTertiary),
-                ),
-              ],
-            ),
-          )
-        else ...[
-          Row(
-            children: [
-              Icon(Icons.badge_rounded, color: t.accent, size: 20),
-              const SizedBox(width: 8),
-              Text(
-                'Available Roles for ${_selectedDepartment!}',
-                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: t.textPrimary),
-              ),
-              const Spacer(),
-              if (_selectedRole != null)
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: t.accent.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Text(
-                    'Selected: $_selectedRole',
-                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: t.accent),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final isWide = constraints.maxWidth >= 600;
-              return GridView.builder(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: isWide ? 2 : 1,
-                  crossAxisSpacing: 10,
-                  mainAxisSpacing: 10,
-                  mainAxisExtent: 70,
-                ),
-                itemCount: roles.length,
-                itemBuilder: (context, index) {
-                  final role = roles[index];
-                  final isRoleSelected = _selectedRole == role['value'];
-                  final type = role['type'] as String;
-
-                  Color badgeColor = t.textSecondary;
-                  String badgeLabel = 'Staff';
-                  if (type == 'crown') {
-                    badgeColor = SoftPalette.amber300;
-                    badgeLabel = 'Executive';
-                  } else if (type == 'shield') {
-                    badgeColor = SoftPalette.sky400;
-                    badgeLabel = 'System';
-                  } else if (type == 'hybrid') {
-                    badgeColor = SoftPalette.emerald350;
-                    badgeLabel = 'Hybrid Multi-Duty';
-                  } else if (type == 'madrassa') {
-                    badgeColor = SoftPalette.violet500;
-                    badgeLabel = 'Faculty';
-                  } else if (type == 'school') {
-                    badgeColor = SoftPalette.pink400;
-                    badgeLabel = 'Faculty';
-                  }
-
-                  return InkWell(
-                    borderRadius: BorderRadius.circular(14),
+                    subtitle: roleCount == 1 ? '1 Role' : '$roleCount Roles',
                     onTap: () {
                       setState(() {
-                        _selectedRole = role['value'] as String;
-                        if (_selectedRole != 'Doctor' && _selectedRole != 'doc+rec' && _selectedRole != 'doc+dis' && _selectedRole != 'doc+rec+dis') {
-                          _selectedDegree = null;
-                          _customDegreeController.clear();
-                          _degreeFile = null;
-                        }
+                        _selectedDepartment = dept['name'] as String;
+                        _selectedRole = null;
+                        _selectedDegree = null;
+                        _customDegreeController.clear();
+                        _degreeFile = null;
                         if (!_requiresBranch()) _selectedBranch = null;
                       });
                     },
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 200),
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                      decoration: BoxDecoration(
-                        color: isRoleSelected ? t.accent.withValues(alpha: 0.12) : t.bgCard,
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(
-                          color: isRoleSelected ? t.accent : t.bgRule,
-                          width: isRoleSelected ? 2 : 1,
-                        ),
-                      ),
-                      child: Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(8),
-                            decoration: BoxDecoration(
-                              color: isRoleSelected ? t.accent : badgeColor.withValues(alpha: 0.14),
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Icon(
-                              role['icon'] as IconData,
-                              color: isRoleSelected ? SoftPalette.gray50 : badgeColor,
-                              size: 18,
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Text(
-                                  role['label'] as String,
-                                  style: TextStyle(
-                                    fontSize: 13.5,
-                                    fontWeight: isRoleSelected ? FontWeight.w700 : FontWeight.w600,
-                                    color: isRoleSelected ? t.accent : t.textPrimary,
-                                  ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  badgeLabel,
-                                  style: TextStyle(fontSize: 10, color: badgeColor, fontWeight: FontWeight.bold),
-                                ),
-                              ],
-                            ),
-                          ),
-                          if (isRoleSelected)
-                            Icon(Icons.check_circle_rounded, color: t.accent, size: 20)
-                          else
-                            Icon(Icons.radio_button_unchecked_rounded, color: t.bgRule, size: 18),
-                        ],
-                      ),
-                    ),
                   );
-                },
-              );
-            },
+                }),
+            ],
           ),
-        ],
+        ),
+
+        const SizedBox(height: Gsp.sp3),
+
+        // Roles
+        if (_selectedDepartment == null)
+          Container(
+            padding: const EdgeInsets.all(Gsp.sp5),
+            decoration: BoxDecoration(
+              color: c.surface,
+              borderRadius: OfficeErp.radius,
+              border: Border.all(color: c.border),
+            ),
+            child: Column(
+              children: [
+                Icon(Icons.touch_app_rounded, size: 32, color: c.textMuted),
+                const SizedBox(height: Gsp.sp2),
+                Text('Select a Department Above', style: GText.body2Bold(c.textSecondary)),
+                const SizedBox(height: 2),
+                Text('Available roles for that department will appear here.', style: GText.caption(c.textMuted)),
+              ],
+            ),
+          )
+        else
+          _buildCard(
+            title: 'Available Roles for ${_selectedDepartment!}',
+            icon: Icons.badge_rounded,
+            trailing: _selectedRole != null ? OfficeErpChip('Selected: $_selectedRole', color: c.brand) : null,
+            child: _tileGrid(
+              [
+                for (final role in roles)
+                  Builder(builder: (context) {
+                    final isRoleSelected = _selectedRole == role['value'];
+                    final type = role['type'] as String;
+
+                    String badgeLabel = 'Staff';
+                    if (type == 'crown') {
+                      badgeLabel = 'Executive';
+                    } else if (type == 'shield') {
+                      badgeLabel = 'System';
+                    } else if (type == 'hybrid') {
+                      badgeLabel = 'Hybrid Multi-Duty';
+                    } else if (type == 'madrassa') {
+                      badgeLabel = 'Faculty';
+                    } else if (type == 'school') {
+                      badgeLabel = 'Faculty';
+                    }
+
+                    return _choiceTile(
+                      selected: isRoleSelected,
+                      icon: role['icon'] as IconData,
+                      title: Text(
+                        role['label'] as String,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GText.body2Bold(isRoleSelected ? c.brandStrong : c.textPrimary),
+                      ),
+                      subtitle: badgeLabel,
+                      onTap: () {
+                        setState(() {
+                          _selectedRole = role['value'] as String;
+                          if (_selectedRole != 'Doctor' && _selectedRole != 'doc+rec' && _selectedRole != 'doc+dis' && _selectedRole != 'doc+rec+dis') {
+                            _selectedDegree = null;
+                            _customDegreeController.clear();
+                            _degreeFile = null;
+                          }
+                          if (!_requiresBranch()) _selectedBranch = null;
+                        });
+                      },
+                    );
+                  }),
+              ],
+            ),
+          ),
       ],
     );
   }
 
   // ── Step 1: User Account & Credentials ────────────────────────────────────
-  Widget _buildStep1PersonalAndAccount(RoleThemeData t) {
+  Widget _buildStep1PersonalAndAccount() {
+    final c = context.comfort;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _buildSectionTitle(
-          t,
           title: 'User Identity & Login Credentials',
           subtitle: 'Set up login username, authentication password, and contact telephone number.',
           icon: Icons.person_outline_rounded,
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: Gsp.sp3),
 
-        // Profile Avatar Card
-        _buildAvatarUploader(t),
-        const SizedBox(height: 16),
+        // Profile Avatar
+        _buildAvatarUploader(),
+        const SizedBox(height: Gsp.sp3),
 
-        // Credential Details Card
+        // Credential Details
         _buildCard(
-          t,
           title: 'Account Credentials',
           icon: Icons.lock_outline_rounded,
-          accent: t.accent,
           child: Column(
             children: [
               _buildResponsiveFieldPair([
                 _buildField(
-                  t,
                   controller: _usernameController,
                   label: 'Username / Display Name',
                   hint: 'e.g. dr_tariq or ahmad_khan',
@@ -1761,9 +1525,9 @@ class _RegisterState extends State<Register>
                           ),
                         )
                       : _isUsernameAvailable == true
-                          ? const Icon(Icons.check_circle_rounded, color: SoftPalette.emerald350, size: 19)
+                          ? Icon(Icons.check_circle_rounded, color: c.success, size: 19)
                           : _isUsernameAvailable == false
-                              ? const Icon(Icons.cancel_rounded, color: SoftPalette.red400, size: 19)
+                              ? Icon(Icons.cancel_rounded, color: c.danger, size: 19)
                               : null,
                   helperText: _isUsernameAvailable == true ? '✓ Username is available' : null,
                   customErrorText: _usernameError,
@@ -1774,7 +1538,6 @@ class _RegisterState extends State<Register>
                   },
                 ),
                 _buildField(
-                  t,
                   controller: _emailController,
                   label: 'Official Email Address',
                   hint: 'staff@gmwf.org',
@@ -1791,9 +1554,9 @@ class _RegisterState extends State<Register>
                           ),
                         )
                       : _isEmailAvailable == true
-                          ? const Icon(Icons.check_circle_rounded, color: SoftPalette.emerald350, size: 19)
+                          ? Icon(Icons.check_circle_rounded, color: c.success, size: 19)
                           : _isEmailAvailable == false
-                              ? const Icon(Icons.cancel_rounded, color: SoftPalette.red400, size: 19)
+                              ? Icon(Icons.cancel_rounded, color: c.danger, size: 19)
                               : null,
                   helperText: _isEmailAvailable == true ? '✓ Email address is available' : null,
                   customErrorText: _emailError,
@@ -1805,10 +1568,9 @@ class _RegisterState extends State<Register>
                   },
                 ),
               ]),
-              const SizedBox(height: 14),
+              const SizedBox(height: Gsp.sp3),
               _buildResponsiveFieldPair([
                 _buildField(
-                  t,
                   controller: _passwordController,
                   label: 'Initial Password',
                   hint: 'Minimum 6 characters',
@@ -1816,7 +1578,7 @@ class _RegisterState extends State<Register>
                   isPassword: true,
                   required: true,
                   helperText: _passwordStrengthText ?? 'Minimum 6 characters required',
-                  helperColor: _passwordStrengthColor ?? t.textTertiary,
+                  helperColor: _passwordStrengthColor ?? c.textMuted,
                   validator: (v) {
                     if (v == null || v.trim().isEmpty) return 'Password is required';
                     if (v.trim().length < 6) return 'Password must be at least 6 characters';
@@ -1824,7 +1586,6 @@ class _RegisterState extends State<Register>
                   },
                 ),
                 _buildField(
-                  t,
                   controller: _phoneController,
                   label: 'Contact Phone Number (Optional)',
                   hint: '03001234567',
@@ -1836,10 +1597,9 @@ class _RegisterState extends State<Register>
                   ],
                 ),
               ]),
-              const SizedBox(height: 14),
+              const SizedBox(height: Gsp.sp3),
               _buildResponsiveFieldPair([
                 _buildField(
-                  t,
                   controller: _cnicController,
                   label: 'CNIC Number (Optional)',
                   hint: 'xxxxx-xxxxxxxx-x',
@@ -1865,7 +1625,8 @@ class _RegisterState extends State<Register>
   }
 
   // ── Step 2: Station, Facilities & Biometrics ──────────────────────────────
-  Widget _buildStep2StationAndBiometrics(RoleThemeData t) {
+  Widget _buildStep2StationAndBiometrics() {
+    final c = context.comfort;
     final requiresBranch = _requiresBranch();
     final isDoctor = _selectedRole != null &&
         (_selectedRole!.toLowerCase() == 'doctor' || _selectedRole!.toLowerCase().contains('doc'));
@@ -1874,72 +1635,63 @@ class _RegisterState extends State<Register>
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _buildSectionTitle(
-          t,
           title: 'Station Assignment & Facilities',
           subtitle: 'Assign branch location, facility shift schedule, and access privileges.',
           icon: Icons.location_on_outlined,
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: Gsp.sp3),
 
-        // Branch Card
+        // Branch
         _buildCard(
-          t,
           title: 'Branch Station Assignment',
           icon: Icons.business_outlined,
-          accent: SoftPalette.indigo500,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               if (!requiresBranch) ...[
-                _buildGlobalBadge(t),
+                _buildGlobalBadge(),
               ] else ...[
                 Text(
                   'Select the primary operating branch station for this staff user:',
-                  style: TextStyle(fontSize: 12.5, color: t.textSecondary),
+                  style: GText.caption(c.textSecondary),
                 ),
-                const SizedBox(height: 10),
-                _buildBranchDropdown(t),
+                const SizedBox(height: Gsp.sp2),
+                _buildBranchDropdown(),
               ],
             ],
           ),
         ),
-        const SizedBox(height: 16),
 
         // Dispensary Multi-Camp & Shifts
-        _buildDispensaryDropdown(t),
+        _buildDispensaryDropdown(),
 
         // Madrassa Teacher Specialization (Nazra, Hifz, Both) & Shifts
         if (_selectedRole == 'Madrassa Teacher') ...[
-          const SizedBox(height: 16),
-          _buildMadrassaTeachingTypeSelector(t),
-          const SizedBox(height: 16),
-          _buildMadrassaTeacherSessionSelector(t),
+          const SizedBox(height: Gsp.sp3),
+          _buildMadrassaTeachingTypeSelector(),
+          const SizedBox(height: Gsp.sp3),
+          _buildMadrassaTeacherSessionSelector(),
         ],
 
         // Madrassa Parent Child Selector
         if (_selectedRole == 'Madrassa Parent') ...[
-          const SizedBox(height: 16),
+          const SizedBox(height: Gsp.sp3),
           _buildCard(
-            t,
             title: 'Associated Student Profile',
             icon: Icons.child_care_rounded,
-            accent: SoftPalette.violet500,
-            child: _buildChildDropdown(t),
+            child: _buildChildDropdown(),
           ),
         ],
 
-        // Doctor Qualifications Card
+        // Doctor Qualifications
         if (isDoctor) ...[
-          const SizedBox(height: 16),
+          const SizedBox(height: Gsp.sp3),
           _buildCard(
-            t,
             title: 'Medical Degree & Licensing',
             icon: Icons.medical_services_outlined,
-            accent: SoftPalette.teal500,
             child: Column(
               children: [
                 _buildSimpleDropdown(
-                  t,
                   initialValue: _selectedDegree,
                   items: _degrees,
                   hint: 'Select Medical Degree *',
@@ -1951,9 +1703,8 @@ class _RegisterState extends State<Register>
                   validator: (v) => isDoctor && v == null ? 'Medical degree is required' : null,
                 ),
                 if (_selectedDegree == 'Other') ...[
-                  const SizedBox(height: 14),
+                  const SizedBox(height: Gsp.sp3),
                   _buildField(
-                    t,
                     controller: _customDegreeController,
                     label: 'Specify Degree Name',
                     hint: 'e.g. FCPS Surgery',
@@ -1962,7 +1713,7 @@ class _RegisterState extends State<Register>
                     validator: (v) => v?.trim().isEmpty ?? true ? 'Degree name is required' : null,
                   ),
                 ],
-                const SizedBox(height: 16),
+                const SizedBox(height: Gsp.sp3),
                 MediaUploadTile(
                   label: 'PMDC License / Degree Certificate (PDF or Image)',
                   icon: Icons.verified_user_outlined,
@@ -1975,37 +1726,23 @@ class _RegisterState extends State<Register>
           ),
         ],
 
-        const SizedBox(height: 20),
+        const SizedBox(height: Gsp.sp3),
 
-        // Summary Preview Card
-        _buildSummaryCard(t),
+        // Summary Preview
+        _buildSummaryCard(),
       ],
     );
   }
 
   // ── Summary Card ──────────────────────────────────────────────────────────
-  Widget _buildSummaryCard(RoleThemeData t) {
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: t.accent.withValues(alpha: 0.06),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: t.accent.withValues(alpha: 0.25)),
-      ),
+  Widget _buildSummaryCard() {
+    return _buildCard(
+      title: 'User Registration Summary Preview',
+      icon: Icons.fact_check_rounded,
+      padding: EdgeInsets.zero,
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Icon(Icons.fact_check_rounded, color: t.accent, size: 20),
-              const SizedBox(width: 8),
-              Text(
-                'User Registration Summary Preview',
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: t.accent),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
           _summaryRow('Department:', _selectedDepartment ?? 'Not chosen'),
           _summaryRow('Role:', _selectedRole ?? 'Not chosen'),
           _summaryRow('Branch / Station:', _requiresBranch() ? (_selectedBranch ?? 'Not assigned') : 'Global Executive (All)'),
@@ -2043,18 +1780,19 @@ class _RegisterState extends State<Register>
   }
 
   Widget _summaryRow(String label, String value) {
-    final t = RoleThemeScope.dataOf(context);
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
+    final c = context.comfort;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: Gsp.sp4, vertical: Gsp.sp2),
+      decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border))),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
             width: 140,
-            child: Text(label, style: TextStyle(fontSize: 12, color: t.textSecondary, fontWeight: FontWeight.w600)),
+            child: Text(label, style: GText.caption(c.textMuted)),
           ),
           Expanded(
-            child: Text(value, style: TextStyle(fontSize: 12, color: t.textPrimary, fontWeight: FontWeight.bold)),
+            child: Text(value, style: GText.body2Bold(c.textPrimary)),
           ),
         ],
       ),
@@ -2062,131 +1800,80 @@ class _RegisterState extends State<Register>
   }
 
   // ── Bottom Action Bar ─────────────────────────────────────────────────────
-  Widget _buildBottomActionBar(RoleThemeData t) {
-    if (_isSinglePageMode) {
-      return Container(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-        decoration: BoxDecoration(
-          color: t.bgCard,
-          border: Border(top: BorderSide(color: t.bgRule)),
-          boxShadow: [
-            BoxShadow(color: SoftPalette.gray900.withValues(alpha: 0.05), blurRadius: 10, offset: const Offset(0, -3)),
-          ],
-        ),
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 960),
-            child: Row(
-              children: [
-                OutlinedButton.icon(
-                  onPressed: _loading ? null : () => _confirmAndResetForm(t),
-                  icon: const Icon(Icons.refresh_rounded, size: 18),
-                  label: const Text('Reset Form'),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: t.textSecondary,
-                    side: BorderSide(color: t.bgRule),
-                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 15),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                  ),
-                ),
-                const Spacer(),
-                ElevatedButton.icon(
-                  onPressed: _loading ? null : _registerUser,
-                  icon: const Icon(Icons.person_add_alt_1_rounded, size: 20),
-                  label: const Text('Create User Account'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: SoftPalette.emerald350,
-                    foregroundColor: SoftPalette.gray50,
-                    elevation: 4,
-                    padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 15),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-    }
-
+  Widget _buildBottomActionBar() {
+    final c = context.comfort;
     final isLastStep = _currentStep == _totalSteps - 1;
 
+    final List<Widget> children;
+    if (_isSinglePageMode) {
+      children = [
+        OutlinedButton.icon(
+          onPressed: _loading ? null : () => _confirmAndResetForm(),
+          icon: const Icon(GIcons.refresh, size: 16),
+          label: const Text('Reset Form'),
+        ),
+        const Spacer(),
+        FilledButton.icon(
+          onPressed: _loading ? null : _registerUser,
+          icon: const Icon(Icons.person_add_alt_1_rounded, size: 18),
+          label: const Text('Create User Account'),
+        ),
+      ];
+    } else {
+      children = [
+        // Back (hidden on first step)
+        if (_currentStep > 0)
+          OutlinedButton.icon(
+            onPressed: _loading ? null : () => _goToStep(_currentStep - 1),
+            icon: const Icon(GIcons.back, size: 16),
+            label: const Text('Back'),
+          )
+        else
+          const SizedBox.shrink(),
+
+        const Spacer(),
+
+        // Next or Register
+        if (!isLastStep)
+          FilledButton.icon(
+            onPressed: () => _goToStep(_currentStep + 1),
+            icon: const Icon(GIcons.forward, size: 16),
+            label: const Text('Next Step'),
+          )
+        else
+          FilledButton.icon(
+            onPressed: _loading ? null : _registerUser,
+            icon: const Icon(Icons.person_add_alt_1_rounded, size: 18),
+            label: const Text('Create User Account'),
+          ),
+      ];
+    }
+
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+      padding: const EdgeInsets.symmetric(horizontal: Gsp.sp4, vertical: Gsp.sp2 + 2),
       decoration: BoxDecoration(
-        color: t.bgCard,
-        border: Border(top: BorderSide(color: t.bgRule)),
-        boxShadow: [
-          BoxShadow(color: SoftPalette.gray900.withValues(alpha: 0.05), blurRadius: 10, offset: const Offset(0, -3)),
-        ],
+        color: c.surface,
+        border: Border(top: BorderSide(color: c.border)),
       ),
       child: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 960),
-          child: Row(
-            children: [
-              // Back Button (hidden on first step)
-              if (_currentStep > 0)
-                OutlinedButton.icon(
-                  onPressed: _loading ? null : () => _goToStep(_currentStep - 1),
-                  icon: const Icon(Icons.arrow_back_rounded, size: 18),
-                  label: const Text('Back'),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: t.textPrimary,
-                    side: BorderSide(color: t.bgRule),
-                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 15),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                  ),
-                )
-              else
-                const SizedBox.shrink(),
-
-              const Spacer(),
-
-              // Next or Register Button
-              if (!isLastStep)
-                ElevatedButton.icon(
-                  onPressed: () => _goToStep(_currentStep + 1),
-                  icon: const Icon(Icons.arrow_forward_rounded, size: 18),
-                  label: const Text('Next Step'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: t.accent,
-                    foregroundColor: SoftPalette.gray50,
-                    elevation: 3,
-                    padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 15),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                  ),
-                )
-              else
-                ElevatedButton.icon(
-                  onPressed: _loading ? null : _registerUser,
-                  icon: const Icon(Icons.person_add_alt_1_rounded, size: 20),
-                  label: const Text('Create User Account'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: SoftPalette.emerald350,
-                    foregroundColor: SoftPalette.gray50,
-                    elevation: 4,
-                    padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 15),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                  ),
-                ),
-            ],
-          ),
+          constraints: const BoxConstraints(maxWidth: 1280),
+          child: Row(children: children),
         ),
       ),
     );
   }
 
   // ── Avatar Uploader ───────────────────────────────────────────────────────
-  Widget _buildAvatarUploader(RoleThemeData t) {
+  Widget _buildAvatarUploader() {
+    final c = context.comfort;
     return Container(
       decoration: BoxDecoration(
-        color: t.bgCard,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: t.bgRule),
-        boxShadow: [BoxShadow(color: SoftPalette.gray900.withValues(alpha: 0.04), blurRadius: 14, offset: const Offset(0, 3))],
+        color: c.surface,
+        borderRadius: OfficeErp.radius,
+        border: Border.all(color: c.border),
       ),
-      padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 20),
+      padding: const EdgeInsets.all(Gsp.sp3),
       child: Row(
         children: [
           GestureDetector(
@@ -2196,39 +1883,36 @@ class _RegisterState extends State<Register>
                 Container(
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    border: Border.all(color: _profileImageBytes != null ? t.accent : t.bgRule, width: 3),
-                    boxShadow: [
-                      BoxShadow(color: t.accent.withValues(alpha: 0.15), blurRadius: 16, offset: const Offset(0, 4)),
-                    ],
+                    border: Border.all(color: _profileImageBytes != null ? c.brand : c.border, width: 2),
                   ),
                   child: Builder(
                     builder: (context) {
                       final displayBytes = _profileImageBytes ?? ImageUploadService.decodeBase64ToBytes(_profilePictureBase64);
                       return CircleAvatar(
-                        radius: 44,
-                        backgroundColor: t.accentMuted,
+                        radius: 30,
+                        backgroundColor: c.surfaceSunken,
                         backgroundImage: displayBytes != null ? MemoryImage(displayBytes) : null,
                         child: displayBytes == null
-                            ? Icon(Icons.person_outline_rounded, size: 36, color: t.accent.withValues(alpha: 0.5))
+                            ? Icon(Icons.person_outline_rounded, size: 26, color: c.textMuted)
                             : null,
                       );
                     },
                   ),
                 ),
-                Positioned(
-                  right: 0, bottom: 0,
+                PositionedDirectional(
+                  end: 0, bottom: 0,
                   child: GestureDetector(
                     onTap: _profileImageBytes != null ? _removeProfileImage : _pickProfileImage,
                     child: Container(
-                      padding: const EdgeInsets.all(6),
+                      padding: const EdgeInsets.all(4),
                       decoration: BoxDecoration(
-                        color: _profileImageBytes != null ? t.danger : t.accent,
+                        color: _profileImageBytes != null ? c.danger : c.brand,
                         shape: BoxShape.circle,
-                        border: Border.all(color: t.bgCard, width: 2),
+                        border: Border.all(color: c.surface, width: 2),
                       ),
                       child: Icon(
                         _profileImageBytes != null ? Icons.close_rounded : Icons.camera_alt_rounded,
-                        color: SoftPalette.gray50, size: 14,
+                        color: c.onBrand, size: 12,
                       ),
                     ),
                   ),
@@ -2236,48 +1920,43 @@ class _RegisterState extends State<Register>
               ],
             ),
           ),
-          const SizedBox(width: 18),
+          const SizedBox(width: Gsp.sp4),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  'Profile Photo (Optional)',
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: t.textPrimary),
-                ),
-                const SizedBox(height: 4),
+                Text('Profile Photo (Optional)', style: GText.body2Bold(c.textPrimary)),
+                const SizedBox(height: 2),
                 Text(
                   'Upload a clear passport-style staff photo for badge printing and ID verification.',
-                  style: TextStyle(fontSize: 11.5, color: t.textTertiary),
+                  style: GText.caption(c.textMuted),
                 ),
-                const SizedBox(height: 8),
-                Row(
+                const SizedBox(height: Gsp.sp1),
+                Wrap(
+                  spacing: Gsp.sp2,
                   children: [
                     TextButton.icon(
                       onPressed: _pickProfileImage,
                       icon: const Icon(Icons.upload_rounded, size: 16),
                       label: Text(_profileImageBytes == null ? 'Upload Photo' : 'Change Photo'),
                       style: TextButton.styleFrom(
-                        foregroundColor: t.accent,
                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                         minimumSize: Size.zero,
                         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       ),
                     ),
-                    if (_profileImageBytes != null) ...[
-                      const SizedBox(width: 12),
+                    if (_profileImageBytes != null)
                       TextButton.icon(
                         onPressed: _removeProfileImage,
                         icon: const Icon(Icons.delete_outline_rounded, size: 16),
                         label: const Text('Remove'),
                         style: TextButton.styleFrom(
-                          foregroundColor: t.danger,
+                          foregroundColor: c.danger,
                           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                           minimumSize: Size.zero,
                           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                         ),
                       ),
-                    ],
                   ],
                 ),
               ],
@@ -2289,36 +1968,25 @@ class _RegisterState extends State<Register>
   }
 
   // ── Helper UI Components ─────────────────────────────────────────────────
-  Widget _buildSectionTitle(RoleThemeData t, {
+  /// Section heading: plain text on the page, no card.
+  Widget _buildSectionTitle({
     required String title,
     required String subtitle,
     required IconData icon,
   }) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: t.bgCard,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: t.bgRule),
-      ),
+    final c = context.comfort;
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(start: 2),
       child: Row(
         children: [
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: t.accent.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Icon(icon, color: t.accent, size: 22),
-          ),
-          const SizedBox(width: 14),
+          Icon(icon, color: c.textSecondary, size: 18),
+          const SizedBox(width: Gsp.sp2),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: t.textPrimary)),
-                const SizedBox(height: 2),
-                Text(subtitle, style: TextStyle(fontSize: 12, color: t.textTertiary)),
+                Text(title, style: GText.h3(c.textPrimary).copyWith(fontSize: 16)),
+                Text(subtitle, style: GText.caption(c.textMuted)),
               ],
             ),
           ),
@@ -2327,38 +1995,39 @@ class _RegisterState extends State<Register>
     );
   }
 
-  Widget _buildCard(RoleThemeData t, {
+  /// A bordered group with a slim title bar (same as the Users screens).
+  Widget _buildCard({
     required String title,
     required IconData icon,
-    required Color accent,
     required Widget child,
+    Widget? trailing,
+    EdgeInsetsGeometry padding = const EdgeInsets.all(Gsp.sp4),
   }) {
+    final c = context.comfort;
     return Container(
+      clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        color: t.bgCard,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: t.bgRule),
-        boxShadow: [BoxShadow(color: SoftPalette.gray900.withValues(alpha: 0.04), blurRadius: 14, offset: const Offset(0, 3))],
+        color: c.surface,
+        borderRadius: OfficeErp.radius,
+        border: Border.all(color: c.border),
       ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Container(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
-            decoration: BoxDecoration(border: Border(bottom: BorderSide(color: t.bgRule))),
+            constraints: const BoxConstraints(minHeight: 44),
+            padding: const EdgeInsetsDirectional.fromSTEB(Gsp.sp4, Gsp.sp2, Gsp.sp3, Gsp.sp2),
             child: Row(
               children: [
-                Container(
-                  padding: const EdgeInsets.all(7),
-                  decoration: BoxDecoration(color: accent.withValues(alpha: 0.10), borderRadius: BorderRadius.circular(9)),
-                  child: Icon(icon, color: accent, size: 17),
-                ),
-                const SizedBox(width: 10),
-                Text(title, style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: t.textPrimary)),
+                Icon(icon, color: c.textSecondary, size: 16),
+                const SizedBox(width: Gsp.sp2),
+                Expanded(child: Text(title, style: GText.body1Bold(c.textPrimary))),
+                ?trailing,
               ],
             ),
           ),
-          Padding(padding: const EdgeInsets.all(16), child: child),
+          Divider(height: 1, color: c.border),
+          Padding(padding: padding, child: child),
         ],
       ),
     );
@@ -2371,14 +2040,14 @@ class _RegisterState extends State<Register>
           return Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: children
-                .expand((w) => [Expanded(child: w), const SizedBox(width: 14)])
+                .expand((w) => [Expanded(child: w), const SizedBox(width: Gsp.sp3)])
                 .toList()
               ..removeLast(),
           );
         } else {
           return Column(
             children: children
-                .expand((w) => [w, const SizedBox(height: 14)])
+                .expand((w) => [w, const SizedBox(height: Gsp.sp3)])
                 .toList()
               ..removeLast(),
           );
@@ -2387,7 +2056,7 @@ class _RegisterState extends State<Register>
     );
   }
 
-  Widget _buildField(RoleThemeData t, {
+  Widget _buildField({
     required TextEditingController controller,
     required String label,
     required IconData icon,
@@ -2403,47 +2072,38 @@ class _RegisterState extends State<Register>
     String? customErrorText,
     String? Function(String?)? validator,
   }) {
+    final c = context.comfort;
     return TextFormField(
       controller: controller,
       obscureText: isPassword && _obscurePassword,
       keyboardType: keyboardType,
       inputFormatters: inputFormatters,
       maxLines: maxLines,
-      style: TextStyle(fontSize: 13.5, color: t.textPrimary, fontWeight: FontWeight.w500),
+      style: GText.body2(c.textPrimary),
       decoration: InputDecoration(
+        isDense: true,
         labelText: required ? '$label *' : label,
         hintText: hint,
-        hintStyle: TextStyle(fontSize: 12, color: t.textTertiary.withValues(alpha: 0.7)),
-        labelStyle: TextStyle(fontSize: 13, color: t.textTertiary),
-        floatingLabelStyle: TextStyle(fontSize: 12, color: t.accent, fontWeight: FontWeight.w600),
-        prefixIcon: Icon(icon, color: t.textTertiary, size: 19),
+        prefixIcon: Icon(icon, size: 18),
         suffixIcon: customSuffix ?? (isPassword
             ? IconButton(
                 icon: Icon(
                   _obscurePassword ? Icons.visibility_off_outlined : Icons.visibility_outlined,
-                  color: t.textTertiary, size: 19,
+                  size: 18,
                 ),
                 onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
               )
             : null),
         helperText: helperText,
-        helperStyle: TextStyle(fontSize: 11.5, color: helperColor ?? SoftPalette.emerald350, fontWeight: FontWeight.w600),
+        helperStyle: GText.caption(helperColor ?? c.success).copyWith(fontWeight: FontWeight.w600),
         errorText: customErrorText,
-        filled: true,
-        fillColor: t.bgCardAlt,
-        contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: maxLines > 1 ? 14 : 12),
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: t.bgRule)),
-        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: t.bgRule)),
-        focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: t.accent, width: 2)),
-        errorBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: t.danger)),
-        focusedErrorBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: t.danger, width: 2)),
         errorStyle: const TextStyle(fontSize: 11),
       ),
       validator: validator,
     );
   }
 
-  Widget _buildSimpleDropdown(RoleThemeData t, {
+  Widget _buildSimpleDropdown({
     required String? initialValue,
     required List<String> items,
     required String hint,
@@ -2452,33 +2112,28 @@ class _RegisterState extends State<Register>
     String? Function(String?)? validator,
     String Function(String)? itemLabel,
   }) {
+    final c = context.comfort;
     return DropdownButtonFormField<String>(
       initialValue: initialValue,
-      hint: Text(hint, style: TextStyle(color: t.textTertiary, fontSize: 13)),
+      hint: Text(hint, style: GText.body2(c.textMuted)),
       isExpanded: true,
-      icon: Icon(Icons.keyboard_arrow_down_rounded, color: t.textTertiary),
-      dropdownColor: t.bgCard,
+      icon: const Icon(Icons.keyboard_arrow_down_rounded),
       decoration: InputDecoration(
-        prefixIcon: Icon(icon, color: t.textTertiary, size: 19),
-        filled: true,
-        fillColor: t.bgCardAlt,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: t.bgRule)),
-        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: t.bgRule)),
-        focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: t.accent, width: 2)),
-        errorBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: t.danger)),
+        isDense: true,
+        prefixIcon: Icon(icon, size: 18),
         errorStyle: const TextStyle(fontSize: 11),
       ),
       items: items.map((e) => DropdownMenuItem(
         value: e,
-        child: Text(itemLabel != null ? itemLabel(e) : e, style: TextStyle(fontSize: 13.5, color: t.textPrimary)),
+        child: Text(itemLabel != null ? itemLabel(e) : e, style: GText.body2(c.textPrimary)),
       )).toList(),
       onChanged: onChanged,
       validator: validator,
     );
   }
 
-  Widget _buildBranchDropdown(RoleThemeData t) {
+  Widget _buildBranchDropdown() {
+    final c = context.comfort;
     final requiresBranch = _requiresBranch();
     final isBranchLoading = _branches.isEmpty;
     final hintText = !requiresBranch
@@ -2492,39 +2147,31 @@ class _RegisterState extends State<Register>
       key: ValueKey('branch_${requiresBranch}_${effectiveValue}_${_branches.length}'),
       initialValue: effectiveValue,
       isExpanded: true,
-      icon: Icon(Icons.keyboard_arrow_down_rounded, color: t.textTertiary),
-      dropdownColor: t.bgCard,
+      icon: const Icon(Icons.keyboard_arrow_down_rounded),
       decoration: InputDecoration(
-        prefixIcon: Icon(Icons.location_city_rounded, color: t.textTertiary, size: 20),
+        isDense: true,
+        prefixIcon: const Icon(Icons.location_city_rounded, size: 18),
         suffixIcon: isBranchLoading && requiresBranch
             ? SizedBox(
                 width: 24, height: 24,
                 child: IconButton(
                   padding: EdgeInsets.zero,
-                  icon: const Icon(Icons.refresh_rounded, size: 18),
+                  icon: const Icon(GIcons.refresh, size: 18),
                   tooltip: 'Reload branches',
                   onPressed: _loadBranches,
                 ),
               )
             : null,
-        filled: true,
-        fillColor: t.bgCardAlt,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: t.bgRule)),
-        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: t.bgRule)),
-        focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: t.accent, width: 2)),
-        errorBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: t.danger)),
-        focusedErrorBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: t.danger, width: 2)),
         errorStyle: const TextStyle(fontSize: 11),
       ),
-      hint: Text(hintText, style: TextStyle(color: t.textTertiary, fontSize: 13)),
+      hint: Text(hintText, style: GText.body2(c.textMuted)),
       items: !requiresBranch
           ? []
           : _branches.map((b) {
               final name = b['name'] as String;
               return DropdownMenuItem(
                 value: name,
-                child: Text(name, style: TextStyle(fontSize: 13.5, color: t.textPrimary)),
+                child: Text(name, style: GText.body2(c.textPrimary)),
               );
             }).toList(),
       onChanged: !requiresBranch
@@ -2549,7 +2196,8 @@ class _RegisterState extends State<Register>
     );
   }
 
-  Widget _buildDispensaryDropdown(RoleThemeData t) {
+  Widget _buildDispensaryDropdown() {
+    final c = context.comfort;
     final bool isDispensaryRelated = (_selectedDepartment?.toLowerCase() == 'dispensary') ||
         ['doctor', 'receptionist', 'dispenser', 'rec+dis', 'doc+rec', 'doc+dis', 'doc+rec+dis', 'supervisor', 'branch manager']
             .contains(_selectedRole?.toLowerCase().trim());
@@ -2563,56 +2211,72 @@ class _RegisterState extends State<Register>
 
     final isAllSelected = _selectedDispensaries.isEmpty;
 
-    return _buildCard(
-      t,
-      title: 'Dispensary Camps & Operating Shift Schedule',
-      icon: Icons.local_hospital_rounded,
-      accent: SoftPalette.emerald350,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Select which facility camp(s) this healthcare staff user operates at:',
-            style: TextStyle(fontSize: 12.5, color: t.textSecondary),
+    Widget campRow({required String label, required bool selected, required ValueChanged<bool> onSelected, bool last = false, Widget? trailing}) {
+      return InkWell(
+        onTap: () => onSelected(!selected),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 44),
+          padding: const EdgeInsetsDirectional.only(start: Gsp.sp1, end: Gsp.sp3),
+          decoration: BoxDecoration(
+            color: selected ? c.brandSoft.withValues(alpha: 0.5) : null,
+            border: last ? null : Border(bottom: BorderSide(color: c.border)),
           ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
+          child: Row(
             children: [
-              FilterChip(
-                label: const Text('All Dispensaries (Central)'),
-                selected: isAllSelected,
-                selectedColor: t.accent.withValues(alpha: 0.18),
-                checkmarkColor: t.accent,
-                labelStyle: TextStyle(
-                  fontSize: 12,
-                  fontWeight: isAllSelected ? FontWeight.bold : FontWeight.normal,
-                  color: isAllSelected ? t.accent : t.textSecondary,
-                ),
-                onSelected: (selected) {
-                  setState(() {
-                    _selectedDispensaries.clear();
-                    _selectedDispensary = null;
-                    _campSessions.clear();
-                  });
-                },
+              Checkbox(
+                value: selected,
+                visualDensity: VisualDensity.compact,
+                onChanged: (v) => onSelected(v ?? false),
               ),
-              ...rawDispensaries.map((d) {
+              Expanded(
+                child: Text(label, style: selected ? GText.body2Bold(c.textPrimary) : GText.body2(c.textSecondary)),
+              ),
+              ?trailing,
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(top: Gsp.sp3),
+      child: _buildCard(
+        title: 'Dispensary Camps & Operating Shift Schedule',
+        icon: Icons.local_hospital_rounded,
+        padding: EdgeInsets.zero,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(Gsp.sp4, Gsp.sp3, Gsp.sp4, Gsp.sp2),
+              child: Text(
+                'Select which facility camp(s) this healthcare staff user operates at:',
+                style: GText.caption(c.textSecondary),
+              ),
+            ),
+            Divider(height: 1, color: c.border),
+            campRow(
+              label: 'All Dispensaries (Central)',
+              selected: isAllSelected,
+              onSelected: (selected) {
+                setState(() {
+                  _selectedDispensaries.clear();
+                  _selectedDispensary = null;
+                  _campSessions.clear();
+                });
+              },
+            ),
+            for (final (i, d) in rawDispensaries.indexed)
+              Builder(builder: (context) {
                 final id = (d['id'] ?? '').toString().toLowerCase().trim();
                 final label = (d['name'] ?? d['id'] ?? '').toString();
                 final isSelected = _selectedDispensaries.contains(id);
+                final currentSession = _campSessions[id] ?? 'morning';
 
-                return FilterChip(
-                  label: Text(label),
+                return campRow(
+                  label: label,
                   selected: isSelected,
-                  selectedColor: t.accent.withValues(alpha: 0.18),
-                  checkmarkColor: t.accent,
-                  labelStyle: TextStyle(
-                    fontSize: 12,
-                    fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                    color: isSelected ? t.accent : t.textSecondary,
-                  ),
+                  last: i == rawDispensaries.length - 1,
                   onSelected: (selected) {
                     setState(() {
                       if (selected) {
@@ -2625,45 +2289,53 @@ class _RegisterState extends State<Register>
                       _selectedDispensary = _selectedDispensaries.isNotEmpty ? _selectedDispensaries.first : null;
                     });
                   },
+                  // Mandatory shift per selected facility
+                  trailing: !isSelected
+                      ? null
+                      : Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text('Shift: ', style: GText.caption(c.textMuted)),
+                            DropdownButton<String>(
+                              value: currentSession,
+                              underline: const SizedBox.shrink(),
+                              isDense: true,
+                              style: GText.body2(c.textPrimary),
+                              items: const [
+                                DropdownMenuItem(value: 'morning', child: Text('☀️ Morning')),
+                                DropdownMenuItem(value: 'evening', child: Text('🌅 Evening')),
+                                DropdownMenuItem(value: 'night', child: Text('🌙 Night')),
+                                DropdownMenuItem(value: 'all', child: Text('📑 All Sessions')),
+                              ],
+                              onChanged: (val) {
+                                if (val != null) {
+                                  setState(() => _campSessions[id] = val);
+                                }
+                              },
+                            ),
+                          ],
+                        ),
                 );
               }),
-            ],
-          ),
-          if (_selectedDispensaries.isNotEmpty) ...[
-            const SizedBox(height: 16),
-            const Text(
-              'Mandatory Shift per Facility:',
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: SoftPalette.teal500),
-            ),
-            const SizedBox(height: 8),
-            ..._selectedDispensaries.map((campId) {
-              final match = rawDispensaries.where((d) => (d['id'] ?? '').toString().toLowerCase().trim() == campId);
-              final campLabel = (match.isNotEmpty ? match.first['name'] : campId)?.toString() ?? campId;
+            // Selected camps that are no longer in the open list keep their shift row.
+            ..._selectedDispensaries
+                .where((campId) => !rawDispensaries.any((d) => (d['id'] ?? '').toString().toLowerCase().trim() == campId))
+                .map((campId) {
               final currentSession = _campSessions[campId] ?? 'morning';
-
               return Container(
-                margin: const EdgeInsets.only(bottom: 8),
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                decoration: BoxDecoration(
-                  color: context.adapt(SoftPalette.teal50t),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: context.adapt(SoftPalette.teal100)),
-                ),
+                padding: const EdgeInsets.symmetric(horizontal: Gsp.sp4, vertical: Gsp.sp2),
+                decoration: BoxDecoration(border: Border(top: BorderSide(color: c.border))),
                 child: Row(
                   children: [
-                    Icon(Icons.location_on, size: 16, color: context.adapt(SoftPalette.teal550)),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        campLabel,
-                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: context.adapt(SoftPalette.teal700)),
-                      ),
-                    ),
-                    const Text('Shift: ', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500)),
+                    Icon(Icons.location_on, size: 16, color: c.textMuted),
+                    const SizedBox(width: Gsp.sp2),
+                    Expanded(child: Text(campId, style: GText.body2Bold(c.textPrimary))),
+                    Text('Shift: ', style: GText.caption(c.textMuted)),
                     DropdownButton<String>(
                       value: currentSession,
                       underline: const SizedBox.shrink(),
                       isDense: true,
+                      style: GText.body2(c.textPrimary),
                       items: const [
                         DropdownMenuItem(value: 'morning', child: Text('☀️ Morning')),
                         DropdownMenuItem(value: 'evening', child: Text('🌅 Evening')),
@@ -2681,12 +2353,13 @@ class _RegisterState extends State<Register>
               );
             }),
           ],
-        ],
+        ),
       ),
     );
   }
 
-  Widget _buildMadrassaTeachingTypeSelector(RoleThemeData t) {
+  Widget _buildMadrassaTeachingTypeSelector() {
+    final c = context.comfort;
     if (_selectedRole != 'Madrassa Teacher') return const SizedBox.shrink();
 
     const types = [
@@ -2697,7 +2370,6 @@ class _RegisterState extends State<Register>
         'sub': 'Quran Reading, Qaida & Recitation',
         'icon': Icons.menu_book_rounded,
         'badge': 'Reading & Recitation',
-        'color': SoftPalette.emerald350,
       },
       {
         'value': 'hifz',
@@ -2706,7 +2378,6 @@ class _RegisterState extends State<Register>
         'sub': 'Quran Memorization & Revision',
         'icon': Icons.auto_stories_rounded,
         'badge': 'Memorization Focus',
-        'color': SoftPalette.violet550,
       },
       {
         'value': 'both',
@@ -2715,150 +2386,53 @@ class _RegisterState extends State<Register>
         'sub': 'Combined Hifz & Nazra classes',
         'icon': Icons.import_contacts_rounded,
         'badge': 'Full Quranic Spectrum',
-        'color': SoftPalette.sky500,
       },
     ];
 
     return _buildCard(
-      t,
       title: 'Teaching Specialization & Focus (تخصص / تدریسی شعبہ) *',
       icon: Icons.menu_book_rounded,
-      accent: SoftPalette.violet550,
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
             'Select whether this teacher specializes in Nazra (Reading/Qaida), Hifz (Memorization), or both:',
-            style: TextStyle(fontSize: 12.5, color: t.textSecondary),
+            style: GText.caption(c.textSecondary),
           ),
-          const SizedBox(height: 14),
-          Column(
-            children: types.map((item) {
-              final isSelected = _selectedMadrassaTeachingType == item['value'];
-              final Color typeColor = item['color'] as Color;
-
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: InkWell(
+          const SizedBox(height: Gsp.sp3),
+          for (final item in types)
+            Padding(
+              padding: const EdgeInsets.only(bottom: Gsp.sp2),
+              child: Builder(builder: (context) {
+                final isSelected = _selectedMadrassaTeachingType == item['value'];
+                return _choiceTile(
+                  selected: isSelected,
+                  icon: item['icon'] as IconData,
+                  title: Wrap(
+                    spacing: Gsp.sp2,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(item['label'] as String, style: GText.body2Bold(isSelected ? c.brandStrong : c.textPrimary)),
+                      Text(item['arabic'] as String, style: GText.body2(c.textMuted)),
+                    ],
+                  ),
+                  subtitle: item['sub'] as String,
+                  trailing: OfficeErpChip(item['badge'] as String, color: isSelected ? c.brand : c.textMuted),
                   onTap: () {
                     setState(() {
                       _selectedMadrassaTeachingType = item['value'] as String;
                     });
                   },
-                  borderRadius: BorderRadius.circular(14),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 180),
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: isSelected
-                          ? typeColor.withValues(alpha: 0.08)
-                          : t.bgCardAlt,
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(
-                        color: isSelected ? typeColor : t.bgRule,
-                        width: isSelected ? 2 : 1,
-                      ),
-                      boxShadow: isSelected
-                          ? [BoxShadow(color: typeColor.withValues(alpha: 0.14), blurRadius: 8, offset: const Offset(0, 2))]
-                          : null,
-                    ),
-                    child: Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            color: isSelected ? typeColor.withValues(alpha: 0.18) : t.textTertiary.withValues(alpha: 0.1),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Icon(
-                            item['icon'] as IconData,
-                            size: 22,
-                            color: isSelected ? typeColor : t.textSecondary,
-                          ),
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  Text(
-                                    item['label'] as String,
-                                    style: TextStyle(
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.w700,
-                                      color: isSelected ? typeColor : t.textPrimary,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Text(
-                                    item['arabic'] as String,
-                                    style: TextStyle(
-                                      fontSize: 13.5,
-                                      fontWeight: FontWeight.w600,
-                                      color: isSelected ? typeColor : t.textTertiary,
-                                    ),
-                                  ),
-                                  const Spacer(),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
-                                    decoration: BoxDecoration(
-                                      color: typeColor.withValues(alpha: isSelected ? 0.15 : 0.08),
-                                      borderRadius: BorderRadius.circular(6),
-                                    ),
-                                    child: Text(
-                                      item['badge'] as String,
-                                      style: TextStyle(
-                                        fontSize: 10.5,
-                                        fontWeight: FontWeight.bold,
-                                        color: typeColor,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 3),
-                              Text(
-                                item['sub'] as String,
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  color: isSelected ? t.textPrimary : t.textTertiary,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        AnimatedContainer(
-                          duration: const Duration(milliseconds: 180),
-                          width: 22,
-                          height: 22,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: isSelected ? typeColor : Colors.transparent,
-                            border: Border.all(
-                              color: isSelected ? typeColor : t.bgRule,
-                              width: 2,
-                            ),
-                          ),
-                          child: isSelected
-                              ? const Icon(Icons.check_rounded, size: 14, color: SoftPalette.gray50)
-                              : null,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              );
-            }).toList(),
-          ),
+                );
+              }),
+            ),
         ],
       ),
     );
   }
 
-  Widget _buildMadrassaTeacherSessionSelector(RoleThemeData t) {
+  Widget _buildMadrassaTeacherSessionSelector() {
+    final c = context.comfort;
     if (_selectedRole != 'Madrassa Teacher') return const SizedBox.shrink();
 
     String bId = '';
@@ -2872,7 +2446,6 @@ class _RegisterState extends State<Register>
         'arabic': 'صبح کا سیشن',
         'time': '8:00 AM – 2:00 PM',
         'icon': Icons.wb_sunny_rounded,
-        'color': SoftPalette.amber300,
       },
       {
         'value': 'evening',
@@ -2880,7 +2453,6 @@ class _RegisterState extends State<Register>
         'arabic': 'شام کا سیشن',
         'time': '2:00 PM – 8:00 PM',
         'icon': Icons.wb_twilight_rounded,
-        'color': SoftPalette.sky500,
       },
       {
         'value': 'night',
@@ -2888,7 +2460,6 @@ class _RegisterState extends State<Register>
         'arabic': 'رات کا سیشن',
         'time': '8:00 PM – 8:00 AM',
         'icon': Icons.nights_stay_rounded,
-        'color': SoftPalette.indigo500,
       },
       {
         'value': 'all',
@@ -2896,7 +2467,6 @@ class _RegisterState extends State<Register>
         'arabic': 'تمام سیشنز / مکمل دن',
         'time': 'Full-Day Coverage',
         'icon': Icons.all_inclusive_rounded,
-        'color': SoftPalette.violet500,
       },
     ];
 
@@ -2908,34 +2478,41 @@ class _RegisterState extends State<Register>
     }).toList();
 
     return _buildCard(
-      t,
       title: 'Madrassa Teaching Shift / Session (تدریسی اوقات و سیشن) *',
       icon: Icons.schedule_rounded,
-      accent: SoftPalette.violet500,
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
             'Select the operational teaching shift(s) this instructor is assigned to:',
-            style: TextStyle(fontSize: 12, color: t.textSecondary),
+            style: GText.caption(c.textSecondary),
           ),
-          const SizedBox(height: 12),
-          // Interactive Shift Tiles
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final isWide = constraints.maxWidth >= 540;
-              return Wrap(
-                spacing: 10,
-                runSpacing: 10,
-                children: filteredShifts.map((s) {
+          const SizedBox(height: Gsp.sp3),
+          // Interactive shift tiles
+          _tileGrid(
+            breakpoint: 540,
+            [
+              for (final s in filteredShifts)
+                Builder(builder: (context) {
                   final val = s['value'] as String;
                   final isAll = val == 'all';
                   final isSelected = isAll
                       ? _selectedMadrassaSession == 'all'
                       : (_selectedMadrassaSession == val || _selectedMadrassaSessions.contains(val));
-                  final Color shiftColor = s['color'] as Color;
 
-                  return InkWell(
+                  return _choiceTile(
+                    selected: isSelected,
+                    radio: false,
+                    icon: s['icon'] as IconData,
+                    title: Wrap(
+                      spacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(s['label'] as String, style: GText.body2Bold(isSelected ? c.brandStrong : c.textPrimary)),
+                        Text(s['arabic'] as String, style: GText.caption(c.textMuted)),
+                      ],
+                    ),
+                    subtitle: s['time'] as String,
                     onTap: () {
                       setState(() {
                         if (isAll) {
@@ -2961,96 +2538,18 @@ class _RegisterState extends State<Register>
                         }
                       });
                     },
-                    borderRadius: BorderRadius.circular(12),
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 160),
-                      width: isWide ? (constraints.maxWidth - 10) / 2 : double.infinity,
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                      decoration: BoxDecoration(
-                        color: isSelected
-                            ? shiftColor.withValues(alpha: 0.08)
-                            : t.bgCardAlt,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: isSelected ? shiftColor : t.bgRule,
-                          width: isSelected ? 1.8 : 1,
-                        ),
-                        boxShadow: isSelected
-                            ? [BoxShadow(color: shiftColor.withValues(alpha: 0.12), blurRadius: 6)]
-                            : null,
-                      ),
-                      child: Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(7),
-                            decoration: BoxDecoration(
-                              color: isSelected ? shiftColor.withValues(alpha: 0.18) : t.textTertiary.withValues(alpha: 0.08),
-                              borderRadius: BorderRadius.circular(9),
-                            ),
-                            child: Icon(s['icon'] as IconData, size: 18, color: isSelected ? shiftColor : t.textSecondary),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  children: [
-                                    Text(
-                                      s['label'] as String,
-                                      style: TextStyle(
-                                        color: isSelected ? shiftColor : t.textPrimary,
-                                        fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
-                                        fontSize: 13,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Text(
-                                      s['arabic'] as String,
-                                      style: TextStyle(
-                                        color: isSelected ? shiftColor.withValues(alpha: 0.9) : t.textTertiary,
-                                        fontSize: 11.5,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  s['time'] as String,
-                                  style: TextStyle(color: isSelected ? t.textPrimary : t.textTertiary, fontSize: 11),
-                                ),
-                              ],
-                            ),
-                          ),
-                          Icon(
-                            isSelected ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
-                            color: isSelected ? shiftColor : t.bgRule,
-                            size: 19,
-                          ),
-                        ],
-                      ),
-                    ),
                   );
-                }).toList(),
-              );
-            },
+                }),
+            ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: Gsp.sp3),
           // Dropdown selector backup
           DropdownButtonFormField<String>(
             initialValue: filteredShifts.any((s) => s['value'] == _selectedMadrassaSession)
                 ? _selectedMadrassaSession
                 : (filteredShifts.isNotEmpty ? filteredShifts.first['value'] as String : 'morning'),
             isExpanded: true,
-            dropdownColor: t.bgCard,
-            decoration: InputDecoration(
-              filled: true,
-              fillColor: t.bgCardAlt,
-              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: t.bgRule)),
-              enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: t.bgRule)),
-              focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: SoftPalette.violet500, width: 2)),
-            ),
+            decoration: const InputDecoration(isDense: true),
             items: filteredShifts.map((s) => DropdownMenuItem(
               value: s['value'] as String,
               child: Text('${s['label']} (${s['arabic']}) • ${s['time']}'),
@@ -3075,7 +2574,8 @@ class _RegisterState extends State<Register>
     );
   }
 
-  Widget _buildChildDropdown(RoleThemeData t) {
+  Widget _buildChildDropdown() {
+    final c = context.comfort;
     final hasBranch = _selectedBranch != null;
     final hintText = !hasBranch
         ? 'Select Branch first *'
@@ -3088,21 +2588,13 @@ class _RegisterState extends State<Register>
       key: ValueKey('child_${_selectedBranch}_$selectedId'),
       initialValue: selectedId,
       isExpanded: true,
-      icon: Icon(Icons.keyboard_arrow_down_rounded, color: t.textTertiary),
-      dropdownColor: t.bgCard,
-      decoration: InputDecoration(
-        prefixIcon: Icon(Icons.child_care_rounded, color: t.textTertiary, size: 20),
-        filled: true,
-        fillColor: t.bgCardAlt,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: t.bgRule)),
-        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: t.bgRule)),
-        focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: t.accent, width: 2)),
-        errorBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: t.danger)),
-        focusedErrorBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: t.danger, width: 2)),
-        errorStyle: const TextStyle(fontSize: 11),
+      icon: const Icon(Icons.keyboard_arrow_down_rounded),
+      decoration: const InputDecoration(
+        isDense: true,
+        prefixIcon: Icon(Icons.child_care_rounded, size: 18),
+        errorStyle: TextStyle(fontSize: 11),
       ),
-      hint: Text(hintText, style: TextStyle(color: t.textTertiary, fontSize: 13)),
+      hint: Text(hintText, style: GText.body2(c.textMuted)),
       items: !hasBranch
           ? []
           : _branchStudents.map((s) {
@@ -3111,7 +2603,7 @@ class _RegisterState extends State<Register>
               final roll = s['rollNumber'] as String? ?? '';
               return DropdownMenuItem(
                 value: id,
-                child: Text('$name (Roll: $roll)', style: TextStyle(fontSize: 13.5, color: t.textPrimary)),
+                child: Text('$name (Roll: $roll)', style: GText.body2(c.textPrimary)),
               );
             }).toList(),
       onChanged: !hasBranch
@@ -3121,33 +2613,108 @@ class _RegisterState extends State<Register>
     );
   }
 
-  Widget _buildGlobalBadge(RoleThemeData t) {
+  Widget _buildGlobalBadge() {
+    final c = context.comfort;
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(Gsp.sp3),
       decoration: BoxDecoration(
-        gradient: LinearGradient(colors: [t.accent.withValues(alpha: 0.12), t.accent.withValues(alpha: 0.04)]),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: t.accent.withValues(alpha: 0.35), width: 1.5),
+        color: c.brandSoft,
+        borderRadius: OfficeErp.radius,
+        border: Border.all(color: c.brand.withValues(alpha: 0.35)),
       ),
       child: Row(
         children: [
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(color: t.accentMuted, borderRadius: BorderRadius.circular(10)),
-            child: Icon(Icons.workspace_premium_rounded, color: t.accent, size: 22),
-          ),
-          const SizedBox(width: 14),
+          Icon(Icons.workspace_premium_rounded, color: c.brand, size: 20),
+          const SizedBox(width: Gsp.sp3),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Global Access Granted', style: TextStyle(color: t.accent, fontWeight: FontWeight.w700, fontSize: 14)),
+                Text('Global Access Granted', style: GText.body2Bold(c.brandStrong)),
                 const SizedBox(height: 2),
-                Text('This executive role has cross-branch access privileges across all operations.', style: TextStyle(color: t.textSecondary, fontSize: 12)),
+                Text('This executive role has cross-branch access privileges across all operations.', style: GText.caption(c.textSecondary)),
               ],
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Dialog shell of the Office ERP (same as `office/offboard_dialog.dart`):
+/// icon + title header, scrolling body, actions in a bordered footer.
+class _RegDialog extends StatelessWidget {
+  const _RegDialog({
+    required this.icon,
+    required this.title,
+    required this.body,
+    required this.actions,
+    this.tone,
+    this.onClose,
+  });
+
+  final IconData icon;
+  final Color? tone;
+  final String title;
+  final Widget body;
+  final List<Widget> actions;
+  final VoidCallback? onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.comfort;
+    final tint = tone ?? c.brand;
+    return Dialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      clipBehavior: Clip.antiAlias,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 440),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              padding: const EdgeInsetsDirectional.fromSTEB(20, 16, 12, 14),
+              decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border))),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 32,
+                    height: 32,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(color: tint.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(8)),
+                    child: Icon(icon, color: tint, size: 18),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 5),
+                      child: Text(
+                        title,
+                        style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: c.textPrimary),
+                      ),
+                    ),
+                  ),
+                  if (onClose != null) IconButton(onPressed: onClose, icon: Icon(GIcons.close, color: c.textSecondary)),
+                ],
+              ),
+            ),
+            Flexible(child: SingleChildScrollView(padding: const EdgeInsets.all(20), child: body)),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+              decoration: BoxDecoration(border: Border(top: BorderSide(color: c.border))),
+              child: Wrap(
+                alignment: WrapAlignment.end,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 12,
+                runSpacing: 8,
+                children: actions,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -1,3 +1,4 @@
+import 'package:gmwf/design/components/app_toast.dart' as toast; // the app's notifications
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -221,7 +222,7 @@ class NexusSidebar extends StatelessWidget {
                       onTap: () {
                         final endpoint = '$serverIp:$port';
                         Clipboard.setData(ClipboardData(text: endpoint));
-                        ScaffoldMessenger.of(context).showSnackBar(
+                        toast.AppToast.fromSnackBar(
                           SnackBar(
                             content: Text('Endpoint $endpoint copied'),
                             duration: const Duration(seconds: 1),

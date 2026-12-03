@@ -1,16 +1,19 @@
 // lib/pages/dasterkhwaan/kitchen.dart
 //
-// Main kitchen panel — initialises state, loads Firebase data, and
-// builds the 4-tab scaffold.  All dialog/sheet logic lives in:
+// Kitchen desk — initialises state, loads Firebase data, and builds the three
+// tabs (Issue Token · Serve Queue · History).
+// Rebuilt 2026-12-02 on the Office ERP kit (lib/widgets/erp/office_erp.dart):
+// one page header with tabs · slim stat strips · large flat desk controls for
+// issuing and serving · dense tables for every list · record panel on the right
+// (bottom sheet on narrow screens). Data, saving, sync and LAN messages are
+// unchanged. Colours come from context.comfort only.
 //   • widgets/cook_dialog.dart   — food logging (cook / received / saved)
-//   • widgets/stock_dialogs.dart — inventory add / adjust
 
 import 'package:gmwf/utils/debounced_box_listenable.dart';
 import 'package:gmwf/design/components/decorative_image.dart' show GDecor;
-import 'package:gmwf_ui/gmwf_ui.dart' show GEmptyIllustration, GEmptyIllustrationKind;
+import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast, GDecor;
+import 'package:gmwf/widgets/erp/office_erp.dart';
 import 'dart:async';
-import 'package:gmwf/design/tokens/soft_palette.dart';
-import 'package:gmwf/design/tokens/comfort_colors.dart';
 import '../../widgets/lazy_indexed_stack.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf/utils/base64_image_cache.dart';
@@ -18,11 +21,9 @@ import 'package:gmwf/design/components/app_toast.dart';
 import 'package:flutter/services.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import '../../models/stock_item.dart';
 import 'widgets/cook_dialog.dart';
-import 'widgets/stock_dialogs.dart';
 import '../../widgets/global_module_wrapper.dart';
 import '../home/home_module_host.dart';
 import '../../services/auth_service.dart';
@@ -37,86 +38,29 @@ import '../../services/cloud/cloud_db.dart';
 import '../../services/stock_floor.dart';
 import '../settings_page.dart';
 import 'food_log_screen.dart';
-export 'widgets/cook_dialog.dart'
-    show
-        kPrimary,
-        kAccent,
-        kSuccess,
-        kWarning,
-        kInfo,
-        kPurple,
-        kTeal,
-        kSurface,
-        kCardBg,
-        kTextDark,
-        kTextMid,
-        kTextLight;
 
-// ─────────────────────────── Design Tokens ──────────────────────────────────
+// Session names and icons. Sessions carry no colour of their own: colour is
+// kept for status (waiting / served) and the one primary action.
+typedef _KitchenSessionMeta = ({String title, String shortTitle, String urdu, IconData icon});
 
-abstract class _DS {
-  static const Color bg       = SoftPalette.gray100;
-  static const Color surface  = SoftPalette.gray50;
-  static const Color surface2 = SoftPalette.gray100;
-  static const Color border   = SoftPalette.teal150t;
-  static const Color border2  = SoftPalette.teal200m;
-
-  static Color getBg(bool isDark) => isDark ? SoftPalette.slate900 : SoftPalette.gray100;
-  static Color getSurface(bool isDark) => isDark ? SoftPalette.slate800 : SoftPalette.gray50;
-  static Color getSurface2(bool isDark) => isDark ? SoftPalette.slate750 : SoftPalette.gray100;
-  static Color getBorder(bool isDark) => isDark ? SoftPalette.slate700 : SoftPalette.teal150t;
-  static Color getBorder2(bool isDark) => isDark ? SoftPalette.slate600 : SoftPalette.teal200m;
-  static Color getInk(bool isDark) => isDark ? SoftPalette.gray50 : SoftPalette.gray900;
-  static Color getInk2(bool isDark) => isDark ? SoftPalette.slate200 : SoftPalette.teal750m;
-  static Color getInk3(bool isDark) => isDark ? SoftPalette.slate350 : SoftPalette.teal500m;
-
-  static const Color sage     = SoftPalette.teal750m;
-  static const Color mint     = SoftPalette.teal350;
-  static const Color mintBg   = SoftPalette.teal50;
-
-  static const Color amber    = SoftPalette.orange400;
-  static const Color amberBg  = SoftPalette.yellow50m;
-  static const Color green    = SoftPalette.emerald500;
-  static const Color greenBg  = SoftPalette.emerald100m;
-  static const Color red      = SoftPalette.red500;
-  static const Color redBg    = SoftPalette.red100m;
-  static const Color purple   = SoftPalette.violet550;
-  static const Color purpleBg = SoftPalette.violet100;
-
-  static const Color ink2     = SoftPalette.teal750m;
-  static const Color ink3     = SoftPalette.teal500m;
-
-  static const double r16 = 16;
-  static const double r22 = 22;
-}
-
-final Map<String, ({String title, String shortTitle, String urdu, IconData icon, Color color, Color bg, List<Color> gradient})> _kitchenSessionMeta = {
+final Map<String, _KitchenSessionMeta> _kitchenSessionMeta = {
   'breakfast': (
     title: 'Breakfast (ناشتہ)',
     shortTitle: 'Breakfast',
     urdu: 'ناشتہ کا دسترخوان',
     icon: Icons.wb_sunny_rounded,
-    color: SoftPalette.orange400,
-    bg: SoftPalette.yellow50m,
-    gradient: const [SoftPalette.orange500, SoftPalette.orange400],
   ),
   'lunch': (
     title: 'Lunch (دوپہر)',
     shortTitle: 'Lunch',
     urdu: 'دوپہر کا دسترخوان',
     icon: Icons.sunny,
-    color: SoftPalette.teal500,
-    bg: SoftPalette.teal50,
-    gradient: const [SoftPalette.teal550, SoftPalette.teal500],
   ),
   'dinner': (
     title: 'Dinner (رات)',
     shortTitle: 'Dinner',
     urdu: 'رات کا دسترخوان',
     icon: Icons.nightlight_round,
-    color: SoftPalette.indigo550,
-    bg: SoftPalette.slate100,
-    gradient: const [SoftPalette.indigo700, SoftPalette.indigo550],
   ),
 };
 
@@ -573,7 +517,7 @@ class _DasterkhwaanKitchenState extends State<DasterkhwaanKitchen>
       context,
       SnackBar(
         content: Text(msg),
-        backgroundColor: isError ? SoftPalette.red500 : SoftPalette.emerald500,
+        backgroundColor: isError ? context.comfort.danger : context.comfort.success,
         behavior: SnackBarBehavior.floating,
         margin: const EdgeInsets.all(16),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -875,15 +819,10 @@ class _DasterkhwaanKitchenState extends State<DasterkhwaanKitchen>
                     children: [
                       Text(
                         'Unintentionally issued tokens can be voided. ${localUnserved.length} unserved token(s) available today.',
-                        style: TextStyle(fontSize: 13, color: c.textSecondary),
+                        style: GText.body2(c.textSecondary),
                       ),
                       const SizedBox(height: 16),
-                      Text('TOKENS TO REVERSE',
-                          style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 0.6,
-                              color: c.textMuted)),
+                      Text('TOKENS TO REVERSE', style: GText.overline(c.textMuted)),
                       const SizedBox(height: 8),
                       Wrap(
                         spacing: 8,
@@ -907,10 +846,7 @@ class _DasterkhwaanKitchenState extends State<DasterkhwaanKitchen>
                           labelText: 'Custom quantity',
                           suffixText:
                               '= PKR ${(qty * _pricePerToken).toStringAsFixed(0)}',
-                          suffixStyle: TextStyle(
-                              color: c.danger,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 12),
+                          suffixStyle: GText.label(c.danger),
                         ),
                       ),
                     ],
@@ -1126,7 +1062,7 @@ class _DasterkhwaanKitchenState extends State<DasterkhwaanKitchen>
     if (mounted) {
       AppToast.showSnackBar(context, SnackBar(
         content: Text('Token #$tokenNumber served ✓'),
-        backgroundColor: SoftPalette.emerald500,
+        backgroundColor: context.comfort.success,
         behavior: SnackBarBehavior.floating,
         margin: const EdgeInsets.all(16),
         shape: RoundedRectangleBorder(
@@ -1172,7 +1108,7 @@ class _DasterkhwaanKitchenState extends State<DasterkhwaanKitchen>
             : isReceived
                 ? 'Entry deleted'
                 : 'Cooking session deleted — stock restored'),
-        backgroundColor: kSuccess,
+        backgroundColor: context.comfort.success,
         behavior: SnackBarBehavior.floating,
         margin: const EdgeInsets.all(16),
         shape:
@@ -1213,160 +1149,124 @@ class _DasterkhwaanKitchenState extends State<DasterkhwaanKitchen>
 
   @override
   Widget build(BuildContext context) {
+    final c = context.comfort;
     if (_branchId == null) {
       return Scaffold(
-        body: Container(
-          decoration: const BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [SoftPalette.slate900, SoftPalette.slate800, SoftPalette.slate900],
-            ),
-          ),
-          child: Center(
-            child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-              Container(
-                padding: const EdgeInsets.all(24),
-                decoration: BoxDecoration(
-                  color: SoftPalette.gray50.withValues(alpha: 0.05),
-                  shape: BoxShape.circle,
-                  border:
-                      Border.all(color: SoftPalette.gray50.withValues(alpha: 0.1)),
-                ),
-                child: const CircularProgressIndicator(
-                    color: kWarning, strokeWidth: 3),
-              ),
-              const SizedBox(height: 32),
-              Text('Loading Kitchen Panel…',
-                  style: TextStyle(
-                      color: SoftPalette.gray50.withValues(alpha: 0.9),
-                      fontSize: 18,
-                      fontWeight: FontWeight.w700)),
-              const SizedBox(height: 8),
-              Text('Preparing your workspace',
-                  style: TextStyle(
-                      color: SoftPalette.gray50.withValues(alpha: 0.5),
-                      fontSize: 13)),
-            ]),
-          ),
+        backgroundColor: c.background,
+        body: Center(
+          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+            CircularProgressIndicator(color: c.brand, strokeWidth: 3),
+            const SizedBox(height: Gsp.sp5),
+            Text('Loading Kitchen Panel…', style: GText.h3(c.textPrimary)),
+            const SizedBox(height: Gsp.sp2),
+            Text('Preparing your workspace', style: GText.body2(c.textMuted)),
+          ]),
         ),
       );
     }
 
-    return Scaffold(
-      backgroundColor: context.adapt(kSurface),
-      body: LazyIndexedStack(
-        index: _currentNav,
-        children: [
-          _KitchenIssueTokenTab(
-            userName: _username,
-            branchId: _branchId,
-            today: today,
-            displayFormat: _displayFmt,
-            quantityController: _qtyCtrl,
-            pricePerToken: _pricePerToken,
-            selectedSession: _selectedSession,
-            onSessionChanged: (s) => setState(() => _selectedSession = s),
-            onGenerate: _generateTokens,
-            onReverse: _showReverseTokensDialog,
-            pulseAnim: _pulseAnim,
-            todayStats: _stats,
-            onLogout: _logout,
-            onSettings: _openSettings,
-            showLogout: !GlobalModuleWrapper.isWrapped(context),
-            onSelectQty: (q) => setState(() => _qtyCtrl.text = q.toString()),
-            onGoToServeQueue: () => setState(() => _currentNav = 1),
-          ),
-          _KitchenServeQueueTab(
-            branchId: _branchId!,
-            today: today,
-            tokensCol: _tokensCol(today),
-            serveToken: _serveToken,
-            username: _username,
-            onLogout: _logout,
-            onSettings: _openSettings,
-            onGoToIssueToken: () => setState(() => _currentNav = 0),
-          ),
-          _HistoryTab(
-            branchId: _branchId!,
-            dateFmt: _dateFmt,
-            displayFmt: _displayFmt,
-            username: _username,
-            onLogout: _logout,
-            onSettings: _openSettings,
-          ),
-        ],
-      ),
-      bottomNavigationBar: _buildBottomNav(),
-    );
-  }
+    // One header (CLAUDE.md §4b): inside the executive shell OfficeErpPage
+    // draws no title bar, only the tabs and these controls in a slim row.
+    final hosted = HomeModuleHost.isModuleRoot(context);
+    final branchLabel = 'Branch: ${_branchId!.toUpperCase()}';
 
-  Widget _buildBottomNav() {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final items = [
-      _NavItem(Icons.confirmation_number_rounded, 'Issue Token', SoftPalette.teal500),
-      _NavItem(Icons.restaurant_rounded,          'Serve Queue', SoftPalette.emerald500),
-      _NavItem(Icons.history_rounded,             'History',     SoftPalette.violet550),
-    ];
-    return Container(
-      decoration: BoxDecoration(
-        color: _DS.getSurface(isDark),
-        border: Border(top: BorderSide(color: _DS.getBorder(isDark), width: 1)),
-        boxShadow: [
-          BoxShadow(
-            color: SoftPalette.gray900.withValues(alpha: isDark ? 0.3 : 0.06),
-            blurRadius: 16,
-            offset: const Offset(0, -4),
-          )
-        ],
-      ),
-      child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceAround,
-            children: List.generate(items.length, (idx) {
-              final item     = items[idx];
-              final selected = _currentNav == idx;
-              return GestureDetector(
-                onTap: () {
-                  setState(() => _currentNav = idx);
-                  HapticFeedback.selectionClick();
-                },
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: selected
-                        ? item.color.withValues(alpha: isDark ? 0.22 : 0.12)
-                        : Colors.transparent,
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(item.icon,
-                          color: selected ? item.color : _DS.getInk3(isDark),
-                          size: 22),
-                      if (selected) ...[
-                        const SizedBox(width: 8),
-                        Text(
-                          item.label,
-                          style: GoogleFonts.inter(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w800,
-                            color: item.color,
-                          ),
+    return Scaffold(
+      backgroundColor: c.background,
+      body: SafeArea(
+        child: OfficeErpPage(
+          title: 'Kitchen',
+          subtitle: '$branchLabel • ${_displayFmt.format(DateTime.now())}',
+          icon: Icons.restaurant_rounded,
+          breadcrumbs: const ['Dasterkhwaan'],
+          tabs: OfficeErpTabs(
+            labels: const ['Issue Token', 'Serve Queue', 'History'],
+            icons: const [Icons.confirmation_number_rounded, Icons.restaurant_rounded, Icons.history_rounded],
+            selected: _currentNav,
+            onChanged: (idx) {
+              setState(() => _currentNav = idx);
+              HapticFeedback.selectionClick();
+            },
+          ),
+          actions: [
+            if (!hosted && Navigator.canPop(context))
+              OutlinedButton.icon(
+                onPressed: () => Navigator.maybePop(context),
+                icon: const Icon(GIcons.back, size: 16),
+                label: const Text('Back'),
+              ),
+            // The shell header has no branch name, so it is always shown here.
+            if (hosted) OfficeErpChip(branchLabel, icon: Icons.storefront_rounded),
+            OfficeErpChip('PKR ${_pricePerToken.toInt()} / token'),
+            if (LocalStorageService.canKitchenLogFoodDetails(_branchId!))
+              Tooltip(
+                message: 'Food Details & Logs',
+                child: OutlinedButton.icon(
+                  onPressed: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => DasterkhwaanFoodLogScreen(
+                          branchId: _branchId!,
+                          userName: _username,
                         ),
-                      ],
-                    ],
-                  ),
+                      ),
+                    );
+                  },
+                  icon: const Icon(Icons.restaurant_menu_rounded, size: 16),
+                  label: const Text('Food log'),
                 ),
-              );
-            }),
+              ),
+            // Settings and the avatar are in the shell header when hosted.
+            if (!hosted) ...[
+              OutlinedButton.icon(
+                onPressed: _openSettings,
+                icon: const Icon(Icons.settings_outlined, size: 16),
+                label: const Text('Settings'),
+              ),
+              _UserAvatar(userName: _username, onTap: _openSettings),
+            ],
+          ],
+          child: LazyIndexedStack(
+            index: _currentNav,
+            children: [
+              _KitchenIssueTokenTab(
+                userName: _username,
+                branchId: _branchId,
+                today: today,
+                displayFormat: _displayFmt,
+                quantityController: _qtyCtrl,
+                pricePerToken: _pricePerToken,
+                selectedSession: _selectedSession,
+                onSessionChanged: (s) => setState(() => _selectedSession = s),
+                onGenerate: _generateTokens,
+                onReverse: _showReverseTokensDialog,
+                pulseAnim: _pulseAnim,
+                todayStats: _stats,
+                onLogout: _logout,
+                onSettings: _openSettings,
+                showLogout: !GlobalModuleWrapper.isWrapped(context),
+                onSelectQty: (q) => setState(() => _qtyCtrl.text = q.toString()),
+                onGoToServeQueue: () => setState(() => _currentNav = 1),
+              ),
+              _KitchenServeQueueTab(
+                branchId: _branchId!,
+                today: today,
+                tokensCol: _tokensCol(today),
+                serveToken: _serveToken,
+                username: _username,
+                onLogout: _logout,
+                onSettings: _openSettings,
+                onGoToIssueToken: () => setState(() => _currentNav = 0),
+              ),
+              _HistoryTab(
+                branchId: _branchId!,
+                dateFmt: _dateFmt,
+                displayFmt: _displayFmt,
+                username: _username,
+                onLogout: _logout,
+                onSettings: _openSettings,
+              ),
+            ],
           ),
         ),
       ),
@@ -1374,79 +1274,193 @@ class _DasterkhwaanKitchenState extends State<DasterkhwaanKitchen>
   }
 }
 
-class _NavItem {
-  final IconData icon;
-  final String label;
-  final Color color;
-  const _NavItem(this.icon, this.label, this.color);
+// ═══════════════════════════════════════════════════════════════════════════
+// SHARED PIECES
+// ═══════════════════════════════════════════════════════════════════════════
+
+final DateFormat _kitchenTimeFmt = DateFormat('hh:mm a');
+
+DateTime? _kitchenParseTime(dynamic raw) =>
+    raw is Timestamp ? raw.toDate() : (raw is String ? DateTime.tryParse(raw) : (raw is DateTime ? raw : null));
+
+/// The sessions switched on for this branch (all three when none is set up).
+List<String> _kitchenSessionsToRender(String? branchId) {
+  final conf = CampSessionService.getDasterkhwaanSessionConfig(branchId);
+  final availableSessions = ['breakfast', 'lunch', 'dinner']
+      .where((s) => conf.containsKey(s) && (conf[s] is Map && (conf[s] as Map)['enabled'] == true))
+      .toList();
+  return availableSessions.isNotEmpty ? availableSessions : ['breakfast', 'lunch', 'dinner'];
 }
 
-class _SectionLabel extends StatelessWidget {
-  final String text;
-  final bool isDark;
+Widget _kitchenStatusChip(BuildContext context, bool served) {
+  final c = context.comfort;
+  return served
+      ? OfficeErpChip('Served', color: c.success, icon: Icons.check_circle_rounded)
+      : OfficeErpChip('Waiting', color: c.warning, icon: Icons.hourglass_top_rounded);
+}
 
-  const _SectionLabel(this.text, {this.isDark = false});
+Widget _kitchenSessionChip(String session) {
+  final meta = _kitchenSessionMeta[session] ?? _kitchenSessionMeta['dinner']!;
+  return OfficeErpChip(meta.shortTitle, icon: meta.icon);
+}
+
+/// One food token of today, read once per change of the tokens box.
+class _KitchenTokenRow {
+  _KitchenTokenRow({
+    required this.key,
+    required this.id,
+    required this.rawNumber,
+    required this.numberText,
+    required this.served,
+    required this.session,
+    required this.time,
+    required this.servedTime,
+    required this.issuedBy,
+  });
+
+  final String key;
+  final String id;
+
+  /// Null when the record has no number.
+  final int? rawNumber;
+  final String numberText;
+  final bool served;
+  final String session;
+  final DateTime? time;
+  final DateTime? servedTime;
+  final String? issuedBy;
+
+  int get number => rawNumber ?? 0;
+}
+
+/// Keeps today's token rows for a tab. The tokens box holds every day and
+/// branch, so it is filtered on the raw record and read once per box change
+/// (through [DebouncedBoxListenable.shared]), never per rebuild or per row.
+mixin _TodayTokenRows<T extends StatefulWidget> on State<T> {
+  DebouncedBoxListenable? _tokensSource;
+  String? _tokensScope;
+
+  /// Null while the box is still opening.
+  List<_KitchenTokenRow>? tokenRows;
+
+  /// Changes when the rows must be read again (day or branch changed).
+  String get tokensScope;
+
+  List<_KitchenTokenRow> readTokenRows(Box box);
+
+  Future<void> openTokensBox() async {
+    if (Hive.isBoxOpen(LocalStorageService.dasterkhwaanTokensBox)) return;
+    try {
+      await LocalStorageService.openBoxSafe(LocalStorageService.dasterkhwaanTokensBox);
+    } catch (_) {}
+    if (mounted) setState(() {});
+  }
+
+  /// Call at the top of build: attaches to the box (again if it was reopened)
+  /// and re-reads the rows only when the day or branch changed.
+  void syncTokenRows() {
+    if (!Hive.isBoxOpen(LocalStorageService.dasterkhwaanTokensBox)) return;
+    final source = DebouncedBoxListenable.shared(Hive.box(LocalStorageService.dasterkhwaanTokensBox));
+    final scope = tokensScope;
+    if (identical(source, _tokensSource) && scope == _tokensScope && tokenRows != null) return;
+    if (!identical(source, _tokensSource)) {
+      _tokensSource?.removeListener(_onTokensChanged);
+      source.addListener(_onTokensChanged);
+      _tokensSource = source;
+    }
+    _tokensScope = scope;
+    tokenRows = readTokenRows(source.value);
+  }
+
+  void _onTokensChanged() {
+    final source = _tokensSource;
+    if (source == null || !mounted) return;
+    setState(() => tokenRows = readTokenRows(source.value));
+  }
 
   @override
-  Widget build(BuildContext context) => Text(
-        text.toUpperCase(),
-        style: GoogleFonts.inter(
-          fontSize: 10.5,
-          fontWeight: FontWeight.w800,
-          letterSpacing: 1.2,
-          color: isDark ? SoftPalette.slate350 : _DS.ink3,
-        ),
-      );
+  void dispose() {
+    _tokensSource?.removeListener(_onTokensChanged);
+    super.dispose();
+  }
 }
 
-// ─── Reverse Button ──────────────────────────────────────────────────────────
-
-class _ReverseButton extends StatelessWidget {
-  final double pricePerToken;
-  final VoidCallback onPressed;
-  final bool isDark;
-
-  const _ReverseButton({
-    required this.pricePerToken,
-    required this.onPressed,
-    this.isDark = false,
+/// A large, flat choice button for the floor desk (session switch, presets).
+class _DeskChoice extends StatelessWidget {
+  const _DeskChoice({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+    this.icon,
+    this.urduSub,
+    this.minHeight = 56,
   });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  final IconData? icon;
+  final String? urduSub;
+  final double minHeight;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      height: 50,
-      decoration: BoxDecoration(
-        color: isDark ? _DS.red.withValues(alpha: 0.15) : _DS.redBg,
-        borderRadius: BorderRadius.circular(_DS.r22),
-        border: Border.all(color: _DS.red.withValues(alpha: isDark ? 0.35 : 0.25), width: 1),
+    final c = context.comfort;
+    final fg = selected ? c.brand : c.textSecondary;
+    return Material(
+      color: selected ? c.brandSoft : c.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: OfficeErp.radius,
+        side: BorderSide(color: selected ? c.brand : c.border, width: selected ? 1.5 : 1),
       ),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(_DS.r22),
-          onTap: onPressed,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: minHeight),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(Icons.undo_rounded, size: 17, color: isDark ? SoftPalette.red350 : _DS.red),
-                const SizedBox(width: 8),
-                Text(
-                  'Reverse / Void Issued Tokens',
-                  style: GoogleFonts.inter(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: isDark ? SoftPalette.red350 : _DS.red,
+            padding: const EdgeInsets.symmetric(horizontal: Gsp.sp2, vertical: Gsp.sp1),
+            child: Column(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
+              Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                if (icon != null) ...[Icon(icon, size: 16, color: fg), const SizedBox(width: Gsp.sp1 + 2)],
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GText.label(fg).copyWith(fontWeight: selected ? FontWeight.w700 : FontWeight.w600),
                   ),
                 ),
-              ],
-            ),
+              ]),
+              if (urduSub != null && urduSub!.isNotEmpty)
+                Text(urduSub!, maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.urdu(selected ? c.brand : c.textMuted, size: 12)),
+            ]),
           ),
         ),
       ),
+    );
+  }
+}
+
+/// A flat bordered box (the desk "hero" cards).
+class _DeskBox extends StatelessWidget {
+  const _DeskBox({required this.child, this.sunken = false, this.padding = const EdgeInsets.all(Gsp.sp3)});
+  final Widget child;
+  final bool sunken;
+  final EdgeInsetsGeometry padding;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.comfort;
+    return Container(
+      width: double.infinity,
+      padding: padding,
+      decoration: BoxDecoration(
+        color: sunken ? c.surfaceSunken : c.surface,
+        borderRadius: OfficeErp.radius,
+        border: Border.all(color: c.border),
+      ),
+      child: child,
     );
   }
 }
@@ -1498,1253 +1512,470 @@ class _KitchenIssueTokenTab extends StatefulWidget {
   State<_KitchenIssueTokenTab> createState() => _KitchenIssueTokenTabState();
 }
 
-class _KitchenIssueTokenTabState extends State<_KitchenIssueTokenTab> {
+class _KitchenIssueTokenTabState extends State<_KitchenIssueTokenTab> with _TodayTokenRows<_KitchenIssueTokenTab> {
   String _feedFilter = 'all';
-  late Future<Box> _tokensBoxFuture;
 
   @override
   void initState() {
     super.initState();
-    _tokensBoxFuture = LocalStorageService.openBoxSafe(LocalStorageService.dasterkhwaanTokensBox);
+    openTokensBox();
+  }
+
+  @override
+  String get tokensScope => '${widget.today}|${widget.branchId}';
+
+  /// Today's tokens of this branch, newest number first; a number is listed
+  /// once (same rule as before).
+  @override
+  List<_KitchenTokenRow> readTokenRows(Box box) {
+    final rows = <_KitchenTokenRow>[];
+    final Set<int> seenTokenNumbers = {};
+    // Filter on the raw record first; only today's tokens are read (the box holds every day and branch).
+    for (final raw in box.values) {
+      if (raw is Map && raw['dateKey'] == widget.today && raw['branchId'] == widget.branchId) {
+        final tokenNum = (raw['number'] as num?)?.toInt() ?? 0;
+        if (tokenNum > 0 && !seenTokenNumbers.add(tokenNum)) continue;
+        DateTime? tTime;
+        if (raw['time'] is String) {
+          tTime = DateTime.tryParse(raw['time']);
+        } else if (raw['timestamp'] is String) {
+          tTime = DateTime.tryParse(raw['timestamp']);
+        }
+        rows.add(_KitchenTokenRow(
+          key: 'feed_${rows.length}',
+          id: (raw['id'] ?? raw['localId'] ?? '').toString(),
+          rawNumber: tokenNum,
+          numberText: '$tokenNum',
+          served: raw['served'] == true,
+          session: _kitchenNormalizeSession(raw['session'] as String?),
+          time: tTime,
+          servedTime: _kitchenParseTime(raw['servedTime']),
+          issuedBy: raw['issuedBy']?.toString(),
+        ));
+      }
+    }
+    rows.sort((a, b) => b.number.compareTo(a.number));
+    return rows;
   }
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final qty = int.tryParse(widget.quantityController.text) ?? 1;
-    final currentKey = _kitchenNormalizeSession(widget.selectedSession);
-    final meta = _kitchenSessionMeta[currentKey] ?? _kitchenSessionMeta['dinner']!;
-    final sessionColor = meta.color;
-
-    final total = widget.todayStats['total'] as int? ?? 0;
-    final nextStart = total + 1;
-
-    return Column(
-      children: [
-        // ── Top Header with Session Switcher & Analytics ──
-        _buildHeader(context),
-
-        // ── Scrollable Body ──
-        Expanded(
-          child: SingleChildScrollView(
-            physics: const BouncingScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 36),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // 1. Tactile Meal Voucher Preview
-                _buildVoucherPreview(
-                  nextStart: nextStart,
-                  qty: qty,
-                  sessionKey: currentKey,
-                  meta: meta,
-                ),
-                const SizedBox(height: 20),
-
-                // 2. Quantity Selection
-                _buildQuantitySection(context, qty),
-                const SizedBox(height: 22),
-
-                // 3. Grand Issue Button
-                ScaleTransition(
-                  scale: widget.pulseAnim,
-                  child: Container(
-                    width: double.infinity,
-                    height: 62,
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: meta.gradient,
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                      ),
-                      borderRadius: BorderRadius.circular(_DS.r22),
-                      boxShadow: [
-                        BoxShadow(
-                          color: sessionColor.withValues(alpha: 0.35),
-                          blurRadius: 18,
-                          offset: const Offset(0, 6),
-                        ),
-                      ],
-                    ),
-                    child: Material(
-                      color: Colors.transparent,
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(_DS.r22),
-                        onTap: widget.onGenerate,
-                        splashColor: SoftPalette.gray50.withValues(alpha: 0.15),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 20),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Container(
-                                width: 34,
-                                height: 34,
-                                decoration: BoxDecoration(
-                                  color: SoftPalette.gray50.withValues(alpha: 0.18),
-                                  shape: BoxShape.circle,
-                                ),
-                                child: Icon(
-                                  meta.icon,
-                                  size: 18,
-                                  color: SoftPalette.gray50,
-                                ),
-                              ),
-                              const SizedBox(width: 14),
-                              Expanded(
-                                child: Column(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      'Issue $qty ${meta.shortTitle} Token${qty > 1 ? "s" : ""}',
-                                      style: GoogleFonts.inter(
-                                        fontSize: 15,
-                                        fontWeight: FontWeight.w700,
-                                        color: SoftPalette.gray50,
-                                        letterSpacing: -0.2,
-                                      ),
-                                    ),
-                                    Text(
-                                      'PKR ${(qty * widget.pricePerToken).toStringAsFixed(0)} · ${_kitchenSessionUrdu(widget.selectedSession)}',
-                                      style: GoogleFonts.inter(
-                                        fontSize: 11,
-                                        color: SoftPalette.gray50.withValues(alpha: 0.85),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const Icon(Icons.arrow_forward_rounded, color: SoftPalette.gray50, size: 20),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-
-                // 4. Reverse Tokens Button
-                _ReverseButton(
-                  pricePerToken: widget.pricePerToken,
-                  onPressed: widget.onReverse,
-                  isDark: isDark,
-                ),
-                const SizedBox(height: 14),
-
-                // 5. Serve Queue Shortcut Banner
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                  decoration: BoxDecoration(
-                    color: _DS.getSurface(isDark),
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: _DS.mint.withValues(alpha: 0.35)),
-                  ),
-                  child: InkWell(
-                    onTap: widget.onGoToServeQueue,
-                    borderRadius: BorderRadius.circular(12),
-                    child: Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(
-                            color: _DS.mint.withValues(alpha: isDark ? 0.2 : 0.12),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: const Icon(Icons.restaurant_rounded, color: _DS.mint, size: 20),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Ready to distribute food?',
-                                style: GoogleFonts.inter(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w700,
-                                  color: _DS.getInk(isDark),
-                                ),
-                              ),
-                              Text(
-                                'Open Serve Queue to mark meals as served',
-                                style: GoogleFonts.inter(
-                                  fontSize: 11,
-                                  color: _DS.getInk3(isDark),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const Icon(Icons.arrow_forward_ios_rounded, color: _DS.mint, size: 14),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 24),
-
-                // 6. Live Feed of Today's Tokens
-                _buildLiveTokensFeed(context),
-              ],
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  // ── Header Component ───────────────────────────────────────────────────────
-  Widget _buildHeader(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final conf = CampSessionService.getDasterkhwaanSessionConfig(widget.branchId);
-    final availableSessions = ['breakfast', 'lunch', 'dinner']
-        .where((s) => conf.containsKey(s) && (conf[s] is Map && (conf[s] as Map)['enabled'] == true))
-        .toList();
-
-    final sessionsToRender = availableSessions.isNotEmpty
-        ? availableSessions
-        : ['breakfast', 'lunch', 'dinner'];
+    syncTokenRows();
+    final c = context.comfort;
+    final sessionsToRender = _kitchenSessionsToRender(widget.branchId);
 
     final total = widget.todayStats['total'] as int? ?? 0;
     final served = widget.todayStats['served'] as int? ?? 0;
 
-    return Container(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: isDark
-              ? const [SoftPalette.teal800m, SoftPalette.teal750m, SoftPalette.teal800]
-              : const [SoftPalette.teal800, SoftPalette.teal700m, SoftPalette.teal750m],
+    final stats = OfficeErpStatStrip([
+      for (final sKey in sessionsToRender)
+        () {
+          final meta = _kitchenSessionMeta[sKey] ?? _kitchenSessionMeta['dinner']!;
+          final int sTotal = widget.todayStats['${sKey}Total'] ?? 0;
+          final int sServed = widget.todayStats['${sKey}Served'] ?? 0;
+          return OfficeErpStat(
+            label: '${meta.shortTitle} issued',
+            value: '$sTotal',
+            caption: '${sTotal - sServed} wait',
+            icon: meta.icon,
+            color: c.textSecondary,
+          );
+        }(),
+      OfficeErpStat(
+        label: 'Combined',
+        value: '$total',
+        caption: '${total - served} Pending',
+        icon: Icons.receipt_long_rounded,
+        color: c.textSecondary,
+      ),
+      OfficeErpStat(
+        label: 'Amount',
+        value: 'PKR ${(total * widget.pricePerToken).toStringAsFixed(0)}',
+        icon: Icons.payments_outlined,
+        color: c.textSecondary,
+      ),
+    ]);
+
+    return LayoutBuilder(builder: (context, box) {
+      // Narrow or short screens scroll as one column; the table keeps a fixed height.
+      if (box.maxWidth < 900 || box.maxHeight < 520) {
+        return SingleChildScrollView(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            stats,
+            const SizedBox(height: Gsp.sp3),
+            _buildDesk(context, sessionsToRender),
+            const SizedBox(height: Gsp.sp3),
+            SizedBox(height: 520, child: _buildFeedCard(context, sessionsToRender)),
+          ]),
+        );
+      }
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        stats,
+        const SizedBox(height: Gsp.sp3),
+        Expanded(
+          child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            SizedBox(width: 440, child: SingleChildScrollView(child: _buildDesk(context, sessionsToRender))),
+            const SizedBox(width: Gsp.sp4),
+            Expanded(child: _buildFeedCard(context, sessionsToRender)),
+          ]),
         ),
-      ),
-      child: Stack(
-        children: [
-          Positioned(
-            top: -30,
-            right: -20,
-            child: Container(
-              width: 140,
-              height: 140,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: _DS.mint.withValues(alpha: 0.08),
-              ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Top Row: Logo, User, Title & Price Tag
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    if (Navigator.canPop(context) && !HomeModuleHost.isModuleRoot(context)) ...[
-                      IconButton(
-                        icon: const Icon(Icons.arrow_back_rounded, color: SoftPalette.gray50, size: 20),
-                        onPressed: () => Navigator.maybePop(context),
-                      ),
-                      const SizedBox(width: 4),
-                    ],
-                    Container(
-                      padding: const EdgeInsets.all(3),
-                      decoration: BoxDecoration(
-                        color: SoftPalette.gray50.withValues(alpha: 0.15),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(7),
-                        child: Image.asset(
-                          'assets/logo/gmwf-1.webp',
-                          width: 38,
-                          height: 38,
-                          fit: BoxFit.contain,
-                          errorBuilder: (_, _, _) => const Icon(
-                            Icons.restaurant_rounded,
-                            color: SoftPalette.gray50A70,
-                            size: 24,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    _UserAvatar(userName: widget.userName, onTap: widget.onSettings),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Flexible(
-                                child: Text(
-                                  'Food Tokens',
-                                  style: GoogleFonts.dmSerifDisplay(
-                                    color: SoftPalette.gray50,
-                                    fontSize: 21,
-                                    letterSpacing: -0.3,
-                                  ),
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color: _DS.mint.withValues(alpha: 0.18),
-                                  borderRadius: BorderRadius.circular(6),
-                                ),
-                                child: const Text(
-                                  'طعام لنگر',
-                                  style: TextStyle(
-                                    color: _DS.mint,
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            'Meal Distribution · ${widget.displayFormat.format(DateTime.now())}',
-                            style: GoogleFonts.inter(
-                              color: SoftPalette.gray50.withValues(alpha: 0.65),
-                              fontSize: 11,
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-                      decoration: BoxDecoration(
-                        color: SoftPalette.gray50.withValues(alpha: 0.14),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: SoftPalette.gray50.withValues(alpha: 0.18)),
-                      ),
-                      child: Text(
-                        'PKR ${widget.pricePerToken.toInt()} / token',
-                        style: GoogleFonts.inter(
-                          color: SoftPalette.cyan200,
-                          fontWeight: FontWeight.w700,
-                          fontSize: 11.5,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    _settingsBtn(widget.onSettings),
-                  ],
-                ),
-                const SizedBox(height: 14),
-
-                // Dynamic Meal Sessions Segmented Switcher
-                Container(
-                  padding: const EdgeInsets.all(4),
-                  decoration: BoxDecoration(
-                    color: SoftPalette.gray900.withValues(alpha: 0.25),
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: SoftPalette.gray50.withValues(alpha: 0.1)),
-                  ),
-                  child: Row(
-                    children: sessionsToRender.map((sKey) {
-                      final meta = _kitchenSessionMeta[sKey] ?? _kitchenSessionMeta['dinner']!;
-
-                      return Expanded(
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 2),
-                          child: _buildSessionTab(
-                            id: sKey,
-                            title: meta.shortTitle,
-                            timingSubtitle: meta.urdu.replaceAll(' کا دسترخوان', ''),
-                            icon: meta.icon,
-                            activeGradient: meta.gradient,
-                            activeShadow: meta.color,
-                          ),
-                        ),
-                      );
-                    }).toList(),
-                  ),
-                ),
-                const SizedBox(height: 14),
-
-                // Multi-Session Analytics Strip
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: SoftPalette.gray50.withValues(alpha: 0.07),
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(
-                      color: SoftPalette.gray50.withValues(alpha: 0.12),
-                      width: 0.8,
-                    ),
-                  ),
-                  child: Column(
-                    children: [
-                      Row(
-                        children: [
-                          for (int idx = 0; idx < sessionsToRender.length; idx++) ...[
-                            if (idx > 0)
-                              Container(
-                                width: 1,
-                                height: 36,
-                                color: SoftPalette.gray50.withValues(alpha: 0.15),
-                              ),
-                            Expanded(
-                              child: Builder(
-                                builder: (_) {
-                                  final sKey = sessionsToRender[idx];
-                                  final sTotal = widget.todayStats['${sKey}Total'] ?? 0;
-                                  final sServed = widget.todayStats['${sKey}Served'] ?? 0;
-                                  final meta = _kitchenSessionMeta[sKey] ?? _kitchenSessionMeta['dinner']!;
-                                  return _buildSessionStatColumn(
-                                    title: meta.shortTitle,
-                                    total: sTotal,
-                                    served: sServed,
-                                    accentColor: meta.color,
-                                  );
-                                },
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Divider(color: SoftPalette.gray50.withValues(alpha: 0.1), height: 1),
-                      const SizedBox(height: 8),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Row(
-                            children: [
-                              const Icon(Icons.receipt_long_rounded,
-                                  size: 13, color: SoftPalette.cyan200),
-                              const SizedBox(width: 5),
-                              Text(
-                                'Combined: $total Issued · ${total - served} Pending',
-                                style: GoogleFonts.inter(
-                                  fontSize: 11,
-                                  color: SoftPalette.gray50.withValues(alpha: 0.75),
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                            ],
-                          ),
-                          Text(
-                            'PKR ${(total * widget.pricePerToken).toStringAsFixed(0)}',
-                            style: GoogleFonts.inter(
-                              fontSize: 12,
-                              color: SoftPalette.emerald150,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
+      ]);
+    });
   }
 
-  Widget _buildSessionTab({
-    required String id,
-    required String title,
-    String? timingSubtitle,
-    required IconData icon,
-    required List<Color> activeGradient,
-    required Color activeShadow,
-  }) {
-    final active = _kitchenNormalizeSession(widget.selectedSession) == id.toLowerCase();
-    return GestureDetector(
-      onTap: () {
-        HapticFeedback.selectionClick();
-        widget.onSessionChanged(id);
-      },
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        curve: Curves.easeInOut,
-        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
-        decoration: BoxDecoration(
-          gradient: active ? LinearGradient(colors: activeGradient) : null,
-          color: active ? null : Colors.transparent,
-          borderRadius: BorderRadius.circular(12),
-          boxShadow: active
-              ? [
-                  BoxShadow(
-                    color: activeShadow.withValues(alpha: 0.4),
-                    blurRadius: 10,
-                    offset: const Offset(0, 3),
-                  ),
-                ]
-              : null,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(
-                  icon,
-                  size: 14,
-                  color: active ? SoftPalette.gray50 : SoftPalette.gray50.withValues(alpha: 0.6),
-                ),
-                const SizedBox(width: 5),
-                Flexible(
-                  child: Text(
-                    title,
-                    style: GoogleFonts.inter(
-                      fontSize: 11.5,
-                      fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-                      color: active ? SoftPalette.gray50 : SoftPalette.gray50.withValues(alpha: 0.7),
-                    ),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ],
-            ),
-            if (timingSubtitle != null && timingSubtitle.isNotEmpty) ...[
-              const SizedBox(height: 2),
-              Text(
-                timingSubtitle,
-                style: GoogleFonts.inter(
-                  fontSize: 9.5,
-                  fontWeight: active ? FontWeight.w600 : FontWeight.normal,
-                  color: active ? SoftPalette.gray50.withValues(alpha: 0.9) : SoftPalette.gray50.withValues(alpha: 0.45),
-                ),
-                overflow: TextOverflow.ellipsis,
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
+  // ── The issuing desk: session switch, voucher, quantity, Issue ────────────
+  Widget _buildDesk(BuildContext context, List<String> sessionsToRender) {
+    final c = context.comfort;
+    final qty = int.tryParse(widget.quantityController.text) ?? 1;
+    final currentKey = _kitchenNormalizeSession(widget.selectedSession);
+    final meta = _kitchenSessionMeta[currentKey] ?? _kitchenSessionMeta['dinner']!;
+    final total = widget.todayStats['total'] as int? ?? 0;
+    final nextStart = total + 1;
 
-  Widget _buildSessionStatColumn({
-    required String title,
-    required int total,
-    required int served,
-    required Color accentColor,
-  }) {
-    final pending = total - served;
-    return Column(
-      children: [
-        Text(
-          title,
-          style: GoogleFonts.inter(
-            fontSize: 11,
-            fontWeight: FontWeight.w600,
-            color: accentColor,
-          ),
-          overflow: TextOverflow.ellipsis,
-        ),
-        const SizedBox(height: 3),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Text(
-              '$total',
-              style: GoogleFonts.inter(
-                fontSize: 15,
-                fontWeight: FontWeight.w800,
-                color: SoftPalette.gray50,
-              ),
-            ),
-            const SizedBox(width: 3),
-            Text(
-              'issued',
-              style: GoogleFonts.inter(
-                fontSize: 9.5,
-                color: SoftPalette.gray50.withValues(alpha: 0.4),
-              ),
-            ),
-            const SizedBox(width: 6),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-              decoration: BoxDecoration(
-                color: SoftPalette.amber200.withValues(alpha: 0.2),
-                borderRadius: BorderRadius.circular(4),
-              ),
-              child: Text(
-                '$pending wait',
-                style: GoogleFonts.inter(
-                  fontSize: 8.5,
-                  fontWeight: FontWeight.w700,
-                  color: SoftPalette.yellow200,
-                ),
-              ),
-            ),
-          ],
+    return OfficeErpCard(
+      expand: false,
+      title: 'Food Tokens',
+      subtitle: 'Meal Distribution · ${widget.displayFormat.format(DateTime.now())}',
+      actions: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: Gsp.sp2),
+          decoration: BoxDecoration(color: c.brandSoft, borderRadius: Gr.chip),
+          child: Text('طعام لنگر', style: GText.urdu(c.brand, size: 13)),
         ),
       ],
+      padding: const EdgeInsets.all(Gsp.sp4),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+        // Meal session switch (large touch targets).
+        Text('MEAL SESSION', style: GText.overline(c.textMuted)),
+        const SizedBox(height: Gsp.sp2),
+        Row(children: [
+          for (final (i, sKey) in sessionsToRender.indexed) ...[
+            if (i > 0) const SizedBox(width: Gsp.sp2),
+            Expanded(
+              child: Builder(builder: (_) {
+                final m = _kitchenSessionMeta[sKey] ?? _kitchenSessionMeta['dinner']!;
+                return _DeskChoice(
+                  label: m.shortTitle,
+                  urduSub: m.urdu.replaceAll(' کا دسترخوان', ''),
+                  icon: m.icon,
+                  minHeight: 64,
+                  selected: currentKey == sKey.toLowerCase(),
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    widget.onSessionChanged(sKey);
+                  },
+                );
+              }),
+            ),
+          ],
+        ]),
+        const SizedBox(height: Gsp.sp4),
+
+        // 1. Meal voucher preview
+        _buildVoucherPreview(nextStart: nextStart, qty: qty, sessionKey: currentKey, meta: meta),
+        const SizedBox(height: Gsp.sp4),
+
+        // 2. Quantity selection
+        _buildQuantitySection(context, qty),
+        const SizedBox(height: Gsp.sp4),
+
+        // 3. Issue button (the one primary action)
+        ScaleTransition(
+          scale: widget.pulseAnim,
+          child: SizedBox(
+            height: 64,
+            child: FilledButton(
+              onPressed: widget.onGenerate,
+              style: FilledButton.styleFrom(
+                backgroundColor: c.brand,
+                foregroundColor: c.onBrand,
+                padding: const EdgeInsets.symmetric(horizontal: Gsp.sp4),
+                shape: const RoundedRectangleBorder(borderRadius: OfficeErp.radius),
+              ),
+              child: Row(children: [
+                Icon(meta.icon, size: 22),
+                const SizedBox(width: Gsp.sp3),
+                Expanded(
+                  child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(
+                      'Issue $qty ${meta.shortTitle} Token${qty > 1 ? "s" : ""}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GText.buttonLg(c.onBrand),
+                    ),
+                    Text(
+                      'PKR ${(qty * widget.pricePerToken).toStringAsFixed(0)} · ${_kitchenSessionUrdu(widget.selectedSession)}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GText.caption(c.onBrand),
+                    ),
+                  ]),
+                ),
+                const Icon(GIcons.forward, size: 20),
+              ]),
+            ),
+          ),
+        ),
+        const SizedBox(height: Gsp.sp3),
+
+        // 4. Reverse tokens
+        OutlinedButton.icon(
+          onPressed: widget.onReverse,
+          icon: const Icon(Icons.undo_rounded, size: 18),
+          label: const Text('Reverse / Void Issued Tokens'),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: c.danger,
+            side: BorderSide(color: c.danger.withValues(alpha: 0.4)),
+            minimumSize: const Size.fromHeight(50),
+            shape: const RoundedRectangleBorder(borderRadius: OfficeErp.radius),
+          ),
+        ),
+        const SizedBox(height: Gsp.sp3),
+
+        // 5. Serve queue shortcut
+        Material(
+          color: c.surface,
+          shape: RoundedRectangleBorder(borderRadius: OfficeErp.radius, side: BorderSide(color: c.border)),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: widget.onGoToServeQueue,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: Gsp.sp3),
+              child: Row(children: [
+                Icon(Icons.restaurant_rounded, color: c.brand, size: 20),
+                const SizedBox(width: Gsp.sp3),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('Ready to distribute food?', style: GText.body2Bold(c.textPrimary)),
+                    Text('Open Serve Queue to mark meals as served', style: GText.caption(c.textMuted)),
+                  ]),
+                ),
+                Icon(GIcons.forward, color: c.textMuted, size: 16),
+              ]),
+            ),
+          ),
+        ),
+      ]),
     );
   }
 
-  // ── Tactile Meal Voucher Preview ──────────────────────────────────────────
+  // ── Meal voucher preview (content card, flat) ─────────────────────────────
   Widget _buildVoucherPreview({
     required int nextStart,
     required int qty,
     required String sessionKey,
-    required ({String title, String shortTitle, String urdu, IconData icon, Color color, Color bg, List<Color> gradient}) meta,
+    required _KitchenSessionMeta meta,
   }) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final c = context.comfort;
     final endNum = nextStart + qty - 1;
     final rangeText = qty == 1 ? 'Token #$nextStart' : 'Tokens #$nextStart → #$endNum';
     final totalPKR = (qty * widget.pricePerToken).toStringAsFixed(0);
 
-    return Container(
-      decoration: BoxDecoration(
-        color: _DS.getSurface(isDark),
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: meta.color.withValues(alpha: isDark ? 0.12 : 0.05),
-            blurRadius: 14,
-            offset: const Offset(0, 3),
-          ),
-        ],
-        border: Border.all(color: _DS.getBorder(isDark), width: 1),
-      ),
-      child: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(5),
-                      decoration: BoxDecoration(
-                        color: isDark ? meta.color.withValues(alpha: 0.18) : meta.bg,
-                        borderRadius: BorderRadius.circular(7),
-                      ),
-                      child: Icon(meta.icon, size: 14, color: meta.color),
-                    ),
-                    const SizedBox(width: 8),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'DASTERKHWAAN MEAL VOUCHER',
-                          style: GoogleFonts.inter(
-                            fontSize: 8.5,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: 0.6,
-                            color: _DS.getInk3(isDark),
-                          ),
-                        ),
-                        Text(
-                          '${meta.shortTitle} Session · ${_kitchenSessionUrdu(sessionKey)}',
-                          style: GoogleFonts.inter(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: _DS.getInk(isDark),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: isDark ? meta.color.withValues(alpha: 0.15) : meta.bg,
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: meta.color.withValues(alpha: 0.25)),
-                  ),
-                  child: Text(
-                    meta.shortTitle.toUpperCase(),
-                    style: GoogleFonts.inter(
-                      fontSize: 9,
-                      fontWeight: FontWeight.w800,
-                      color: meta.color,
-                      letterSpacing: 0.4,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-          Divider(color: _DS.getBorder(isDark), height: 1, thickness: 0.8),
-
-          Padding(
-            padding: const EdgeInsets.fromLTRB(14, 8, 14, 10),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'NEXT IN QUEUE',
-                      style: GoogleFonts.inter(
-                        fontSize: 8.5,
-                        fontWeight: FontWeight.w700,
-                        color: _DS.getInk3(isDark),
-                        letterSpacing: 0.5,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      rangeText,
-                      style: GoogleFonts.inter(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w900,
-                        color: _DS.getInk(isDark),
-                        letterSpacing: -0.3,
-                      ),
-                    ),
-                  ],
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                  decoration: BoxDecoration(
-                    color: isDark ? _DS.mint.withValues(alpha: 0.15) : _DS.mintBg,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: _DS.mint.withValues(alpha: 0.3)),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        '$qty Meal${qty > 1 ? "s" : ""} · ',
-                        style: GoogleFonts.inter(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w600,
-                          color: isDark ? _DS.mint : _DS.sage,
-                        ),
-                      ),
-                      Text(
-                        'PKR $totalPKR',
-                        style: GoogleFonts.inter(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w800,
-                          color: isDark ? _DS.mint : _DS.sage,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ── Quantity Section ───────────────────────────────────────────────────────
-  Widget _buildQuantitySection(BuildContext context, int currentQty) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            _SectionLabel('Token Quantity', isDark: isDark),
-            Text(
-              '= PKR ${(currentQty * widget.pricePerToken).toStringAsFixed(0)}',
-              style: GoogleFonts.inter(
-                fontSize: 14,
-                fontWeight: FontWeight.w700,
-                color: _DS.mint,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          decoration: BoxDecoration(
-            color: _DS.getSurface(isDark),
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: _DS.getBorder(isDark)),
-            boxShadow: [
-              BoxShadow(
-                color: SoftPalette.gray900.withValues(alpha: isDark ? 0.2 : 0.02),
-                blurRadius: 8,
-                offset: const Offset(0, 2),
-              ),
-            ],
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              GestureDetector(
-                onTap: () {
-                  if (currentQty > 1) {
-                    HapticFeedback.selectionClick();
-                    widget.onSelectQty(currentQty - 1);
-                  }
-                },
-                child: Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    color: currentQty > 1 ? _DS.getSurface2(isDark) : _DS.getSurface2(isDark).withValues(alpha: 0.5),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Icon(
-                    Icons.remove_rounded,
-                    color: currentQty > 1 ? _DS.getInk2(isDark) : _DS.getInk3(isDark).withValues(alpha: 0.4),
-                    size: 22,
-                  ),
-                ),
-              ),
-              Column(
-                children: [
-                  Text(
-                    '$currentQty',
-                    style: GoogleFonts.inter(
-                      fontSize: 28,
-                      fontWeight: FontWeight.w900,
-                      color: _DS.getInk(isDark),
-                      letterSpacing: -1,
-                    ),
-                  ),
-                  Text(
-                    '${currentQty == 1 ? "1 Meal" : "$currentQty Meals"} · PKR ${(currentQty * widget.pricePerToken).toStringAsFixed(0)}',
-                    style: GoogleFonts.inter(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: _DS.mint,
-                    ),
-                  ),
-                ],
-              ),
-              GestureDetector(
-                onTap: () {
-                  HapticFeedback.selectionClick();
-                  widget.onSelectQty(currentQty + 1);
-                },
-                child: Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    color: _DS.mint.withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: const Icon(
-                    Icons.add_rounded,
-                    color: _DS.mint,
-                    size: 22,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 12),
-
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          physics: const BouncingScrollPhysics(),
-          child: Row(
-            children: [1, 2, 3, 5, 10, 20, 50].map((preset) {
-              final selected = currentQty == preset;
-              return Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: GestureDetector(
-                  onTap: () {
-                    HapticFeedback.selectionClick();
-                    widget.onSelectQty(preset);
-                  },
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 180),
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                    decoration: BoxDecoration(
-                      color: selected
-                          ? (isDark ? _DS.mint : _DS.sage)
-                          : _DS.getSurface(isDark),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: selected
-                            ? (isDark ? _DS.mint : _DS.sage)
-                            : _DS.getBorder(isDark),
-                        width: selected ? 1.5 : 1,
-                      ),
-                      boxShadow: selected
-                          ? [
-                              BoxShadow(
-                                color: (isDark ? _DS.mint : _DS.sage).withValues(alpha: 0.25),
-                                blurRadius: 6,
-                                offset: const Offset(0, 2),
-                              )
-                            ]
-                          : null,
-                    ),
-                    child: Text(
-                      '$preset',
-                      style: GoogleFonts.inter(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                        color: selected ? (isDark ? SoftPalette.slate900 : SoftPalette.gray50) : _DS.getInk(isDark),
-                      ),
-                    ),
-                  ),
-                ),
-              );
-            }).toList(),
-          ),
-        ),
-        const SizedBox(height: 12),
-
-        Container(
-          decoration: BoxDecoration(
-            color: _DS.getSurface(isDark),
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: _DS.getBorder(isDark)),
-          ),
-          child: TextField(
-            controller: widget.quantityController,
-            keyboardType: TextInputType.number,
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-            onChanged: (_) => setState(() {}),
-            style: GoogleFonts.inter(
-              fontSize: 15,
-              fontWeight: FontWeight.w700,
-              color: _DS.getInk(isDark),
-            ),
-            decoration: InputDecoration(
-              prefixIcon: Icon(Icons.dialpad_rounded, color: _DS.getInk3(isDark), size: 20),
-              suffixText: '= PKR ${(currentQty * widget.pricePerToken).toStringAsFixed(0)}',
-              suffixStyle: GoogleFonts.inter(
-                color: _DS.mint,
-                fontWeight: FontWeight.w700,
-                fontSize: 13,
-              ),
-              hintText: 'Enter custom token quantity…',
-              hintStyle: GoogleFonts.inter(fontSize: 13, color: _DS.getInk3(isDark)),
-              filled: true,
-              fillColor: _DS.getSurface(isDark),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(16),
-                borderSide: BorderSide.none,
-              ),
-              contentPadding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  // ── Live Recent Tokens Feed ────────────────────────────────────────────────
-  Widget _buildLiveTokensFeed(BuildContext context) {
-    if (widget.branchId == null) return const SizedBox.shrink();
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    final conf = CampSessionService.getDasterkhwaanSessionConfig(widget.branchId);
-    final availableSessions = ['breakfast', 'lunch', 'dinner']
-        .where((s) => conf.containsKey(s) && (conf[s] is Map && (conf[s] as Map)['enabled'] == true))
-        .toList();
-
-    final sessionsToRender = availableSessions.isNotEmpty
-        ? availableSessions
-        : ['breakfast', 'lunch', 'dinner'];
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _SectionLabel("Today's Issued Tokens", isDark: isDark),
-                const SizedBox(height: 2),
+    return _DeskBox(
+      sunken: true,
+      padding: EdgeInsets.zero,
+      child: Column(children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(Gsp.sp3, Gsp.sp2, Gsp.sp3, Gsp.sp2),
+          child: Row(children: [
+            Icon(meta.icon, size: 18, color: c.textSecondary),
+            const SizedBox(width: Gsp.sp2),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('DASTERKHWAAN MEAL VOUCHER', style: GText.overline(c.textMuted)),
                 Text(
-                  'Live feed of meal tickets for today',
-                  style: GoogleFonts.inter(fontSize: 11, color: _DS.getInk3(isDark)),
+                  '${meta.shortTitle} Session · ${_kitchenSessionUrdu(sessionKey)}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GText.body2Bold(c.textPrimary),
                 ),
-              ],
+              ]),
             ),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              physics: const BouncingScrollPhysics(),
-              child: Row(
-                children: [
-                  _filterChip('all', 'All', isDark),
-                  ...sessionsToRender.map((sKey) {
-                    final meta = _kitchenSessionMeta[sKey] ?? _kitchenSessionMeta['dinner']!;
-                    return Padding(
-                      padding: const EdgeInsets.only(left: 4),
-                      child: _filterChip(sKey, meta.shortTitle, isDark),
-                    );
-                  }),
-                ],
-              ),
-            ),
-          ],
+            OfficeErpChip(meta.shortTitle.toUpperCase()),
+          ]),
         ),
-        const SizedBox(height: 12),
-
-        FutureBuilder<Box>(
-          future: Hive.isBoxOpen(LocalStorageService.dasterkhwaanTokensBox)
-              ? Future.value(Hive.box(LocalStorageService.dasterkhwaanTokensBox))
-              : _tokensBoxFuture,
-          builder: (context, boxSnap) {
-            if (!boxSnap.hasData) {
-              return const Padding(
-                padding: EdgeInsets.symmetric(vertical: 24),
-                child: Center(
-                  child: SizedBox(
-                    width: 24,
-                    height: 24,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
+        Divider(color: c.border, height: 1),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(Gsp.sp3, Gsp.sp2, Gsp.sp3, Gsp.sp3),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('NEXT IN QUEUE', style: GText.overline(c.textMuted)),
+                const SizedBox(height: 2),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Text(rangeText, style: GText.h2(c.textPrimary).copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
                 ),
-              );
-            }
-            final box = boxSnap.data!;
-            return ValueListenableBuilder(
-              valueListenable: DebouncedBoxListenable.shared(box),
-              builder: (ctx, Box box, _) {
-                final List<Map<String, dynamic>> tokenList = [];
-                final Set<int> seenTokenNumbers = {};
-                // Filter on the raw record first; copy only today's tokens (the box holds every day and branch).
-                for (final raw in box.values) {
-                  if (raw is Map && raw['dateKey'] == widget.today && raw['branchId'] == widget.branchId) {
-                    final t = Map<String, dynamic>.from(raw);
-                    {
-                      final tokenNum = (t['number'] as num?)?.toInt() ?? 0;
-                      if (tokenNum > 0 && !seenTokenNumbers.add(tokenNum)) continue;
-                      final rawSession = _kitchenNormalizeSession(t['session'] as String?);
-                      DateTime? tTime;
-                      if (t['time'] is String) {
-                        tTime = DateTime.tryParse(t['time']);
-                      } else if (t['timestamp'] is String) {
-                        tTime = DateTime.tryParse(t['timestamp']);
-                      }
-                      tokenList.add({
-                        'id': t['id'] ?? t['localId'] ?? '',
-                        'number': (t['number'] as num?)?.toInt() ?? 0,
-                        'served': t['served'] == true,
-                        'session': rawSession,
-                        'time': tTime,
-                      });
-                    }
-                  }
-                }
-
-                var filtered = tokenList;
-                if (_feedFilter != 'all') {
-                  filtered = filtered.where((t) => t['session'] == _feedFilter).toList();
-                }
-
-                filtered.sort((a, b) => (b['number'] as int).compareTo(a['number'] as int));
-
-                if (filtered.isEmpty) {
-                  return Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(vertical: 32, horizontal: 20),
-                    decoration: BoxDecoration(
-                      color: _DS.getSurface(isDark),
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: _DS.getBorder(isDark)),
-                    ),
-                    child: Column(
-                      children: [
-                        Icon(Icons.confirmation_number_outlined,
-                            size: 40, color: _DS.getInk3(isDark).withValues(alpha: 0.3)),
-                        const SizedBox(height: 8),
-                        Text(
-                          'No tokens issued today yet',
-                          style: GoogleFonts.inter(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: _DS.getInk(isDark),
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Select session and quantity above to issue tickets',
-                          style: GoogleFonts.inter(
-                            fontSize: 11,
-                            color: _DS.getInk3(isDark),
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-                }
-
-                final displayList = filtered.take(20).toList();
-
-                return ListView.separated(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  itemCount: displayList.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 8),
-                  itemBuilder: (_, idx) {
-                    final item = displayList[idx];
-                    final number = item['number'] as int;
-                    final served = item['served'] as bool;
-                    final session = item['session'] as String;
-                    final time = item['time'] as DateTime?;
-                    final meta = _kitchenSessionMeta[session] ?? _kitchenSessionMeta['dinner']!;
-
-                    return Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                      decoration: BoxDecoration(
-                        color: _DS.getSurface(isDark),
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: _DS.getBorder(isDark)),
-                      ),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 44,
-                            height: 40,
-                            decoration: BoxDecoration(
-                              color: isDark ? meta.color.withValues(alpha: 0.18) : meta.bg,
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(
-                                color: meta.color.withValues(alpha: 0.3),
-                              ),
-                            ),
-                            child: Center(
-                              child: Text(
-                                '#$number',
-                                style: GoogleFonts.inter(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w800,
-                                  color: meta.color,
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  children: [
-                                    Icon(
-                                      meta.icon,
-                                      size: 13,
-                                      color: meta.color,
-                                    ),
-                                    const SizedBox(width: 5),
-                                    Expanded(
-                                      child: Text(
-                                        '${meta.shortTitle} Session',
-                                        style: GoogleFonts.inter(
-                                          fontSize: 12.5,
-                                          fontWeight: FontWeight.w700,
-                                          color: _DS.getInk(isDark),
-                                        ),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  '${time != null ? DateFormat('hh:mm a').format(time) : 'Today'} · ${_kitchenSessionUrdu(session)}',
-                                  style: GoogleFonts.inter(
-                                    fontSize: 10.5,
-                                    color: _DS.getInk3(isDark),
-                                  ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ],
-                            ),
-                          ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                            decoration: BoxDecoration(
-                              color: served
-                                  ? (isDark ? _DS.green.withValues(alpha: 0.2) : _DS.greenBg)
-                                  : (isDark ? _DS.amber.withValues(alpha: 0.2) : _DS.amberBg),
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(
-                                color: served ? _DS.green.withValues(alpha: 0.3) : _DS.amber.withValues(alpha: 0.3),
-                              ),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  served ? Icons.check_circle_rounded : Icons.hourglass_top_rounded,
-                                  size: 12,
-                                  color: served ? _DS.green : _DS.amber,
-                                ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  served ? 'Served' : 'Waiting',
-                                  style: GoogleFonts.inter(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w700,
-                                    color: served ? _DS.green : _DS.amber,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    );
-                  },
-                );
-              },
-            );
-          },
+              ]),
+            ),
+            const SizedBox(width: Gsp.sp3),
+            Text('$qty Meal${qty > 1 ? "s" : ""} · PKR $totalPKR', style: GText.label(c.textSecondary)),
+          ]),
         ),
-      ],
+      ]),
     );
   }
 
-  Widget _filterChip(String filterKey, String label, bool isDark) {
-    final sel = _feedFilter == filterKey;
-    return GestureDetector(
-      onTap: () => setState(() => _feedFilter = filterKey),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        decoration: BoxDecoration(
-          color: sel ? (isDark ? _DS.mint : _DS.sage) : _DS.getSurface2(isDark),
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Text(
-          label,
-          style: GoogleFonts.inter(
-            fontSize: 10,
-            fontWeight: FontWeight.w700,
-            color: sel ? (isDark ? SoftPalette.slate900 : SoftPalette.gray50) : _DS.getInk3(isDark),
+  // ── Quantity section ──────────────────────────────────────────────────────
+  Widget _buildQuantitySection(BuildContext context, int currentQty) {
+    final c = context.comfort;
+
+    Widget stepBtn(IconData icon, {required bool enabled, required VoidCallback onTap}) => Material(
+          color: c.surfaceSunken,
+          shape: RoundedRectangleBorder(borderRadius: OfficeErp.radius, side: BorderSide(color: c.border)),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: SizedBox(width: 56, height: 56, child: Icon(icon, size: 24, color: enabled ? c.textPrimary : c.textMuted.withValues(alpha: 0.4))),
           ),
+        );
+
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+        Text('TOKEN QUANTITY', style: GText.overline(c.textMuted)),
+        Text('= PKR ${(currentQty * widget.pricePerToken).toStringAsFixed(0)}', style: GText.label(c.textSecondary)),
+      ]),
+      const SizedBox(height: Gsp.sp2),
+      Row(children: [
+        stepBtn(Icons.remove_rounded, enabled: currentQty > 1, onTap: () {
+          if (currentQty > 1) {
+            HapticFeedback.selectionClick();
+            widget.onSelectQty(currentQty - 1);
+          }
+        }),
+        Expanded(
+          child: Column(children: [
+            Text('$currentQty', style: GText.statLg(c.textPrimary)),
+            Text(
+              '${currentQty == 1 ? "1 Meal" : "$currentQty Meals"} · PKR ${(currentQty * widget.pricePerToken).toStringAsFixed(0)}',
+              style: GText.caption(c.textSecondary),
+            ),
+          ]),
+        ),
+        stepBtn(Icons.add_rounded, enabled: true, onTap: () {
+          HapticFeedback.selectionClick();
+          widget.onSelectQty(currentQty + 1);
+        }),
+      ]),
+      const SizedBox(height: Gsp.sp3),
+      Wrap(spacing: Gsp.sp2, runSpacing: Gsp.sp2, children: [
+        for (final preset in const [1, 2, 3, 5, 10, 20, 50])
+          SizedBox(
+            width: 52,
+            child: _DeskChoice(
+              label: '$preset',
+              minHeight: 44,
+              selected: currentQty == preset,
+              onTap: () {
+                HapticFeedback.selectionClick();
+                widget.onSelectQty(preset);
+              },
+            ),
+          ),
+      ]),
+      const SizedBox(height: Gsp.sp3),
+      TextField(
+        controller: widget.quantityController,
+        keyboardType: TextInputType.number,
+        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+        onChanged: (_) => setState(() {}),
+        style: GText.body1Bold(c.textPrimary),
+        decoration: InputDecoration(
+          prefixIcon: const Icon(Icons.dialpad_rounded, size: 20),
+          suffixText: '= PKR ${(currentQty * widget.pricePerToken).toStringAsFixed(0)}',
+          suffixStyle: GText.label(c.textSecondary),
+          hintText: 'Enter custom token quantity…',
         ),
       ),
+    ]);
+  }
+
+  // ── Today's issued tokens (table) ─────────────────────────────────────────
+  Widget _buildFeedCard(BuildContext context, List<String> sessionsToRender) {
+    final c = context.comfort;
+    final all = tokenRows;
+    final shown = all == null
+        ? const <_KitchenTokenRow>[]
+        : _feedFilter == 'all'
+            ? all
+            : [for (final r in all) if (r.session == _feedFilter) r];
+
+    return OfficeErpCard(
+      title: "Today's Issued Tokens",
+      subtitle: 'Live feed of meal tickets for today',
+      toolbar: OfficeErpToolbar(
+        filters: [
+          OfficeErpFilter<String>(
+            label: 'Session',
+            value: _feedFilter,
+            width: 170,
+            options: {
+              'all': 'All',
+              for (final sKey in sessionsToRender) sKey: (_kitchenSessionMeta[sKey] ?? _kitchenSessionMeta['dinner']!).shortTitle,
+            },
+            onChanged: (v) => setState(() => _feedFilter = v),
+          ),
+        ],
+      ),
+      child: all == null
+          ? Center(child: CircularProgressIndicator(color: c.brand, strokeWidth: 2))
+          : OfficeErpTable<_KitchenTokenRow>(
+              rows: shown,
+              rowKey: (r) => r.key,
+              minWidth: 420,
+              empty: Center(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(Gsp.sp5),
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(Icons.confirmation_number_outlined, size: 40, color: c.textMuted),
+                    const SizedBox(height: Gsp.sp2),
+                    Text('No tokens issued today yet', textAlign: TextAlign.center, style: GText.body2Bold(c.textPrimary)),
+                    const SizedBox(height: Gsp.sp1),
+                    Text('Select session and quantity above to issue tickets', textAlign: TextAlign.center, style: GText.caption(c.textMuted)),
+                  ]),
+                ),
+              ),
+              columns: [
+                OfficeErpColumn(
+                  label: 'Token',
+                  width: 76,
+                  sortValue: (r) => r.number,
+                  cell: (r) => OfficeErpCell.mono(context, '#${r.number}'),
+                ),
+                OfficeErpColumn(
+                  label: 'Session',
+                  flex: 3,
+                  sortValue: (r) => r.session,
+                  cell: (r) => _kitchenSessionChip(r.session),
+                ),
+                OfficeErpColumn(
+                  label: 'Issued',
+                  flex: 2,
+                  sortValue: (r) => r.time?.millisecondsSinceEpoch ?? 0,
+                  cell: (r) => OfficeErpCell.mono(context, r.time != null ? _kitchenTimeFmt.format(r.time!) : 'Today'),
+                ),
+                OfficeErpColumn(
+                  label: 'Served',
+                  flex: 2,
+                  hideBelow: 520,
+                  sortValue: (r) => r.servedTime?.millisecondsSinceEpoch ?? 0,
+                  cell: (r) => OfficeErpCell.mono(context, r.servedTime != null ? _kitchenTimeFmt.format(r.servedTime!) : ''),
+                ),
+                OfficeErpColumn(
+                  label: 'Status',
+                  flex: 2,
+                  sortValue: (r) => r.served ? 1 : 0,
+                  cell: (r) => _kitchenStatusChip(context, r.served),
+                ),
+              ],
+            ),
     );
   }
 }
 
-
 // ═══════════════════════════════════════════════════════════════════════════
-// COOKING TAB
+// SERVE QUEUE TAB
 // ═══════════════════════════════════════════════════════════════════════════
 
 class _KitchenServeQueueTab extends StatefulWidget {
@@ -2770,17 +2001,19 @@ class _KitchenServeQueueTab extends StatefulWidget {
   State<_KitchenServeQueueTab> createState() => _KitchenServeQueueTabState();
 }
 
-class _KitchenServeQueueTabState extends State<_KitchenServeQueueTab> {
+class _KitchenServeQueueTabState extends State<_KitchenServeQueueTab> with _TodayTokenRows<_KitchenServeQueueTab> {
   String _selectedSessionFilter = 'all';
+  String _statusFilter = 'waiting'; // waiting, served, all
   final TextEditingController _searchCtrl = TextEditingController();
   String _searchQuery = '';
+  String? _selectedKey;
 
   @override
   void initState() {
     super.initState();
     final active = CampSessionService.resolveDasterkhwaanSession(null, widget.branchId);
     _selectedSessionFilter = _kitchenNormalizeSession(active);
-    _ensureBox();
+    openTokensBox();
   }
 
   @override
@@ -2789,782 +2022,428 @@ class _KitchenServeQueueTabState extends State<_KitchenServeQueueTab> {
     super.dispose();
   }
 
-  Future<void> _ensureBox() async {
-    if (!Hive.isBoxOpen(LocalStorageService.dasterkhwaanTokensBox)) {
-      await LocalStorageService.openBoxSafe(LocalStorageService.dasterkhwaanTokensBox);
-      if (mounted) setState(() {});
+  @override
+  String get tokensScope => '${widget.today}|${widget.branchId}';
+
+  /// Today's tokens of this branch (waiting and served), lowest number first.
+  @override
+  List<_KitchenTokenRow> readTokenRows(Box box) {
+    final rows = <_KitchenTokenRow>[];
+    // Check today's date and the branch on the raw record (the box holds every day).
+    for (final key in box.keys) {
+      final raw = box.get(key);
+      if (raw is! Map) continue;
+      final dateMatches = raw['dateKey'] == widget.today || raw['date'] == widget.today;
+      final branchMatches = raw['branchId'] == null || raw['branchId'] == widget.branchId;
+      if (!dateMatches || !branchMatches) continue;
+      final rawTime = raw['time'] ?? raw['timestamp'] ?? raw['createdAt'];
+      final DateTime time;
+      if (rawTime is Timestamp) {
+        time = rawTime.toDate();
+      } else if (rawTime is String) {
+        time = DateTime.tryParse(rawTime) ?? DateTime.now();
+      } else if (rawTime is DateTime) {
+        time = rawTime;
+      } else {
+        time = DateTime.now();
+      }
+      rows.add(_KitchenTokenRow(
+        key: key.toString(),
+        id: (raw['id'] ?? key.toString()).toString(),
+        rawNumber: (raw['number'] as num?)?.toInt(),
+        numberText: raw['number']?.toString() ?? '',
+        served: raw['served'] == true,
+        session: _kitchenNormalizeSession(raw['session'] as String?),
+        time: time,
+        servedTime: _kitchenParseTime(raw['servedTime']),
+        issuedBy: raw['issuedBy'] as String?,
+      ));
     }
+    rows.sort((a, b) => a.number.compareTo(b.number));
+    return rows;
+  }
+
+  bool _matchesFilters(_KitchenTokenRow d) {
+    if (_selectedSessionFilter != 'all' && d.session != _selectedSessionFilter) {
+      return false;
+    }
+    if (_searchQuery.isNotEmpty) {
+      final q = _searchQuery.replaceAll('#', '').trim();
+      if (!d.numberText.contains(q)) return false;
+    }
+    return true;
+  }
+
+  void _serve(_KitchenTokenRow r, int number) {
+    HapticFeedback.mediumImpact();
+    widget.serveToken(r.id, number, session: r.session);
   }
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    syncTokenRows();
+    final c = context.comfort;
+    final all = tokenRows;
+    if (all == null) {
+      return Center(child: CircularProgressIndicator(color: c.brand, strokeWidth: 2));
+    }
 
-    return Column(
-      children: [
-        // ── Grand Kitchen Header with Live Analytics & Shortcut ──
-        _buildHeader(context),
+    // Counts (same figures as before: every token of today for this branch).
+    int unservedCount = 0;
+    int bfCount = 0;
+    int lunchCount = 0;
+    int dinCount = 0;
+    for (final r in all) {
+      if (r.served) continue;
+      unservedCount++;
+      if (r.session == 'breakfast') {
+        bfCount++;
+      } else if (r.session == 'dinner') {
+        dinCount++;
+      } else {
+        lunchCount++;
+      }
+    }
+    final servedCount = all.length - unservedCount;
 
-        // ── Controls Strip: Search & Session Filter Chips ──
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-          decoration: BoxDecoration(
-            color: _DS.getSurface(isDark),
-            border: Border(bottom: BorderSide(color: _DS.getBorder(isDark), width: 1)),
+    // The waiting queue under the session filter and the search, lowest number first.
+    final pending = [for (final r in all) if (!r.served && _matchesFilters(r)) r];
+    // A token without a number shows its place in the queue (as before).
+    int numberOf(_KitchenTokenRow r) {
+      if (r.rawNumber != null) return r.rawNumber!;
+      final i = pending.indexOf(r);
+      return i < 0 ? 0 : i + 1;
+    }
+
+    final shown = _statusFilter == 'waiting'
+        ? pending
+        : _statusFilter == 'served'
+            ? [for (final r in all) if (r.served && _matchesFilters(r)) r]
+            : [for (final r in all) if (_matchesFilters(r)) r];
+
+    _KitchenTokenRow? selected;
+    if (_selectedKey != null) {
+      for (final r in shown) {
+        if (r.key == _selectedKey) {
+          selected = r;
+          break;
+        }
+      }
+    }
+
+    final stats = OfficeErpStatStrip([
+      OfficeErpStat(
+        label: 'Waiting',
+        value: '$unservedCount',
+        caption: 'B $bfCount · L $lunchCount · D $dinCount',
+        icon: Icons.hourglass_top_rounded,
+        color: c.warning,
+      ),
+      OfficeErpStat(label: 'Served Meals', value: '$servedCount', icon: Icons.check_circle_rounded, color: c.success),
+      OfficeErpStat(label: 'Total Issued', value: '${all.length}', icon: Icons.confirmation_number_rounded, color: c.textSecondary),
+    ]);
+
+    Widget sessionChoice(String id, String label, IconData? icon) => Expanded(
+          child: _DeskChoice(
+            label: label,
+            icon: icon,
+            selected: _selectedSessionFilter == id,
+            onTap: () => setState(() {
+              _selectedSessionFilter = id;
+              _selectedKey = null;
+            }),
           ),
-          child: Column(
-            children: [
-              // Search Field
-              Container(
-                height: 42,
-                decoration: BoxDecoration(
-                  color: _DS.getSurface2(isDark),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: _DS.getBorder(isDark)),
-                ),
-                child: TextField(
-                  controller: _searchCtrl,
-                  keyboardType: TextInputType.number,
-                  onChanged: (val) => setState(() => _searchQuery = val.trim()),
-                  style: GoogleFonts.inter(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w600,
-                    color: _DS.getInk(isDark),
-                  ),
-                  decoration: InputDecoration(
-                    prefixIcon: Icon(Icons.search_rounded, size: 18, color: _DS.getInk3(isDark)),
-                    suffixIcon: _searchQuery.isNotEmpty
-                        ? IconButton(
-                            icon: const Icon(Icons.clear_rounded, size: 16),
-                            onPressed: () {
-                              _searchCtrl.clear();
-                              setState(() => _searchQuery = '');
-                            },
-                          )
-                        : null,
-                    hintText: 'Search token number (e.g. 15)...',
-                    hintStyle: GoogleFonts.inter(fontSize: 12.5, color: _DS.getInk3(isDark)),
-                    border: InputBorder.none,
-                    contentPadding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 10),
+        );
 
-              // ValueListenable for dynamic counts inside filter chips
-              if (Hive.isBoxOpen(LocalStorageService.dasterkhwaanTokensBox))
-                ValueListenableBuilder<Box>(
-                  valueListenable: DebouncedBoxListenable.shared(Hive.box(LocalStorageService.dasterkhwaanTokensBox)),
-                  builder: (_, box, __) {
-                    int unservedCount = 0;
-                    int bfCount = 0;
-                    int lunchCount = 0;
-                    int dinCount = 0;
+    // Session switch (large touch targets, with the waiting count of each).
+    final sessionSwitch = Row(children: [
+      sessionChoice('all', 'All ($unservedCount)', null),
+      const SizedBox(width: Gsp.sp2),
+      sessionChoice('breakfast', 'Breakfast ($bfCount)', _kitchenSessionMeta['breakfast']!.icon),
+      const SizedBox(width: Gsp.sp2),
+      sessionChoice('lunch', 'Lunch ($lunchCount)', _kitchenSessionMeta['lunch']!.icon),
+      const SizedBox(width: Gsp.sp2),
+      sessionChoice('dinner', 'Dinner ($dinCount)', _kitchenSessionMeta['dinner']!.icon),
+    ]);
 
-                    // Counting only: read the records in place, no copy of the whole box.
-                    for (final value in box.values) {
-                      if (value is Map) {
-                        final m = value;
-                        final dateMatches = m['dateKey'] == widget.today || m['date'] == widget.today;
-                        final branchMatches = m['branchId'] == null || m['branchId'] == widget.branchId;
-                        if (dateMatches && branchMatches && m['served'] != true) {
-                          unservedCount++;
-                          final s = _kitchenNormalizeSession(m['session'] as String?);
-                          if (s == 'breakfast') bfCount++;
-                          else if (s == 'dinner') dinCount++;
-                          else lunchCount++;
-                        }
-                      }
-                    }
+    final next = pending.isEmpty ? null : pending.first;
+    final nextCard = next == null ? _buildAllServed(context) : _buildNextToken(context, next, numberOf(next));
 
-                    return Row(
-                      children: [
-                        _sessionFilterChip('all', 'All ($unservedCount)', null),
-                        const SizedBox(width: 6),
-                        _sessionFilterChip('breakfast', '🌅 Breakfast ($bfCount)', SoftPalette.orange400),
-                        const SizedBox(width: 6),
-                        _sessionFilterChip('lunch', '☀️ Lunch ($lunchCount)', SoftPalette.teal500),
-                        const SizedBox(width: 6),
-                        _sessionFilterChip('dinner', '🌙 Dinner ($dinCount)', SoftPalette.indigo550),
-                      ],
-                    );
-                  },
-                ),
-            ],
-          ),
+    return LayoutBuilder(builder: (context, box) {
+      final wide = OfficeErp.wide(context);
+      final tableCard = OfficeErpCard(
+        toolbar: OfficeErpToolbar(
+          search: _searchCtrl,
+          searchHint: 'Search token number (e.g. 15)...',
+          onSearch: (val) => setState(() => _searchQuery = val.trim()),
+          filters: [
+            OfficeErpFilter<String>(
+              label: 'Status',
+              value: _statusFilter,
+              options: const {'waiting': 'Waiting', 'served': 'Served', 'all': 'All'},
+              onChanged: (v) => setState(() {
+                _statusFilter = v;
+                _selectedKey = null;
+              }),
+            ),
+          ],
         ),
+        child: _buildTable(context, shown, selected, numberOf, wide),
+      );
+      final master = OfficeErpMasterDetail(
+        master: tableCard,
+        detail: (wide && selected != null)
+            ? _detailPanel(selected, numberOf(selected), onClose: () => setState(() => _selectedKey = null))
+            : null,
+      );
 
-        // ── Token Queue Body ──
-        Expanded(
-          child: !Hive.isBoxOpen(LocalStorageService.dasterkhwaanTokensBox)
-              ? const Center(
-                  child: CircularProgressIndicator(
-                    color: SoftPalette.emerald500,
-                    strokeWidth: 2,
-                  ),
-                )
-              : ValueListenableBuilder<Box>(
-                  valueListenable: DebouncedBoxListenable.shared(Hive.box(LocalStorageService.dasterkhwaanTokensBox)),
-                  builder: (_, box, __) {
-                    final allItems = <Map<String, dynamic>>[];
-                    // Check today's date before copying a record (the box holds every day).
-                    for (final key in box.keys) {
-                      final raw = box.get(key);
-                      if (raw is Map && (raw['dateKey'] == widget.today || raw['date'] == widget.today)) {
-                        final m = Map<String, dynamic>.from(raw);
-                        m['id'] ??= key.toString();
-                        final dateMatches = m['dateKey'] == widget.today || m['date'] == widget.today;
-                        final branchMatches = m['branchId'] == null || m['branchId'] == widget.branchId;
-                        if (dateMatches && branchMatches) {
-                          allItems.add(m);
-                        }
-                      }
-                    }
+      // Narrow or short screens scroll as one column; the table keeps a fixed height.
+      if (box.maxWidth < 700 || box.maxHeight < 560) {
+        return SingleChildScrollView(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            stats,
+            const SizedBox(height: Gsp.sp3),
+            sessionSwitch,
+            const SizedBox(height: Gsp.sp3),
+            nextCard,
+            const SizedBox(height: Gsp.sp3),
+            SizedBox(height: 520, child: master),
+          ]),
+        );
+      }
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        stats,
+        const SizedBox(height: Gsp.sp3),
+        sessionSwitch,
+        const SizedBox(height: Gsp.sp3),
+        nextCard,
+        const SizedBox(height: Gsp.sp3),
+        Expanded(child: master),
+      ]);
+    });
+  }
 
-                    final unserved = allItems.where((d) => d['served'] != true).toList();
+  // ── Next token to serve (large number, large Serve button) ────────────────
+  Widget _buildNextToken(BuildContext context, _KitchenTokenRow r, int number) {
+    final c = context.comfort;
+    final meta = _kitchenSessionMeta[r.session] ?? _kitchenSessionMeta['lunch']!;
 
-                    final pending = unserved.where((d) {
-                      final s = _kitchenNormalizeSession(d['session'] as String?);
-                      if (_selectedSessionFilter != 'all' && s != _selectedSessionFilter) {
-                        return false;
-                      }
-                      if (_searchQuery.isNotEmpty) {
-                        final q = _searchQuery.replaceAll('#', '').trim();
-                        final numStr = (d['number']?.toString() ?? '');
-                        if (!numStr.contains(q)) return false;
-                      }
-                      return true;
-                    }).toList()
-                      ..sort((a, b) {
-                        final aNum = (a['number'] as num?)?.toInt() ?? 0;
-                        final bNum = (b['number'] as num?)?.toInt() ?? 0;
-                        return aNum.compareTo(bNum);
-                      });
+    final numberBox = Container(
+      width: 124,
+      padding: const EdgeInsets.symmetric(horizontal: Gsp.sp2, vertical: Gsp.sp2),
+      decoration: BoxDecoration(color: c.surfaceSunken, borderRadius: OfficeErp.radius, border: Border.all(color: c.border)),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Text('NEXT TOKEN', style: GText.overline(c.textMuted)),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text('#$number', style: GText.statXl(c.textPrimary).copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
+        ),
+      ]),
+    );
 
-                    if (pending.isEmpty) {
-                      return Center(
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 32),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              const GEmptyIllustration(
-                                GEmptyIllustrationKind.kitchen,
-                                size: 152,
-                                fallbackIcon: Icons.check_circle_outline_rounded,
-                              ),
-                              const SizedBox(height: 16),
-                              Text(
-                                _selectedSessionFilter == 'all'
-                                    ? 'All Tokens Served!'
-                                    : 'No pending ${_kitchenSessionMeta[_selectedSessionFilter]?.shortTitle ?? _selectedSessionFilter} tokens',
-                                style: GoogleFonts.inter(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.w800,
-                                  color: _DS.getInk(isDark),
-                                ),
-                              ),
-                              const SizedBox(height: 6),
-                              Text(
-                                'New tokens will appear instantly when generated.\nOr tap below to issue meal tokens.',
-                                textAlign: TextAlign.center,
-                                style: GoogleFonts.inter(
-                                  fontSize: 12.5,
-                                  color: _DS.getInk3(isDark),
-                                  height: 1.4,
-                                ),
-                              ),
-                              const SizedBox(height: 20),
-                              ElevatedButton.icon(
-                                onPressed: widget.onGoToIssueToken,
-                                icon: const Icon(Icons.add_circle_outline_rounded, size: 18),
-                                label: const Text('Issue Food Tokens'),
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: SoftPalette.teal500,
-                                  foregroundColor: SoftPalette.gray50,
-                                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                                  elevation: 0,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      );
-                    }
+    final details = Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+      Row(children: [
+        OfficeErpChip(meta.shortTitle, icon: meta.icon),
+        const SizedBox(width: Gsp.sp2),
+        Expanded(child: Text(meta.urdu, maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.urdu(c.textMuted, size: 14))),
+      ]),
+      const SizedBox(height: Gsp.sp1),
+      Row(children: [
+        Icon(Icons.schedule_rounded, size: 14, color: c.textMuted),
+        const SizedBox(width: Gsp.sp1),
+        Text(_kitchenTimeFmt.format(r.time ?? DateTime.now()), style: GText.body2Bold(c.textSecondary)),
+        if (r.issuedBy != null && r.issuedBy!.isNotEmpty) ...[
+          Text(' · ', style: GText.body2(c.textMuted)),
+          Icon(Icons.person_outline_rounded, size: 14, color: c.textMuted),
+          const SizedBox(width: 3),
+          Flexible(child: Text(r.issuedBy!, maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.body2(c.textMuted))),
+        ],
+      ]),
+    ]);
 
-                    return ListView.builder(
-                      physics: const BouncingScrollPhysics(),
-                      padding: const EdgeInsets.fromLTRB(16, 14, 16, 100),
-                      itemCount: pending.length,
-                      itemBuilder: (_, i) {
-                        final e = pending[i];
-                        final rawTime = e['time'] ?? e['timestamp'] ?? e['createdAt'];
-                        final DateTime time;
-                        if (rawTime is Timestamp) {
-                          time = rawTime.toDate();
-                        } else if (rawTime is String) {
-                          time = DateTime.tryParse(rawTime) ?? DateTime.now();
-                        } else if (rawTime is DateTime) {
-                          time = rawTime;
-                        } else {
-                          time = DateTime.now();
-                        }
-                        final number  = (e['number'] as num?)?.toInt() ?? (i + 1);
-                        final session = _kitchenNormalizeSession(e['session'] as String?);
-                        final tokenId = e['id']?.toString() ?? e['localId']?.toString() ?? '';
-                        final issuedBy = e['issuedBy'] as String?;
+    Widget serveButton({double? width}) => SizedBox(
+          width: width,
+          height: 72,
+          child: FilledButton.icon(
+            onPressed: () => _serve(r, number),
+            style: FilledButton.styleFrom(
+              backgroundColor: c.brand,
+              foregroundColor: c.onBrand,
+              shape: const RoundedRectangleBorder(borderRadius: OfficeErp.radius),
+            ),
+            icon: const Icon(Icons.check_circle_rounded, size: 22),
+            label: Text('Serve', style: GText.buttonLg(c.onBrand)),
+          ),
+        );
 
-                        return _TokenCard(
-                          number: number,
-                          time: time,
-                          session: session,
-                          issuedBy: issuedBy,
-                          onServe: () => widget.serveToken(tokenId, number, session: session),
-                        );
-                      },
-                    );
-                  },
+    return _DeskBox(
+      child: LayoutBuilder(builder: (context, box) {
+        if (box.maxWidth < 520) {
+          return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+            Row(children: [numberBox, const SizedBox(width: Gsp.sp3), Expanded(child: details)]),
+            const SizedBox(height: Gsp.sp3),
+            serveButton(),
+          ]);
+        }
+        return Row(children: [
+          numberBox,
+          const SizedBox(width: Gsp.sp4),
+          Expanded(child: details),
+          const SizedBox(width: Gsp.sp4),
+          serveButton(width: 200),
+        ]);
+      }),
+    );
+  }
+
+  // ── Nothing waiting ───────────────────────────────────────────────────────
+  Widget _buildAllServed(BuildContext context) {
+    final c = context.comfort;
+    return _DeskBox(
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: Gsp.sp4,
+        runSpacing: Gsp.sp3,
+        children: [
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(Icons.check_circle_outline_rounded, size: 36, color: c.success),
+            const SizedBox(width: Gsp.sp3),
+            Flexible(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                Text(
+                  _selectedSessionFilter == 'all'
+                      ? 'All Tokens Served!'
+                      : 'No pending ${_kitchenSessionMeta[_selectedSessionFilter]?.shortTitle ?? _selectedSessionFilter} tokens',
+                  style: GText.h3(c.textPrimary),
+                ),
+                Text(
+                  'New tokens will appear instantly when generated.\nOr tap below to issue meal tokens.',
+                  style: GText.caption(c.textMuted),
+                ),
+              ]),
+            ),
+          ]),
+          OutlinedButton.icon(
+            onPressed: widget.onGoToIssueToken,
+            icon: const Icon(Icons.add_circle_outline_rounded, size: 18),
+            label: const Text('Issue Food Tokens'),
+            style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ── Tokens table (waiting / served) ───────────────────────────────────────
+  Widget _buildTable(
+    BuildContext context,
+    List<_KitchenTokenRow> rows,
+    _KitchenTokenRow? selected,
+    int Function(_KitchenTokenRow) numberOf,
+    bool wide,
+  ) {
+    return OfficeErpTable<_KitchenTokenRow>(
+      rows: rows,
+      rowKey: (r) => r.key,
+      selectedKey: selected?.key,
+      rowHeight: 56,
+      minWidth: 560,
+      pageSizes: const [50, 100, 200],
+      onRowTap: (r) {
+        if (wide) {
+          setState(() => _selectedKey = r.key == _selectedKey ? null : r.key);
+        } else {
+          OfficeErp.showDetail(context, (sheetCtx) => _detailPanel(r, numberOf(r), onClose: () => Navigator.pop(sheetCtx), closeAfterServe: true));
+        }
+      },
+      columns: [
+        OfficeErpColumn(
+          label: 'Token',
+          width: 76,
+          sortValue: (r) => r.number,
+          cell: (r) => OfficeErpCell.mono(context, '#${numberOf(r)}'),
+        ),
+        OfficeErpColumn(
+          label: 'Session',
+          flex: 3,
+          sortValue: (r) => r.session,
+          cell: (r) => _kitchenSessionChip(r.session),
+        ),
+        OfficeErpColumn(
+          label: 'Issued',
+          flex: 2,
+          sortValue: (r) => r.time?.millisecondsSinceEpoch ?? 0,
+          cell: (r) => OfficeErpCell.mono(context, r.time != null ? _kitchenTimeFmt.format(r.time!) : ''),
+        ),
+        OfficeErpColumn(
+          label: 'Served',
+          flex: 2,
+          hideBelow: 700,
+          sortValue: (r) => r.servedTime?.millisecondsSinceEpoch ?? 0,
+          cell: (r) => OfficeErpCell.mono(context, r.servedTime != null ? _kitchenTimeFmt.format(r.servedTime!) : ''),
+        ),
+        OfficeErpColumn(
+          label: 'Issued by',
+          flex: 3,
+          hideBelow: 860,
+          sortValue: (r) => (r.issuedBy ?? '').toLowerCase(),
+          cell: (r) => OfficeErpCell.text(context, r.issuedBy ?? '', muted: true),
+        ),
+        OfficeErpColumn(
+          label: 'Status',
+          flex: 2,
+          sortValue: (r) => r.served ? 1 : 0,
+          cell: (r) => _kitchenStatusChip(context, r.served),
+        ),
+        OfficeErpColumn(
+          label: '',
+          width: 96,
+          cell: (r) => r.served
+              ? const SizedBox.shrink()
+              : OutlinedButton(
+                  onPressed: () => _serve(r, numberOf(r)),
+                  style: OutlinedButton.styleFrom(minimumSize: const Size(88, 40), padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3)),
+                  child: const Text('Serve'),
                 ),
         ),
       ],
     );
   }
 
-  Widget _sessionFilterChip(String id, String label, Color? activeColor) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final isSelected = _selectedSessionFilter == id;
-    final color = activeColor ?? SoftPalette.teal500;
-    return Expanded(
-      child: InkWell(
-        onTap: () => setState(() => _selectedSessionFilter = id),
-        borderRadius: BorderRadius.circular(10),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 150),
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          decoration: BoxDecoration(
-            color: isSelected ? color.withValues(alpha: isDark ? 0.22 : 0.12) : _DS.getSurface2(isDark),
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(
-              color: isSelected ? color : _DS.getBorder(isDark),
-              width: isSelected ? 1.5 : 1,
-            ),
+  /// The record panel of one token; Serve is its only action.
+  Widget _detailPanel(_KitchenTokenRow r, int number, {VoidCallback? onClose, bool closeAfterServe = false}) {
+    final meta = _kitchenSessionMeta[r.session] ?? _kitchenSessionMeta['lunch']!;
+    return OfficeErpDetailPanel(
+      title: 'Token #$number',
+      subtitle: '${meta.shortTitle} Session',
+      onClose: onClose,
+      chips: [_kitchenStatusChip(context, r.served), OfficeErpChip(meta.shortTitle, icon: meta.icon)],
+      actions: [
+        if (!r.served)
+          FilledButton.icon(
+            onPressed: () {
+              if (closeAfterServe) onClose?.call();
+              _serve(r, number);
+            },
+            icon: const Icon(Icons.check_circle_rounded, size: 18),
+            label: const Text('Serve'),
+            style: FilledButton.styleFrom(minimumSize: const Size(120, 48)),
           ),
-          child: Center(
-            child: Text(
-              label,
-              style: GoogleFonts.inter(
-                fontSize: 11,
-                fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
-                color: isSelected ? color : _DS.getInk3(isDark),
-              ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildHeader(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    return Container(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: isDark
-              ? const [SoftPalette.teal800m, SoftPalette.teal750m, SoftPalette.teal800]
-              : const [SoftPalette.teal800, SoftPalette.teal700m, SoftPalette.teal750m],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-      ),
-      child: SafeArea(
-        bottom: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Expanded(
-                    child: Row(
-                      children: [
-                        if (Navigator.canPop(context) && !HomeModuleHost.isModuleRoot(context)) ...[
-                          IconButton(
-                            icon: const Icon(Icons.arrow_back_rounded, color: SoftPalette.gray50, size: 20),
-                            onPressed: () => Navigator.maybePop(context),
-                          ),
-                          const SizedBox(width: 4),
-                        ],
-                        Container(
-                          padding: const EdgeInsets.all(3),
-                          decoration: BoxDecoration(
-                            color: SoftPalette.gray50.withValues(alpha: 0.15),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(7),
-                            child: Image.asset(
-                              'assets/logo/gmwf-1.webp',
-                              width: 38,
-                              height: 38,
-                              fit: BoxFit.contain,
-                              errorBuilder: (_, _, _) => const Icon(
-                                Icons.restaurant_rounded,
-                                color: SoftPalette.gray50A70,
-                                size: 24,
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        _UserAvatar(userName: widget.username, onTap: widget.onSettings),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Row(
-                                children: [
-                                  Text(
-                                    'Kitchen Serve Queue',
-                                    style: GoogleFonts.dmSerifDisplay(
-                                      color: SoftPalette.gray50,
-                                      fontSize: 19,
-                                      letterSpacing: -0.3,
-                                    ),
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                                    decoration: BoxDecoration(
-                                      color: _DS.mint.withValues(alpha: 0.2),
-                                      borderRadius: BorderRadius.circular(6),
-                                    ),
-                                    child: const Text(
-                                      'طعام لنگر',
-                                      style: TextStyle(
-                                        color: _DS.mint,
-                                        fontSize: 10,
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                '${widget.username} · Serving Meals',
-                                style: GoogleFonts.inter(
-                                  color: SoftPalette.gray50.withValues(alpha: 0.65),
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-
-                  ElevatedButton.icon(
-                    onPressed: widget.onGoToIssueToken,
-                    icon: const Icon(Icons.add_rounded, size: 16),
-                    label: const Text('Issue Token'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: SoftPalette.gray50.withValues(alpha: 0.2),
-                      foregroundColor: SoftPalette.gray50,
-                      elevation: 0,
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        side: BorderSide(color: SoftPalette.gray50.withValues(alpha: 0.3)),
-                      ),
-                      textStyle: GoogleFonts.inter(fontSize: 11.5, fontWeight: FontWeight.w700),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-
-                  if (LocalStorageService.canKitchenLogFoodDetails(widget.branchId)) ...[
-                    IconButton(
-                      tooltip: 'Food Details & Logs',
-                      icon: Container(
-                        padding: const EdgeInsets.all(7),
-                        decoration: BoxDecoration(
-                          color: SoftPalette.gray50.withValues(alpha: 0.2),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: const Icon(Icons.restaurant_menu_rounded, color: SoftPalette.gray50, size: 18),
-                      ),
-                      onPressed: () {
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => DasterkhwaanFoodLogScreen(
-                              branchId: widget.branchId,
-                              userName: widget.username,
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                    const SizedBox(width: 4),
-                  ],
-                  _settingsBtn(widget.onSettings),
-                ],
-              ),
-              const SizedBox(height: 14),
-
-              // Live Realtime Stat Strip
-              ValueListenableBuilder(
-                valueListenable: DebouncedBoxListenable.shared(Hive.isBoxOpen(LocalStorageService.dasterkhwaanTokensBox)
-                    ? Hive.box(LocalStorageService.dasterkhwaanTokensBox)
-                    : Hive.box(LocalStorageService.usersBox)),
-                builder: (_, Box box, __) {
-                  final allTokensBox = Hive.isBoxOpen(LocalStorageService.dasterkhwaanTokensBox)
-                      ? Hive.box(LocalStorageService.dasterkhwaanTokensBox)
-                      : null;
-                  final all = (allTokensBox?.values ?? [])
-                      .whereType<Map>()
-                      // Filter first, copy only the matches.
-                      .where((m) =>
-                          (m['dateKey'] == widget.today || m['date'] == widget.today) &&
-                          (m['branchId'] == null || m['branchId'] == widget.branchId))
-                      .map((m) => Map<String, dynamic>.from(m))
-                      .toList();
-                  final pending = all.where((d) => d['served'] != true).length;
-                  final served  = all.length - pending;
-
-                  final bfPending = all
-                      .where((d) => d['served'] != true && _kitchenNormalizeSession(d['session'] as String?) == 'breakfast')
-                      .length;
-                  final lunchPending = all
-                      .where((d) => d['served'] != true && _kitchenNormalizeSession(d['session'] as String?) == 'lunch')
-                      .length;
-                  final dinPending = all
-                      .where((d) => d['served'] != true && _kitchenNormalizeSession(d['session'] as String?) == 'dinner')
-                      .length;
-
-                  return Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                    decoration: BoxDecoration(
-                      color: SoftPalette.gray50.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: SoftPalette.gray50.withValues(alpha: 0.18)),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceAround,
-                      children: [
-                        _statBadge(
-                          Icons.hourglass_top_rounded,
-                          'Waiting (🌅$bfPending · ☀️$lunchPending · 🌙$dinPending)',
-                          '$pending',
-                          SoftPalette.yellow200,
-                        ),
-                        Container(
-                          width: 1,
-                          height: 38,
-                          color: SoftPalette.gray50.withValues(alpha: 0.2),
-                        ),
-                        _statBadge(
-                          Icons.check_circle_rounded,
-                          'Served Meals',
-                          '$served',
-                          SoftPalette.emerald200,
-                        ),
-                        Container(
-                          width: 1,
-                          height: 38,
-                          color: SoftPalette.gray50.withValues(alpha: 0.2),
-                        ),
-                        _statBadge(
-                          Icons.confirmation_number_rounded,
-                          'Total Issued',
-                          '${all.length}',
-                          SoftPalette.gray50,
-                        ),
-                      ],
-                    ),
-                  );
-                },
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _statBadge(IconData icon, String label, String value, Color color) =>
-      Column(
-        children: [
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, color: color, size: 14),
-              const SizedBox(width: 4),
-              Text(
-                value,
-                style: const TextStyle(
-                  color: SoftPalette.gray50,
-                  fontSize: 20,
-                  fontWeight: FontWeight.w900,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 3),
-          Text(
-            label,
-            style: TextStyle(
-              color: SoftPalette.gray50.withValues(alpha: 0.75),
-              fontSize: 10.5,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ],
-      );
-}
-
-// ── Token Serve Card ─────────────────────────────────────────────────────────
-
-class _TokenCard extends StatelessWidget {
-  final int number;
-  final DateTime time;
-  final String session;
-  final String? issuedBy;
-  final VoidCallback onServe;
-
-  const _TokenCard({
-    required this.number,
-    required this.time,
-    this.session = 'lunch',
-    this.issuedBy,
-    required this.onServe,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final meta = _kitchenSessionMeta[_kitchenNormalizeSession(session)] ?? _kitchenSessionMeta['lunch']!;
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      decoration: BoxDecoration(
-        color: _DS.getSurface(isDark),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: _DS.getBorder(isDark),
-          width: 1,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: isDark ? Colors.black.withValues(alpha: 0.3) : SoftPalette.teal900.withValues(alpha: 0.04),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
-          ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(16),
-        child: IntrinsicHeight(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // Token Number Badge with Session Gradient
-              Container(
-                width: 78,
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: meta.gradient,
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                ),
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 14),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text(
-                      'TOKEN',
-                      style: GoogleFonts.inter(
-                        fontSize: 9.5,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 1.2,
-                        color: Colors.white.withValues(alpha: 0.85),
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        '#$number',
-                        style: GoogleFonts.dmSerifDisplay(
-                          fontSize: 24,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.white,
-                          height: 1.0,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-
-              // Token Details
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      // Session pill + Urdu tag
-                      Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                            decoration: BoxDecoration(
-                              color: meta.color.withValues(alpha: isDark ? 0.2 : 0.1),
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(meta.icon, size: 11, color: meta.color),
-                                const SizedBox(width: 4),
-                                Text(
-                                  meta.shortTitle,
-                                  style: GoogleFonts.inter(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w700,
-                                    color: meta.color,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              meta.urdu,
-                              style: TextStyle(
-                                fontFamily: 'Jameel Noori Nastaleeq',
-                                fontSize: 13,
-                                color: _DS.getInk3(isDark),
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-                      // Timestamp & Issued By
-                      Row(
-                        children: [
-                          Icon(Icons.schedule_rounded, size: 12, color: _DS.getInk3(isDark)),
-                          const SizedBox(width: 4),
-                          Text(
-                            DateFormat('hh:mm a').format(time),
-                            style: GoogleFonts.inter(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w600,
-                              color: _DS.getInk2(isDark),
-                            ),
-                          ),
-                          if (issuedBy != null && issuedBy!.isNotEmpty) ...[
-                            Text(' · ', style: TextStyle(color: _DS.getInk3(isDark))),
-                            Icon(Icons.person_outline_rounded, size: 12, color: _DS.getInk3(isDark)),
-                            const SizedBox(width: 3),
-                            Flexible(
-                              child: Text(
-                                issuedBy!,
-                                style: GoogleFonts.inter(
-                                  fontSize: 11,
-                                  color: _DS.getInk3(isDark),
-                                ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-
-              // Grand Tactile Serve Button
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                child: Center(
-                  child: Material(
-                    color: Colors.transparent,
-                    child: InkWell(
-                      onTap: () {
-                        HapticFeedback.mediumImpact();
-                        onServe();
-                      },
-                      borderRadius: BorderRadius.circular(12),
-                      child: Ink(
-                        decoration: BoxDecoration(
-                          gradient: const LinearGradient(
-                            colors: [SoftPalette.teal700, SoftPalette.teal550],
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                          ),
-                          borderRadius: BorderRadius.circular(12),
-                          boxShadow: [
-                            BoxShadow(
-                              color: SoftPalette.teal600.withValues(alpha: 0.35),
-                              blurRadius: 8,
-                              offset: const Offset(0, 3),
-                            ),
-                          ],
-                        ),
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(Icons.check_circle_rounded, color: Colors.white, size: 16),
-                            const SizedBox(width: 6),
-                            Text(
-                              'Serve',
-                              style: GoogleFonts.inter(
-                                fontSize: 13,
-                                fontWeight: FontWeight.bold,
-                                color: Colors.white,
-                                letterSpacing: 0.3,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+      ],
+      children: [
+        OfficeErpFacts(title: 'Token', facts: [
+          ('Number', '#$number'),
+          ('Session', meta.shortTitle),
+          ('Issued', r.time != null ? _kitchenTimeFmt.format(r.time!) : ''),
+          ('Served', r.servedTime != null ? _kitchenTimeFmt.format(r.servedTime!) : ''),
+          ('Issued by', r.issuedBy ?? ''),
+          ('Status', r.served ? 'Served' : 'Waiting'),
+        ]),
+      ],
     );
   }
 }
-
-
-
 
 // ═══════════════════════════════════════════════════════════════════════════
 // HISTORY TAB
@@ -3589,8 +2468,73 @@ class _HistoryTab extends StatefulWidget {
   State<_HistoryTab> createState() => _HistoryTabState();
 }
 
+/// One food-log entry (cooked / received / saved) of the selected day.
+class _HistFoodRow {
+  _HistFoodRow(this.key, this.session);
+  final String key;
+  final Map<String, dynamic> session;
+
+  static String fmt(num? v) {
+    final d = (v ?? 0).toDouble();
+    return d == d.roundToDouble() ? d.toInt().toString() : d.toStringAsFixed(1);
+  }
+
+  bool get isReceived => session['isReceivedFood'] as bool? ?? false;
+  bool get isSavedFood => session['isSavedFood'] as bool? ?? false;
+
+  IconData get typeIcon {
+    if (isSavedFood) return Icons.recycling_rounded;
+    if (isReceived) return Icons.delivery_dining_rounded;
+    return Icons.soup_kitchen_rounded;
+  }
+
+  String get typeLabel {
+    if (isSavedFood) return 'Saved Food';
+    if (isReceived) return 'Received';
+    return 'Cooked';
+  }
+
+  String get source => (session['source'] ?? '').toString();
+  String get dish => isSavedFood ? '${session['dish']}'.replaceFirst('Saved: ', '') : '${session['dish']}';
+  String get notes => (session['notes'] ?? '').toString();
+  double get usedKg => (session['usedKg'] as num? ?? 0).toDouble();
+  double get savedKg => (session['savedKg'] as num? ?? 0).toDouble();
+  double get wastedKg => (session['wastedKg'] as num? ?? 0).toDouble();
+
+  /// The line under the dish name (same texts as the old card).
+  String get sourceLine => isSavedFood ? 'Carry-over from previous day' : (isReceived ? source : '');
+
+  /// Ingredients are listed for food cooked in-house only.
+  List<Map<String, dynamic>> get ingredients => (isReceived || isSavedFood)
+      ? const []
+      : List<Map<String, dynamic>>.from(
+          (session['ingredients'] as List<dynamic>? ?? []).map((e) => Map<String, dynamic>.from(e as Map)));
+}
+
 class _HistoryTabState extends State<_HistoryTab> {
   DateTime _selectedDate = DateTime.now();
+  String? _selectedKey;
+
+  // The day is fetched once per date (and on Refresh), not on every rebuild.
+  Future<Map<String, dynamic>>? _dayFuture;
+  String? _dayFutureKey;
+
+  Future<Map<String, dynamic>> _dayData(String dateKey) {
+    if (_dayFuture == null || _dayFutureKey != dateKey) {
+      _dayFutureKey = dateKey;
+      _dayFuture = _fetchDayData(dateKey).then((d) {
+        final sessions = d['sessions'] as List<Map<String, dynamic>>;
+        d['rows'] = [for (final (i, s) in sessions.indexed) _HistFoodRow('hist_$i', s)];
+        return d;
+      });
+    }
+    return _dayFuture!;
+  }
+
+  void _setDate(DateTime d) => setState(() {
+        _selectedDate = d;
+        _selectedKey = null;
+      });
 
   Future<Map<String, dynamic>> _fetchDayData(String dateKey) async {
     final dayDoc = await FirebaseFirestore.instance
@@ -3644,599 +2588,235 @@ class _HistoryTabState extends State<_HistoryTab> {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.comfort;
     final dateKey     = widget.dateFmt.format(_selectedDate);
     final displayDate = widget.displayFmt.format(_selectedDate);
     final isToday     = dateKey == widget.dateFmt.format(DateTime.now());
 
-    final isWrapped = GlobalModuleWrapper.isWrapped(context);
+    // Date controls: a slim row, the same inside the shell and standalone.
+    final dateRow = Row(children: [
+      IconButton(
+        tooltip: 'Previous day',
+        icon: const Icon(GIcons.back),
+        onPressed: () => _setDate(_selectedDate.subtract(const Duration(days: 1))),
+      ),
+      Flexible(
+        child: OutlinedButton.icon(
+          onPressed: () async {
+            final picked = await showDatePicker(
+              context: context,
+              initialDate: _selectedDate,
+              firstDate: DateTime(2024),
+              lastDate: DateTime.now(),
+            );
+            if (picked != null) {
+              _setDate(picked);
+            }
+          },
+          icon: const Icon(Icons.calendar_today_rounded, size: 16),
+          label: Text(isToday ? 'Today — $displayDate' : displayDate, maxLines: 1, overflow: TextOverflow.ellipsis),
+          style: OutlinedButton.styleFrom(minimumSize: const Size(0, 44)),
+        ),
+      ),
+      IconButton(
+        tooltip: 'Next day',
+        icon: const Icon(GIcons.forward),
+        onPressed: isToday ? null : () => _setDate(_selectedDate.add(const Duration(days: 1))),
+      ),
+      const Spacer(),
+      IconButton(
+        tooltip: 'Refresh',
+        icon: const Icon(Icons.refresh_rounded),
+        onPressed: () => setState(() => _dayFuture = null),
+      ),
+    ]);
 
-    return Column(children: [
-      if (!isWrapped)
-        Container(
-          decoration: const BoxDecoration(
-            gradient: LinearGradient(
-                colors: [SoftPalette.violet550, kPurple],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight),
-          ),
-          child: SafeArea(
-            bottom: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-              child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                Row(mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                  Row(children: [
-                    if (Navigator.canPop(context) && !HomeModuleHost.isModuleRoot(context)) ...[
-                      IconButton(
-                        icon: const Icon(Icons.arrow_back_rounded, color: SoftPalette.gray50, size: 20),
-                        onPressed: () => Navigator.maybePop(context),
-                      ),
-                      const SizedBox(width: 8),
-                    ],
-                    Container(
-                      padding: const EdgeInsets.all(4),
-                      decoration: BoxDecoration(
-                        color: SoftPalette.gray50.withValues(alpha: 0.15),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(8),
-                        child: Image.asset(
-                          'assets/logo/gmwf-1.webp',
-                          width: 54,
-                          height: 54,
-                          fit: BoxFit.contain,
-                          errorBuilder: (_, _, _) => const Icon(
-                            Icons.restaurant_rounded,
-                            color: SoftPalette.gray50A70,
-                            size: 28,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    _UserAvatar(userName: widget.username, onTap: widget.onSettings),
-                    const SizedBox(width: 12),
-                    Column(crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                      const Text('Daily History',
-                          style: TextStyle(
-                              color: SoftPalette.gray50,
-                              fontSize: 24,
-                              fontWeight: FontWeight.w900,
-                              letterSpacing: -0.5)),
-                      Text(widget.username,
-                          style: const TextStyle(
-                              color: SoftPalette.gray50,
-                              fontSize: 18,
-                              fontWeight: FontWeight.w700)),
-                    ]),
-                  ]),
-                  _settingsBtn(widget.onSettings),
-                ]),
-                const SizedBox(height: 16),
-                Container(
-                  padding: const EdgeInsets.all(4),
-                  decoration: BoxDecoration(
-                    color: SoftPalette.gray50.withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(
-                        color: SoftPalette.gray50.withValues(alpha: 0.2)),
-                  ),
-                  child: Row(children: [
-                    _dateNavBtn(
-                      Icons.chevron_left_rounded,
-                      () => setState(() => _selectedDate =
-                          _selectedDate.subtract(const Duration(days: 1))),
-                    ),
-                    Expanded(
-                      child: GestureDetector(
-                        onTap: () async {
-                          final picked = await showDatePicker(
-                            context: context,
-                            initialDate: _selectedDate,
-                            firstDate: DateTime(2024),
-                            lastDate: DateTime.now(),
-                            builder: (ctx, child) => Theme(
-                              data: ThemeData.light().copyWith(
-                                  colorScheme: const ColorScheme.light(
-                                      primary: kPurple)),
-                              child: child!,
-                            ),
-                          );
-                          if (picked != null) {
-                            setState(() => _selectedDate = picked);
-                          }
-                        },
-                        child: Container(
-                          padding:
-                              const EdgeInsets.symmetric(vertical: 10),
-                          child: Row(
-                              mainAxisAlignment:
-                                  MainAxisAlignment.center,
-                              children: [
-                            const Icon(Icons.calendar_today_rounded,
-                                color: SoftPalette.gray50, size: 16),
-                            const SizedBox(width: 8),
-                            Text(
-                                isToday
-                                    ? 'Today — $displayDate'
-                                    : displayDate,
-                                style: const TextStyle(
-                                    color: SoftPalette.gray50,
-                                    fontWeight: FontWeight.w800,
-                                    fontSize: 14)),
-                          ]),
-                        ),
-                      ),
-                    ),
-                    _dateNavBtn(
-                      Icons.chevron_right_rounded,
-                      isToday
-                          ? null
-                          : () => setState(() => _selectedDate =
-                              _selectedDate.add(const Duration(days: 1))),
-                    ),
-                  ]),
-                ),
-              ]),
-            ),
-          ),
-        ),
-      // Date navigation bar — always visible (even when embedded in dashboard)
-      if (isWrapped)
-        Container(
-          margin: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-          padding: const EdgeInsets.all(4),
-          decoration: BoxDecoration(
-            color: kPurple.withValues(alpha: 0.1),
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: kPurple.withValues(alpha: 0.2)),
-          ),
-          child: Row(children: [
-            _dateNavBtn(
-              Icons.chevron_left_rounded,
-              () => setState(() => _selectedDate =
-                  _selectedDate.subtract(const Duration(days: 1))),
-            ),
-            Expanded(
-              child: GestureDetector(
-                onTap: () async {
-                  final picked = await showDatePicker(
-                    context: context,
-                    initialDate: _selectedDate,
-                    firstDate: DateTime(2024),
-                    lastDate: DateTime.now(),
-                    builder: (ctx, child) => Theme(
-                      data: ThemeData.light().copyWith(
-                          colorScheme: const ColorScheme.light(
-                              primary: kPurple)),
-                      child: child!,
-                    ),
-                  );
-                  if (picked != null) {
-                    setState(() => _selectedDate = picked);
-                  }
-                },
-                child: Container(
-                  padding: const EdgeInsets.symmetric(vertical: 10),
-                  child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                    const Icon(Icons.calendar_today_rounded,
-                        color: kPurple, size: 16),
-                    const SizedBox(width: 8),
-                    Text(
-                        isToday
-                            ? 'Today — $displayDate'
-                            : displayDate,
-                        style: const TextStyle(
-                            color: kPurple,
-                            fontWeight: FontWeight.w800,
-                            fontSize: 14)),
-                  ]),
-                ),
-              ),
-            ),
-            _dateNavBtn(
-              Icons.chevron_right_rounded,
-              isToday
-                  ? null
-                  : () => setState(() => _selectedDate =
-                      _selectedDate.add(const Duration(days: 1))),
-            ),
-          ]),
-        ),
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      dateRow,
+      const SizedBox(height: Gsp.sp3),
       Expanded(
         child: FutureBuilder<Map<String, dynamic>>(
           key: ValueKey(dateKey),
-          future: _fetchDayData(dateKey),
+          future: _dayData(dateKey),
           builder: (_, snap) {
             if (snap.connectionState == ConnectionState.waiting) {
-              return const Center(
-                  child: CircularProgressIndicator(
-                      color: kPurple, strokeWidth: 2));
+              return Center(child: CircularProgressIndicator(color: c.brand, strokeWidth: 2));
             }
             if (snap.hasError) {
-              return Center(child: Text('Error: ${snap.error}'));
+              return Center(child: Text('Error: ${snap.error}', style: GText.body2(c.danger)));
             }
             final d            = snap.data!;
             final menu         = d['menu'] as String;
             final totalTokens  = d['totalTokens'] as int;
             final servedTokens = d['servedTokens'] as int;
-            final sessions =
-                d['sessions'] as List<Map<String, dynamic>>;
+            final rows         = d['rows'] as List<_HistFoodRow>;
 
-            if (totalTokens == 0 &&
-                sessions.isEmpty &&
-                menu.isEmpty) {
+            if (totalTokens == 0 && rows.isEmpty && menu.isEmpty) {
               return Center(
-                  child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                const GEmptyIllustration(
-                  GEmptyIllustrationKind.kitchen,
-                  size: 148,
-                  fallbackIcon: Icons.event_note_rounded,
-                ),
-                const SizedBox(height: 16),
-                Text('No records for $displayDate',
-                    style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                        color: context.adapt(kTextLight))),
-              ]));
-            }
-
-            return ListView(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
-              children: [
-                _sectionCard(
-                  icon: Icons.confirmation_number_rounded,
-                  iconColor: kSuccess,
-                  title: 'Token Summary',
-                  child: Row(children: [
-                    Expanded(child: _histStat('Total',
-                        '$totalTokens',
-                        Icons.confirmation_number_rounded,
-                        kSuccess)),
-                    Expanded(child: _histStat('Served',
-                        '$servedTokens',
-                        Icons.check_circle_rounded, kInfo)),
-                    Expanded(child: _histStat('Pending',
-                        '${totalTokens - servedTokens}',
-                        Icons.hourglass_top_rounded, kWarning)),
+                child: SingleChildScrollView(
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    const GEmptyIllustration(
+                      GEmptyIllustrationKind.kitchen,
+                      size: 148,
+                      fallbackIcon: Icons.event_note_rounded,
+                    ),
+                    const SizedBox(height: Gsp.sp4),
+                    Text('No records for $displayDate', style: GText.body1Bold(c.textMuted)),
                   ]),
                 ),
-                const SizedBox(height: 14),
-                if (menu.isNotEmpty) ...[
-                  _sectionCard(
-                    icon: Icons.restaurant_menu_rounded,
-                    iconColor: kWarning,
+              );
+            }
+
+            _HistFoodRow? selected;
+            if (_selectedKey != null) {
+              for (final r in rows) {
+                if (r.key == _selectedKey) {
+                  selected = r;
+                  break;
+                }
+              }
+            }
+
+            final stats = OfficeErpStatStrip([
+              OfficeErpStat(label: 'Total', value: '$totalTokens', icon: Icons.confirmation_number_rounded, color: c.textSecondary),
+              OfficeErpStat(label: 'Served', value: '$servedTokens', icon: Icons.check_circle_rounded, color: c.success),
+              OfficeErpStat(label: 'Pending', value: '${totalTokens - servedTokens}', icon: Icons.hourglass_top_rounded, color: c.warning),
+            ]);
+
+            final menuCard = menu.isEmpty
+                ? null
+                : OfficeErpCard(
+                    expand: false,
                     title: 'Menu',
-                    child: Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                          color: context.adapt(SoftPalette.yellow50m),
-                          borderRadius: BorderRadius.circular(10)),
-                      child: Text(menu,
-                          style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
-                              color: context.adapt(SoftPalette.orange600),
-                              height: 1.5)),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                ],
-                if (sessions.isNotEmpty) ...[
-                  Text('FOOD LOG (${sessions.length})',
-                      style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w800,
-                          color: context.adapt(kTextLight),
-                          letterSpacing: 1.0)),
-                  const SizedBox(height: 8),
-                  ...sessions.map((s) => _HistCookCard(session: s)),
-                ],
-              ],
-            );
+                    padding: const EdgeInsets.all(Gsp.sp4),
+                    child: Text(menu, style: GText.body2(c.textPrimary)),
+                  );
+
+            return LayoutBuilder(builder: (context, box) {
+              final wide = OfficeErp.wide(context);
+              final master = OfficeErpMasterDetail(
+                master: OfficeErpCard(
+                  title: 'FOOD LOG (${rows.length})',
+                  child: _buildTable(context, rows, selected, wide),
+                ),
+                detail: (wide && selected != null) ? _detailPanel(selected, onClose: () => setState(() => _selectedKey = null)) : null,
+              );
+
+              // Narrow or short screens scroll as one column; the table keeps a fixed height.
+              if (box.maxWidth < 700 || box.maxHeight < 480) {
+                return ListView(children: [
+                  stats,
+                  const SizedBox(height: Gsp.sp3),
+                  if (menuCard != null) ...[menuCard, const SizedBox(height: Gsp.sp3)],
+                  SizedBox(height: 420, child: master),
+                ]);
+              }
+              return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                stats,
+                const SizedBox(height: Gsp.sp3),
+                if (menuCard != null) ...[menuCard, const SizedBox(height: Gsp.sp3)],
+                Expanded(child: master),
+              ]);
+            });
           },
         ),
       ),
     ]);
   }
 
-  Widget _dateNavBtn(IconData icon, VoidCallback? onTap) {
-    final isWrapped = GlobalModuleWrapper.isWrapped(context);
-    return GestureDetector(
-        onTap: onTap,
-        child: Container(
-          width: 40,
-          height: 40,
-          margin: const EdgeInsets.all(2),
-          decoration: BoxDecoration(
-            color: onTap == null
-                ? (isWrapped ? kPurple.withValues(alpha: 0.05) : SoftPalette.gray50.withValues(alpha: 0.05))
-                : (isWrapped ? kPurple.withValues(alpha: 0.15) : SoftPalette.gray50.withValues(alpha: 0.15)),
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Icon(icon,
-              color: onTap == null
-                  ? (isWrapped ? kPurple.withValues(alpha: 0.3) : SoftPalette.gray50.withValues(alpha: 0.3))
-                  : (isWrapped ? kPurple : SoftPalette.gray50),
-              size: 20),
+  Widget _typeChip(_HistFoodRow r) {
+    final c = context.comfort;
+    final tone = r.isSavedFood ? c.success : (r.isReceived ? c.info : c.warning);
+    return OfficeErpChip(r.typeLabel, color: tone, icon: r.typeIcon);
+  }
+
+  Widget _buildTable(BuildContext context, List<_HistFoodRow> rows, _HistFoodRow? selected, bool wide) {
+    return OfficeErpTable<_HistFoodRow>(
+      rows: rows,
+      rowKey: (r) => r.key,
+      selectedKey: selected?.key,
+      minWidth: 620,
+      onRowTap: (r) {
+        if (wide) {
+          setState(() => _selectedKey = r.key == _selectedKey ? null : r.key);
+        } else {
+          OfficeErp.showDetail(context, (sheetCtx) => _detailPanel(r, onClose: () => Navigator.pop(sheetCtx)));
+        }
+      },
+      columns: [
+        OfficeErpColumn(
+          label: 'Dish',
+          flex: 4,
+          sortValue: (r) => r.dish.toLowerCase(),
+          cell: (r) => OfficeErpCell.primary(context, r.dish, sub: r.sourceLine),
         ),
-      );
-  }
-
-  Widget _sectionCard({
-    required IconData icon,
-    required Color iconColor,
-    required String title,
-    required Widget child,
-  }) =>
-      Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: context.adapt(SoftPalette.gray50),
-          borderRadius: BorderRadius.circular(18),
-          boxShadow: [
-            BoxShadow(
-                color: SoftPalette.gray900.withValues(alpha: 0.04),
-                blurRadius: 12,
-                offset: const Offset(0, 3))
-          ],
+        OfficeErpColumn(
+          label: 'Type',
+          flex: 2,
+          sortValue: (r) => r.typeLabel,
+          cell: _typeChip,
         ),
-        child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-          Row(children: [
-            Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                    color: iconColor.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(10)),
-                child: Icon(icon, color: iconColor, size: 18)),
-            const SizedBox(width: 10),
-            Text(title,
-                style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w800,
-                    color: context.adapt(kTextDark))),
-          ]),
-          const SizedBox(height: 14),
-          child,
-        ]),
-      );
-
-  Widget _histStat(
-          String label, String value, IconData icon, Color color) =>
-      Column(children: [
-        Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(10)),
-            child: Icon(icon, color: color, size: 18)),
-        const SizedBox(height: 6),
-        Text(value,
-            style: TextStyle(
-                fontSize: 22,
-                fontWeight: FontWeight.w900,
-                color: color)),
-        const SizedBox(height: 2),
-        Text(label,
-            style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
-                color: context.adapt(kTextLight))),
-      ]);
-}
-
-class _HistCookCard extends StatelessWidget {
-  final Map<String, dynamic> session;
-  const _HistCookCard({required this.session});
-
-  String _fmt(num? v) {
-    final d = (v ?? 0).toDouble();
-    return d == d.roundToDouble()
-        ? d.toInt().toString()
-        : d.toStringAsFixed(1);
-  }
-
-  bool get _isReceived  => session['isReceivedFood'] as bool? ?? false;
-  bool get _isSavedFood => session['isSavedFood']    as bool? ?? false;
-
-  Color get _typeColor {
-    if (_isSavedFood) return kTeal;
-    if (_isReceived)  return kPurple;
-    return kWarning;
-  }
-
-  IconData get _typeIcon {
-    if (_isSavedFood) return Icons.recycling_rounded;
-    if (_isReceived)  return Icons.delivery_dining_rounded;
-    return Icons.soup_kitchen_rounded;
-  }
-
-  String get _typeLabel {
-    if (_isSavedFood) return 'Saved Food';
-    if (_isReceived)  return 'Received';
-    return 'Cooked';
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final ingredients = List<Map<String, dynamic>>.from(
-        (session['ingredients'] as List<dynamic>? ?? [])
-            .map((e) => Map<String, dynamic>.from(e as Map)));
-    final source      = session['source'] as String? ?? '';
-    final displayDish = _isSavedFood
-        ? (session['dish'] as String).replaceFirst('Saved: ', '')
-        : session['dish'] as String;
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: context.adapt(SoftPalette.gray50),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: _typeColor.withValues(alpha: 0.2)),
-        boxShadow: [
-          BoxShadow(
-              color: _typeColor.withValues(alpha: 0.07),
-              blurRadius: 10,
-              offset: const Offset(0, 3))
-        ],
-      ),
-      child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-        Row(children: [
-          Icon(_typeIcon, color: _typeColor, size: 18),
-          const SizedBox(width: 8),
-          Expanded(
-              child: Text(displayDish,
-                  style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w800,
-                      color: context.adapt(kTextDark)))),
-          Container(
-            padding: const EdgeInsets.symmetric(
-                horizontal: 8, vertical: 3),
-            decoration: BoxDecoration(
-              color: _typeColor.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(6),
-            ),
-            child: Text(
-              _typeLabel,
-              style: TextStyle(
-                  fontSize: 10,
-                  fontWeight: FontWeight.w800,
-                  color: _typeColor),
-            ),
-          ),
-        ]),
-        if (_isSavedFood) ...[
-          const SizedBox(height: 4),
-          Row(children: [
-            const Icon(Icons.recycling_rounded, size: 12, color: kTeal),
-            const SizedBox(width: 4),
-            const Text('Carry-over from previous day',
-                style: TextStyle(
-                    fontSize: 11,
-                    color: kTeal,
-                    fontWeight: FontWeight.w600)),
-          ]),
-        ] else if (_isReceived && source.isNotEmpty) ...[
-          const SizedBox(height: 4),
-          Row(children: [
-            const Icon(Icons.store_rounded, size: 12, color: kPurple),
-            const SizedBox(width: 4),
-            Text(source,
-                style: const TextStyle(
-                    fontSize: 11,
-                    color: kPurple,
-                    fontWeight: FontWeight.w600)),
-          ]),
-        ],
-        const SizedBox(height: 10),
-        Row(children: [
-          _chip('${_fmt(session['usedKg'] as num?)} kg',
-              'Used', _typeColor),
-          const SizedBox(width: 6),
-          _chip('${_fmt(session['savedKg'] as num?)} kg',
-              'Saved', kInfo),
-          const SizedBox(width: 6),
-          _chip('${_fmt(session['wastedKg'] as num?)} kg',
-              'Wasted', kAccent),
-        ]),
-        if (!_isReceived && !_isSavedFood && ingredients.isNotEmpty) ...[
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 6,
-            runSpacing: 4,
-            children: ingredients
-                .map((ing) => Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 4),
-                      decoration: BoxDecoration(
-                          color: context.adapt(kSurface),
-                          borderRadius: BorderRadius.circular(6)),
-                      child: Text(
-                          '${ing['name']}: ${_fmt(ing['qty'] as num?)} ${ing['unit']}',
-                          style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                              color: context.adapt(kTextMid))),
-                    ))
-                .toList(),
-          ),
-        ],
-        if ((session['notes'] as String? ?? '').isNotEmpty) ...[
-          const SizedBox(height: 8),
-          Text(session['notes'] as String,
-              style: TextStyle(
-                  fontSize: 12, color: context.adapt(SoftPalette.slate550))),
-        ],
-      ]),
+        OfficeErpColumn(
+          label: 'Used (kg)',
+          flex: 2,
+          numeric: true,
+          sortValue: (r) => r.usedKg,
+          cell: (r) => OfficeErpCell.mono(context, _HistFoodRow.fmt(r.usedKg)),
+        ),
+        OfficeErpColumn(
+          label: 'Saved (kg)',
+          flex: 2,
+          numeric: true,
+          sortValue: (r) => r.savedKg,
+          cell: (r) => OfficeErpCell.mono(context, _HistFoodRow.fmt(r.savedKg)),
+        ),
+        OfficeErpColumn(
+          label: 'Wasted (kg)',
+          flex: 2,
+          numeric: true,
+          sortValue: (r) => r.wastedKg,
+          cell: (r) => OfficeErpCell.mono(context, _HistFoodRow.fmt(r.wastedKg)),
+        ),
+        OfficeErpColumn(
+          label: 'Note',
+          flex: 3,
+          hideBelow: 900,
+          cell: (r) => OfficeErpCell.text(context, r.notes, muted: true),
+        ),
+      ],
     );
   }
 
-  Widget _chip(String value, String label, Color color) =>
-      Expanded(
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 6),
-          decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.08),
-              borderRadius: BorderRadius.circular(8)),
-          child: Column(children: [
-            Text(value,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w800,
-                    color: color)),
-            Text(label,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                    fontSize: 9,
-                    color: color.withValues(alpha: 0.7),
-                    fontWeight: FontWeight.w600)),
+  /// The record panel. The old card had no actions, so the panel has none: it
+  /// shows the full entry (ingredients and note included).
+  Widget _detailPanel(_HistFoodRow r, {VoidCallback? onClose}) {
+    final ingredients = r.ingredients;
+    return OfficeErpDetailPanel(
+      title: r.dish,
+      subtitle: r.sourceLine.isEmpty ? null : r.sourceLine,
+      onClose: onClose,
+      chips: [_typeChip(r)],
+      children: [
+        OfficeErpFacts(title: 'Food', facts: [
+          ('Type', r.typeLabel),
+          if (r.isReceived) ('Source', r.source),
+          ('Used', '${_HistFoodRow.fmt(r.usedKg)} kg'),
+          ('Saved', '${_HistFoodRow.fmt(r.savedKg)} kg'),
+          ('Wasted', '${_HistFoodRow.fmt(r.wastedKg)} kg'),
+          ('Note', r.notes),
+        ]),
+        if (ingredients.isNotEmpty)
+          OfficeErpFacts(title: 'Ingredients', facts: [
+            for (final ing in ingredients) ('${ing['name']}', '${_HistFoodRow.fmt(ing['qty'] as num?)} ${ing['unit']}'),
           ]),
-        ),
-      );
+      ],
+    );
+  }
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
 // SHARED HELPERS
 // ═══════════════════════════════════════════════════════════════════════════
-
-Widget _settingsBtn(VoidCallback onTap) => GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        decoration: BoxDecoration(
-          color: SoftPalette.gray50.withValues(alpha: 0.18),
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: SoftPalette.gray50.withValues(alpha: 0.25), width: 0.5),
-        ),
-        child: const Row(mainAxisSize: MainAxisSize.min, children: [
-          Icon(Icons.settings_outlined, color: SoftPalette.gray50, size: 16),
-          SizedBox(width: 5),
-          Text('Settings',
-              style: TextStyle(
-                  color: SoftPalette.gray50,
-                  fontWeight: FontWeight.w800,
-                  fontSize: 13)),
-        ]),
-      ),
-    );
 
 class _UserAvatar extends StatelessWidget {
   final String userName;
@@ -4245,6 +2825,7 @@ class _UserAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.comfort;
     final userData = LocalStorageService.getActiveUserData();
     final photoStr = (userData['profileImage'] ?? userData['photoUrl'] ?? userData['profilePictureUrl']) as String?;
     ImageProvider? imageProvider;
@@ -4260,42 +2841,27 @@ class _UserAvatar extends StatelessWidget {
     }
 
     final initial = userName.trim().isNotEmpty ? userName.trim()[0].toUpperCase() : 'K';
+    final fallback = Container(
+      color: c.brandSoft,
+      alignment: Alignment.center,
+      child: Text(initial, style: GText.label(c.brand)),
+    );
 
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        width: 44,
-        height: 44,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          border: Border.all(color: SoftPalette.gray50.withValues(alpha: 0.4), width: 2),
-          boxShadow: [
-            BoxShadow(
-              color: SoftPalette.gray900.withValues(alpha: 0.15),
-              blurRadius: 6,
-              offset: const Offset(0, 2),
-            ),
-          ],
-        ),
-        child: ClipOval(
-          child: imageProvider != null
-              ? Image(image: imageProvider, fit: BoxFit.cover, errorBuilder: (_, _, _) => _fallback(initial))
-              : _fallback(initial),
+    return Tooltip(
+      message: userName,
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          width: 34,
+          height: 34,
+          decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: c.border)),
+          child: ClipOval(
+            child: imageProvider != null
+                ? Image(image: imageProvider, fit: BoxFit.cover, errorBuilder: (_, _, _) => fallback)
+                : fallback,
+          ),
         ),
       ),
     );
   }
-
-  Widget _fallback(String initial) => Container(
-        color: SoftPalette.gray50.withValues(alpha: 0.20),
-        alignment: Alignment.center,
-        child: Text(
-          initial,
-          style: const TextStyle(
-            color: SoftPalette.gray50,
-            fontWeight: FontWeight.bold,
-            fontSize: 18,
-          ),
-        ),
-      );
 }

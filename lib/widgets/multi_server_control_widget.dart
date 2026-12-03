@@ -3,6 +3,7 @@
 // Server dashboard › System › Multi-server mesh. Office ERP kit (2026-12-01): branch
 // filter, stat strip, servers table and a right-hand panel with Ping / Set as primary.
 
+import 'package:gmwf/design/components/app_toast.dart' as toast; // the app's notifications
 import 'package:flutter/material.dart';
 import 'package:gmwf_ui/gmwf_ui.dart';
 import 'package:intl/intl.dart';
@@ -51,7 +52,7 @@ class _MultiServerControlWidgetState extends State<MultiServerControlWidget> {
       });
 
   void _toast(String msg, {bool error = false}) {
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
+    toast.AppToast.fromSnackBar(SnackBar(
       content: Text(msg),
       backgroundColor: error ? context.comfort.danger : null,
       duration: const Duration(seconds: 3),

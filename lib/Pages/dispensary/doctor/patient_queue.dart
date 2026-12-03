@@ -1,5 +1,6 @@
 // lib/pages/dispensary/doctor/patient_queue.dart
 
+import 'package:gmwf/services/master_proforma_service.dart';
 import 'package:gmwf/services/cloud/cloud_db.dart';
 import 'package:gmwf/services/cloud/lan_firestore_gate.dart';
 import 'package:gmwf/utils/debounced_box_listenable.dart';
@@ -7,7 +8,6 @@ import 'package:gmwf_ui/gmwf_ui.dart' show GEmptyIllustration, GEmptyIllustratio
 import 'package:gmwf/pages/dispensary/widgets/tab_visibility.dart';
 import 'package:gmwf/utils/token_order.dart';
 import 'package:gmwf/utils/branch_labels.dart';
-import 'package:gmwf/design/tokens/soft_palette.dart';
 import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'dart:async';
 
@@ -32,6 +32,7 @@ import 'package:gmwf/realtime/connection_manager.dart';
 import 'package:gmwf/services/staff_patient_link_service.dart';
 import 'package:gmwf/pages/dispensary/doctor/patient_info.dart';
 import 'package:gmwf/Pages/dispensary/dispensar/patient_form_helper.dart';
+import 'package:gmwf/pages/dispensary/widgets/medicine_icon_badge.dart';
 
 class PatientQueue extends StatefulWidget {
   final String branchId;
@@ -57,8 +58,6 @@ class PatientQueue extends StatefulWidget {
 
 class _PatientQueueState extends State<PatientQueue> {
   Color get _teal => context.comfort.brand;
-  static const Color _amber  = SoftPalette.amber300;
-  static const Color _purple = SoftPalette.purple600;
 
   String _filter = 'all';
   String _selectedSessionFilter = 'all';
@@ -343,7 +342,20 @@ class _PatientQueueState extends State<PatientQueue> {
         e['dispenseStatus'] = 'dispensed';
       }
 
-      final isCompletedOrPrescribed = status == 'completed' || status == 'prescribed' || isDispensed || hasRealPresc;
+      var isCompletedOrPrescribed = status == 'completed' || status == 'prescribed' || isDispensed || hasRealPresc;
+      // Safety net (reported 2026-12-02: "the doctor prescribed but the patient came back"):
+      // if an old copy of the token was written over the saved one, the prescription itself
+      // is still in the prescriptions box. A token with a saved prescription is never shown
+      // as waiting.
+      if (!isCompletedOrPrescribed) {
+        final rx = _savedPrescriptionFor(e);
+        if (rx != null) {
+          e['prescription'] = rx;
+          e['status'] = 'completed';
+          status = 'completed';
+          isCompletedOrPrescribed = true;
+        }
+      }
       final isSkipped = status == 'skipped';
 
       if (isDispensed) {
@@ -376,7 +388,7 @@ class _PatientQueueState extends State<PatientQueue> {
     if (mounted) {
       AppToast.showSnackBar(context, SnackBar(
         content: Text('✅ Closed out day $dateKey. Expired $count unserved token(s).'),
-        backgroundColor: SoftPalette.teal500,
+        backgroundColor: context.comfort.success,
       ));
       setState(() {});
     }
@@ -605,11 +617,49 @@ class _PatientQueueState extends State<PatientQueue> {
     });
   }
 
+  // serial → (looked up at, the saved prescription or null). Kept a few seconds so the
+  // queue does not search the prescriptions box for every waiting token on every rebuild.
+  final Map<String, (DateTime, Map<String, dynamic>?)> _rxProbe = {};
+
+  /// The prescription saved on this PC for a token the list would show as waiting, or null.
+  Map<String, dynamic>? _savedPrescriptionFor(Map<String, dynamic> e) {
+    final serial = (e['serial'] ?? e['id'] ?? '').toString().trim();
+    if (serial.isEmpty) return null;
+    final now = DateTime.now();
+    final hit = _rxProbe[serial];
+    if (hit != null && now.difference(hit.$1) < const Duration(seconds: 5)) return hit.$2;
+    Map<String, dynamic>? found;
+    try {
+      final rx = LocalStorageService.getLocalPrescription(
+        serial,
+        branchId: widget.branchId,
+        dateKey: e['dateKey']?.toString(),
+        cnic: (e['patientCnic'] ?? e['cnic'])?.toString(),
+        patientName: (e['patientName'] ?? e['name'])?.toString(),
+        patientId: e['patientId']?.toString(),
+        queueType: e['queueType']?.toString(),
+        campId: (e['campId'] ?? e['dispensaryId'])?.toString(),
+      );
+      if (rx != null && LocalStorageService.prescriptionFitsToken(rx, e)) {
+        final meds = rx['prescriptions'] ?? rx['medicines'];
+        final real = (meds is List && meds.isNotEmpty) || (rx['isVitalsOnly'] == true && rx['completedAt'] != null);
+        if (real) found = Map<String, dynamic>.from(rx);
+      }
+    } catch (_) {}
+    if (_rxProbe.length > 400) _rxProbe.clear();
+    _rxProbe[serial] = (now, found);
+    return found;
+  }
+
   @override
   void didUpdateWidget(PatientQueue oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.selectedPatient != widget.selectedPatient ||
         widget.selectedPatient == null) {
+      // A list worked out just before the save still has that patient as waiting; the
+      // auto-select below would pick the same patient again.
+      _cachedQueue = null;
+      _rxProbe.clear();
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _tryAutoSelectSmallestWaiting();
       });
@@ -727,9 +777,9 @@ class _PatientQueueState extends State<PatientQueue> {
       if (mounted) {
         _debouncedRebuild();
         if (showToast) {
-          AppToast.showSnackBar(context, const SnackBar(
+          AppToast.showSnackBar(context, SnackBar(
             content: Text('✅ Cloud pull complete.'),
-            backgroundColor: SoftPalette.green400,
+            backgroundColor: context.comfort.success,
             duration: Duration(seconds: 2),
           ));
         }
@@ -747,7 +797,9 @@ class _PatientQueueState extends State<PatientQueue> {
     final approved = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Approve Exception'),
+        backgroundColor: ctx.comfort.surface,
+        shape: _dialogShape(ctx),
+        title: _dialogTitle(ctx, Icons.check_circle_outline_rounded, ctx.comfort.success, 'Approve Exception'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -768,8 +820,8 @@ class _PatientQueueState extends State<PatientQueue> {
           ElevatedButton(
             onPressed: () => Navigator.pop(ctx, true),
             style: ElevatedButton.styleFrom(
-              backgroundColor: SoftPalette.green400,
-              foregroundColor: SoftPalette.gray50,
+              backgroundColor: ctx.comfort.success,
+              foregroundColor: ctx.comfort.onBrand,
             ),
             child: const Text('Approve'),
           ),
@@ -858,9 +910,9 @@ class _PatientQueueState extends State<PatientQueue> {
         setState(() {
           _localExceptionRequests = _loadLocalExceptionRequests();
         });
-        AppToast.showSnackBar(context, const SnackBar(
+        AppToast.showSnackBar(context, SnackBar(
           content: Text('✅ Exception approved. Restriction cleared.'),
-          backgroundColor: SoftPalette.green400,
+          backgroundColor: context.comfort.success,
         ));
       }
     } catch (e) {
@@ -877,7 +929,9 @@ class _PatientQueueState extends State<PatientQueue> {
     final rejected = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Reject Exception'),
+        backgroundColor: ctx.comfort.surface,
+        shape: _dialogShape(ctx),
+        title: _dialogTitle(ctx, Icons.cancel_outlined, ctx.comfort.danger, 'Reject Exception'),
         content: TextField(
           controller: reasonCtrl,
           decoration: const InputDecoration(hintText: 'Reason for rejection'),
@@ -887,8 +941,8 @@ class _PatientQueueState extends State<PatientQueue> {
           ElevatedButton(
             onPressed: () => Navigator.pop(ctx, true),
             style: ElevatedButton.styleFrom(
-              backgroundColor: SoftPalette.red400,
-              foregroundColor: SoftPalette.gray50,
+              backgroundColor: ctx.comfort.danger,
+              foregroundColor: ctx.comfort.onBrand,
             ),
             child: const Text('Reject'),
           ),
@@ -937,9 +991,9 @@ class _PatientQueueState extends State<PatientQueue> {
         setState(() {
           _localExceptionRequests = _loadLocalExceptionRequests();
         });
-        AppToast.showSnackBar(context, const SnackBar(
+        AppToast.showSnackBar(context, SnackBar(
           content: Text('❌ Exception request rejected.'),
-          backgroundColor: SoftPalette.red400,
+          backgroundColor: context.comfort.danger,
         ));
       }
     } catch (e) {
@@ -1217,7 +1271,9 @@ class _PatientQueueState extends State<PatientQueue> {
           }
 
           return AlertDialog(
-            title: Text(isEditing
+            backgroundColor: context.comfort.surface,
+            shape: _dialogShape(context),
+            title: _dialogTitle(context, Icons.medication_outlined, context.comfort.brand, isEditing
                 ? (isInventory ? 'Edit Inventory Medicine' : 'Edit Custom Medicine')
                 : (isInventory ? 'Add Inventory Medicine' : 'Add Custom Medicine')),
             content: SingleChildScrollView(
@@ -1231,19 +1287,19 @@ class _PatientQueueState extends State<PatientQueue> {
                       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                       margin: const EdgeInsets.only(bottom: 12),
                       decoration: BoxDecoration(
-                        color: context.adapt(SoftPalette.pink100m),
+                        color: context.comfort.dangerBg,
                         borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: context.adapt(SoftPalette.red400)),
+                        border: Border.all(color: context.comfort.danger),
                       ),
                       child: Row(
                         children: [
-                          Icon(Icons.error_outline_rounded, color: context.adapt(SoftPalette.red550), size: 18),
+                          Icon(Icons.error_outline_rounded, color: context.comfort.danger, size: 18),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
                               stockError!,
                               style: TextStyle(
-                                color: context.adapt(SoftPalette.red550),
+                                color: context.comfort.danger,
                                 fontSize: 12.5,
                                 fontWeight: FontWeight.bold,
                               ),
@@ -1260,13 +1316,13 @@ class _PatientQueueState extends State<PatientQueue> {
                       margin: const EdgeInsets.only(bottom: 12),
                       decoration: BoxDecoration(
                         color: availableStock <= 0
-                            ? context.adapt(SoftPalette.pink100m)
-                            : (availableStock <= 10 ? context.adapt(SoftPalette.amber50m) : context.adapt(SoftPalette.green100m)),
+                            ? context.comfort.dangerBg
+                            : (availableStock <= 10 ? context.comfort.warningBg : context.comfort.successBg),
                         borderRadius: BorderRadius.circular(8),
                         border: Border.all(
                           color: availableStock <= 0
-                              ? context.adapt(SoftPalette.red300)
-                              : (availableStock <= 10 ? context.adapt(SoftPalette.amber150) : context.adapt(SoftPalette.green300)),
+                              ? context.comfort.danger
+                              : (availableStock <= 10 ? context.comfort.warning.withValues(alpha: 0.35) : context.comfort.success),
                         ),
                       ),
                       child: Row(
@@ -1277,8 +1333,8 @@ class _PatientQueueState extends State<PatientQueue> {
                                 : (availableStock <= 10 ? Icons.info_outline : Icons.inventory_2_outlined),
                             size: 16,
                             color: availableStock <= 0
-                                ? context.adapt(SoftPalette.red550)
-                                : (availableStock <= 10 ? context.adapt(SoftPalette.orange400) : context.adapt(SoftPalette.teal600)),
+                                ? context.comfort.danger
+                                : (availableStock <= 10 ? context.comfort.warning : context.comfort.brand),
                           ),
                           const SizedBox(width: 8),
                           Expanded(
@@ -1292,8 +1348,8 @@ class _PatientQueueState extends State<PatientQueue> {
                                 fontSize: 12,
                                 fontWeight: FontWeight.bold,
                                 color: availableStock <= 0
-                                    ? context.adapt(SoftPalette.red550)
-                                    : (availableStock <= 10 ? context.adapt(SoftPalette.orange400) : context.adapt(SoftPalette.teal600)),
+                                    ? context.comfort.danger
+                                    : (availableStock <= 10 ? context.comfort.warning : context.comfort.brand),
                               ),
                             ),
                           ),
@@ -1308,7 +1364,7 @@ class _PatientQueueState extends State<PatientQueue> {
                       labelText: 'Medicine name',
                       border: const OutlineInputBorder(),
                       filled: isInventory,
-                      fillColor: isInventory ? context.adapt(SoftPalette.gray100) : null,
+                      fillColor: isInventory ? context.comfort.surfaceSunken : null,
                     ),
                     onChanged: (val) {
                       if (!isInventory) onNameChanged();
@@ -1320,7 +1376,7 @@ class _PatientQueueState extends State<PatientQueue> {
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         const Text('Timing (Morning+Evening+Night):', style: TextStyle(fontWeight: FontWeight.w600)),
-                        Text('e.g. 1+0+1', style: TextStyle(fontSize: 11, color: context.adapt(SoftPalette.gray500), fontStyle: FontStyle.italic)),
+                        Text('e.g. 1+0+1', style: TextStyle(fontSize: 11, color: context.comfort.textSecondary, fontStyle: FontStyle.italic)),
                       ],
                     ),
                     const SizedBox(height: 6),
@@ -1355,10 +1411,10 @@ class _PatientQueueState extends State<PatientQueue> {
                           child: Container(
                             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                             decoration: BoxDecoration(
-                              color: isSelected ? _teal : context.adapt(SoftPalette.gray100),
+                              color: isSelected ? context.comfort.brand : context.comfort.surfaceSunken,
                               borderRadius: BorderRadius.circular(16),
                               border: Border.all(
-                                color: isSelected ? _teal : context.adapt(SoftPalette.gray150),
+                                color: isSelected ? context.comfort.brand : context.comfort.border,
                               ),
                             ),
                             child: Text(
@@ -1366,7 +1422,7 @@ class _PatientQueueState extends State<PatientQueue> {
                               style: TextStyle(
                                 fontSize: 11.5,
                                 fontWeight: FontWeight.w600,
-                                color: isSelected ? SoftPalette.gray50 : context.adapt(SoftPalette.gray700),
+                                color: isSelected ? context.comfort.onBrand : context.comfort.textPrimary,
                               ),
                             ),
                           ),
@@ -1428,7 +1484,7 @@ class _PatientQueueState extends State<PatientQueue> {
             actions: [
               if (isEditing) ...[
                 TextButton.icon(
-                  style: TextButton.styleFrom(foregroundColor: context.adapt(SoftPalette.red400)),
+                  style: TextButton.styleFrom(foregroundColor: context.comfort.danger),
                   icon: const Icon(Icons.delete_outline, size: 16),
                   label: const Text('Remove'),
                   onPressed: () => Navigator.pop(ctx, {'_deleted': true}),
@@ -1437,12 +1493,12 @@ class _PatientQueueState extends State<PatientQueue> {
               ],
               TextButton(
                 onPressed: () => Navigator.pop(ctx),
-                child: Text('Cancel', style: TextStyle(color: context.adapt(_teal))),
+                child: Text('Cancel', style: TextStyle(color: context.comfort.brand)),
               ),
               ElevatedButton(
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: _teal,
-                  foregroundColor: SoftPalette.gray50,
+                  backgroundColor: context.comfort.brand,
+                  foregroundColor: context.comfort.onBrand,
                 ),
                 onPressed: () {
                   final name = nameCtrl.text.trim();
@@ -1580,8 +1636,7 @@ class _PatientQueueState extends State<PatientQueue> {
     int? suggestedDays,
   }) {
     final pricePerDay = _baseDayPrice[queueType] ?? 0;
-    final isDark = _isDark;
-    final brand = Theme.of(context).colorScheme.primary;
+    final brand = context.comfort.brand;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1593,7 +1648,7 @@ class _PatientQueueState extends State<PatientQueue> {
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
-                color: isDark ? SoftPalette.slate350 : SoftPalette.slate700,
+                color: context.comfort.textPrimary,
               ),
             ),
             const SizedBox(width: 12),
@@ -1601,10 +1656,10 @@ class _PatientQueueState extends State<PatientQueue> {
               child: Container(
                 padding: const EdgeInsets.all(3),
                 decoration: BoxDecoration(
-                  color: isDark ? SoftPalette.slate900 : SoftPalette.slate100,
+                  color: context.comfort.surfaceSunken,
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(
-                    color: isDark ? SoftPalette.slate700 : SoftPalette.slate200,
+                    color: context.comfort.border,
                   ),
                 ),
                 child: Row(
@@ -1617,9 +1672,9 @@ class _PatientQueueState extends State<PatientQueue> {
                       child: InkWell(
                         onTap: isDisabled
                             ? () {
-                                AppToast.showSnackBar(context, const SnackBar(
+                                AppToast.showSnackBar(context, SnackBar(
                                   content: Text('💉 Injection prescribed — only 1 day of medicine is allowed'),
-                                  backgroundColor: SoftPalette.amber300,
+                                  backgroundColor: context.comfort.warning,
                                   duration: Duration(seconds: 2),
                                 ));
                               }
@@ -1630,11 +1685,11 @@ class _PatientQueueState extends State<PatientQueue> {
                           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
                           decoration: BoxDecoration(
                             color: isSelected
-                                ? (isDark ? brand.withValues(alpha: 0.35) : brand)
+                                ? brand
                                 : Colors.transparent,
                             borderRadius: BorderRadius.circular(7),
                             border: isSelected
-                                ? Border.all(color: isDark ? brand : Colors.transparent)
+                                ? Border.all(color: brand)
                                 : null,
                           ),
                           child: Row(
@@ -1647,10 +1702,10 @@ class _PatientQueueState extends State<PatientQueue> {
                                   fontSize: 12,
                                   fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
                                   color: isDisabled
-                                      ? (isDark ? SoftPalette.slate600 : SoftPalette.gray350)
+                                      ? context.comfort.textMuted
                                       : (isSelected
-                                          ? SoftPalette.gray50
-                                          : (isDark ? SoftPalette.slate350 : SoftPalette.slate700)),
+                                          ? context.comfort.onBrand
+                                          : context.comfort.textPrimary),
                                 ),
                               ),
                               if (extra > 0 && !isDisabled) ...[
@@ -1661,8 +1716,8 @@ class _PatientQueueState extends State<PatientQueue> {
                                     fontSize: 10.5,
                                     fontWeight: FontWeight.w600,
                                     color: isSelected
-                                        ? SoftPalette.gray50A70
-                                        : (isDark ? SoftPalette.slate400 : SoftPalette.slate550),
+                                        ? context.comfort.onBrand.withValues(alpha: 0.70)
+                                        : context.comfort.textSecondary,
                                   ),
                                 ),
                               ],
@@ -1682,12 +1737,12 @@ class _PatientQueueState extends State<PatientQueue> {
           Container(
             padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
-              color: context.adapt(SoftPalette.amber100m),
+              color: context.comfort.warningBg,
               borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: context.adapt(SoftPalette.amber300)),
+              border: Border.all(color: context.comfort.warning),
             ),
             child: Row(children: [
-              Icon(Icons.vaccines_rounded, size: 13, color: context.adapt(SoftPalette.orange350)),
+              Icon(Icons.vaccines_rounded, size: 13, color: context.comfort.warning),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
@@ -1695,7 +1750,7 @@ class _PatientQueueState extends State<PatientQueue> {
                   'Multi-day selection is disabled.',
                   style: TextStyle(
                       fontSize: 11,
-                      color: context.adapt(SoftPalette.orange400),
+                      color: context.comfort.warning,
                       fontWeight: FontWeight.w600),
                 ),
               ),
@@ -1709,7 +1764,7 @@ class _PatientQueueState extends State<PatientQueue> {
                 : 'No charge for ${BranchLabels.text(queueType, widget.branchId)} patients.',
             style: TextStyle(
                 fontSize: 11,
-                color: context.adapt(SoftPalette.gray500),
+                color: context.comfort.textSecondary,
                 fontStyle: FontStyle.italic),
           ),
       ],
@@ -1735,7 +1790,7 @@ class _PatientQueueState extends State<PatientQueue> {
     final modalPool = _stockPoolFor(branchId, patientCamp);
     final modalGroups = modalPool == null
         ? const <StockGroup>[]
-        : StockReader.groups(modalPool, excludeSerial: excludeSerial);
+        : StockReader.groups(modalPool, excludeSerial: excludeSerial, forPrescribing: true);
     final fallbackStock = _stockRowsFor(modalGroups);
 
     const quickSearchKeywords = [
@@ -1756,7 +1811,6 @@ class _PatientQueueState extends State<PatientQueue> {
       context: parentContext,
       builder: (dialogCtx) => StatefulBuilder(
         builder: (ctx, setModalState) {
-          final isDark = Theme.of(ctx).brightness == Brightness.dark;
           final query = queryCtrl.text.trim().toLowerCase();
 
           final filteredMeds = fallbackStock.where((m) {
@@ -1778,7 +1832,9 @@ class _PatientQueueState extends State<PatientQueue> {
             if (query.isNotEmpty) {
               final qNum = int.tryParse(query);
               final bNum = int.tryParse(barcode);
-              final numMatch = qNum != null && bNum != null && qNum == bNum;
+              // "001", "TAB-001" and "tab 001" all find the medicine.
+              final numMatch = (qNum != null && bNum != null && qNum == bNum) ||
+                  MasterProformaService.barcodeMatchesQuery(barcode, query);
               if (!name.contains(query) &&
                   !formula.contains(query) &&
                   !code.contains(query) &&
@@ -1814,9 +1870,8 @@ class _PatientQueueState extends State<PatientQueue> {
           }
 
           return Dialog(
-            backgroundColor: isDark ? SoftPalette.slate800 : SoftPalette.gray50,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
             insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+            clipBehavior: Clip.antiAlias,
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 750, maxHeight: 680),
               child: Column(
@@ -1824,22 +1879,30 @@ class _PatientQueueState extends State<PatientQueue> {
                 children: [
                   // Dialog Header
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+                    padding: const EdgeInsets.fromLTRB(20, 14, 12, 12),
                     decoration: BoxDecoration(
-                      color: _teal,
-                      borderRadius: const BorderRadius.only(topLeft: Radius.circular(20), topRight: Radius.circular(20)),
+                      border: Border(bottom: BorderSide(color: ctx.comfort.border)),
                     ),
                     child: Row(
                       children: [
-                        const FaIcon(FontAwesomeIcons.pills, color: SoftPalette.gray50, size: 18),
-                        const SizedBox(width: 10),
-                        const Text(
+                        Container(
+                          width: 32,
+                          height: 32,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: ctx.comfort.brand.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: FaIcon(FontAwesomeIcons.pills, color: ctx.comfort.brand, size: 16),
+                        ),
+                        const SizedBox(width: 12),
+                        Text(
                           'Formulary Inventory Search',
-                          style: TextStyle(color: SoftPalette.gray50, fontSize: 16, fontWeight: FontWeight.bold),
+                          style: Theme.of(ctx).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: ctx.comfort.textPrimary),
                         ),
                         const Spacer(),
                         IconButton(
-                          icon: const Icon(Icons.close, color: SoftPalette.gray50),
+                          icon: Icon(Icons.close, color: ctx.comfort.textSecondary),
                           onPressed: () => Navigator.pop(dialogCtx),
                           tooltip: 'Close',
                         ),
@@ -1851,8 +1914,8 @@ class _PatientQueueState extends State<PatientQueue> {
                   Container(
                     padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
                     decoration: BoxDecoration(
-                      color: isDark ? SoftPalette.slate900 : SoftPalette.gray50,
-                      border: Border(bottom: BorderSide(color: isDark ? SoftPalette.slate700 : SoftPalette.gray100)),
+                      color: ctx.comfort.surface,
+                      border: Border(bottom: BorderSide(color: ctx.comfort.border)),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1863,7 +1926,7 @@ class _PatientQueueState extends State<PatientQueue> {
                           onChanged: (_) => setModalState(() {}),
                           decoration: InputDecoration(
                             hintText: 'Search formulary by name, formula, roll no, or type...',
-                            prefixIcon: Icon(Icons.search, color: context.adapt(_teal)),
+                            prefixIcon: Icon(Icons.search, color: ctx.comfort.brand),
                             suffixIcon: queryCtrl.text.isNotEmpty
                                 ? IconButton(
                                     icon: const Icon(Icons.clear),
@@ -1874,12 +1937,12 @@ class _PatientQueueState extends State<PatientQueue> {
                                   )
                                 : null,
                             filled: true,
-                            fillColor: isDark ? SoftPalette.slate800 : SoftPalette.gray50,
+                            fillColor: ctx.comfort.surface,
                             contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                             border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
                             focusedBorder: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(12),
-                              borderSide: BorderSide(color: context.adapt(_teal), width: 2),
+                              borderSide: BorderSide(color: ctx.comfort.brand, width: 2),
                             ),
                           ),
                         ),
@@ -1894,7 +1957,7 @@ class _PatientQueueState extends State<PatientQueue> {
                                 style: TextStyle(
                                   fontSize: 11,
                                   fontWeight: FontWeight.bold,
-                                  color: isDark ? SoftPalette.slate350 : SoftPalette.gray500,
+                                  color: ctx.comfort.textSecondary,
                                 ),
                               ),
                               ...quickSearchKeywords.map((kw) {
@@ -1915,10 +1978,10 @@ class _PatientQueueState extends State<PatientQueue> {
                                     child: Container(
                                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                                       decoration: BoxDecoration(
-                                        color: active ? context.adapt(_teal).withValues(alpha: 0.25) : (isDark ? SoftPalette.slate800 : SoftPalette.gray50),
+                                        color: active ? ctx.comfort.brand.withValues(alpha: 0.25) : ctx.comfort.surface,
                                         borderRadius: BorderRadius.circular(8),
                                         border: Border.all(
-                                          color: active ? context.adapt(_teal) : (isDark ? SoftPalette.slate700 : SoftPalette.gray150),
+                                          color: active ? ctx.comfort.brand : ctx.comfort.border,
                                           width: active ? 1.2 : 0.8,
                                         ),
                                       ),
@@ -1927,7 +1990,7 @@ class _PatientQueueState extends State<PatientQueue> {
                                         style: TextStyle(
                                           fontSize: 11,
                                           fontWeight: active ? FontWeight.bold : FontWeight.w500,
-                                          color: active ? context.adapt(_teal) : (isDark ? SoftPalette.slate200 : SoftPalette.gray700),
+                                          color: active ? ctx.comfort.brand : ctx.comfort.textPrimary,
                                         ),
                                       ),
                                     ),
@@ -1954,14 +2017,14 @@ class _PatientQueueState extends State<PatientQueue> {
                                   avatar: Icon(
                                     icon,
                                     size: 13,
-                                    color: isSelected ? SoftPalette.gray50 : (isDark ? SoftPalette.teal300 : _teal),
+                                    color: isSelected ? ctx.comfort.onBrand : ctx.comfort.brand,
                                   ),
                                   label: Text(label),
                                   selected: isSelected,
-                                  selectedColor: _teal,
-                                  backgroundColor: isDark ? SoftPalette.slate800 : SoftPalette.gray50,
+                                  selectedColor: ctx.comfort.brand,
+                                  backgroundColor: ctx.comfort.surface,
                                   labelStyle: TextStyle(
-                                    color: isSelected ? SoftPalette.gray50 : (isDark ? SoftPalette.slate200 : SoftPalette.gray700),
+                                    color: isSelected ? ctx.comfort.onBrand : ctx.comfort.textPrimary,
                                     fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
                                     fontSize: 11.5,
                                   ),
@@ -1969,7 +2032,7 @@ class _PatientQueueState extends State<PatientQueue> {
                                   shape: RoundedRectangleBorder(
                                     borderRadius: BorderRadius.circular(10),
                                     side: BorderSide(
-                                      color: isSelected ? _teal : (isDark ? SoftPalette.slate700 : SoftPalette.gray150),
+                                      color: isSelected ? ctx.comfort.brand : ctx.comfort.border,
                                       width: isSelected ? 1.2 : 0.8,
                                     ),
                                   ),
@@ -1989,8 +2052,8 @@ class _PatientQueueState extends State<PatientQueue> {
                       width: double.infinity,
                       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                       decoration: BoxDecoration(
-                        color: isDark ? SoftPalette.slate900 : SoftPalette.slate100,
-                        border: Border(bottom: BorderSide(color: isDark ? SoftPalette.slate700 : SoftPalette.gray150)),
+                        color: ctx.comfort.surfaceSunken,
+                        border: Border(bottom: BorderSide(color: ctx.comfort.border)),
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1998,20 +2061,20 @@ class _PatientQueueState extends State<PatientQueue> {
                         children: [
                           Row(
                             children: [
-                              Icon(Icons.check_circle, size: 14, color: context.adapt(_teal)),
+                              Icon(Icons.check_circle, size: 14, color: ctx.comfort.brand),
                               const SizedBox(width: 6),
                               Text(
                                 'Selected Medicines (${currentMeds.length})',
                                 style: TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.bold,
-                                  color: isDark ? SoftPalette.teal300 : _teal,
+                                  color: ctx.comfort.brand,
                                 ),
                               ),
                               const Spacer(),
                               Text(
                                 'Tap to edit • ✕ to remove',
-                                style: TextStyle(fontSize: 10.5, color: isDark ? SoftPalette.slate350 : SoftPalette.gray350),
+                                style: TextStyle(fontSize: 10.5, color: ctx.comfort.textMuted),
                               ),
                             ],
                           ),
@@ -2027,19 +2090,19 @@ class _PatientQueueState extends State<PatientQueue> {
                                 final timing = (m['timing'] ?? '').toString().trim();
                                 final qty = m['quantity'] ?? 1;
                                 final chipBg = isInj
-                                    ? SoftPalette.orange400
-                                    : (isCust ? SoftPalette.slate600 : _teal);
+                                    ? ctx.comfort.warning
+                                    : (isCust ? ctx.comfort.textSecondary : ctx.comfort.brand);
 
                                 return Padding(
                                   padding: const EdgeInsets.only(right: 6),
                                   child: InputChip(
-                                    avatar: Icon(isCust ? Icons.auto_awesome : Icons.edit, size: 11, color: SoftPalette.gray50A70),
+                                    avatar: Icon(isCust ? Icons.auto_awesome : Icons.edit, size: 11, color: ctx.comfort.onBrand.withValues(alpha: 0.70)),
                                     label: Text(
                                       '${abbrev.isNotEmpty && !name.toLowerCase().startsWith(abbrev.toLowerCase()) ? "$abbrev " : ""}$name ×$qty${timing.isNotEmpty ? " ($timing)" : ""}',
-                                      style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: SoftPalette.gray50),
+                                      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: ctx.comfort.onBrand),
                                     ),
                                     backgroundColor: chipBg,
-                                    deleteIconColor: SoftPalette.gray50A70,
+                                    deleteIconColor: ctx.comfort.onBrand.withValues(alpha: 0.70),
                                     materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                                     onPressed: () async {
                                       final res = await _showAddMedicineSubDialog(
@@ -2083,13 +2146,13 @@ class _PatientQueueState extends State<PatientQueue> {
                               child: Column(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Icon(Icons.search_off_rounded, size: 48, color: context.adapt(SoftPalette.gray300)),
+                                  Icon(Icons.search_off_rounded, size: 48, color: ctx.comfort.textMuted),
                                   const SizedBox(height: 12),
                                   Text(
                                     queryCtrl.text.isNotEmpty
                                         ? 'No medicines matching "${queryCtrl.text}"'
                                         : 'No medicines in this category',
-                                    style: TextStyle(fontSize: 14, color: context.adapt(SoftPalette.gray500)),
+                                    style: TextStyle(fontSize: 14, color: ctx.comfort.textSecondary),
                                   ),
                                 ],
                               ),
@@ -2098,9 +2161,9 @@ class _PatientQueueState extends State<PatientQueue> {
                         : ListView.separated(
                             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
                             itemCount: filteredMeds.length,
-                            separatorBuilder: (_, __) => Divider(
+                            separatorBuilder: (dctx, __) => Divider(
                               height: 1,
-                              color: isDark ? SoftPalette.slate700 : SoftPalette.gray100,
+                              color: dctx.comfort.border,
                             ),
                             itemBuilder: (ctx, i) {
                               final m = filteredMeds[i];
@@ -2143,8 +2206,10 @@ class _PatientQueueState extends State<PatientQueue> {
 
                               return ListTile(
                                 dense: true,
-                                tileColor: isAlreadyPrescribed ? context.adapt(_teal).withValues(alpha: 0.08) : null,
+                                tileColor: isAlreadyPrescribed ? ctx.comfort.brand.withValues(alpha: 0.08) : null,
                                 contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                                leading: MedicineIconBadge(name: namePart, type: medType, size: 26, iconSize: 14),
+                                minLeadingWidth: 26,
                                 title: Row(
                                   children: [
                                     Flexible(
@@ -2154,8 +2219,8 @@ class _PatientQueueState extends State<PatientQueue> {
                                           fontWeight: FontWeight.bold,
                                           fontSize: 14,
                                           color: isOutOfStock
-                                              ? context.adapt(SoftPalette.red500)
-                                              : (isDark ? SoftPalette.gray50 : SoftPalette.gray800),
+                                              ? ctx.comfort.danger
+                                              : ctx.comfort.textPrimary,
                                         ),
                                       ),
                                     ),
@@ -2164,13 +2229,13 @@ class _PatientQueueState extends State<PatientQueue> {
                                       Container(
                                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
                                         decoration: BoxDecoration(
-                                          color: context.adapt(_teal).withValues(alpha: 0.1),
+                                          color: ctx.comfort.brand.withValues(alpha: 0.1),
                                           borderRadius: BorderRadius.circular(6),
-                                          border: Border.all(color: context.adapt(_teal).withValues(alpha: 0.3), width: 0.5),
+                                          border: Border.all(color: ctx.comfort.brand.withValues(alpha: 0.3), width: 0.5),
                                         ),
                                         child: Text(
                                           medType,
-                                          style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: context.adapt(_teal)),
+                                          style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: ctx.comfort.brand),
                                         ),
                                       ),
                                     ],
@@ -2179,14 +2244,14 @@ class _PatientQueueState extends State<PatientQueue> {
                                       Container(
                                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
                                         decoration: BoxDecoration(
-                                          color: isDark ? SoftPalette.slate700 : SoftPalette.gray100,
+                                          color: ctx.comfort.surfaceSunken,
                                           borderRadius: BorderRadius.circular(6),
                                         ),
                                         child: Text(
                                           dose,
                                           style: TextStyle(
                                             fontSize: 10,
-                                            color: isDark ? SoftPalette.slate200 : SoftPalette.gray550,
+                                            color: ctx.comfort.textSecondary,
                                           ),
                                         ),
                                       ),
@@ -2196,7 +2261,7 @@ class _PatientQueueState extends State<PatientQueue> {
                                 subtitle: formula.isNotEmpty
                                     ? Row(
                                         children: [
-                                          Icon(Icons.biotech_rounded, size: 13, color: context.adapt(_teal)),
+                                          Icon(Icons.biotech_rounded, size: 13, color: ctx.comfort.brand),
                                           const SizedBox(width: 4),
                                           Flexible(
                                             child: Text(
@@ -2204,7 +2269,7 @@ class _PatientQueueState extends State<PatientQueue> {
                                               style: TextStyle(
                                                 fontSize: 11,
                                                 fontStyle: FontStyle.italic,
-                                                color: isDark ? SoftPalette.slate350 : SoftPalette.gray500,
+                                                color: ctx.comfort.textSecondary,
                                               ),
                                               overflow: TextOverflow.ellipsis,
                                             ),
@@ -2219,13 +2284,13 @@ class _PatientQueueState extends State<PatientQueue> {
                                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                                       decoration: BoxDecoration(
                                         color: isOutOfStock
-                                            ? context.adapt(SoftPalette.pink100m)
-                                            : (isLowStock ? context.adapt(SoftPalette.amber100m) : context.adapt(SoftPalette.green100m)),
+                                            ? context.comfort.dangerBg
+                                            : (isLowStock ? ctx.comfort.warningBg : ctx.comfort.successBg),
                                         borderRadius: BorderRadius.circular(8),
                                         border: Border.all(
                                           color: isOutOfStock
-                                              ? context.adapt(SoftPalette.red400)
-                                              : (isLowStock ? context.adapt(SoftPalette.amber300) : context.adapt(SoftPalette.green300)),
+                                              ? ctx.comfort.danger
+                                              : (isLowStock ? ctx.comfort.warning : ctx.comfort.success),
                                           width: 0.8,
                                         ),
                                       ),
@@ -2235,8 +2300,8 @@ class _PatientQueueState extends State<PatientQueue> {
                                           fontSize: 11,
                                           fontWeight: FontWeight.bold,
                                           color: isOutOfStock
-                                              ? context.adapt(SoftPalette.red550)
-                                              : (isLowStock ? context.adapt(SoftPalette.orange400) : context.adapt(SoftPalette.green550)),
+                                              ? ctx.comfort.danger
+                                              : (isLowStock ? ctx.comfort.warning : ctx.comfort.success),
                                         ),
                                       ),
                                     ),
@@ -2272,13 +2337,13 @@ class _PatientQueueState extends State<PatientQueue> {
                                          return ElevatedButton(
                                            style: ElevatedButton.styleFrom(
                                              backgroundColor: isAlreadyPrescribed
-                                                 ? SoftPalette.green400
+                                                 ? context.comfort.success
                                                  : (isOutOfStock
-                                                     ? SoftPalette.gray300
-                                                     : (isLowStock ? SoftPalette.orange400 : _teal)),
-                                             foregroundColor: SoftPalette.gray50,
-                                             disabledBackgroundColor: SoftPalette.gray300,
-                                             disabledForegroundColor: SoftPalette.gray50,
+                                                     ? context.comfort.surfaceSunken
+                                                     : (isLowStock ? context.comfort.warning : context.comfort.brand)),
+                                             foregroundColor: context.comfort.onBrand,
+                                             disabledBackgroundColor: context.comfort.surfaceSunken,
+                                             disabledForegroundColor: context.comfort.textMuted,
                                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                                              minimumSize: Size.zero,
                                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -2314,7 +2379,9 @@ class _PatientQueueState extends State<PatientQueue> {
                                              style: TextStyle(
                                                fontSize: 11.5,
                                                fontWeight: FontWeight.bold,
-                                               color: SoftPalette.gray50,
+                                               color: (isOutOfStock && !isAlreadyPrescribed)
+                                                   ? context.comfort.textMuted
+                                                   : context.comfort.onBrand,
                                              ),
                                            ),
                                          );
@@ -2376,7 +2443,7 @@ class _PatientQueueState extends State<PatientQueue> {
                   ),
 
                   // Modal Footer
-                  Divider(height: 1, color: isDark ? SoftPalette.slate700 : SoftPalette.gray100),
+                  Divider(height: 1, color: ctx.comfort.border),
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                     child: Row(
@@ -2399,12 +2466,10 @@ class _PatientQueueState extends State<PatientQueue> {
                             }
                           },
                           style: OutlinedButton.styleFrom(
-                            backgroundColor: isDark
-                                ? SoftPalette.teal400.withValues(alpha: 0.10)
-                                : _teal.withValues(alpha: 0.06),
-                            foregroundColor: isDark ? SoftPalette.teal300 : _teal,
+                            backgroundColor: ctx.comfort.brand.withValues(alpha: 0.06),
+                            foregroundColor: ctx.comfort.brand,
                             side: BorderSide(
-                              color: (isDark ? SoftPalette.teal400 : _teal).withValues(alpha: 0.35),
+                              color: ctx.comfort.brand.withValues(alpha: 0.35),
                               width: 1.2,
                             ),
                             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
@@ -2418,13 +2483,13 @@ class _PatientQueueState extends State<PatientQueue> {
                               Container(
                                 padding: const EdgeInsets.all(2),
                                 decoration: BoxDecoration(
-                                  color: (isDark ? SoftPalette.teal300 : _teal).withValues(alpha: 0.16),
+                                  color: ctx.comfort.brand.withValues(alpha: 0.16),
                                   shape: BoxShape.circle,
                                 ),
                                 child: Icon(
                                   Icons.add_rounded,
                                   size: 15,
-                                  color: isDark ? SoftPalette.teal300 : _teal,
+                                  color: ctx.comfort.brand,
                                 ),
                               ),
                               const SizedBox(width: 8),
@@ -2434,7 +2499,7 @@ class _PatientQueueState extends State<PatientQueue> {
                                   fontSize: 13,
                                   fontWeight: FontWeight.w600,
                                   letterSpacing: 0.1,
-                                  color: isDark ? SoftPalette.teal300 : _teal,
+                                  color: ctx.comfort.brand,
                                 ),
                               ),
                             ],
@@ -2445,13 +2510,13 @@ class _PatientQueueState extends State<PatientQueue> {
                           onPressed: () => Navigator.pop(dialogCtx),
                           style: ElevatedButton.styleFrom(
                             elevation: currentMeds.isNotEmpty ? 2 : 0,
-                            shadowColor: _teal.withValues(alpha: 0.35),
+                            shadowColor: ctx.comfort.brand.withValues(alpha: 0.35),
                             backgroundColor: currentMeds.isNotEmpty
-                                ? _teal
-                                : (isDark ? SoftPalette.slate700 : SoftPalette.gray200),
+                                ? ctx.comfort.brand
+                                : ctx.comfort.surfaceSunken,
                             foregroundColor: currentMeds.isNotEmpty
-                                ? SoftPalette.gray50
-                                : (isDark ? SoftPalette.gray300 : SoftPalette.gray700),
+                                ? ctx.comfort.onBrand
+                                : ctx.comfort.textPrimary,
                             padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(12),
@@ -2466,8 +2531,8 @@ class _PatientQueueState extends State<PatientQueue> {
                                     : Icons.close_rounded,
                                 size: 17,
                                 color: currentMeds.isNotEmpty
-                                    ? SoftPalette.gray50
-                                    : (isDark ? SoftPalette.gray300 : SoftPalette.gray700),
+                                    ? ctx.comfort.onBrand
+                                    : ctx.comfort.textPrimary,
                               ),
                               const SizedBox(width: 8),
                               Text(
@@ -2477,8 +2542,8 @@ class _PatientQueueState extends State<PatientQueue> {
                                   fontWeight: FontWeight.bold,
                                   letterSpacing: 0.2,
                                   color: currentMeds.isNotEmpty
-                                      ? SoftPalette.gray50
-                                      : (isDark ? SoftPalette.gray300 : SoftPalette.gray700),
+                                      ? ctx.comfort.onBrand
+                                      : ctx.comfort.textPrimary,
                                 ),
                               ),
                               if (currentMeds.isNotEmpty) ...[
@@ -2486,17 +2551,17 @@ class _PatientQueueState extends State<PatientQueue> {
                                 Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                                   decoration: BoxDecoration(
-                                    color: SoftPalette.gray50.withValues(alpha: 0.24),
+                                    color: ctx.comfort.onBrand.withValues(alpha: 0.20),
                                     borderRadius: BorderRadius.circular(10),
                                     border: Border.all(
-                                      color: SoftPalette.gray50.withValues(alpha: 0.35),
+                                      color: ctx.comfort.onBrand.withValues(alpha: 0.35),
                                       width: 0.8,
                                     ),
                                   ),
                                   child: Text(
                                     '${currentMeds.length}',
-                                    style: const TextStyle(
-                                      color: SoftPalette.gray50,
+                                    style: TextStyle(
+                                      color: ctx.comfort.onBrand,
                                       fontSize: 11.5,
                                       fontWeight: FontWeight.w800,
                                     ),
@@ -2729,13 +2794,12 @@ class _PatientQueueState extends State<PatientQueue> {
       barrierDismissible: false,
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, setDialogState) {
-          final isDark = Theme.of(context).brightness == Brightness.dark;
-          final brand = Theme.of(context).colorScheme.primary;
-          final muted = isDark ? SoftPalette.slate400 : SoftPalette.slate550;
-          final borderColor = isDark ? SoftPalette.slate700 : SoftPalette.slate200;
+          final brand = context.comfort.brand;
+          final muted = context.comfort.textSecondary;
+          final borderColor = context.comfort.border;
 
           return AlertDialog(
-            backgroundColor: Theme.of(context).cardColor,
+            backgroundColor: context.comfort.surface,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(14),
               side: BorderSide(color: borderColor),
@@ -2747,7 +2811,7 @@ class _PatientQueueState extends State<PatientQueue> {
                 height: 30,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: brand.withValues(alpha: isDark ? 0.24 : 0.1),
+                  color: brand.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Icon(Icons.assignment_outlined, color: brand, size: 17),
@@ -2759,7 +2823,7 @@ class _PatientQueueState extends State<PatientQueue> {
                   style: TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w800,
-                    color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
+                    color: context.comfort.textPrimary,
                   ),
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -2790,7 +2854,7 @@ class _PatientQueueState extends State<PatientQueue> {
                                   style: TextStyle(
                                       fontSize: 11.5,
                                       fontWeight: FontWeight.w500,
-                                      color: isDark ? SoftPalette.slate350 : SoftPalette.slate600)),
+                                      color: context.comfort.textSecondary)),
                               const SizedBox(height: 5),
                               TextField(
                                 controller: complaintCtrl,
@@ -2799,13 +2863,13 @@ class _PatientQueueState extends State<PatientQueue> {
                                 keyboardType: TextInputType.multiline,
                                 style: TextStyle(
                                   fontSize: 13,
-                                  color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
+                                  color: context.comfort.textPrimary,
                                 ),
                                 decoration: InputDecoration(
                                   hintText: "Describe patient's condition...",
                                   hintStyle: TextStyle(fontSize: 12.5, color: muted),
                                   filled: true,
-                                  fillColor: isDark ? SoftPalette.slate900.withValues(alpha: 0.7) : SoftPalette.slate50,
+                                  fillColor: context.comfort.surface,
                                   border: OutlineInputBorder(
                                     borderRadius: BorderRadius.circular(9),
                                     borderSide: BorderSide(color: borderColor),
@@ -2834,7 +2898,7 @@ class _PatientQueueState extends State<PatientQueue> {
                                   style: TextStyle(
                                       fontSize: 11.5,
                                       fontWeight: FontWeight.w500,
-                                      color: isDark ? SoftPalette.slate350 : SoftPalette.slate600)),
+                                      color: context.comfort.textSecondary)),
                               const SizedBox(height: 5),
                               TextField(
                                 controller: diagnosisCtrl,
@@ -2843,13 +2907,13 @@ class _PatientQueueState extends State<PatientQueue> {
                                 keyboardType: TextInputType.multiline,
                                 style: TextStyle(
                                   fontSize: 13,
-                                  color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
+                                  color: context.comfort.textPrimary,
                                 ),
                                 decoration: InputDecoration(
                                   hintText: 'Enter diagnosis...',
                                   hintStyle: TextStyle(fontSize: 12.5, color: muted),
                                   filled: true,
-                                  fillColor: isDark ? SoftPalette.slate900.withValues(alpha: 0.7) : SoftPalette.slate50,
+                                  fillColor: context.comfort.surface,
                                   border: OutlineInputBorder(
                                     borderRadius: BorderRadius.circular(9),
                                     borderSide: BorderSide(color: borderColor),
@@ -2929,7 +2993,7 @@ class _PatientQueueState extends State<PatientQueue> {
                               height: 38,
                               padding: const EdgeInsets.symmetric(horizontal: 11),
                               decoration: BoxDecoration(
-                                color: isDark ? SoftPalette.slate900.withValues(alpha: 0.7) : SoftPalette.slate50,
+                                color: context.comfort.surface,
                                 borderRadius: BorderRadius.circular(9),
                                 border: Border.all(color: borderColor),
                               ),
@@ -2972,16 +3036,16 @@ class _PatientQueueState extends State<PatientQueue> {
                             height: 38,
                             padding: const EdgeInsets.symmetric(horizontal: 12),
                             decoration: BoxDecoration(
-                              color: isDark ? SoftPalette.slate900.withValues(alpha: 0.7) : SoftPalette.slate50,
+                              color: context.comfort.surface,
                               borderRadius: BorderRadius.circular(9),
                               border: Border.all(color: borderColor),
                             ),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Icon(Icons.grid_view_rounded, size: 14, color: isDark ? SoftPalette.gray50 : SoftPalette.slate800),
+                                Icon(Icons.grid_view_rounded, size: 14, color: context.comfort.textPrimary),
                                 const SizedBox(width: 6),
-                                Text('Browse', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: isDark ? SoftPalette.gray50 : SoftPalette.slate800)),
+                                Text('Browse', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: context.comfort.textPrimary)),
                               ],
                             ),
                           ),
@@ -3010,16 +3074,16 @@ class _PatientQueueState extends State<PatientQueue> {
                             height: 38,
                             padding: const EdgeInsets.symmetric(horizontal: 12),
                             decoration: BoxDecoration(
-                              color: isDark ? SoftPalette.slate900.withValues(alpha: 0.7) : SoftPalette.slate50,
+                              color: context.comfort.surface,
                               borderRadius: BorderRadius.circular(9),
                               border: Border.all(color: borderColor),
                             ),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Icon(Icons.add_rounded, size: 15, color: isDark ? SoftPalette.gray50 : SoftPalette.slate800),
+                                Icon(Icons.add_rounded, size: 15, color: context.comfort.textPrimary),
                                 const SizedBox(width: 4),
-                                Text('Custom', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: isDark ? SoftPalette.gray50 : SoftPalette.slate800)),
+                                Text('Custom', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: context.comfort.textPrimary)),
                               ],
                             ),
                           ),
@@ -3034,7 +3098,7 @@ class _PatientQueueState extends State<PatientQueue> {
                         width: double.infinity,
                         padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 12),
                         decoration: BoxDecoration(
-                          color: isDark ? SoftPalette.slate900.withValues(alpha: 0.45) : SoftPalette.slate50,
+                          color: context.comfort.surface,
                           border: Border.all(color: borderColor),
                           borderRadius: BorderRadius.circular(10),
                         ),
@@ -3045,17 +3109,66 @@ class _PatientQueueState extends State<PatientQueue> {
                         ),
                       )
                     else
-                      Column(
-                        children: currentMeds.map((med) {
+                      Builder(builder: (_) {
+                        // Same grouping as the doctor's right panel: inventory first, then
+                        // custom; within each: Consumables (oral), Injectables, Dressing & other.
+                        // Only the display order changes, not the prescription.
+                        int rank(Map<String, dynamic> m) =>
+                            (_isInventoryMed(m) ? 0 : 3) +
+                            (_isInjectionOrDrip(m) ? 1 : (PatientFormHelper.isQuantityOnly(m) ? 2 : 0));
+                        final order = List<int>.generate(currentMeds.length, (i) => i)
+                          ..sort((a, b) {
+                            final r = rank(currentMeds[a]).compareTo(rank(currentMeds[b]));
+                            return r != 0 ? r : a.compareTo(b);
+                          });
+                        final gc = context.comfort;
+                        return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: List.generate(order.length, (pos) {
+                          final med = currentMeds[order[pos]];
+                          final groupRank = rank(med);
+                          final showGroupHeader = pos == 0 || rank(currentMeds[order[pos - 1]]) != groupRank;
+                          final groupCount = order.where((x) => rank(currentMeds[x]) == groupRank).length;
                           final namePart = (med['name'] ?? '').toString().trim();
                           final dosePart = (med['dose'] ?? '').toString().trim();
                           final qty = med['quantity'] ?? 1;
                           final isInj = _isInjectionOrDrip(med);
-                          final timing = (med['timing'] ?? '').toString().trim();
-                          final meal = (med['meal'] ?? med['instructions'] ?? '').toString().trim();
+                          // Quantity-only items (injections, drips, dressings…) show no timing or meal.
+                          final qtyOnly = isInj || PatientFormHelper.isQuantityOnly(med);
+                          final timing = qtyOnly ? '' : (med['timing'] ?? '').toString().trim();
+                          final meal = qtyOnly ? '' : (med['meal'] ?? med['instructions'] ?? '').toString().trim();
 
                           return Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
+                              if (showGroupHeader)
+                                // Quiet text label per kind, as on the doctor panel (no fills or stripes).
+                                Padding(
+                                  padding: EdgeInsets.fromLTRB(6, pos == 0 ? 4 : 14, 6, 2),
+                                  child: Row(children: [
+                                    MedicineTypeIcon(
+                                      type: const ['Tablet', 'Injection', 'Dressing Item'][groupRank % 3],
+                                      size: 13,
+                                      color: gc.textSecondary,
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      const ['Consumables', 'Injectables', 'Dressing & other'][groupRank % 3],
+                                      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: gc.textPrimary),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Text('$groupCount', style: TextStyle(fontSize: 11, color: gc.textMuted)),
+                                    const SizedBox(width: 8),
+                                    Text(
+                                      groupRank < 3 ? '· From inventory' : '· Custom',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: groupRank < 3 ? FontWeight.w400 : FontWeight.w700,
+                                        color: groupRank < 3 ? gc.textMuted : gc.warning,
+                                      ),
+                                    ),
+                                  ]),
+                                ),
                               InkWell(
                                 borderRadius: BorderRadius.circular(8),
                                 onTap: () async {
@@ -3082,21 +3195,10 @@ class _PatientQueueState extends State<PatientQueue> {
                                   padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
                                   child: Row(
                                     children: [
-                                      Container(
-                                        width: 24,
-                                        height: 24,
-                                        alignment: Alignment.center,
-                                        decoration: BoxDecoration(
-                                          color: isInj
-                                              ? SoftPalette.amber500.withValues(alpha: 0.2)
-                                              : brand.withValues(alpha: isDark ? 0.25 : 0.12),
-                                          borderRadius: BorderRadius.circular(6),
-                                        ),
-                                        child: Icon(
-                                          isInj ? Icons.vaccines_rounded : Icons.medication_rounded,
-                                          size: 13,
-                                          color: isInj ? SoftPalette.amber400 : brand,
-                                        ),
+                                      // Coloured by form, like the doctor's panel and inventory.
+                                      MedicineIconBadge(
+                                        name: namePart,
+                                        type: (med['type'] ?? med['dosageForm'] ?? (isInj ? 'Injection' : '')).toString(),
                                       ),
                                       const SizedBox(width: 10),
                                       Expanded(
@@ -3108,7 +3210,7 @@ class _PatientQueueState extends State<PatientQueue> {
                                               style: TextStyle(
                                                 fontSize: 12.5,
                                                 fontWeight: FontWeight.w700,
-                                                color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
+                                                color: context.comfort.textPrimary,
                                               ),
                                               maxLines: 1,
                                               overflow: TextOverflow.ellipsis,
@@ -3127,7 +3229,7 @@ class _PatientQueueState extends State<PatientQueue> {
                                         style: TextStyle(
                                           fontSize: 12.5,
                                           fontWeight: FontWeight.w700,
-                                          color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
+                                          color: context.comfort.textPrimary,
                                         ),
                                       ),
                                       const SizedBox(width: 8),
@@ -3142,8 +3244,9 @@ class _PatientQueueState extends State<PatientQueue> {
                               Divider(height: 1, color: borderColor.withValues(alpha: 0.6)),
                             ],
                           );
-                        }).toList(),
-                      ),
+                        }),
+                        );
+                      }),
                     const SizedBox(height: 16),
 
                     // ── Lab Tests Header ────────────────────────────────────
@@ -3166,7 +3269,9 @@ class _PatientQueueState extends State<PatientQueue> {
                             final customName = await showDialog<String>(
                               context: dialogContext,
                               builder: (tCtx) => AlertDialog(
-                                title: const Text('Add Custom Lab Test'),
+                                backgroundColor: tCtx.comfort.surface,
+                                shape: _dialogShape(tCtx),
+                                title: _dialogTitle(tCtx, Icons.biotech_outlined, tCtx.comfort.brand, 'Add Custom Lab Test'),
                                 content: TextField(
                                   controller: testNameCtrl,
                                   autofocus: true,
@@ -3178,7 +3283,7 @@ class _PatientQueueState extends State<PatientQueue> {
                                 actions: [
                                   TextButton(onPressed: () => Navigator.pop(tCtx), child: const Text('Cancel')),
                                   ElevatedButton(
-                                    style: ElevatedButton.styleFrom(backgroundColor: brand, foregroundColor: SoftPalette.gray50),
+                                    style: ElevatedButton.styleFrom(backgroundColor: brand, foregroundColor: tCtx.comfort.onBrand),
                                     onPressed: () => Navigator.pop(tCtx, testNameCtrl.text.trim()),
                                     child: const Text('Add'),
                                   ),
@@ -3196,16 +3301,16 @@ class _PatientQueueState extends State<PatientQueue> {
                           child: Container(
                             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                             decoration: BoxDecoration(
-                              color: isDark ? SoftPalette.slate900.withValues(alpha: 0.7) : SoftPalette.slate50,
+                              color: context.comfort.surface,
                               borderRadius: BorderRadius.circular(8),
                               border: Border.all(color: borderColor),
                             ),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Icon(Icons.add_rounded, size: 14, color: isDark ? SoftPalette.gray50 : SoftPalette.slate800),
+                                Icon(Icons.add_rounded, size: 14, color: context.comfort.textPrimary),
                                 const SizedBox(width: 4),
-                                Text('Custom', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: isDark ? SoftPalette.gray50 : SoftPalette.slate800)),
+                                Text('Custom', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: context.comfort.textPrimary)),
                               ],
                             ),
                           ),
@@ -3236,8 +3341,8 @@ class _PatientQueueState extends State<PatientQueue> {
                             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                             decoration: BoxDecoration(
                               color: selected
-                                  ? (isDark ? brand.withValues(alpha: 0.35) : brand)
-                                  : (isDark ? SoftPalette.slate900.withValues(alpha: 0.65) : SoftPalette.slate50),
+                                  ? brand
+                                  : context.comfort.surface,
                               borderRadius: BorderRadius.circular(8),
                               border: Border.all(color: selected ? brand : borderColor),
                             ),
@@ -3245,7 +3350,7 @@ class _PatientQueueState extends State<PatientQueue> {
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 if (selected) ...[
-                                  const Icon(Icons.check_rounded, size: 13, color: SoftPalette.gray50),
+                                  Icon(Icons.check_rounded, size: 13, color: context.comfort.onBrand),
                                   const SizedBox(width: 4),
                                 ],
                                 Text(
@@ -3254,8 +3359,8 @@ class _PatientQueueState extends State<PatientQueue> {
                                     fontSize: 11.5,
                                     fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
                                     color: selected
-                                        ? SoftPalette.gray50
-                                        : (isDark ? SoftPalette.slate200 : SoftPalette.slate800),
+                                        ? context.comfort.onBrand
+                                        : context.comfort.textPrimary,
                                   ),
                                 ),
                               ],
@@ -3276,10 +3381,10 @@ class _PatientQueueState extends State<PatientQueue> {
                             .map((l) => Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                                   decoration: BoxDecoration(
-                                    color: isDark ? SoftPalette.amber800.withValues(alpha: 0.4) : SoftPalette.amber100,
+                                    color: context.comfort.warningBg,
                                     borderRadius: BorderRadius.circular(8),
                                     border: Border.all(
-                                      color: isDark ? SoftPalette.amber400.withValues(alpha: 0.45) : SoftPalette.amber300,
+                                      color: context.comfort.warning,
                                     ),
                                   ),
                                   child: Row(
@@ -3290,7 +3395,7 @@ class _PatientQueueState extends State<PatientQueue> {
                                         style: TextStyle(
                                           fontSize: 11.5,
                                           fontWeight: FontWeight.w600,
-                                          color: isDark ? SoftPalette.amber200 : SoftPalette.amber500,
+                                          color: context.comfort.warning,
                                         ),
                                       ),
                                       const SizedBox(width: 6),
@@ -3299,7 +3404,7 @@ class _PatientQueueState extends State<PatientQueue> {
                                         child: Icon(
                                           Icons.close_rounded,
                                           size: 13,
-                                          color: isDark ? SoftPalette.amber300 : SoftPalette.amber500,
+                                          color: context.comfort.warning,
                                         ),
                                       ),
                                     ],
@@ -3314,13 +3419,13 @@ class _PatientQueueState extends State<PatientQueue> {
                     // ── Source indicator ────────────────────────────────────
                     if (prescData.isNotEmpty && entryData.isEmpty)
                       Text('Source: local prescriptions',
-                          style: TextStyle(fontSize: 11, color: context.adapt(SoftPalette.gray350)))
+                          style: TextStyle(fontSize: 11, color: context.comfort.textMuted))
                     else if (entryData.isNotEmpty)
                       Text('Source: local entry cache',
-                          style: TextStyle(fontSize: 11, color: context.adapt(SoftPalette.gray350)))
+                          style: TextStyle(fontSize: 11, color: context.comfort.textMuted))
                     else
                       Text('Source: Firestore (cloud)',
-                          style: TextStyle(fontSize: 11, color: context.adapt(SoftPalette.orange350))),
+                          style: TextStyle(fontSize: 11, color: context.comfort.warning)),
                   ],
                 ),
               ),
@@ -3332,12 +3437,12 @@ class _PatientQueueState extends State<PatientQueue> {
               ),
               ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: _teal,
-                  foregroundColor: SoftPalette.gray50,
-                  disabledBackgroundColor: _teal.withValues(alpha: 0.6),
-                  disabledForegroundColor: SoftPalette.gray50A70,
+                  backgroundColor: context.comfort.brand,
+                  foregroundColor: context.comfort.onBrand,
+                  disabledBackgroundColor: context.comfort.brand.withValues(alpha: 0.6),
+                  disabledForegroundColor: context.comfort.onBrand.withValues(alpha: 0.70),
                 ),
-                icon: const Icon(Icons.save, color: SoftPalette.gray50),
+                icon: Icon(Icons.save, color: context.comfort.onBrand),
                 label: const Text('Update'),
                 onPressed: () async {
                   Navigator.pop(dialogContext);
@@ -3410,7 +3515,7 @@ class _PatientQueueState extends State<PatientQueue> {
           if (mounted) {
             AppToast.showSnackBar(context, SnackBar(
               content: Text('⚠️ "${med['name']}" is not in this dispensary\'s stock. Remove it or add it as a custom medicine.'),
-              backgroundColor: SoftPalette.red400,
+              backgroundColor: context.comfort.danger,
               duration: const Duration(seconds: 4),
             ));
           }
@@ -3432,7 +3537,7 @@ class _PatientQueueState extends State<PatientQueue> {
                 '⚠️ "${nameByKey[e.key]}" stock insufficient! '
                 'Need $required but only $availableClamped available after reservations.',
               ),
-              backgroundColor: SoftPalette.red400,
+              backgroundColor: context.comfort.danger,
               duration: const Duration(seconds: 4),
             ));
           }
@@ -3540,11 +3645,11 @@ class _PatientQueueState extends State<PatientQueue> {
       final chargeTxt = extraCharge > 0 ? ' | Extra: PKR $extraCharge' : '';
       AppToast.showSnackBar(context, SnackBar(
         content: Row(children: [
-          const Icon(Icons.check_circle, color: SoftPalette.gray50),
+          Icon(Icons.check_circle, color: context.comfort.onBrand),
           const SizedBox(width: 8),
           Text('Prescription updated$daysTxt$chargeTxt'),
         ]),
-        backgroundColor: SoftPalette.green400,
+        backgroundColor: context.comfort.success,
         duration: const Duration(seconds: 3),
       ));
       setState(() {});
@@ -3633,7 +3738,7 @@ class _PatientQueueState extends State<PatientQueue> {
         return Center(
           child: Padding(
             padding: EdgeInsets.all(24),
-            child: CircularProgressIndicator(color: context.adapt(SoftPalette.teal600)),
+            child: CircularProgressIndicator(color: context.comfort.brand),
           ),
         );
       },
@@ -3788,7 +3893,7 @@ class _PatientQueueState extends State<PatientQueue> {
         }
         final finalExceptions = uniqueExceptions.values.toList();
 
-        final isDark = _isDark;
+        final c = context.comfort;
 
         // Apply local search filter if user typed a token or name
         if (_queueSearchQuery.trim().isNotEmpty) {
@@ -3808,19 +3913,19 @@ class _PatientQueueState extends State<PatientQueue> {
             decoration: BoxDecoration(
               border: Border(
                 bottom: BorderSide(
-                  color: isDark ? SoftPalette.slate700.withValues(alpha: 0.7) : SoftPalette.slate150,
+                  color: c.border,
                 ),
               ),
             ),
             child: Row(children: [
               Icon(Icons.people_outline_rounded,
-                  color: isDark ? SoftPalette.indigo400 : _teal, size: 18),
+                  color: c.brand, size: 18),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
                   "Today's queue",
                   style: TextStyle(
-                    color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
+                    color: c.textPrimary,
                     fontSize: 14,
                     fontWeight: FontWeight.w700,
                   ),
@@ -3879,12 +3984,12 @@ class _PatientQueueState extends State<PatientQueue> {
                           width: 14,
                           height: 14,
                           child: CircularProgressIndicator(
-                            color: isDark ? SoftPalette.slate350 : _teal,
+                            color: c.brand,
                             strokeWidth: 1.8,
                           ),
                         )
                       : Icon(Icons.refresh_rounded,
-                          color: isDark ? SoftPalette.slate400 : SoftPalette.slate550,
+                          color: c.textMuted,
                           size: 16),
                 ),
               ),
@@ -3914,7 +4019,7 @@ class _PatientQueueState extends State<PatientQueue> {
                   ],
                   if (_hasMultiCamps) ...[
                     const SizedBox(width: 8),
-                    Container(height: 14, width: 1, color: isDark ? SoftPalette.slate700 : SoftPalette.slate200),
+                    Container(height: 14, width: 1, color: c.border),
                     const SizedBox(width: 8),
                     _buildCampChip('all', 'All Camps'),
                     ...CampSessionService.getCampsForBranch(widget.branchId).map((c) {
@@ -3940,7 +4045,7 @@ class _PatientQueueState extends State<PatientQueue> {
                   child: GestureDetector(
                     onTap: () => setState(() => _filter = _filter == 'waiting' ? 'all' : 'waiting'),
                     child: _buildFilterTab(
-                        'Waiting', waitingCount, isDark ? SoftPalette.gray50 : SoftPalette.slate900, _filter == 'waiting'),
+                        'Waiting', waitingCount, c.brand, _filter == 'waiting'),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -3948,7 +4053,7 @@ class _PatientQueueState extends State<PatientQueue> {
                   child: GestureDetector(
                     onTap: () => setState(() => _filter = _filter == 'skipped' ? 'all' : 'skipped'),
                     child: _buildFilterTab(
-                        'Skipped', skippedCount, isDark ? SoftPalette.amber300 : SoftPalette.orange500, _filter == 'skipped'),
+                        'Skipped', skippedCount, c.warning, _filter == 'skipped'),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -3956,7 +4061,7 @@ class _PatientQueueState extends State<PatientQueue> {
                   child: GestureDetector(
                     onTap: () => setState(() => _filter = _filter == 'completed' ? 'all' : 'completed'),
                     child: _buildFilterTab(
-                        'Done', completedCount, isDark ? SoftPalette.emerald350 : SoftPalette.emerald600, _filter == 'completed'),
+                        'Done', completedCount, c.success, _filter == 'completed'),
                   ),
                 ),
               ],
@@ -3973,18 +4078,18 @@ class _PatientQueueState extends State<PatientQueue> {
                 onChanged: (v) => setState(() => _queueSearchQuery = v),
                 style: TextStyle(
                   fontSize: 12.5,
-                  color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
+                  color: c.textPrimary,
                 ),
                 decoration: InputDecoration(
                   hintText: 'Token or name',
                   hintStyle: TextStyle(
                     fontSize: 12.5,
-                    color: isDark ? SoftPalette.slate400 : SoftPalette.slate400,
+                    color: c.textMuted,
                   ),
                   prefixIcon: Icon(
                     Icons.search_rounded,
                     size: 16,
-                    color: isDark ? SoftPalette.slate400 : SoftPalette.slate550,
+                    color: c.textMuted,
                   ),
                   suffixIcon: _queueSearchQuery.isNotEmpty
                       ? IconButton(
@@ -3997,24 +4102,24 @@ class _PatientQueueState extends State<PatientQueue> {
                         )
                       : null,
                   filled: true,
-                  fillColor: isDark ? SoftPalette.slate900 : SoftPalette.slate50,
+                  fillColor: c.surfaceSunken,
                   contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 0),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(8),
                     borderSide: BorderSide(
-                      color: isDark ? SoftPalette.slate700 : SoftPalette.slate200,
+                      color: c.border,
                     ),
                   ),
                   enabledBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(8),
                     borderSide: BorderSide(
-                      color: isDark ? SoftPalette.slate700 : SoftPalette.slate200,
+                      color: c.border,
                     ),
                   ),
                   focusedBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(8),
                     borderSide: BorderSide(
-                      color: isDark ? SoftPalette.indigo400 : _teal,
+                      color: c.brand,
                     ),
                   ),
                 ),
@@ -4029,22 +4134,22 @@ class _PatientQueueState extends State<PatientQueue> {
               margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               decoration: BoxDecoration(
-                color: context.adapt(SoftPalette.amber100m),
+                color: c.warningBg,
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: context.adapt(SoftPalette.amber300)),
+                border: Border.all(color: c.warning.withValues(alpha: 0.45)),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(children: [
-                    Icon(Icons.emergency_share_outlined, color: context.adapt(SoftPalette.orange400), size: 18),
+                    Icon(Icons.emergency_share_outlined, color: c.warning, size: 18),
                     const SizedBox(width: 8),
                     Text(
                       'EXCEPTION REQUESTS (${finalExceptions.length})',
                       style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.bold,
-                          color: context.adapt(SoftPalette.orange400),
+                          color: c.warning,
                           letterSpacing: 1.1),
                     ),
                   ]),
@@ -4052,27 +4157,27 @@ class _PatientQueueState extends State<PatientQueue> {
                   ...finalExceptions.map((d) {
                     return Card(
                       elevation: 0,
-                      color: context.adapt(SoftPalette.amber150),
+                      color: c.surface,
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                       child: ListTile(
                         dense: true,
                         leading: CircleAvatar(
                           radius: 14,
-                          backgroundColor: SoftPalette.orange400,
-                          child: const Icon(Icons.person, color: SoftPalette.gray50, size: 16),
+                          backgroundColor: c.warning,
+                          child: Icon(Icons.person, color: c.onBrand, size: 16),
                         ),
                         title: Text(d['patientName'] ?? 'Unknown',
-                            style: TextStyle(fontWeight: FontWeight.bold, color: context.adapt(SoftPalette.orange400))),
+                            style: TextStyle(fontWeight: FontWeight.bold, color: c.textPrimary)),
                         subtitle: Text('Restricted: ${d['restriction']?['remainingDays'] ?? '?'} days left'),
                         trailing: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             IconButton(
-                              icon: Icon(Icons.check_circle, color: context.adapt(SoftPalette.green400), size: 24),
+                              icon: Icon(Icons.check_circle, color: c.success, size: 24),
                               onPressed: () => _approveException(d),
                             ),
                             IconButton(
-                              icon: Icon(Icons.cancel, color: context.adapt(SoftPalette.red400), size: 24),
+                              icon: Icon(Icons.cancel, color: c.danger, size: 24),
                               onPressed: () => _rejectException(d),
                             ),
                           ],
@@ -4107,7 +4212,7 @@ class _PatientQueueState extends State<PatientQueue> {
                             style: TextStyle(
                               fontSize: 13.5,
                               fontWeight: FontWeight.w600,
-                              color: isDark ? SoftPalette.slate350 : SoftPalette.slate600,
+                              color: c.textSecondary,
                             ),
                           ),
                         ],
@@ -4210,8 +4315,8 @@ class _PatientQueueState extends State<PatientQueue> {
                 })();
 
                 final Color dotColor = isWaiting
-                    ? _amber
-                    : (isSkipped ? SoftPalette.orange400 : SoftPalette.green500);
+                    ? c.warning
+                    : (isSkipped ? c.warning : c.success);
 
                 final Widget dot = Container(
                     width: 10,
@@ -4219,7 +4324,6 @@ class _PatientQueueState extends State<PatientQueue> {
                     decoration:
                         BoxDecoration(color: dotColor, shape: BoxShape.circle));
 
-                final isDark = _isDark;
                 final dispToken = PatientInfo.formatDisplayToken(serial);
 
                 // Compute age, gender, queueType label for concise subtitle
@@ -4260,48 +4364,42 @@ class _PatientQueueState extends State<PatientQueue> {
                   if (diff >= 0 && diff < 720) waitMinutes = diff;
                 }
                 final Color waitColor = waitMinutes == null
-                    ? (isDark ? SoftPalette.slate400 : SoftPalette.slate550)
+                    ? c.textMuted
                     : (waitMinutes >= 50
-                        ? (isDark ? SoftPalette.red300 : SoftPalette.red600)
-                        : (waitMinutes >= 25
-                            ? (isDark ? SoftPalette.amber300 : SoftPalette.amber500)
-                            : (isDark ? SoftPalette.slate400 : SoftPalette.slate550)));
+                        ? c.danger
+                        : (waitMinutes >= 25 ? c.warning : c.textMuted));
 
-                final brand = Theme.of(context).colorScheme.primary;
+                final brand = c.brand;
                 // Token badge color
                 final Color badgeBg = isSelected
-                    ? brand.withValues(alpha: isDark ? 0.35 : 0.14)
+                    ? c.brandSoft
                     : (isDispensed
-                        ? (isDark ? SoftPalette.emerald700.withValues(alpha: 0.45) : SoftPalette.emerald100)
+                        ? c.successBg
                         : (rawQt.contains('non')
-                            ? (isDark ? SoftPalette.slate700.withValues(alpha: 0.65) : SoftPalette.slate150)
-                            : (isDark ? SoftPalette.emerald700.withValues(alpha: 0.35) : SoftPalette.emerald50)));
+                            ? c.surfaceSunken
+                            : c.success.withValues(alpha: 0.08)));
                 final Color badgeFg = isSelected
-                    ? (isDark ? SoftPalette.gray50 : brand)
+                    ? brand
                     : ((isDispensed || !rawQt.contains('non'))
-                        ? (isDark ? SoftPalette.emerald300 : SoftPalette.emerald600)
-                        : (isDark ? SoftPalette.slate200 : SoftPalette.slate700));
+                        ? c.success
+                        : c.textSecondary);
 
                 final card = AnimatedContainer(
                   duration: const Duration(milliseconds: 180),
                   margin: const EdgeInsets.only(bottom: 6),
                   decoration: BoxDecoration(
                     color: isSelected
-                        ? brand.withValues(alpha: isDark ? 0.16 : 0.07)
+                        ? brand.withValues(alpha: 0.08)
                         : (isDispensed
-                            ? (isDark
-                                ? SoftPalette.emerald900.withValues(alpha: 0.22)
-                                : SoftPalette.emerald50.withValues(alpha: 0.55))
-                            : (isDark ? SoftPalette.slate900.withValues(alpha: 0.6) : SoftPalette.gray50)),
+                            ? c.success.withValues(alpha: 0.06)
+                            : c.surface),
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(
                       color: isSelected
                           ? brand
                           : (isDispensed
-                              ? (isDark
-                                  ? SoftPalette.emerald500.withValues(alpha: 0.45)
-                                  : SoftPalette.emerald600.withValues(alpha: 0.35))
-                              : (isDark ? SoftPalette.slate700.withValues(alpha: 0.7) : SoftPalette.slate200)),
+                              ? c.success.withValues(alpha: 0.35)
+                              : c.border),
                       width: isSelected ? 1.6 : (isDispensed ? 1.2 : 1.0),
                     ),
                   ),
@@ -4353,11 +4451,9 @@ class _PatientQueueState extends State<PatientQueue> {
                                 style: TextStyle(
                                   fontWeight: FontWeight.w700,
                                   fontSize: 13.5,
-                                  color: isDark
-                                      ? SoftPalette.gray50
-                                      : ((!isWaiting && !isSkipped && !isDispensed)
-                                          ? SoftPalette.gray550
-                                          : SoftPalette.slate900),
+                                  color: (!isWaiting && !isSkipped && !isDispensed)
+                                      ? c.textSecondary
+                                      : c.textPrimary,
                                 ),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
@@ -4368,7 +4464,7 @@ class _PatientQueueState extends State<PatientQueue> {
                                 style: TextStyle(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w500,
-                                  color: isDark ? SoftPalette.slate400 : SoftPalette.slate550,
+                                  color: c.textMuted,
                                 ),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
@@ -4379,36 +4475,9 @@ class _PatientQueueState extends State<PatientQueue> {
                                   spacing: 4,
                                   runSpacing: 2,
                                   children: [
-                                    if (isVitalsOnly)
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                                        decoration: BoxDecoration(
-                                          color: SoftPalette.purple600,
-                                          borderRadius: BorderRadius.circular(4),
-                                        ),
-                                        child: const Text('VITALS',
-                                            style: TextStyle(color: SoftPalette.gray50, fontSize: 8.5, fontWeight: FontWeight.bold)),
-                                      ),
-                                    if (isSkipped)
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                                        decoration: BoxDecoration(
-                                          color: SoftPalette.amber500,
-                                          borderRadius: BorderRadius.circular(4),
-                                        ),
-                                        child: const Text('SKIPPED',
-                                            style: TextStyle(color: SoftPalette.gray50, fontSize: 8.5, fontWeight: FontWeight.bold)),
-                                      ),
-                                    if (prescDays > 1)
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                                        decoration: BoxDecoration(
-                                          color: SoftPalette.indigo500,
-                                          borderRadius: BorderRadius.circular(4),
-                                        ),
-                                        child: Text('×$prescDays d',
-                                            style: const TextStyle(color: SoftPalette.gray50, fontSize: 8.5, fontWeight: FontWeight.bold)),
-                                      ),
+                                    if (isVitalsOnly) _queueTag('VITALS', c.info),
+                                    if (isSkipped) _queueTag('SKIPPED', c.warning),
+                                    if (prescDays > 1) _queueTag('×$prescDays d', c.brand),
                                   ],
                                 ),
                               ],
@@ -4419,57 +4488,23 @@ class _PatientQueueState extends State<PatientQueue> {
                         if (isCompleted)
                           IconButton(
                             icon: Icon(Icons.edit_outlined,
-                                color: isDark ? SoftPalette.amber300 : _teal, size: 17),
+                                color: c.brand, size: 17),
                             tooltip: 'Edit Prescription',
                             padding: EdgeInsets.zero,
                             constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
                             onPressed: () => _showPrescriptionDialog(patient),
                           )
                         else if (isDispensed)
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (waitMinutes != null) ...[
-                                Icon(Icons.schedule_rounded, size: 12, color: waitColor),
-                                const SizedBox(width: 3),
-                                Text(
-                                  '${waitMinutes}m',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w600,
-                                    color: waitColor,
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                              ],
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
-                                decoration: BoxDecoration(
-                                  color: SoftPalette.emerald600,
-                                  borderRadius: BorderRadius.circular(6),
-                                ),
-                                child: const Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      Icons.check_circle_outline_rounded,
-                                      size: 11,
-                                      color: SoftPalette.gray50,
-                                    ),
-                                    SizedBox(width: 4),
-                                    Text(
-                                      'DISPENSED',
-                                      style: TextStyle(
-                                        color: SoftPalette.gray50,
-                                        fontSize: 9.5,
-                                        fontWeight: FontWeight.w800,
-                                        letterSpacing: 0.3,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
+                          // A small tick only: the card is already green and sits under the
+                          // DISPENSED heading, and a wide badge here left one letter of the
+                          // patient's name (user, 2026-12-02).
+                          Tooltip(
+                            message: 'Dispensed',
+                            child: Icon(
+                              Icons.check_circle_rounded,
+                              size: 17,
+                              color: c.success,
+                            ),
                           )
                         else if (waitMinutes != null)
                           Row(
@@ -4515,14 +4550,14 @@ class _PatientQueueState extends State<PatientQueue> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.people_outline, size: 36, color: context.adapt(_teal)),
+              Icon(Icons.people_outline, size: 36, color: context.comfort.brand),
               const SizedBox(height: 12),
               const Text('Queue updating...', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
               const SizedBox(height: 8),
               ElevatedButton.icon(
                 icon: const Icon(Icons.refresh, size: 16),
                 label: const Text('Reload Queue'),
-                style: ElevatedButton.styleFrom(backgroundColor: _teal, foregroundColor: SoftPalette.gray50),
+                style: ElevatedButton.styleFrom(backgroundColor: _teal, foregroundColor: context.comfort.onBrand),
                 onPressed: () {
                   if (mounted) setState(() {});
                 },
@@ -4536,21 +4571,20 @@ class _PatientQueueState extends State<PatientQueue> {
 
   Widget _buildFilterTab(
       String label, int count, Color color, bool isActive) {
-    final isDark = _isDark;
-    final brand = Theme.of(context).colorScheme.primary;
-    final accent = color == (isDark ? SoftPalette.gray50 : SoftPalette.slate900) ? brand : color;
+    final c = context.comfort;
+    final accent = color;
     return AnimatedContainer(
       duration: const Duration(milliseconds: 180),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
         color: isActive
-            ? accent.withValues(alpha: isDark ? 0.22 : 0.12)
-            : accent.withValues(alpha: isDark ? 0.08 : 0.05),
+            ? accent.withValues(alpha: 0.14)
+            : accent.withValues(alpha: 0.05),
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
           color: isActive
               ? accent
-              : accent.withValues(alpha: isDark ? 0.28 : 0.22),
+              : accent.withValues(alpha: 0.25),
           width: isActive ? 1.5 : 1.0,
         ),
       ),
@@ -4570,7 +4604,7 @@ class _PatientQueueState extends State<PatientQueue> {
           Text(
             label,
             style: TextStyle(
-              color: isDark ? SoftPalette.slate350 : SoftPalette.slate600,
+              color: c.textSecondary,
               fontWeight: FontWeight.w500,
               fontSize: 10.5,
             ),
@@ -4582,20 +4616,54 @@ class _PatientQueueState extends State<PatientQueue> {
     );
   }
 
-  bool get _isDark {
-    try {
-      if (Hive.isBoxOpen('app_settings')) {
-        final dark = Hive.box('app_settings').get('is_dark_mode');
-        if (dark != null) return dark == true;
-      }
-    } catch (_) {}
-    return Theme.of(context).brightness == Brightness.dark;
+  /// Dialog shell shared by this file's dialogs (as in offboard_dialog.dart):
+  /// surface background, thin border, icon tile + title.
+  ShapeBorder _dialogShape(BuildContext ctx) => RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: ctx.comfort.border),
+      );
+
+  Widget _dialogTitle(BuildContext ctx, IconData icon, Color tone, String text) {
+    return Row(children: [
+      Container(
+        width: 30,
+        height: 30,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: tone.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Icon(icon, color: tone, size: 17),
+      ),
+      const SizedBox(width: 10),
+      Expanded(
+        child: Text(
+          text,
+          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: ctx.comfort.textPrimary),
+          overflow: TextOverflow.ellipsis,
+        ),
+      ),
+    ]);
+  }
+
+  /// Small status tag on a queue card (VITALS / SKIPPED / ×n d): soft tint of
+  /// a theme tone with the tone as text, same size as before.
+  Widget _queueTag(String text, Color tone) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+      decoration: BoxDecoration(
+        color: tone.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: Text(text,
+          style: TextStyle(color: tone, fontSize: 8.5, fontWeight: FontWeight.bold)),
+    );
   }
 
   Widget _buildSessionChip(String value, String label) {
     final isAllowed  = _isSessionAllowed(value);
     final isSelected = (_selectedSession == value || _selectedSessionFilter == value) && (value == 'all' || isAllowed);
-    final isDark = _isDark;
+    final c = context.comfort;
     return Opacity(
       opacity: (value == 'all' || isAllowed) ? 1.0 : 0.4,
       child: Tooltip(
@@ -4612,9 +4680,7 @@ class _PatientQueueState extends State<PatientQueue> {
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
             decoration: BoxDecoration(
-              color: isSelected
-                  ? (isDark ? SoftPalette.slate700 : _teal)
-                  : Colors.transparent,
+              color: isSelected ? c.brand : Colors.transparent,
               borderRadius: BorderRadius.circular(8),
             ),
             child: Text(
@@ -4622,9 +4688,7 @@ class _PatientQueueState extends State<PatientQueue> {
               style: TextStyle(
                 fontSize: 11.5,
                 fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-                color: isSelected
-                    ? SoftPalette.gray50
-                    : (isDark ? SoftPalette.slate350 : SoftPalette.slate600),
+                color: isSelected ? c.onBrand : c.textSecondary,
               ),
             ),
           ),
@@ -4641,7 +4705,7 @@ class _PatientQueueState extends State<PatientQueue> {
         (normVal == 'haji_camp' && normSel == 'haji') ||
         (normVal == 'haji' && normSel == 'haji_camp') ||
         (normVal == 'saddar' && (normSel == 'kapayya' || normSel == 'kapaya' || normSel == 'kap')));
-    final isDark = _isDark;
+    final c = context.comfort;
     return Opacity(
       opacity: isAllowed ? 1.0 : 0.35,
       child: Tooltip(
@@ -4657,16 +4721,16 @@ class _PatientQueueState extends State<PatientQueue> {
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
             decoration: BoxDecoration(
-              color: isSelected ? _teal : (isDark ? SoftPalette.slate800 : (isAllowed ? SoftPalette.gray50 : SoftPalette.gray100)),
+              color: isSelected ? c.brand : (isAllowed ? c.surface : c.surfaceSunken),
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: isSelected ? _teal : (isDark ? SoftPalette.slate700 : (isAllowed ? SoftPalette.teal300 : SoftPalette.gray300))),
+              border: Border.all(color: isSelected ? c.brand : (isAllowed ? c.brand.withValues(alpha: 0.35) : c.border)),
             ),
             child: Text(
               label,
               style: TextStyle(
                 fontSize: 10.5,
                 fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-                color: isSelected ? SoftPalette.gray50 : (isDark ? SoftPalette.slate200 : (isAllowed ? SoftPalette.teal700 : SoftPalette.gray500)),
+                color: isSelected ? c.onBrand : (isAllowed ? c.brand : c.textMuted),
               ),
             ),
           ),

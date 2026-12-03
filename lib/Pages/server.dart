@@ -26,13 +26,12 @@
 
 import '../utils/ui_stall_monitor.dart';
 import 'package:gmwf/design/tokens/comfort_colors.dart';
-import 'package:gmwf/design/tokens/soft_palette.dart';
+import 'package:gmwf_ui/gmwf_ui.dart' show GIcons;
 import '../widgets/lazy_indexed_stack.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io' as io;
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:gmwf/design/components/app_toast.dart';
 import 'package:flutter/services.dart';
@@ -58,10 +57,10 @@ import '../services/stock/stock_pool.dart';
 import '../services/stock/stock_log.dart';
 import '../services/stock/stock_sync.dart';
 import '../services/master_proforma_service.dart';
+import '../services/stock/proforma_branch_access.dart';
 import '../services/camp_session_service.dart';
 import '../utils/branch_labels.dart';
 import '../widgets/department_activity_widget.dart';
-import '../widgets/server_overview_panel.dart';
 import '../widgets/stress_test_dialog.dart';
 import '../realtime/stress_test_engine.dart';
 import '../widgets/multi_server_control_widget.dart';
@@ -71,7 +70,6 @@ import '../services/python_runner_service.dart';
 import '../services/biometric/biometric_engine.dart';
 import 'package:gmwf/design/design_system.dart';
 import '../services/system_metrics_service.dart';
-import '../services/user_theme_service.dart';
 import '../services/network_health_service.dart';
 import '../services/auto_update_service.dart';
 import '../services/finance_local_storage.dart';
@@ -153,20 +151,22 @@ class ConnectedClient {
     return Icons.devices;
   }
 
-  Color get color {
+  /// Role tone from the active theme (`context.comfort`), so it follows
+  /// GMWF / Nexus / Twilight in light and dark.
+  Color colorIn(GComfortColors c) {
     final r = role.toLowerCase();
-    if (r.contains('rec+dis') || r.contains('hybrid') || r.contains('+') || r.contains('_dis') || r.contains('rec_')) return SoftPalette.cyan350;
-    if (r.contains('receptionist') || r == 'rec') return SoftPalette.blue400;
-    if (r.contains('doctor') || r == 'doc') return SoftPalette.green400;
-    if (r.contains('dispenser') || r.contains('pharmacist') || r == 'dis') return SoftPalette.amber300;
-    if (r.contains('supervisor') || r.contains('admin')) return SoftPalette.red500;
-    if (r.contains('finance') || r.contains('donations')) return SoftPalette.teal500;
-    if (r.contains('teacher') || r.contains('faculty') || r.contains('madrassa') || r.contains('school')) return SoftPalette.indigo600;
-    if (r.contains('library')) return SoftPalette.orange600m;
-    if (r.contains('dasterkhwaan')) return SoftPalette.red400;
-    if (r.contains('attendance')) return SoftPalette.violet600;
-    if (r.contains('server')) return SoftPalette.purple550;
-    return SoftPalette.slate500;
+    if (r.contains('rec+dis') || r.contains('hybrid') || r.contains('+') || r.contains('_dis') || r.contains('rec_')) return c.info;
+    if (r.contains('receptionist') || r == 'rec') return c.chart1;
+    if (r.contains('doctor') || r == 'doc') return c.success;
+    if (r.contains('dispenser') || r.contains('pharmacist') || r == 'dis') return c.warning;
+    if (r.contains('supervisor') || r.contains('admin')) return c.danger;
+    if (r.contains('finance') || r.contains('donations')) return c.chart2;
+    if (r.contains('teacher') || r.contains('faculty') || r.contains('madrassa') || r.contains('school')) return c.brand;
+    if (r.contains('library')) return c.chart4;
+    if (r.contains('dasterkhwaan')) return c.danger;
+    if (r.contains('attendance')) return c.chart3;
+    if (r.contains('server')) return c.brandStrong;
+    return c.textMuted;
   }
 
   String get displayName {
@@ -328,29 +328,31 @@ class _ServerDashboardWithSyncState
             .where((id) => id.isNotEmpty)
             .toList();
         if (camp != null && !campIds.contains(camp)) camp = null;
-        return AlertDialog(
-          backgroundColor: NexusColors.cardBg,
-          title: Text('Server location', style: TextStyle(color: NexusColors.textMain, fontWeight: FontWeight.w700)),
-          content: SizedBox(
-            width: 380,
+        final tk = ctx.comfort;
+        return _ServerDialogShell(
+          icon: GIcons.location,
+          tone: tk.brand,
+          title: 'Server location',
+          maxWidth: 440,
+          body: SizedBox(
+            width: double.infinity,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   'Which branch and camp does this server PC serve? Desks on this network connect to it as that branch.',
-                  style: TextStyle(color: NexusColors.textSecondary, fontSize: 12.5),
+                  style: TextStyle(color: tk.textSecondary, fontSize: 12.5),
                 ),
                 if (suggested != null && suggested != branch) ...[
                   const SizedBox(height: 8),
                   Text('Connected desks are from ${LocalStorageService.getBranchName(suggested)}.',
-                      style: TextStyle(color: NexusColors.warning, fontSize: 12, fontWeight: FontWeight.w600)),
+                      style: TextStyle(color: tk.warning, fontSize: 12, fontWeight: FontWeight.w600)),
                 ],
                 const SizedBox(height: 14),
                 DropdownButtonFormField<String>(
                   initialValue: branch,
-                  dropdownColor: NexusColors.cardBg,
-                  style: TextStyle(color: NexusColors.textMain),
+                  style: TextStyle(color: tk.textPrimary),
                   decoration: const InputDecoration(labelText: 'Branch', border: OutlineInputBorder()),
                   items: branches
                       .map((b) => DropdownMenuItem(value: b, child: Text(LocalStorageService.getBranchName(b))))
@@ -364,8 +366,7 @@ class _ServerDashboardWithSyncState
                   const SizedBox(height: 12),
                   DropdownButtonFormField<String?>(
                     initialValue: camp,
-                    dropdownColor: NexusColors.cardBg,
-                    style: TextStyle(color: NexusColors.textMain),
+                    style: TextStyle(color: tk.textPrimary),
                     decoration: const InputDecoration(labelText: 'Camp', border: OutlineInputBorder()),
                     items: [
                       const DropdownMenuItem<String?>(value: null, child: Text('All camps')),
@@ -1266,7 +1267,7 @@ exit 0
           SnackBar(
             content: Row(
               children: [
-                const Icon(Icons.bolt_rounded, color: SoftPalette.gray50, size: 22),
+                const Icon(Icons.bolt_rounded, size: 22),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
@@ -1278,7 +1279,7 @@ exit 0
                 ),
               ],
             ),
-            backgroundColor: SoftPalette.teal500,
+            backgroundColor: context.comfort.success,
             duration: const Duration(seconds: 4),
             behavior: SnackBarBehavior.floating,
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
@@ -1304,27 +1305,41 @@ exit 0
       return;
     }
 
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     showDialog(
       context: context,
       builder: (ctx) {
         return StatefulBuilder(
           builder: (dialogCtx, setDialogState) {
+            final tk = dialogCtx.comfort;
             final total = _syncManager!.queueSize;
             final breakdown = _syncManager!.getQueueBreakdown();
 
-            return AlertDialog(
-              backgroundColor: isDark ? SoftPalette.violet900 : SoftPalette.gray50,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-              title: Row(
+            return Dialog(
+              insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+              clipBehavior: Clip.antiAlias,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 640),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+              // Header
+              Container(
+                padding: const EdgeInsets.fromLTRB(20, 16, 12, 14),
+                decoration: BoxDecoration(
+                  border: Border(bottom: BorderSide(color: tk.border)),
+                ),
+                child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Container(
-                    padding: const EdgeInsets.all(8),
+                    width: 32,
+                    height: 32,
+                    alignment: Alignment.center,
                     decoration: BoxDecoration(
-                      color: SoftPalette.emerald350.withValues(alpha: 0.15),
-                      shape: BoxShape.circle,
+                      color: tk.brand.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(8),
                     ),
-                    child: const Icon(Icons.auto_awesome, color: SoftPalette.emerald350, size: 22),
+                    child: Icon(Icons.auto_awesome, color: tk.brand, size: 18),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
@@ -1333,41 +1348,43 @@ exit 0
                       children: [
                         Text(
                           'Autonomous Sync Engine',
-                          style: GoogleFonts.inter(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 18,
-                            color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
-                          ),
+                          style: Theme.of(dialogCtx).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: tk.textPrimary),
                         ),
+                        const SizedBox(height: 2),
                         Text(
                           'Zero-maintenance background synchronization & self-healing',
-                          style: GoogleFonts.inter(
-                            fontSize: 11,
-                            color: isDark ? SoftPalette.gray50A60 : SoftPalette.gray900A54,
-                          ),
+                          style: TextStyle(fontSize: 12, color: tk.textSecondary),
                         ),
                       ],
                     ),
                   ),
+                  IconButton(
+                    onPressed: () => Navigator.of(ctx).pop(),
+                    icon: Icon(Icons.close_rounded, color: tk.textSecondary),
+                  ),
                 ],
               ),
-              content: SizedBox(
-                width: 520,
+              ),
+              // Body
+              Flexible(
+                child: SingleChildScrollView(
+                padding: const EdgeInsets.all(20),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     // Autonomous engine status banner
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
-                        color: isDark ? SoftPalette.emerald800 : SoftPalette.emerald50,
+                        color: tk.success.withValues(alpha: 0.10),
                         borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: SoftPalette.emerald350.withValues(alpha: 0.3)),
+                        border: Border.all(color: tk.success.withValues(alpha: 0.35)),
                       ),
                       child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Icon(Icons.verified_user_rounded, color: SoftPalette.emerald350, size: 18),
+                          Icon(Icons.verified_user_rounded, color: tk.success, size: 18),
                           const SizedBox(width: 10),
                           Expanded(
                             child: Column(
@@ -1375,11 +1392,12 @@ exit 0
                               children: [
                                 Text(
                                   'Smart Auto-Healing Active',
-                                  style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 12, color: SoftPalette.emerald350),
+                                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12, color: tk.textPrimary),
                                 ),
+                                const SizedBox(height: 2),
                                 Text(
                                   'Heartbeats and noise are automatically dropped. Duplicate token updates are auto-compacted into the latest state without manual intervention.',
-                                  style: GoogleFonts.inter(fontSize: 11, color: isDark ? SoftPalette.gray50A70 : SoftPalette.emerald600),
+                                  style: TextStyle(fontSize: 12, height: 1.4, color: tk.textSecondary),
                                 ),
                               ],
                             ),
@@ -1387,38 +1405,36 @@ exit 0
                         ],
                       ),
                     ),
-                    const SizedBox(height: 14),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                      decoration: BoxDecoration(
-                        color: isDark ? SoftPalette.slate900 : SoftPalette.slate100,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Row(
+                    const SizedBox(height: 16),
+                    Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Column(
+                          Expanded(
+                            child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text('Queued For Cloud Sync:', style: GoogleFonts.inter(fontWeight: FontWeight.w600, color: isDark ? SoftPalette.gray50A70 : SoftPalette.gray900A87)),
-                              Text('Legitimate offline operations buffered for Firestore', style: GoogleFonts.inter(fontSize: 11, color: isDark ? SoftPalette.gray50A38 : SoftPalette.gray900A45)),
+                              Text('Queued For Cloud Sync:', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: tk.textPrimary)),
+                              Text('Legitimate offline operations buffered for Firestore', style: TextStyle(fontSize: 12, color: tk.textSecondary)),
                             ],
                           ),
-                          Text('$total items', style: GoogleFonts.inter(fontSize: 18, fontWeight: FontWeight.bold, color: total > 0 ? SoftPalette.sky350 : SoftPalette.emerald350)),
+                          ),
+                          const SizedBox(width: 12),
+                          Text('$total items', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: total > 0 ? tk.info : tk.success)),
                         ],
-                      ),
                     ),
-                    const SizedBox(height: 12),
-                    Text('Buffered Operations Breakdown:', style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.bold, color: isDark ? SoftPalette.gray50A60 : SoftPalette.gray900A54)),
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 16),
+                    Text('Buffered Operations Breakdown:', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: tk.textSecondary)),
+                    const SizedBox(height: 4),
                     if (breakdown.isEmpty)
                       Padding(
                         padding: const EdgeInsets.symmetric(vertical: 8),
                         child: Row(
                           children: [
-                            const Icon(Icons.check_circle_rounded, color: SoftPalette.emerald350, size: 16),
+                            Icon(Icons.check_circle_rounded, color: tk.success, size: 16),
                             const SizedBox(width: 6),
-                            Text('All local operations are synchronized with the cloud.', style: GoogleFonts.inter(fontSize: 13, color: SoftPalette.emerald350)),
+                            Expanded(
+                              child: Text('All local operations are synchronized with the cloud.', style: TextStyle(fontSize: 13, color: tk.textSecondary)),
+                            ),
                           ],
                         ),
                       )
@@ -1428,22 +1444,23 @@ exit 0
                         child: ListView(
                           shrinkWrap: true,
                           children: breakdown.entries.map((e) {
-                            return Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 3),
+                            return Container(
+                              padding: const EdgeInsets.symmetric(vertical: 7),
+                              decoration: BoxDecoration(
+                                border: Border(bottom: BorderSide(color: tk.border)),
+                              ),
                               child: Row(
                                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                 children: [
-                                  Row(
-                                    children: [
-                                      const Icon(Icons.sync_rounded, size: 14, color: SoftPalette.sky350),
-                                      const SizedBox(width: 6),
-                                      Text(
+                                  Expanded(
+                                    child: Text(
                                         e.key,
-                                        style: GoogleFonts.firaCode(fontSize: 12, color: isDark ? SoftPalette.gray50 : SoftPalette.gray900A87),
-                                      ),
-                                    ],
+                                        overflow: TextOverflow.ellipsis,
+                                        style: GoogleFonts.firaCode(fontSize: 12, color: tk.textPrimary),
+                                    ),
                                   ),
-                                  Text('${e.value}', style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 13, color: isDark ? SoftPalette.gray50A70 : SoftPalette.gray900A87)),
+                                  const SizedBox(width: 12),
+                                  Text('${e.value}', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: tk.textPrimary)),
                                 ],
                               ),
                             );
@@ -1452,11 +1469,24 @@ exit 0
                       ),
                   ],
                 ),
+                ),
               ),
-              actions: [
+              // Footer
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                decoration: BoxDecoration(
+                  border: Border(top: BorderSide(color: tk.border)),
+                ),
+                child: Wrap(
+                alignment: WrapAlignment.end,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                runSpacing: 8,
+                children: [
                 TextButton.icon(
-                  icon: const Icon(Icons.auto_fix_high_rounded, size: 16, color: SoftPalette.emerald350),
-                  label: const Text('Auto-Optimize Queue', style: TextStyle(color: SoftPalette.emerald350)),
+                  icon: const Icon(Icons.auto_fix_high_rounded, size: 16),
+                  label: const Text('Auto-Optimize Queue'),
                   onPressed: () async {
                     final removed = await _syncManager!.purgeInvalidQueue(force: true);
                     if (!mounted) return;
@@ -1469,20 +1499,17 @@ exit 0
                   },
                 ),
                 TextButton.icon(
-                  icon: const Icon(Icons.local_fire_department_rounded, size: 16, color: SoftPalette.red400),
-                  label: const Text('Clear Flooded Queue', style: TextStyle(color: SoftPalette.red400)),
+                  icon: const Icon(Icons.local_fire_department_rounded, size: 16),
+                  label: const Text('Clear Flooded Queue'),
+                  style: TextButton.styleFrom(foregroundColor: tk.danger),
                   onPressed: () async {
                     final confirm = await showDialog<bool>(
                       context: ctx,
-                      builder: (c) => AlertDialog(
-                        backgroundColor: isDark ? SoftPalette.violet900 : SoftPalette.gray50,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                        title: Row(children: [
-                          const Icon(Icons.warning_amber_rounded, color: SoftPalette.amber300, size: 22),
-                          const SizedBox(width: 10),
-                          Text('Clear Flooded Queue?', style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 16, color: isDark ? SoftPalette.gray50 : SoftPalette.slate900)),
-                        ]),
-                        content: Text(
+                      builder: (c) => _ServerDialogShell(
+                        icon: GIcons.warning,
+                        tone: c.comfort.warning,
+                        title: 'Clear Flooded Queue?',
+                        body: Text(
                           'This will remove:\n'
                           '  • Items with ≥5 failed attempts (→ dead letter)\n'
                           '  • Attendance records older than 24h\n'
@@ -1490,14 +1517,14 @@ exit 0
                           '  • Failed items with ≥3 retries older than 12h\n'
                           '  • Phantom items with no data\n\n'
                           'Legitimate unsynced records are kept safe.',
-                          style: GoogleFonts.inter(fontSize: 13, color: isDark ? SoftPalette.gray50A70 : SoftPalette.gray900A87),
+                          style: TextStyle(fontSize: 13, color: c.comfort.textSecondary),
                         ),
                         actions: [
                           TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
-                          ElevatedButton(
-                            style: ElevatedButton.styleFrom(backgroundColor: SoftPalette.red400),
+                          FilledButton(
+                            style: FilledButton.styleFrom(backgroundColor: c.comfort.danger, foregroundColor: c.comfort.onBrand),
                             onPressed: () => Navigator.pop(c, true),
-                            child: const Text('Clear Flooded', style: TextStyle(color: SoftPalette.gray50)),
+                            child: const Text('Clear Flooded'),
                           ),
                         ],
                       ),
@@ -1512,30 +1539,33 @@ exit 0
                     }
                   },
                 ),
-                ElevatedButton.icon(
-                  icon: const Icon(Icons.bolt_rounded, size: 16, color: SoftPalette.gray50),
-                  label: const Text('Catch-Up LAN Devices', style: TextStyle(color: SoftPalette.gray50)),
-                  style: ElevatedButton.styleFrom(backgroundColor: SoftPalette.teal500),
+                TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  child: const Text('Close'),
+                ),
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.bolt_rounded, size: 16),
+                  label: const Text('Catch-Up LAN Devices'),
                   onPressed: () async {
                     Navigator.of(ctx).pop();
                     await _triggerCatchUpAndFixMismatch();
                   },
                 ),
-                ElevatedButton.icon(
-                  icon: const Icon(Icons.cloud_upload_outlined, size: 16, color: SoftPalette.gray50),
-                  label: const Text('Force Cloud Sync', style: TextStyle(color: SoftPalette.gray50)),
-                  style: ElevatedButton.styleFrom(backgroundColor: SoftPalette.blue500),
+                FilledButton.icon(
+                  icon: const Icon(Icons.cloud_upload_outlined, size: 16),
+                  label: const Text('Force Cloud Sync'),
                   onPressed: () async {
                     _addLog('🚀 Triggered Cloud Sync from Queue Manager');
                     Navigator.of(ctx).pop();
                     await _manualSync();
                   },
                 ),
-                TextButton(
-                  onPressed: () => Navigator.of(ctx).pop(),
-                  child: const Text('Close'),
-                ),
               ],
+                ),
+              ),
+                  ],
+                ),
+              ),
             );
           },
         );
@@ -1584,7 +1614,7 @@ exit 0
     if (!mounted) return;
     AppToast.showSnackBar(context, SnackBar(
         content: Text(msg),
-        backgroundColor: SoftPalette.red400,
+        backgroundColor: context.comfort.danger,
         behavior: SnackBarBehavior.floating));
   }
 
@@ -1592,7 +1622,7 @@ exit 0
     if (!mounted) return;
     AppToast.showSnackBar(context, SnackBar(
         content: Text(msg),
-        backgroundColor: SoftPalette.green400,
+        backgroundColor: context.comfort.success,
         behavior: SnackBarBehavior.floating));
   }
 
@@ -1907,43 +1937,29 @@ exit 0
   Future<void> _runDatabaseRepairSuite() async {
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: NexusColors.cardBg,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Row(
-          children: [
-            Icon(Icons.healing_rounded, color: NexusColors.success, size: 24),
-            const SizedBox(width: 10),
-            Text(
-              'Database Repair & Deduplication',
-              style: GoogleFonts.inter(fontWeight: FontWeight.w700, fontSize: 17, color: NexusColors.textMain),
-            ),
-          ],
-        ),
-        content: Text(
+      builder: (ctx) => _ServerDialogShell(
+        icon: Icons.healing_rounded,
+        tone: ctx.comfort.brand,
+        title: 'Database Repair & Deduplication',
+        maxWidth: 520,
+        body: Text(
           'This will execute the following automated maintenance repairs:\n\n'
           '• Deduplicate & purge bloated sync queue items\n'
           '• Flatten nested prescription records\n'
           '• Heal and restore missing patient CNICs & remove phantom tokens\n'
           '• Compact local Hive database caches on disk\n\n'
           'All operations run safely in the background with zero data loss.',
-          style: GoogleFonts.inter(fontSize: 13, color: NexusColors.textSecondary, height: 1.4),
+          style: TextStyle(fontSize: 13, color: ctx.comfort.textSecondary, height: 1.4),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: Text('Cancel', style: GoogleFonts.inter(color: NexusColors.textSecondary)),
+            child: const Text('Cancel'),
           ),
-          ElevatedButton.icon(
+          FilledButton.icon(
             onPressed: () => Navigator.pop(ctx, true),
             icon: const Icon(Icons.check_circle_outline_rounded, size: 16),
-            label: Text('Run Repairs Now', style: GoogleFonts.inter(fontWeight: FontWeight.w600)),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: NexusColors.primary,
-              foregroundColor: NexusColors.onPrimary,
-              elevation: 0,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-            ),
+            label: const Text('Run Repairs Now'),
           ),
         ],
       ),
@@ -1964,7 +1980,7 @@ exit 0
         AppToast.showSnackBar(
           context,
           SnackBar(
-            backgroundColor: NexusColors.success,
+            backgroundColor: context.comfort.success,
             content: Text('✅ Repairs complete! Purged $purged items, flattened $flattened prescriptions, healed $healed CNICs.'),
           ),
         );
@@ -2080,735 +2096,6 @@ exit 0
     return NexusSettingsView(branchId: _serverBranch);
   }
 
-  // ── Sleek Desktop Server Sidebar ──────────────────────────────────────────
-  Widget _buildServerSidebar(bool isDark) {
-    final sidebarBg = isDark ? SoftPalette.slate900 : SoftPalette.gray50;
-    final borderColor = isDark ? SoftPalette.slate800 : SoftPalette.slate150;
-    final serverIpStr = _serverIp ?? 'Detecting...';
-
-    return Container(
-      width: 270,
-      decoration: BoxDecoration(
-        color: sidebarBg,
-        border: Border(right: BorderSide(color: borderColor, width: 1.2)),
-        boxShadow: [
-          BoxShadow(
-            color: SoftPalette.gray900.withOpacity(isDark ? 0.35 : 0.04),
-            blurRadius: 10,
-            offset: const Offset(2, 0),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // ── Brand Header ──────────────────────────────────────────────
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 20, 16, 14),
-            child: Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(6),
-                  decoration: BoxDecoration(
-                    color: isDark ? SoftPalette.slate900 : SoftPalette.slate100,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: borderColor),
-                  ),
-                  child: Image.asset('assets/logo/gmwf-1.webp', height: 32, fit: BoxFit.contain),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        'GMWF SERVER',
-                        style: GoogleFonts.inter(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 16,
-                          letterSpacing: 0.5,
-                          color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
-                        ),
-                      ),
-                      Text(
-                        'Hybrid LAN Gateway',
-                        style: GoogleFonts.inter(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: SoftPalette.emerald350,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-          // ── Node Status Card ──────────────────────────────────────────
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-            child: Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: isDark ? SoftPalette.slate900 : SoftPalette.gray50,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: _isRunning
-                      ? SoftPalette.emerald350.withOpacity(0.4)
-                      : SoftPalette.amber300.withOpacity(0.4),
-                ),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Container(
-                        width: 8,
-                        height: 8,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: _isRunning ? SoftPalette.emerald350 : SoftPalette.amber300,
-                          boxShadow: [
-                            BoxShadow(
-                              color: (_isRunning ? SoftPalette.emerald350 : SoftPalette.amber300).withOpacity(0.6),
-                              blurRadius: 6,
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        _isRunning ? 'SERVER ACTIVE & LIVE' : 'GATEWAY STANDBY',
-                        style: GoogleFonts.inter(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 0.4,
-                          color: _isRunning ? SoftPalette.emerald300 : SoftPalette.amber200,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  InkWell(
-                    onTap: () {
-                      if (_serverIp != null && _serverIp!.isNotEmpty) {
-                        Clipboard.setData(ClipboardData(text: _serverIp!));
-                        AppToast.showSnackBar(context, 
-                          SnackBar(
-                            content: Text('Server IP "$_serverIp" copied to clipboard!'),
-                            backgroundColor: SoftPalette.emerald350,
-                            duration: const Duration(seconds: 2),
-                          ),
-                        );
-                      }
-                    },
-                    borderRadius: BorderRadius.circular(8),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-                      decoration: BoxDecoration(
-                        color: isDark ? SoftPalette.slate800 : SoftPalette.slate150,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(Icons.wifi_tethering_rounded, size: 13, color: isDark ? SoftPalette.sky350 : SoftPalette.sky500),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              '$serverIpStr:8080',
-                              style: GoogleFonts.firaCode(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                                color: isDark ? SoftPalette.gray50A70 : SoftPalette.slate800,
-                              ),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          Icon(Icons.copy_rounded, size: 12, color: isDark ? SoftPalette.gray50A54 : SoftPalette.gray900A45),
-                          const SizedBox(width: 6),
-                          InkWell(
-                            onTap: () => _showFirewallStatusAndNextStepsDialog(alreadyAdded: true),
-                            borderRadius: BorderRadius.circular(4),
-                            child: Tooltip(
-                              message: 'Firewall & Port Setup Guide',
-                              child: Padding(
-                                padding: const EdgeInsets.all(1.5),
-                                child: Icon(Icons.security_rounded, size: 13, color: isDark ? SoftPalette.sky350 : SoftPalette.sky500),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-
-          const SizedBox(height: 8),
-          Divider(color: borderColor, height: 1),
-
-          // ── Navigation Menu ───────────────────────────────────────────
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-              children: [
-                _sidebarSectionLabel('CORE GATEWAY', isDark),
-                _sidebarItem(0, 'Command Matrix', 'Overview & telemetry', Icons.dashboard_rounded, isDark),
-                _sidebarItem(2, 'Department Activity', 'Queues & dispensing', Icons.domain_rounded, isDark),
-
-                const SizedBox(height: 12),
-                _sidebarSectionLabel('HARDWARE & ENGINES', isDark),
-                _sidebarItem(4, 'Biometric Devices', 'ZKTeco attendance', Icons.fingerprint_rounded, isDark),
-                _sidebarItem(5, 'Python Sync Engine', 'Terminal & daemon', Icons.terminal_rounded, isDark),
-
-                const SizedBox(height: 12),
-                _sidebarSectionLabel('STORAGE & AUDIT', isDark),
-                _sidebarItem(6, 'Data Vault', 'Local database boxes', Icons.storage_rounded, isDark),
-              ],
-            ),
-          ),
-
-          Divider(color: borderColor, height: 1),
-
-          // ── Sidebar Footer Controls ───────────────────────────────────
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-            child: Column(
-              children: [
-                // Quick Power Action
-                SizedBox(
-                  width: double.infinity,
-                  child: ElevatedButton.icon(
-                    onPressed: _isRunning ? _stopServer : _startServer,
-                    icon: Icon(
-                      _isRunning ? Icons.stop_circle_rounded : Icons.play_arrow_rounded,
-                      size: 18,
-                    ),
-                    label: Text(
-                      _isRunning ? 'Stop LAN Server' : 'Launch LAN Server',
-                      style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 12.5),
-                    ),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: _isRunning ? SoftPalette.red400 : SoftPalette.emerald500,
-                      foregroundColor: SoftPalette.gray50,
-                      padding: const EdgeInsets.symmetric(vertical: 10),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 8),
-
-                if (_isRunning) ...[
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton.icon(
-                      onPressed: !_isCatchingUp ? _triggerCatchUpAndFixMismatch : null,
-                      icon: _isCatchingUp
-                          ? const SizedBox(width: 13, height: 13, child: CircularProgressIndicator(strokeWidth: 2, color: SoftPalette.gray50))
-                          : const Icon(Icons.bolt_rounded, size: 15),
-                      label: Text(
-                        _isCatchingUp ? 'Catching Up...' : 'Catch-Up & Fix Mismatch',
-                        style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 11.5),
-                      ),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: SoftPalette.teal500,
-                        foregroundColor: SoftPalette.gray50,
-                        padding: const EdgeInsets.symmetric(vertical: 9),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                        elevation: 0,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                ],
-
-                // Utility actions row
-                Row(
-                  children: [
-                    // Manual Sync
-                    Expanded(
-                      child: Tooltip(
-                        message: 'Trigger Cloud Sync Now',
-                        child: OutlinedButton.icon(
-                          onPressed: _isManualSyncing ? null : _manualSync,
-                          icon: _isManualSyncing
-                              ? const SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 2, color: SoftPalette.emerald350))
-                              : const Icon(Icons.sync_rounded, size: 15, color: SoftPalette.emerald350),
-                          label: Text(
-                            'Sync',
-                            style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w600, color: isDark ? SoftPalette.gray50A70 : SoftPalette.slate800),
-                          ),
-                          style: OutlinedButton.styleFrom(
-                            side: BorderSide(color: borderColor),
-                            padding: const EdgeInsets.symmetric(vertical: 8),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    // Theme toggle
-                    Tooltip(
-                      message: isDark ? 'Switch to Light' : 'Switch to Dark',
-                      child: InkWell(
-                        onTap: () async => await UserThemeService.setDarkMode(!isDark),
-                        borderRadius: BorderRadius.circular(8),
-                        child: Container(
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(
-                            border: Border.all(color: borderColor),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Icon(
-                            isDark ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
-                            size: 16,
-                            color: isDark ? SoftPalette.amber200 : SoftPalette.slate900,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    // Logout
-                    Tooltip(
-                      message: 'Exit Server Dashboard',
-                      child: InkWell(
-                        onTap: () => _showLogoutDialog(context),
-                        borderRadius: BorderRadius.circular(8),
-                        child: Container(
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(
-                            border: Border.all(color: SoftPalette.red400.withOpacity(0.4)),
-                            borderRadius: BorderRadius.circular(8),
-                            color: SoftPalette.red400.withOpacity(0.1),
-                          ),
-                          child: const Icon(Icons.power_settings_new_rounded, size: 16, color: SoftPalette.red400),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _sidebarSectionLabel(String text, bool isDark) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(10, 8, 10, 4),
-      child: Text(
-        text,
-        style: GoogleFonts.inter(
-          fontSize: 10,
-          fontWeight: FontWeight.w800,
-          letterSpacing: 0.8,
-          color: isDark ? SoftPalette.slate550 : SoftPalette.slate350,
-        ),
-      ),
-    );
-  }
-
-  Widget _sidebarItem(int index, String title, String subtitle, IconData icon, bool isDark) {
-    final isSelected = _selectedTab == index;
-    final activeBg = isDark ? SoftPalette.teal550.withOpacity(0.28) : SoftPalette.emerald50;
-    final activeBorder = SoftPalette.emerald350;
-    final inactiveHover = isDark ? SoftPalette.slate800.withOpacity(0.4) : SoftPalette.gray50;
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 4),
-      child: Material(
-        color: isSelected ? activeBg : Colors.transparent,
-        borderRadius: BorderRadius.circular(10),
-        child: InkWell(
-          onTap: () => setState(() => _selectedTab = index),
-          borderRadius: BorderRadius.circular(10),
-          hoverColor: inactiveHover,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8.5),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(
-                color: isSelected ? activeBorder : Colors.transparent,
-                width: 1.0,
-              ),
-            ),
-            child: Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(6),
-                  decoration: BoxDecoration(
-                    color: isSelected
-                        ? SoftPalette.emerald350.withOpacity(0.2)
-                        : (isDark ? SoftPalette.slate800 : SoftPalette.slate100),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Icon(
-                    icon,
-                    size: 16,
-                    color: isSelected
-                        ? SoftPalette.emerald350
-                        : (isDark ? SoftPalette.slate350 : SoftPalette.slate550),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        style: GoogleFonts.inter(
-                          fontSize: 12.5,
-                          fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-                          color: isSelected
-                              ? (isDark ? SoftPalette.gray50 : SoftPalette.emerald600)
-                              : (isDark ? SoftPalette.slate150 : SoftPalette.slate700),
-                        ),
-                      ),
-                      Text(
-                        subtitle,
-                        style: GoogleFonts.inter(
-                          fontSize: 10,
-                          color: isDark ? SoftPalette.slate550 : SoftPalette.slate350,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                if (isSelected)
-                  Container(
-                    width: 5,
-                    height: 5,
-                    decoration: const BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: SoftPalette.emerald350,
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  // ── Server Top Header Bar with Live Telemetry ──────────────────────────────
-  Widget _buildServerTopHeader(bool isDark) {
-    final headerBg = isDark ? SoftPalette.slate900 : SoftPalette.gray50;
-    final borderColor = isDark ? SoftPalette.slate800 : SoftPalette.slate150;
-
-    final tabTitles = [
-      'Command Matrix',
-      'Multi-Server Cluster',
-      'Department Activity',
-      'LAN Hardware & Devices',
-      'Biometric Devices',
-      'Python Sync Engine',
-      'Data Vault',
-    ];
-    final tabSubtitles = [
-      'Real-time overview of primary node, traffic telemetry & active nodes',
-      'High-availability peer mesh replication & failover status',
-      'Live dispensary token flow, queuing, and pharmacy operations',
-      'Connected client workstations, thermal printers, and switches',
-      'ZKTeco network biometrics, real-time clock punch capture',
-      'Automated background python daemons and maintenance tasks',
-      'Authoritative local Hive boxes, encrypted schemas & record tables',
-    ];
-
-    final currentTitle = (_selectedTab >= 0 && _selectedTab < tabTitles.length) ? tabTitles[_selectedTab] : 'Server Hub';
-    final currentSub = (_selectedTab >= 0 && _selectedTab < tabSubtitles.length) ? tabSubtitles[_selectedTab] : '';
-
-    return Container(
-      height: 62,
-      padding: const EdgeInsets.symmetric(horizontal: 20),
-      decoration: BoxDecoration(
-        color: headerBg,
-        border: Border(bottom: BorderSide(color: borderColor, width: 1.0)),
-      ),
-      child: Row(
-        children: [
-          // Section Title
-          Expanded(
-            child: Row(
-              children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Row(
-                      children: [
-                        Text(
-                          currentTitle,
-                          style: GoogleFonts.inter(
-                            fontSize: 17,
-                            fontWeight: FontWeight.bold,
-                            color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: isDark ? SoftPalette.slate800 : SoftPalette.slate100,
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(color: borderColor),
-                          ),
-                          child: Text(
-                            'BRANCH: ${_resolveBranchAndCampDisplay().toUpperCase()}',
-                            style: GoogleFonts.inter(
-                              fontSize: 10,
-                              fontWeight: FontWeight.bold,
-                              letterSpacing: 0.3,
-                              color: isDark ? SoftPalette.slate350 : SoftPalette.slate550,
-                            ),
-                          ),
-                        ),
-                        if (_isRunning && _startTime != null) ...[
-                          const SizedBox(width: 8),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: SoftPalette.teal500.withOpacity(0.15),
-                              borderRadius: BorderRadius.circular(6),
-                              border: Border.all(color: SoftPalette.teal500.withOpacity(0.4)),
-                            ),
-                            child: Row(
-                              children: [
-                                const Icon(Icons.timer_outlined, size: 11, color: SoftPalette.teal300),
-                                const SizedBox(width: 4),
-                                Text(
-                                  _formatUptime(),
-                                  style: GoogleFonts.inter(
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.bold,
-                                    color: SoftPalette.teal300,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                    Text(
-                      currentSub,
-                      style: GoogleFonts.inter(
-                        fontSize: 11,
-                        color: isDark ? SoftPalette.slate550 : SoftPalette.slate350,
-                      ),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-
-          // Telemetry and Status Badges
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _buildStatusBadge(),
-              const SizedBox(width: 8),
-
-              // Synced Today Pill
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4.5),
-                decoration: BoxDecoration(
-                  color: isDark ? SoftPalette.emerald700.withOpacity(0.3) : SoftPalette.emerald50,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: SoftPalette.emerald350.withOpacity(0.4)),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.cloud_done_rounded, size: 13, color: SoftPalette.emerald350),
-                    const SizedBox(width: 5),
-                    Text(
-                      '$_syncedToday Synced',
-                      style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: SoftPalette.emerald350),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-
-              // Sync Queue Pending Pill
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4.5),
-                decoration: BoxDecoration(
-                  color: _syncQueueSize > 0
-                      ? (isDark ? SoftPalette.orange700.withOpacity(0.3) : SoftPalette.yellow50m)
-                      : (isDark ? SoftPalette.slate800 : SoftPalette.slate100),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(
-                    color: _syncQueueSize > 0 ? SoftPalette.amber300.withOpacity(0.5) : borderColor,
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.pending_actions_rounded,
-                      size: 13,
-                      color: _syncQueueSize > 0 ? SoftPalette.amber300 : (isDark ? SoftPalette.gray50A38 : SoftPalette.gray900A38),
-                    ),
-                    const SizedBox(width: 5),
-                    Text(
-                      '$_syncQueueSize Queue',
-                      style: GoogleFonts.inter(
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
-                        color: _syncQueueSize > 0 ? SoftPalette.amber300 : (isDark ? SoftPalette.gray50A60 : SoftPalette.gray900A54),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-
-              const SizedBox(width: 8),
-
-              // Cloud Online/Offline status
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4.5),
-                decoration: BoxDecoration(
-                  color: _isOnline
-                      ? (isDark ? SoftPalette.emerald550.withOpacity(0.25) : SoftPalette.emerald50m)
-                      : (isDark ? SoftPalette.slate700.withOpacity(0.3) : SoftPalette.gray50),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(
-                    color: _isOnline ? SoftPalette.emerald350.withOpacity(0.4) : borderColor,
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      _isOnline ? Icons.cloud_rounded : Icons.cloud_off_rounded,
-                      size: 13,
-                      color: _isOnline ? SoftPalette.emerald350 : (isDark ? SoftPalette.slate350 : SoftPalette.slate550),
-                    ),
-                    const SizedBox(width: 5),
-                    Text(
-                      _isOnline ? 'Cloud Sync' : 'Local LAN',
-                      style: GoogleFonts.inter(
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
-                        color: _isOnline ? SoftPalette.emerald350 : (isDark ? SoftPalette.slate350 : SoftPalette.slate550),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-
-              const SizedBox(width: 8),
-
-              // App Version Badge
-              FutureBuilder<String>(
-                future: AutoUpdateService.getAppVersion(),
-                builder: (context, snap) {
-                  final ver = snap.data ?? AutoUpdateService.currentVersion;
-                  return Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4.5),
-                    decoration: BoxDecoration(
-                      color: isDark ? SoftPalette.slate800 : SoftPalette.slate100,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: borderColor),
-                    ),
-                    child: Text(
-                      'v$ver',
-                      style: GoogleFonts.inter(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: isDark ? SoftPalette.slate350 : SoftPalette.slate550,
-                      ),
-                    ),
-                  );
-                },
-              ),
-
-              if (_isRunning) ...[
-                const SizedBox(width: 8),
-                Tooltip(
-                  message: 'Push all broadcast drops, missed tokens, and stock updates to LAN devices',
-                  child: ElevatedButton.icon(
-                    onPressed: !_isCatchingUp ? _triggerCatchUpAndFixMismatch : null,
-                    icon: _isCatchingUp
-                        ? const SizedBox(
-                            width: 12,
-                            height: 12,
-                            child: CircularProgressIndicator(strokeWidth: 2, color: SoftPalette.gray50),
-                          )
-                        : const Icon(Icons.bolt_rounded, size: 14),
-                    label: Text(
-                      _isCatchingUp ? 'Catching Up...' : 'Catch-Up & Fix Mismatch',
-                      style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold),
-                    ),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: SoftPalette.teal500,
-                      foregroundColor: SoftPalette.gray50,
-                      elevation: 0,
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                    ),
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildStatusBadge() {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      decoration: BoxDecoration(
-        color: _isRunning ? SoftPalette.emerald700.withOpacity(0.4) : SoftPalette.red700.withOpacity(0.4),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: _isRunning ? SoftPalette.emerald350 : SoftPalette.red400,
-          width: 0.8,
-        ),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 7,
-            height: 7,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: _isRunning ? SoftPalette.emerald350 : SoftPalette.red400,
-              boxShadow: [
-                BoxShadow(
-                  color: (_isRunning ? SoftPalette.emerald350 : SoftPalette.red400).withOpacity(0.6),
-                  blurRadius: 6,
-                )
-              ],
-            ),
-          ),
-          const SizedBox(width: 7),
-          Text(
-            _isRunning ? 'SYS ONLINE' : 'SYS OFFLINE',
-            style: GoogleFonts.inter(
-              fontWeight: FontWeight.bold,
-              fontSize: 11,
-              color: _isRunning ? SoftPalette.emerald300 : SoftPalette.red350,
-              letterSpacing: 0.5,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
   /// How many connected devices per role group (devices with several roles count in each).
   Map<String, int> _roleCounts() {
     final counts = <String, int>{
@@ -2893,14 +2180,6 @@ exit 0
     return true;
   }
 
-  /// Ring colour by how full the resource is: green normally, amber above 70%, red above 90%.
-  Color _levelColor(double? p) {
-    if (p == null) return SoftPalette.slate350;
-    if (p >= 0.9) return SoftPalette.red500;
-    if (p >= 0.7) return SoftPalette.orange400;
-    return SoftPalette.emerald350;
-  }
-
   /// Real LAN traffic over the last ~minute: ring value (0..1 of 50 msg/s) and a readable summary.
   ({double load, String text}) _lanStats() {
     if (_lanSamples.length < 2) return (load: 0, text: 'Measuring…');
@@ -2924,1041 +2203,12 @@ exit 0
       ..sort();
   }
 
-  // ── Main dashboard (running) ───────────────────────────────────────────────────
-  Widget _buildRunningView([bool isDark = false]) {
-    final showFirewall = !kIsWeb && io.Platform.isWindows && _firewallBlocked && !_isFirewallBannerDismissed;
-    final rows = _connectedClients.values
-        .map((c) => ServerClientRow(
-              name: c.username?.isNotEmpty == true ? c.username! : c.displayName,
-              role: c.role,
-              ip: c.ipAddress,
-              lastActive: c.lastActiveAt,
-              messages: c.messagesCount,
-            ))
-        .toList();
-
-    return ScrollConfiguration(
-      behavior: ScrollConfiguration.of(context).copyWith(
-        dragDevices: {
-          ui.PointerDeviceKind.touch,
-          ui.PointerDeviceKind.mouse,
-          ui.PointerDeviceKind.trackpad,
-          ui.PointerDeviceKind.stylus,
-        },
-      ),
-      child: Scrollbar(
-        controller: _runningScrollController,
-        thumbVisibility: true,
-        interactive: true,
-        thickness: 8.0,
-        radius: const Radius.circular(4),
-        child: SingleChildScrollView(
-          controller: _runningScrollController,
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              ServerOverviewPanel(
-                isDark: isDark,
-                isRunning: _isRunning,
-                hasInternet: _isOnline,
-                branchName: _resolveBranchAndCampDisplay(),
-                address: '${_serverIp ?? "—"}:${AppNetwork.websocketPort}',
-                startedAt: _startTime,
-                lastCloudSync: _lastSyncTime,
-                queueSize: _syncQueueSize,
-                clients: rows,
-                lanNote: 'LAN traffic: ${_lanStats().text}',
-                roleCounts: _roleCounts(),
-                onViewAll: _showAllNodesDialog,
-                otherServers: _otherServers,
-                firewallMissing: showFirewall,
-                isSyncing: _isManualSyncing,
-                onRetrySync: () {
-                  if (!_isManualSyncing) _manualSync();
-                },
-                onCopyAddress: () {
-                  Clipboard.setData(ClipboardData(text: '${_serverIp ?? ""}:${AppNetwork.websocketPort}'));
-                  AppToast.showSnackBar(context, 
-                    const SnackBar(content: Text('Server address copied'), duration: Duration(seconds: 2)),
-                  );
-                },
-                onFixFirewall: _openFirewallPort,
-                onOpenQueue: _showQueueManagementDialog,
-              ),
-              const SizedBox(height: 16),
-
-              // System health, then the live log, each full width.
-              _buildSystemHealthOverview(isDark),
-              const SizedBox(height: 16),
-              _buildLiveLogsCard(isDark),
-              const SizedBox(height: 24),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  // ── 1. Hero Command Center Card ─────────────────────────────────────────────
-  Widget _buildHeroCommandCenterCard(bool isDark) {
-    final serverIpStr = _serverIp ?? '192.168.1.100';
-    final bootTimeStr = _startTime != null
-        ? DateFormat('d MMM yyyy, HH:mm').format(_startTime!)
-        : DateFormat('d MMM yyyy, HH:mm').format(DateTime.now());
-    final locationName = LocalStorageService.getBranchName(_serverBranch);
-
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: isDark
-              ? const [SoftPalette.slate900, SoftPalette.slate800, SoftPalette.slate900]
-              : const [SoftPalette.emerald50m, SoftPalette.slate100, SoftPalette.gray50],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isDark ? SoftPalette.teal500.withOpacity(0.35) : SoftPalette.slate200,
-          width: 1.2,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: isDark ? SoftPalette.gray900A13 : SoftPalette.gray900A4,
-            blurRadius: 16,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: LayoutBuilder(builder: (context, constraints) {
-        final isCompact = constraints.maxWidth < 920;
-
-        final leftDetails = Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            // 3D Isometric Server Rack Illustration
-            _build3dServerRackVisual(),
-            const SizedBox(width: 20),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3.5),
-                        decoration: BoxDecoration(
-                          color: isDark ? SoftPalette.emerald700.withOpacity(0.6) : SoftPalette.emerald100,
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: SoftPalette.emerald350.withOpacity(0.5)),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Container(
-                              width: 6,
-                              height: 6,
-                              decoration: const BoxDecoration(shape: BoxShape.circle, color: SoftPalette.emerald350),
-                            ),
-                            const SizedBox(width: 5),
-                            Text(
-                              'PRIMARY GATEWAY NODE',
-                              style: GoogleFonts.inter(
-                                fontSize: 10,
-                                fontWeight: FontWeight.w800,
-                                color: isDark ? SoftPalette.emerald300 : SoftPalette.emerald600,
-                                letterSpacing: 0.5,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
-                        decoration: BoxDecoration(
-                          color: isDark ? SoftPalette.slate800 : SoftPalette.slate100,
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: isDark ? SoftPalette.slate700 : SoftPalette.slate200),
-                        ),
-                        child: Text(
-                          'PORT 53281',
-                          style: GoogleFonts.firaCode(
-                            fontSize: 9.5,
-                            fontWeight: FontWeight.bold,
-                            color: isDark ? SoftPalette.sky350 : SoftPalette.sky500,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'GMWF Hybrid Command Center',
-                    style: GoogleFonts.inter(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 22,
-                      color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
-                      letterSpacing: 0.2,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Dedicated branch gateway orchestrating real-time local sync & hardware push services.',
-                    style: GoogleFonts.inter(
-                      fontSize: 12,
-                      color: isDark ? SoftPalette.slate350 : SoftPalette.slate550,
-                      height: 1.3,
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  // Non-redundant Gateway Metadata strip
-                  Wrap(
-                    spacing: 16,
-                    runSpacing: 8,
-                    children: [
-                      _buildHeroMetadataItem(Icons.location_on_outlined, 'LOCATION', locationName, isDark),
-                      _buildHeroMetadataItem(Icons.account_tree_outlined, 'GATEWAY STACK', 'LAN REST & WebSocket', isDark),
-                      _buildHeroMetadataItem(Icons.storage_rounded, 'LOCAL VAULT', 'Hive Encrypted Box', isDark),
-                      _buildHeroMetadataItem(Icons.calendar_today_outlined, 'LAST BOOT', bootTimeStr, isDark),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ],
-        );
-
-        final rightWaveAndSync = Container(
-          width: isCompact ? double.infinity : 280,
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: isDark ? SoftPalette.slate900.withOpacity(0.7) : SoftPalette.gray50,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: isDark ? SoftPalette.slate750 : SoftPalette.slate150),
-            boxShadow: isDark ? [] : [const BoxShadow(color: SoftPalette.gray900A3, blurRadius: 8)],
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(6),
-                    decoration: BoxDecoration(
-                      color: isDark ? SoftPalette.emerald700.withOpacity(0.5) : SoftPalette.emerald100,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: const Icon(Icons.shield_outlined, color: SoftPalette.emerald350, size: 16),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'SECURE & STABLE CONNECTION',
-                          style: GoogleFonts.inter(fontSize: 10, fontWeight: FontWeight.w800, color: SoftPalette.emerald350),
-                        ),
-                        Text(
-                          'Your server is running smoothly',
-                          style: GoogleFonts.inter(fontSize: 10.5, color: isDark ? SoftPalette.slate350 : SoftPalette.slate550),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              // Dynamic Glowing Heartbeat Waveform Graph
-              SizedBox(
-                height: 32,
-                child: CustomPaint(
-                  painter: HeartbeatWavePainter(
-                    animationValue: _pulseTick,
-                    color: SoftPalette.emerald350,
-                  ),
-                  size: const Size(double.infinity, 32),
-                ),
-              ),
-              const SizedBox(height: 12),
-              // Actions: Catch-Up & Fix Mismatch, Force Cloud Sync & Copy Gateway URL
-              Row(
-                children: [
-                  Expanded(
-                    child: ElevatedButton.icon(
-                      onPressed: (_isRunning && !_isCatchingUp) ? _triggerCatchUpAndFixMismatch : null,
-                      icon: _isCatchingUp
-                          ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: SoftPalette.gray50))
-                          : const Icon(Icons.bolt_rounded, size: 16),
-                      label: Text(
-                        _isCatchingUp ? 'Catching Up...' : 'Catch-Up & Fix Mismatch',
-                        style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 12),
-                      ),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: SoftPalette.teal500,
-                        foregroundColor: SoftPalette.gray50,
-                        padding: const EdgeInsets.symmetric(vertical: 10),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                        elevation: 0,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: ElevatedButton.icon(
-                      onPressed: (_isOnline && !_isManualSyncing) ? _manualSync : null,
-                      icon: _isManualSyncing
-                          ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: SoftPalette.gray50))
-                          : const Icon(Icons.cloud_sync_rounded, size: 16),
-                      label: Text(
-                        _isManualSyncing ? 'Syncing...' : 'Force Cloud Sync',
-                        style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 12),
-                      ),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: SoftPalette.sky500,
-                        foregroundColor: SoftPalette.gray50,
-                        padding: const EdgeInsets.symmetric(vertical: 10),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                        elevation: 0,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Tooltip(
-                    message: 'Copy Gateway URL (http://$serverIpStr:53281)',
-                    child: InkWell(
-                      onTap: () {
-                        Clipboard.setData(ClipboardData(text: 'http://$serverIpStr:53281'));
-                        AppToast.showSnackBar(context, 
-                          const SnackBar(
-                            content: Text('Copied Gateway URL to clipboard!'),
-                            backgroundColor: SoftPalette.emerald350,
-                            duration: Duration(seconds: 2),
-                          ),
-                        );
-                      },
-                      borderRadius: BorderRadius.circular(8),
-                      child: Container(
-                        padding: const EdgeInsets.all(9),
-                        decoration: BoxDecoration(
-                          color: isDark ? SoftPalette.slate800 : SoftPalette.slate100,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: isDark ? SoftPalette.slate700 : SoftPalette.slate200),
-                        ),
-                        child: Icon(
-                          Icons.copy_rounded,
-                          size: 16,
-                          color: isDark ? SoftPalette.sky350 : SoftPalette.sky500,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        );
-
-        if (isCompact) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              leftDetails,
-              const SizedBox(height: 16),
-              rightWaveAndSync,
-            ],
-          );
-        }
-
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            Expanded(child: leftDetails),
-            const SizedBox(width: 20),
-            rightWaveAndSync,
-          ],
-        );
-      }),
-    );
-  }
-
-  Widget _buildHeroMetadataItem(IconData icon, String label, String value, [bool isDark = false]) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 13, color: isDark ? SoftPalette.slate550 : SoftPalette.slate350),
-        const SizedBox(width: 5),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(label, style: GoogleFonts.inter(fontSize: 9, fontWeight: FontWeight.bold, color: isDark ? SoftPalette.slate550 : SoftPalette.slate350, letterSpacing: 0.5)),
-            Text(value, style: GoogleFonts.inter(fontSize: 11.5, fontWeight: FontWeight.bold, color: isDark ? SoftPalette.slate200 : SoftPalette.slate900)),
-          ],
-        ),
-      ],
-    );
-  }
-
-  // ── 3D Isometric Server Visual ──────────────────────────────────────────────
-  Widget _build3dServerRackVisual() {
-    return Container(
-      width: 80,
-      height: 86,
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [SoftPalette.slate900, SoftPalette.slate800],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: SoftPalette.sky500.withOpacity(0.4)),
-        boxShadow: const [
-          BoxShadow(color: SoftPalette.gray900A25, blurRadius: 10, offset: Offset(2, 4)),
-        ],
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-        children: [
-          _buildServerDriveSlot(true),
-          _buildServerDriveSlot(true),
-          _buildServerDriveSlot(true),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildServerDriveSlot(bool isActive) {
-    return Container(
-      height: 18,
-      decoration: BoxDecoration(
-        color: SoftPalette.slate900,
-        borderRadius: BorderRadius.circular(4),
-        border: Border.all(color: SoftPalette.slate700, width: 0.8),
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: 5),
-      child: Row(
-        children: [
-          Container(
-            width: 4,
-            height: 4,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: isActive ? SoftPalette.emerald350 : SoftPalette.slate550,
-              boxShadow: isActive ? [const BoxShadow(color: SoftPalette.emerald350, blurRadius: 4)] : null,
-            ),
-          ),
-          const SizedBox(width: 5),
-          Expanded(
-            child: Container(
-              height: 2,
-              decoration: BoxDecoration(
-                color: SoftPalette.slate800,
-                borderRadius: BorderRadius.circular(1),
-              ),
-            ),
-          ),
-          const SizedBox(width: 5),
-          Container(
-            width: 14,
-            height: 5,
-            decoration: BoxDecoration(
-              color: SoftPalette.sky500.withOpacity(0.8),
-              borderRadius: BorderRadius.circular(1.5),
-              boxShadow: const [BoxShadow(color: SoftPalette.sky500, blurRadius: 3)],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ── 2. KPI Metrics Grid (4 Cards) ──────────────────────────────────────────
-  Widget _buildKpiMetricsGrid(bool isDark) {
-    return LayoutBuilder(builder: (context, constraints) {
-      final isNarrow = constraints.maxWidth < 800;
-      final serverIpStr = _serverIp ?? '192.168.1.100';
-
-      final cards = [
-        _buildMetricKpiCard(
-          label: 'PRIMARY LAN ENDPOINT',
-          value: '$serverIpStr:53281',
-          subtitle: 'Tap to copy LAN address',
-          icon: Icons.dns_rounded,
-          glowColor: SoftPalette.cyan350,
-          bgGradient: isDark ? const [SoftPalette.slate900, SoftPalette.slate900] : const [SoftPalette.gray50, SoftPalette.gray50],
-          isDark: isDark,
-          onTap: () {
-            Clipboard.setData(ClipboardData(text: 'http://$serverIpStr:53281'));
-            AppToast.showSnackBar(context, 
-              SnackBar(
-                content: Text('Copied LAN Endpoint: http://$serverIpStr:53281'),
-                backgroundColor: SoftPalette.cyan350,
-                duration: const Duration(seconds: 2),
-              ),
-            );
-          },
-        ),
-        _buildMetricKpiCard(
-          label: 'CLUSTER UPTIME',
-          value: _formatUptime(),
-          subtitle: 'Stable Gateway Operation',
-          icon: Icons.timer_outlined,
-          glowColor: SoftPalette.violet500,
-          bgGradient: isDark ? const [SoftPalette.violet900, SoftPalette.slate900] : const [SoftPalette.gray50, SoftPalette.gray50],
-          isDark: isDark,
-        ),
-        _buildMetricKpiCard(
-          label: 'ACTIVE WORKSTATIONS',
-          value: '${_connectedClients.length} Online',
-          subtitle: _connectedClients.isEmpty ? 'Awaiting LAN clients' : '${_connectedClients.length} nodes communicating',
-          icon: Icons.devices_rounded,
-          glowColor: SoftPalette.emerald350,
-          bgGradient: isDark ? const [SoftPalette.emerald900, SoftPalette.emerald900] : const [SoftPalette.gray50, SoftPalette.gray50],
-          isDark: isDark,
-          onTap: _showAllNodesDialog,
-        ),
-        _buildMetricKpiCard(
-          label: 'SYNC PIPELINE',
-          value: '$_syncedToday Synced',
-          subtitle: '$_syncQueueSize Ops in Queue (Manage)',
-          icon: Icons.cloud_sync_outlined,
-          glowColor: SoftPalette.amber300,
-          bgGradient: isDark ? const [SoftPalette.amber900, SoftPalette.yellow900] : const [SoftPalette.gray50, SoftPalette.gray50],
-          isDark: isDark,
-          onTap: _showQueueManagementDialog,
-        ),
-      ];
-
-      if (isNarrow) {
-        return GridView.count(
-          crossAxisCount: 2,
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          mainAxisSpacing: 12,
-          crossAxisSpacing: 12,
-          childAspectRatio: 1.8,
-          children: cards,
-        );
-      }
-
-      return Row(
-        children: [
-          Expanded(child: cards[0]),
-          const SizedBox(width: 12),
-          Expanded(child: cards[1]),
-          const SizedBox(width: 12),
-          Expanded(child: cards[2]),
-          const SizedBox(width: 12),
-          Expanded(child: cards[3]),
-        ],
-      );
-    });
-  }
-
-  Widget _buildMetricKpiCard({
-    required String label,
-    required String value,
-    required String subtitle,
-    required IconData icon,
-    required Color glowColor,
-    required List<Color> bgGradient,
-    required bool isDark,
-    VoidCallback? onTap,
-  }) {
-    final cardContent = Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(colors: bgGradient, begin: Alignment.topLeft, end: Alignment.bottomRight),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: isDark ? glowColor.withOpacity(0.35) : SoftPalette.slate200,
-          width: 1,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: isDark ? glowColor.withOpacity(0.04) : SoftPalette.gray900A2,
-            blurRadius: 10,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                label,
-                style: GoogleFonts.inter(fontSize: 10.5, fontWeight: FontWeight.bold, color: glowColor, letterSpacing: 0.6),
-              ),
-              Container(
-                padding: const EdgeInsets.all(5),
-                decoration: BoxDecoration(
-                  color: glowColor.withOpacity(0.15),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(icon, size: 14, color: glowColor),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Text(
-              value,
-              style: GoogleFonts.inter(
-                fontSize: 22,
-                fontWeight: FontWeight.w800,
-                color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
-                letterSpacing: 0.2,
-              ),
-            ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            subtitle,
-            style: GoogleFonts.inter(fontSize: 11, color: isDark ? SoftPalette.slate350 : SoftPalette.slate550, fontWeight: FontWeight.w500),
-          ),
-        ],
-      ),
-    );
-
-    if (onTap != null) {
-      return Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(12),
-          child: cardContent,
-        ),
-      );
-    }
-
-    return cardContent;
-  }
-
-  // ── 3. Middle Left: Live Network System Log Stream ──────────────────────────
-  Widget _buildLiveLogsCard(bool isDark) {
-    return Container(
-      decoration: BoxDecoration(
-        color: isDark ? SoftPalette.slate900 : SoftPalette.gray50,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: isDark ? SoftPalette.slate800 : SoftPalette.slate200),
-        boxShadow: isDark ? [] : [const BoxShadow(color: SoftPalette.gray900A2, blurRadius: 8)],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // Card Header
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
-            child: Row(
-              children: [
-                const Icon(Icons.terminal_rounded, size: 16, color: SoftPalette.sky500),
-                const SizedBox(width: 8),
-                Text(
-                  'Live Network System Log Stream',
-                  style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 14, color: isDark ? SoftPalette.gray50 : SoftPalette.slate900),
-                ),
-                const Spacer(),
-                Tooltip(
-                  message: 'Copy all logs',
-                  child: InkWell(
-                    onTap: () {
-                      if (_activityLog.isNotEmpty) {
-                        Clipboard.setData(ClipboardData(text: _activityLog.join('\n')));
-                        AppToast.showSnackBar(context, 
-                          const SnackBar(content: Text('Logs copied!'), backgroundColor: SoftPalette.emerald350, duration: Duration(seconds: 1)),
-                        );
-                      }
-                    },
-                    borderRadius: BorderRadius.circular(4),
-                    child: Padding(
-                      padding: const EdgeInsets.all(4),
-                      child: Icon(Icons.copy_rounded, size: 15, color: isDark ? SoftPalette.slate350 : SoftPalette.slate550),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 4),
-                Tooltip(
-                  message: 'Clear terminal',
-                  child: InkWell(
-                    onTap: () => setState(() => _activityLog.clear()),
-                    borderRadius: BorderRadius.circular(4),
-                    child: Padding(
-                      padding: const EdgeInsets.all(4),
-                      child: Icon(Icons.clear_all_rounded, size: 16, color: isDark ? SoftPalette.slate350 : SoftPalette.slate550),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
-                  decoration: BoxDecoration(
-                    color: isDark ? SoftPalette.emerald700.withOpacity(0.5) : SoftPalette.emerald100,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: SoftPalette.emerald350.withOpacity(0.5)),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(width: 5, height: 5, decoration: const BoxDecoration(shape: BoxShape.circle, color: SoftPalette.emerald350)),
-                      const SizedBox(width: 4),
-                      Text('LIVE', style: GoogleFonts.inter(fontSize: 9.5, fontWeight: FontWeight.bold, color: isDark ? SoftPalette.emerald300 : SoftPalette.emerald600)),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Divider(height: 1, color: isDark ? SoftPalette.slate800 : SoftPalette.slate150),
-
-          // Terminal Stream Box
-          Container(
-            height: 205,
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: isDark ? SoftPalette.slate900 : SoftPalette.gray50,
-            ),
-            child: _activityLog.isEmpty
-                ? Center(
-                    child: Text(
-                      'Waiting for network logs and events...',
-                      style: GoogleFonts.firaCode(fontSize: 11, color: isDark ? SoftPalette.slate550 : SoftPalette.slate350),
-                    ),
-                  )
-                : ListView.builder(
-                    itemCount: _activityLog.length,
-                    reverse: false,
-                    itemBuilder: (context, idx) {
-                      final log = _activityLog[idx];
-                      Color textColor = isDark ? SoftPalette.emerald350 : SoftPalette.emerald550;
-                      if (log.contains('❌') || log.contains('ERROR') || log.contains('Failed')) {
-                        textColor = isDark ? SoftPalette.red350 : SoftPalette.red500;
-                      } else if (log.contains('⚠️') || log.contains('Queued') || log.contains('warning')) {
-                        textColor = isDark ? SoftPalette.amber200 : SoftPalette.orange400;
-                      } else if (log.contains('ℹ️') || log.contains('Waiting')) {
-                        textColor = isDark ? SoftPalette.sky350 : SoftPalette.sky500;
-                      }
-                      return Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 2.5),
-                        child: Text(
-                          log,
-                          style: GoogleFonts.firaCode(fontSize: 10.5, color: textColor, height: 1.3),
-                        ),
-                      );
-                    },
-                  ),
-          ),
-          Divider(height: 1, color: isDark ? SoftPalette.slate800 : SoftPalette.slate150),
-
-          // Footer Action
-          InkWell(
-            onTap: _showFullLogDialog,
-            borderRadius: const BorderRadius.vertical(bottom: Radius.circular(14)),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text('View Full Log', style: GoogleFonts.inter(fontSize: 11.5, color: isDark ? SoftPalette.slate350 : SoftPalette.slate600, fontWeight: FontWeight.w600)),
-                  const SizedBox(width: 4),
-                  Icon(Icons.arrow_forward_rounded, size: 13, color: isDark ? SoftPalette.slate350 : SoftPalette.slate600),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-  Widget _buildActiveBranchNodesCard(bool isDark) {
-    int hybridCount = 0;
-    int supervisorCount = 0;
-    int receptionistCount = 0;
-    int doctorCount = 0;
-    int dispenserCount = 0;
-    int financeCount = 0;
-    int eduCount = 0;
-    int libraryCount = 0;
-    int dasterkhwaanCount = 0;
-    int attendanceCount = 0;
-
-    for (final c in _connectedClients.values) {
-      final r = c.role.toLowerCase();
-      if (r.contains('hybrid') || r.contains('+') || r.contains('rec+dis') || r.contains('rec_dis') || r.contains('doc+dis')) {
-        hybridCount++;
-      }
-      if (r.contains('supervisor') || r.contains('admin')) supervisorCount++;
-      if (r.contains('receptionist') || r == 'rec' || r.contains('rec+dis')) receptionistCount++;
-      if (r.contains('doctor') || r == 'doc' || r.contains('doc+dis')) doctorCount++;
-      if (r.contains('dispenser') || r.contains('pharmacist') || r == 'dis' || r.contains('rec+dis') || r.contains('doc+dis')) dispenserCount++;
-      if (r.contains('finance') || r.contains('donations')) financeCount++;
-      if (r.contains('teacher') || r.contains('school') || r.contains('madrassa')) eduCount++;
-      if (r.contains('library')) libraryCount++;
-      if (r.contains('dasterkhwaan')) dasterkhwaanCount++;
-      if (r.contains('attendance')) attendanceCount++;
-    }
-
-    return Container(
-      decoration: BoxDecoration(
-        color: isDark ? SoftPalette.slate900 : SoftPalette.gray50,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: isDark ? SoftPalette.slate800 : SoftPalette.slate200),
-        boxShadow: isDark ? [] : [const BoxShadow(color: SoftPalette.gray900A2, blurRadius: 8)],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // Card Header
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
-            child: Row(
-              children: [
-                const Icon(Icons.hub_rounded, size: 16, color: SoftPalette.sky500),
-                const SizedBox(width: 8),
-                Text(
-                  'Active Branch Network Nodes',
-                  style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 14, color: isDark ? SoftPalette.gray50 : SoftPalette.slate900),
-                ),
-                const Spacer(),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: _connectedClients.isNotEmpty
-                        ? SoftPalette.emerald350.withOpacity(0.15)
-                        : SoftPalette.sky500.withOpacity(0.12),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                      color: _connectedClients.isNotEmpty
-                          ? SoftPalette.emerald350.withOpacity(0.4)
-                          : SoftPalette.sky500.withOpacity(0.3),
-                    ),
-                  ),
-                  child: Text(
-                    '${_connectedClients.length} CONNECTED',
-                    style: GoogleFonts.inter(
-                      fontSize: 10,
-                      fontWeight: FontWeight.bold,
-                      color: _connectedClients.isNotEmpty
-                          ? (isDark ? SoftPalette.emerald300 : SoftPalette.emerald600)
-                          : (isDark ? SoftPalette.sky350 : SoftPalette.sky500),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Divider(height: 1, color: isDark ? SoftPalette.slate800 : SoftPalette.slate150),
-
-          // Body: Connected Clients list or Awaiting Status Banner
-          Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (_connectedClients.isNotEmpty) ...[
-                  Container(
-                    constraints: const BoxConstraints(maxHeight: 90),
-                    margin: const EdgeInsets.only(bottom: 10),
-                    child: ListView(
-                      shrinkWrap: true,
-                      children: _connectedClients.values.map((c) => _buildClientRow(c, isDark)).toList(),
-                    ),
-                  ),
-                ] else ...[
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                    margin: const EdgeInsets.only(bottom: 10),
-                    decoration: BoxDecoration(
-                      color: isDark ? SoftPalette.slate800.withOpacity(0.4) : SoftPalette.gray50,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: isDark ? SoftPalette.slate700 : SoftPalette.slate150),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(Icons.wifi_tethering_rounded, size: 15, color: isDark ? SoftPalette.sky350 : SoftPalette.sky500),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            'Awaiting client workstations to connect on LAN (Port 53281).',
-                            style: GoogleFonts.inter(fontSize: 11, color: isDark ? SoftPalette.slate350 : SoftPalette.slate550),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-
-                // Role Summary Badges
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    _buildRoleNodePill('Hybrid', hybridCount, isDark),
-                    _buildRoleNodePill('Admin', supervisorCount, isDark),
-                    _buildRoleNodePill('Reception', receptionistCount, isDark),
-                    _buildRoleNodePill('Doctor', doctorCount, isDark),
-                    _buildRoleNodePill('Dispenser', dispenserCount, isDark),
-                    _buildRoleNodePill('Finance', financeCount, isDark),
-                    _buildRoleNodePill('Madrassa', eduCount, isDark),
-                    _buildRoleNodePill('Library', libraryCount, isDark),
-                    _buildRoleNodePill('Dastarkhwaan', dasterkhwaanCount, isDark),
-                    _buildRoleNodePill('Attendance', attendanceCount, isDark),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          Divider(height: 1, color: isDark ? SoftPalette.slate800 : SoftPalette.slate150),
-
-          // Footer Action
-          InkWell(
-            onTap: _showAllNodesDialog,
-            borderRadius: const BorderRadius.vertical(bottom: Radius.circular(14)),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text('View All Nodes', style: GoogleFonts.inter(fontSize: 11.5, color: isDark ? SoftPalette.slate350 : SoftPalette.slate600, fontWeight: FontWeight.w600)),
-                  const SizedBox(width: 4),
-                  Icon(Icons.arrow_forward_rounded, size: 13, color: isDark ? SoftPalette.slate350 : SoftPalette.slate600),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildRoleNodePill(String label, int count, [bool isDark = false]) {
-    final hasActive = count > 0;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: hasActive
-            ? (isDark ? SoftPalette.teal550.withOpacity(0.3) : SoftPalette.emerald50)
-            : (isDark ? SoftPalette.slate800.withOpacity(0.4) : SoftPalette.slate100),
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(
-          color: hasActive ? SoftPalette.emerald350 : (isDark ? SoftPalette.slate700 : SoftPalette.slate200),
-          width: 0.8,
-        ),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            label,
-            style: GoogleFonts.inter(
-              fontSize: 10.5,
-              color: hasActive
-                  ? (isDark ? SoftPalette.gray50 : SoftPalette.emerald600)
-                  : (isDark ? SoftPalette.slate350 : SoftPalette.slate600),
-              fontWeight: hasActive ? FontWeight.bold : FontWeight.w500,
-            ),
-          ),
-          const SizedBox(width: 5),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 4.5, vertical: 1),
-            decoration: BoxDecoration(
-              color: hasActive ? SoftPalette.emerald350 : (isDark ? SoftPalette.slate700 : SoftPalette.slate350),
-              borderRadius: BorderRadius.circular(3),
-            ),
-            child: Text(
-              '$count',
-              style: GoogleFonts.inter(fontSize: 9.5, fontWeight: FontWeight.bold, color: SoftPalette.gray50),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ── 4. Bottom Left: System Health Overview (Live Genuine Telemetry) ──────────
-  Widget _buildSystemHealthOverview(bool isDark) {
-    final snap = SystemMetricsService().currentSnapshot;
-
-    // LAN load: real traffic through this server over the last ~minute (messages received
-    // from devices plus messages delivered to them). The ring shows it against a comfortable
-    // capacity of 50 messages per second; a clinic normally sits at a tiny fraction of that.
-    final lan = _lanStats();
-    final double lanLoad = lan.load;
-    final String lanSubtext = lan.text;
-    final cloudWaiting = _syncQueueSize;
-    final cloudLoad = (cloudWaiting / 500).clamp(0.0, 1.0);
-
-    return Container(
-      decoration: BoxDecoration(
-        color: isDark ? SoftPalette.slate900 : SoftPalette.gray50,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: isDark ? SoftPalette.slate800 : SoftPalette.slate200),
-        boxShadow: isDark ? [] : [const BoxShadow(color: SoftPalette.gray900A2, blurRadius: 8)],
-      ),
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              const Icon(Icons.monitor_heart_outlined, size: 16, color: SoftPalette.emerald350),
-              const SizedBox(width: 8),
-              Text(
-                'System Health Overview',
-                style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 14, color: isDark ? SoftPalette.gray50 : SoftPalette.slate900),
-              ),
-              const Spacer(),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                decoration: BoxDecoration(
-                  color: isDark ? SoftPalette.slate800 : SoftPalette.slate100,
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Text(
-                  'Process RAM: ${snap.appProcessRamMb.toStringAsFixed(0)} MB',
-                  style: GoogleFonts.inter(fontSize: 10, fontWeight: FontWeight.bold, color: SoftPalette.sky500),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 18),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceAround,
-            children: [
-              _buildRadialGauge('CPU', snap.cpuKnown ? snap.cpuPercent : null, snap.cpuStatus, _levelColor(snap.cpuKnown ? snap.cpuPercent : null), isDark),
-              _buildRadialGauge('Memory', snap.ramKnown ? snap.ramPercent : null,
-                  snap.ramKnown ? '${snap.usedRamGb} / ${snap.totalRamGb} GB' : 'Not available', _levelColor(snap.ramKnown ? snap.ramPercent : null), isDark),
-              _buildRadialGauge('Disk ${snap.diskDrive}'.trim(), snap.diskKnown ? snap.diskPercent : null,
-                  snap.diskKnown ? '${snap.usedDiskGb} / ${snap.totalDiskGb} GB' : 'Not available', _levelColor(snap.diskKnown ? snap.diskPercent : null), isDark),
-              _buildRadialGauge('LAN load', lanLoad, lanSubtext, SoftPalette.teal500, isDark),
-              _buildRadialGauge('Cloud queue', cloudLoad,
-                  cloudWaiting == 0 ? 'All uploaded' : '$cloudWaiting waiting',
-                  cloudWaiting == 0 ? SoftPalette.emerald350 : SoftPalette.orange500, isDark,
-                  '$cloudWaiting'),
-              _buildQueueHealthCard(isDark),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
   bool _queueStatsRunning = false;
 
   Future<void> _refreshQueueHealthStats() async {
     if (!mounted || _queueStatsRunning) return;
     _queueStatsRunning = true;
+    UiStallMonitor.mark('server: queue stats');
     final SyncQueueStats stats;
     try {
       stats = await SyncService().queueStats();
@@ -3971,69 +2221,6 @@ exit 0
     });
   }
 
-  Widget _buildQueueHealthCard(bool isDark) {
-    final stats = _queueHealthStats;
-    final total = stats.expressCount + stats.freightCount;
-    final age = stats.oldestAgeDue ?? stats.oldestAgeOverall;
-    final ageColor = _oldestAgeColor(age, total, isDark);
-    final ageText = total == 0 ? 'Queue empty' : _formatQueueAge(age);
-    final isPaused = QuotaService.isPausedForDailyReset;
-    final pauseUntil = QuotaService.dailyResetPauseUntil;
-    final pauseStep = QuotaService.pauseStepCount;
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: isDark ? SoftPalette.slate800.withValues(alpha: 0.6) : SoftPalette.slate100,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: isDark ? SoftPalette.slate700 : SoftPalette.slate200),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                'Oldest: ',
-                style: GoogleFonts.inter(fontSize: 10, color: isDark ? SoftPalette.slate350 : SoftPalette.slate600, fontWeight: FontWeight.w600),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                decoration: BoxDecoration(
-                  color: ageColor.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(4),
-                ),
-                child: Text(
-                  ageText,
-                  style: GoogleFonts.inter(fontSize: 10, color: ageColor, fontWeight: FontWeight.bold),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 3),
-          Text(
-            'Express: ${stats.expressCount} · Freight: ${stats.freightCount}',
-            style: GoogleFonts.inter(fontSize: 9.5, color: isDark ? SoftPalette.slate350 : SoftPalette.slate700, fontWeight: FontWeight.w600),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            'Writes today: ${QuotaService.dailyWriteCount} | Backlog: ${QuotaService.dailyBacklogWriteCount}/${QuotaService.backlogDailyBudget}',
-            style: GoogleFonts.inter(fontSize: 9.5, color: isDark ? SoftPalette.slate400 : SoftPalette.slate600),
-          ),
-          if (isPaused && pauseUntil != null) ...[
-            const SizedBox(height: 2),
-            Text(
-              '⚠️ Paused until ${DateFormat('HH:mm').format(pauseUntil.toLocal())} (step $pauseStep)',
-              style: GoogleFonts.inter(fontSize: 9.5, color: SoftPalette.amber300, fontWeight: FontWeight.bold),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
   String _formatQueueAge(Duration? d) {
     if (d == null) return 'None';
     if (d.isNegative) return '0s';
@@ -4043,351 +2230,110 @@ exit 0
     return '${d.inDays}d ${d.inHours % 24}h';
   }
 
-  Color _oldestAgeColor(Duration? age, int totalItems, bool isDark) {
-    if (totalItems == 0 || age == null) {
-      return isDark ? SoftPalette.slate400 : SoftPalette.slate500;
-    }
-    if (age < const Duration(minutes: 2)) {
-      return SoftPalette.emerald350;
-    } else if (age < const Duration(minutes: 15)) {
-      return SoftPalette.amber300;
-    } else {
-      return SoftPalette.red400;
-    }
-  }
-
-  Widget _buildRadialGauge(String title, double? percentage, String subtext, Color color, [bool isDark = false, String? centerText]) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          title,
-          style: GoogleFonts.inter(fontSize: 11, color: isDark ? SoftPalette.slate350 : SoftPalette.slate600, fontWeight: FontWeight.w600),
-        ),
-        const SizedBox(height: 10),
-        SizedBox(
-          width: 68,
-          height: 68,
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              CircularProgressIndicator(
-                value: percentage ?? 0,
-                strokeWidth: 6,
-                backgroundColor: isDark ? SoftPalette.slate800 : SoftPalette.slate150,
-                valueColor: AlwaysStoppedAnimation<Color>(color),
-              ),
-              Text(
-                centerText ?? (percentage == null ? 'n/a' : '${(percentage * 100).round()}%'),
-                style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 15, color: isDark ? SoftPalette.gray50 : SoftPalette.slate900),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          subtext,
-          style: GoogleFonts.inter(fontSize: 10, color: isDark ? SoftPalette.slate550 : SoftPalette.slate350, fontWeight: FontWeight.w500),
-        ),
-      ],
-    );
-  }
-
-  // ── 4. Bottom Right: LAN Hardware & Devices ─────────────────────────────────
-  Widget _buildLanHardwareDevicesCard(bool isDark) {
-    final serverIpStr = _serverIp ?? '192.168.1.100';
-    final devices = ZkTecoNetworkService.getAllDevices();
-
-    return Container(
-      decoration: BoxDecoration(
-        color: isDark ? SoftPalette.slate900 : SoftPalette.gray50,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: isDark ? SoftPalette.slate800 : SoftPalette.slate200),
-        boxShadow: isDark ? [] : [const BoxShadow(color: SoftPalette.gray900A2, blurRadius: 8)],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // Header
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
-            child: Row(
-              children: [
-                const Icon(Icons.dns_rounded, size: 16, color: SoftPalette.violet500),
-                const SizedBox(width: 8),
-                Text(
-                  'LAN Hardware & Devices',
-                  style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 14, color: isDark ? SoftPalette.gray50 : SoftPalette.slate900),
-                ),
-                const Spacer(),
-                TextButton(
-                  onPressed: () {
-                    setState(() => _selectedTab = 4);
-                  },
-                  style: TextButton.styleFrom(
-                    backgroundColor: isDark ? SoftPalette.slate800 : SoftPalette.slate100,
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                    minimumSize: Size.zero,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
-                  ),
-                  child: Text('View All Devices', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: isDark ? SoftPalette.slate150 : SoftPalette.slate900)),
-                ),
-              ],
-            ),
-          ),
-          Divider(height: 1, color: isDark ? SoftPalette.slate800 : SoftPalette.slate150),
-
-          // Data Table in bounded scroll container for vertical balance
-          Container(
-            constraints: const BoxConstraints(maxHeight: 220),
-            child: SingleChildScrollView(
-              scrollDirection: Axis.vertical,
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: DataTable(
-                  headingRowHeight: 34,
-                  dataRowMinHeight: 36,
-                  dataRowMaxHeight: 40,
-                  horizontalMargin: 16,
-                  columnSpacing: 18,
-                  headingTextStyle: GoogleFonts.inter(fontSize: 10.5, fontWeight: FontWeight.bold, color: isDark ? SoftPalette.slate550 : SoftPalette.slate600),
-                  dataTextStyle: GoogleFonts.inter(fontSize: 11.5, color: isDark ? SoftPalette.slate200 : SoftPalette.slate800),
-                  columns: const [
-                    DataColumn(label: Text('DEVICE NAME')),
-                    DataColumn(label: Text('IP ADDRESS')),
-                    DataColumn(label: Text('TYPE')),
-                    DataColumn(label: Text('STATUS')),
-                    DataColumn(label: Text('LAST SEEN')),
-                  ],
-                  rows: [
-                    // 1. Primary Server Node
-                    DataRow(cells: [
-                      DataCell(Text('GMWF-Server', style: TextStyle(fontWeight: FontWeight.bold, color: isDark ? SoftPalette.gray50 : SoftPalette.slate900))),
-                      DataCell(Text(serverIpStr, style: const TextStyle(fontFamily: 'monospace'))),
-                      const DataCell(Text('Primary Node')),
-                      const DataCell(Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.circle, size: 8, color: SoftPalette.emerald350),
-                          SizedBox(width: 5),
-                          Text('Online', style: TextStyle(color: SoftPalette.emerald350, fontWeight: FontWeight.bold)),
-                        ],
-                      )),
-                      const DataCell(Text('Just now')),
-                    ]),
-
-                    // 2. Biometric Devices (Real from Registry)
-                    ...devices.map((dev) {
-                      final isOnline = dev.status.toLowerCase() == 'online';
-                      final lastSeenStr = dev.lastHeartbeat != null
-                          ? _formatDeviceTimeAgo(dev.lastHeartbeat!)
-                          : (isOnline ? 'Just now' : 'Offline');
-                      return DataRow(cells: [
-                        DataCell(Text(dev.deviceName.isNotEmpty ? dev.deviceName : 'ZKTeco Scanner', style: TextStyle(color: isDark ? SoftPalette.gray50 : SoftPalette.slate900))),
-                        DataCell(Text(dev.ipAddress, style: const TextStyle(fontFamily: 'monospace'))),
-                        const DataCell(Text('Biometric Device')),
-                        DataCell(Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.circle, size: 8, color: isOnline ? SoftPalette.emerald350 : SoftPalette.red400),
-                            SizedBox(width: 5),
-                            Text(
-                              isOnline ? 'Online' : 'Offline',
-                              style: TextStyle(color: isOnline ? SoftPalette.emerald350 : SoftPalette.red400, fontWeight: FontWeight.bold),
-                            ),
-                          ],
-                        )),
-                        DataCell(Text(lastSeenStr)),
-                      ]);
-                    }),
-
-                    // 3. Fallback row if no devices
-                    if (devices.isEmpty)
-                      const DataRow(cells: [
-                        DataCell(Text('ZKTeco Biometric')),
-                        DataCell(Text('192.168.1.150', style: TextStyle(fontFamily: 'monospace'))),
-                        DataCell(Text('Biometric Device')),
-                        DataCell(Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.circle, size: 8, color: SoftPalette.emerald350),
-                            SizedBox(width: 5),
-                            Text('Online', style: TextStyle(color: SoftPalette.emerald300, fontWeight: FontWeight.bold)),
-                          ],
-                        )),
-                        DataCell(Text('1m ago')),
-                      ]),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ── Dialogs: Full Log View & All Nodes ──────────────────────────────────────
-  void _showFullLogDialog() {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: SoftPalette.slate900,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: SoftPalette.slate700)),
-        title: Row(
-          children: [
-            const Icon(Icons.terminal_rounded, color: SoftPalette.sky500, size: 20),
-            const SizedBox(width: 10),
-            Text('Full Network System Log', style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 16, color: SoftPalette.gray50)),
-          ],
-        ),
-        content: SizedBox(
-          width: 600,
-          height: 400,
-          child: Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: SoftPalette.slate900,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: SoftPalette.slate800),
-            ),
-            child: _activityLog.isEmpty
-                ? Center(child: Text('No activity logs recorded yet.', style: GoogleFonts.firaCode(color: SoftPalette.gray50A38)))
-                : ListView.builder(
-                    itemCount: _activityLog.length,
-                    itemBuilder: (_, i) => Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 2),
-                      child: Text(_activityLog[i], style: GoogleFonts.firaCode(fontSize: 11, color: SoftPalette.emerald300)),
-                    ),
-                  ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () {
-              Clipboard.setData(ClipboardData(text: _activityLog.join('\n')));
-              AppToast.showSnackBar(context, const SnackBar(content: Text('Logs copied to clipboard!'), backgroundColor: SoftPalette.emerald350));
-            },
-            child: const Text('Copy All Logs', style: TextStyle(color: SoftPalette.sky350)),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx),
-            style: ElevatedButton.styleFrom(backgroundColor: SoftPalette.sky500),
-            child: const Text('Close', style: TextStyle(color: SoftPalette.gray50)),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _showAllNodesDialog() {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: SoftPalette.slate900,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: SoftPalette.slate700)),
-        title: Row(
-          children: [
-            const Icon(Icons.hub_rounded, color: SoftPalette.sky500, size: 20),
-            const SizedBox(width: 10),
-            Text('Connected Network Nodes (${_connectedClients.length})', style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 16, color: SoftPalette.gray50)),
-          ],
-        ),
-        content: SizedBox(
-          width: 550,
-          height: 350,
-          child: _connectedClients.isEmpty
-              ? Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.radar_rounded, size: 48, color: SoftPalette.slate600),
-                      const SizedBox(height: 12),
-                      Text('No Client Nodes Currently Connected', style: GoogleFonts.inter(color: SoftPalette.gray50A70, fontWeight: FontWeight.bold)),
-                      const SizedBox(height: 4),
-                      Text('When client devices open the app on the LAN, they appear here.', style: GoogleFonts.inter(color: SoftPalette.slate550, fontSize: 12)),
-                    ],
-                  ),
-                )
-              : ListView(
-                  children: _connectedClients.values.map((c) => _buildClientRow(c, true)).toList(),
-                ),
-        ),
-        actions: [
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx),
-            style: ElevatedButton.styleFrom(backgroundColor: SoftPalette.sky500),
-            child: const Text('Close', style: TextStyle(color: SoftPalette.gray50)),
-          ),
-        ],
-      ),
-    );
-  }
-
   Widget _buildWebUnsupportedMessage() {
-    return Scaffold(
-      backgroundColor: SoftPalette.slate900,
-      appBar: AppBar(backgroundColor: Colors.transparent, elevation: 0),
-      body: Center(
-        child: Container(
-          constraints: const BoxConstraints(maxWidth: 500),
-          padding: const EdgeInsets.all(32),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.cloud_off_rounded, size: 100, color: SoftPalette.blue400.withOpacity(0.5)),
-              const SizedBox(height: 32),
-              const Text('Platform Incompatible', style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold, color: SoftPalette.gray50)),
-              const SizedBox(height: 16),
-              const Text(
-                'Server hosting requires native socket access. Please run the application on Windows, macOS, or Linux to establish a LAN node.',
-                textAlign: TextAlign.center,
-                style: TextStyle(height: 1.5, color: SoftPalette.gray50A60, fontSize: 16),
-              ),
-              const SizedBox(height: 40),
-              ElevatedButton.icon(
-                onPressed: () => Navigator.of(context).pop(),
-                icon: const Icon(Icons.arrow_back),
-                label: const Text('Return'),
-                style: ElevatedButton.styleFrom(backgroundColor: SoftPalette.blue400, padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 16)),
-              ),
-            ],
-          ),
-        ),
-      ),
+    return _ServerNoticePage(
+      icon: GIcons.cloudOff,
+      tone: context.comfort.info,
+      title: 'Platform Incompatible',
+      message: 'Server hosting requires native socket access. Please run the application on Windows, macOS, or Linux to establish a LAN node.',
+      buttonLabel: 'Return',
+      showAppBar: true,
+      onPressed: () => Navigator.of(context).pop(),
     );
   }
 
   Widget _buildNotAuthenticatedMessage() {
+    return _ServerNoticePage(
+      icon: GIcons.lock,
+      tone: context.comfort.warning,
+      title: 'Access Denied',
+      message: 'Server level clearance required. Please authenticate with a Server role.',
+      buttonLabel: 'Go Back',
+      onPressed: () => Navigator.of(context).pop(),
+    );
+  }
+
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Theme-following pieces (colours from context.comfort only)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// Full-page notice (web not supported / access denied) on the app theme.
+class _ServerNoticePage extends StatelessWidget {
+  final IconData icon;
+  final Color tone;
+  final String title;
+  final String message;
+  final String buttonLabel;
+  final bool showAppBar;
+  final VoidCallback onPressed;
+
+  const _ServerNoticePage({
+    required this.icon,
+    required this.tone,
+    required this.title,
+    required this.message,
+    required this.buttonLabel,
+    required this.onPressed,
+    this.showAppBar = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.comfort;
     return Scaffold(
-      backgroundColor: SoftPalette.slate900,
+      backgroundColor: c.background,
+      appBar: showAppBar
+          ? AppBar(
+              backgroundColor: c.background,
+              surfaceTintColor: c.background,
+              foregroundColor: c.textPrimary,
+              elevation: 0,
+            )
+          : null,
       body: Center(
-        child: Container(
-          constraints: const BoxConstraints(maxWidth: 500),
-          child: Card(
-            color: SoftPalette.slate800.withOpacity(0.8),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: BorderSide(color: SoftPalette.gray50.withOpacity(0.05))),
-            child: Padding(
-              padding: const EdgeInsets.all(40),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 460),
+            child: Container(
+              padding: const EdgeInsets.all(28),
+              decoration: BoxDecoration(
+                color: c.surface,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: c.border),
+              ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Container(
-                    padding: const EdgeInsets.all(20),
-                    decoration: BoxDecoration(shape: BoxShape.circle, color: SoftPalette.amber300.withOpacity(0.1)),
-                    child: const Icon(Icons.lock_outline, size: 60, color: SoftPalette.amber300),
+                    width: 56,
+                    height: 56,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: tone.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Icon(icon, size: 28, color: tone),
                   ),
-                  const SizedBox(height: 32),
-                  const Text('Access Denied', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: SoftPalette.gray50)),
-                  const SizedBox(height: 16),
-                  const Text('Server level clearance required. Please authenticate with a Server role.', textAlign: TextAlign.center, style: TextStyle(color: SoftPalette.gray50A60)),
-                  const SizedBox(height: 40),
-                  ElevatedButton.icon(
-                    onPressed: () => Navigator.of(context).pop(),
-                    icon: const Icon(Icons.arrow_back),
-                    label: const Text('Go Back'),
-                    style: ElevatedButton.styleFrom(backgroundColor: SoftPalette.amber300, foregroundColor: SoftPalette.gray900, padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 16)),
+                  const SizedBox(height: 18),
+                  Text(
+                    title,
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700, color: c.textPrimary),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    message,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(height: 1.5, fontSize: 13, color: c.textSecondary),
+                  ),
+                  const SizedBox(height: 24),
+                  FilledButton.icon(
+                    onPressed: onPressed,
+                    icon: const Icon(GIcons.back, size: 18),
+                    label: Text(buttonLabel),
                   ),
                 ],
               ),
@@ -4397,677 +2343,99 @@ exit 0
       ),
     );
   }
+}
 
-  Widget _buildStoppedView([bool isDark = false]) {
-    final cardBg = isDark ? SoftPalette.slate900 : SoftPalette.gray50;
-    final borderColor = isDark ? SoftPalette.slate800 : SoftPalette.slate150;
-    final textPrimary = isDark ? SoftPalette.gray50 : SoftPalette.slate900;
-    final textSecondary = isDark ? SoftPalette.slate350 : SoftPalette.slate550;
-    final serverIpStr = _serverIp ?? 'Detecting...';
+/// Dialog shell of `lib/pages/office/offboard_dialog.dart`: icon tile + title +
+/// close in a bordered header, scrolling body, bordered footer with
+/// the buttons at the end. Colours come from the active theme only.
+class _ServerDialogShell extends StatelessWidget {
+  final IconData icon;
+  final Color tone;
+  final String title;
+  final Widget body;
+  final List<Widget> actions;
+  final double maxWidth;
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-      child: Center(
-        child: Container(
-          constraints: const BoxConstraints(maxWidth: 720),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // ── 1. Standby Hero Header ──────────────────────────────────────
-              Container(
-                padding: const EdgeInsets.all(28),
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: isDark
-                        ? [SoftPalette.slate900, SoftPalette.slate900]
-                        : [SoftPalette.slate100, SoftPalette.gray50],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                    color: isDark ? SoftPalette.sky500.withOpacity(0.3) : SoftPalette.slate150,
-                    width: 1.2,
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: SoftPalette.sky500.withOpacity(isDark ? 0.12 : 0.06),
-                      blurRadius: 20,
-                      offset: const Offset(0, 8),
-                    ),
-                  ],
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(18),
-                      decoration: BoxDecoration(
-                        color: SoftPalette.sky500.withOpacity(0.12),
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: SoftPalette.sky500.withOpacity(0.3),
-                          width: 1.5,
-                        ),
-                      ),
-                      child: const Icon(
-                        Icons.settings_input_antenna_rounded,
-                        size: 38,
-                        color: SoftPalette.sky500,
-                      ),
-                    ),
-                    const SizedBox(width: 22),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Text(
-                                'LAN Gateway in Standby',
-                                style: GoogleFonts.inter(
-                                  fontSize: 22,
-                                  fontWeight: FontWeight.bold,
-                                  color: textPrimary,
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                decoration: BoxDecoration(
-                                  color: isDark ? SoftPalette.slate800 : SoftPalette.slate150,
-                                  borderRadius: BorderRadius.circular(6),
-                                  border: Border.all(color: borderColor),
-                                ),
-                                child: Text(
-                                  _serverBranch.toUpperCase(),
-                                  style: GoogleFonts.inter(
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.bold,
-                                    color: textSecondary,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            'The local network socket is idle. Initialize the node to begin accepting clinic workstations, thermal printers, and biometric punches.',
-                            style: GoogleFonts.inter(
-                              fontSize: 12.5,
-                              color: textSecondary,
-                              height: 1.4,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+  const _ServerDialogShell({
+    required this.icon,
+    required this.tone,
+    required this.title,
+    required this.body,
+    required this.actions,
+    this.maxWidth = 460,
+  });
 
-              const SizedBox(height: 20),
-
-              // ── 2. Pre-Flight Readiness Matrix ──────────────────────────────
-              Container(
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  color: cardBg,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: borderColor),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        const Icon(Icons.fact_check_rounded, size: 18, color: SoftPalette.emerald350),
-                        const SizedBox(width: 8),
-                        Text(
-                          'Pre-Flight System Check',
-                          style: GoogleFonts.inter(
-                            fontSize: 15,
-                            fontWeight: FontWeight.bold,
-                            color: textPrimary,
-                          ),
-                        ),
-                        const Spacer(),
-                        Text(
-                          'All Systems Normal',
-                          style: GoogleFonts.inter(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: SoftPalette.emerald350,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
-                    _buildPreflightItem(
-                      icon: Icons.storage_rounded,
-                      title: 'Local Hive Data Vault',
-                      desc: 'Authoritative offline database ready with zero cloud dependency',
-                      status: 'READY',
-                      statusColor: SoftPalette.emerald350,
-                      isDark: isDark,
-                    ),
-                    const Divider(height: 16),
-                    _buildPreflightItem(
-                      icon: Icons.lan_rounded,
-                      title: 'Network Interface & Host IP',
-                      desc: '$serverIpStr (Binding port 8080/8088)',
-                      status: 'BOUND',
-                      statusColor: SoftPalette.sky500,
-                      isDark: isDark,
-                    ),
-                    const Divider(height: 16),
-                    _buildPreflightItem(
-                      icon: Icons.fingerprint_rounded,
-                      title: 'Biometric UDP Service (Port 4370)',
-                      desc: 'ZKTeco real-time punch daemon ready to listen',
-                      status: 'CONFIGURED',
-                      statusColor: SoftPalette.sky500,
-                      isDark: isDark,
-                    ),
-                    const Divider(height: 16),
-                    _buildPreflightItem(
-                      icon: Icons.cloud_sync_rounded,
-                      title: 'Cloud Replication Bridge',
-                      desc: _isOnline ? 'Firebase mesh connected & authenticated' : 'Operating in offline local-only mode',
-                      status: _isOnline ? 'ONLINE' : 'STANDBY',
-                      statusColor: _isOnline ? SoftPalette.emerald350 : SoftPalette.amber300,
-                      isDark: isDark,
-                    ),
-                  ],
-                ),
-              ),
-
-              const SizedBox(height: 20),
-
-              // ── 3. Launch Action Center ─────────────────────────────────────
-              Container(
-                padding: const EdgeInsets.all(22),
-                decoration: BoxDecoration(
-                  color: cardBg,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: borderColor),
-                ),
-                child: Column(
-                  children: [
-                    SizedBox(
-                      width: double.infinity,
-                      height: 52,
-                      child: ElevatedButton.icon(
-                        onPressed: _startServer,
-                        icon: const Icon(Icons.rocket_launch_rounded, size: 22),
-                        label: Text(
-                          'Initialize & Broadcast LAN Server',
-                          style: GoogleFonts.inter(
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                            letterSpacing: 0.3,
-                          ),
-                        ),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: SoftPalette.emerald500,
-                          foregroundColor: SoftPalette.gray50,
-                          elevation: 3,
-                          shadowColor: SoftPalette.emerald500.withOpacity(0.4),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        TextButton.icon(
-                          onPressed: () => _showFirewallStatusAndNextStepsDialog(alreadyAdded: true),
-                          icon: const Icon(Icons.security_rounded, size: 16, color: SoftPalette.sky500),
-                          label: Text(
-                            'Firewall Setup Guide',
-                            style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600, color: SoftPalette.sky500),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        TextButton.icon(
-                          onPressed: () => setState(() => _selectedTab = 6),
-                          icon: Icon(Icons.storage_rounded, size: 16, color: context.adapt(SoftPalette.slate550)),
-                          label: Text(
-                            'Inspect Data Vault',
-                            style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600, color: textSecondary),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        TextButton.icon(
-                          onPressed: () => _showLogoutDialog(context),
-                          icon: const Icon(Icons.logout_rounded, size: 16, color: SoftPalette.red400),
-                          label: Text(
-                            'Logout',
-                            style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600, color: SoftPalette.red400),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildPreflightItem({
-    required IconData icon,
-    required String title,
-    required String desc,
-    required String status,
-    required Color statusColor,
-    required bool isDark,
-  }) {
-    return Row(
-      children: [
-        Container(
-          padding: const EdgeInsets.all(8),
-          decoration: BoxDecoration(
-            color: statusColor.withOpacity(0.12),
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: Icon(icon, size: 18, color: statusColor),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                title,
-                style: GoogleFonts.inter(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
-                ),
-              ),
-              Text(
-                desc,
-                style: GoogleFonts.inter(
-                  fontSize: 11,
-                  color: isDark ? SoftPalette.slate350 : SoftPalette.slate550,
-                ),
-              ),
-            ],
-          ),
-        ),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-          decoration: BoxDecoration(
-            color: statusColor.withOpacity(0.12),
-            borderRadius: BorderRadius.circular(6),
-            border: Border.all(color: statusColor.withOpacity(0.4)),
-          ),
-          child: Text(
-            status,
-            style: GoogleFonts.firaCode(
-              fontSize: 10,
-              fontWeight: FontWeight.bold,
-              color: statusColor,
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildClientRow(ConnectedClient client, [bool isDark = false]) {
-    final Color cColor = client.color == SoftPalette.slate500 ? SoftPalette.teal500 : client.color;
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: SoftPalette.slate800.withOpacity(0.5),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: cColor.withOpacity(0.3)),
-      ),
-      child: Row(
-        children: [
-          Icon(client.icon, color: cColor, size: 20),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(client.displayName, style: GoogleFonts.inter(fontWeight: FontWeight.bold, color: SoftPalette.gray50, fontSize: 13)),
-                Text('${client.deviceOs} • IP: ${client.ipAddress}', style: GoogleFonts.inter(fontSize: 11, color: SoftPalette.slate350)),
-              ],
-            ),
-          ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-            decoration: BoxDecoration(color: cColor.withOpacity(0.2), borderRadius: BorderRadius.circular(6)),
-            child: Text(client.role.toUpperCase(), style: GoogleFonts.inter(fontSize: 9.5, fontWeight: FontWeight.bold, color: cColor)),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ── Windows Firewall Banner & Guide (Theme-Adaptive & Collapsible) ──────────
-  Widget _buildFirewallBanner([bool isDark = false]) {
-    if (kIsWeb || !io.Platform.isWindows || _isFirewallBannerDismissed) return const SizedBox.shrink();
-    final bannerBg = isDark ? SoftPalette.amber900m : SoftPalette.yellow50m;
-    final borderColor = isDark ? SoftPalette.orange700 : SoftPalette.yellow150;
-    const accentColor = SoftPalette.orange400;
-    final titleColor = isDark ? SoftPalette.yellow150 : SoftPalette.orange600;
-    final subtitleColor = isDark ? SoftPalette.gray200 : SoftPalette.orange700;
-
-    const cmd1 = 'netsh advfirewall firewall add rule name="GMWF_LAN" dir=in action=allow protocol=TCP localport=53281,8088';
-    const cmd2 = 'netsh advfirewall firewall add rule name="GMWF_ZKTeco_UDP" dir=in action=allow protocol=UDP localport=4370';
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 16),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      decoration: BoxDecoration(
-        color: bannerBg,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: borderColor, width: 1.2),
-        boxShadow: [
-          BoxShadow(
-            color: isDark ? SoftPalette.gray900A19 : SoftPalette.gray900A3,
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: accentColor.withOpacity(0.18),
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(Icons.security_rounded, color: accentColor, size: 20),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Text(
-                          'Windows Firewall Rules',
-                          style: GoogleFonts.inter(fontWeight: FontWeight.bold, color: titleColor, fontSize: 13.5),
-                        ),
-                        const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: accentColor.withOpacity(0.15),
-                            borderRadius: BorderRadius.circular(4),
-                            border: Border.all(color: accentColor.withOpacity(0.3)),
-                          ),
-                          child: Text(
-                            'PORTS: 53281 (TCP), 8088 (ADMS), 4370 (UDP)',
-                            style: GoogleFonts.firaCode(fontSize: 9.5, fontWeight: FontWeight.bold, color: accentColor),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'Ensure Windows Firewall allows inbound connections for client PCs and ZKTeco biometric devices.',
-                      style: GoogleFonts.inter(fontSize: 11, color: subtitleColor),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 12),
-              ElevatedButton.icon(
-                onPressed: _openFirewallPort,
-                icon: const Icon(Icons.auto_fix_high_rounded, size: 14),
-                label: const Text('Auto-Fix All'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: accentColor,
-                  foregroundColor: SoftPalette.gray50,
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                ),
-              ),
-              const SizedBox(width: 8),
-              TextButton.icon(
-                onPressed: () => setState(() => _isFirewallBannerExpanded = !_isFirewallBannerExpanded),
-                icon: Icon(_isFirewallBannerExpanded ? Icons.keyboard_arrow_up_rounded : Icons.keyboard_arrow_down_rounded, size: 16, color: accentColor),
-                label: Text(
-                  _isFirewallBannerExpanded ? 'Hide' : 'Details',
-                  style: GoogleFonts.inter(fontSize: 11.5, fontWeight: FontWeight.bold, color: accentColor),
-                ),
-                style: TextButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-                  minimumSize: Size.zero,
-                ),
-              ),
-              const SizedBox(width: 4),
-              IconButton(
-                onPressed: () => setState(() => _isFirewallBannerDismissed = true),
-                icon: Icon(Icons.close_rounded, size: 16, color: isDark ? SoftPalette.slate350 : SoftPalette.slate550),
-                tooltip: 'Dismiss firewall banner',
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(),
-              ),
-            ],
-          ),
-          if (_isFirewallBannerExpanded) ...[
-            const SizedBox(height: 12),
-            Divider(height: 1, color: borderColor),
-            const SizedBox(height: 10),
-            Text(
-              'Run in Administrator PowerShell if auto-fix does not complete:',
-              style: GoogleFonts.inter(fontSize: 10.5, fontWeight: FontWeight.w600, color: subtitleColor),
-            ),
-            const SizedBox(height: 6),
-            _buildFirewallCommandRow(cmd1, 'TCP: Sync & ZKTeco ADMS (53281, 8088)', isDark),
-            const SizedBox(height: 6),
-            _buildFirewallCommandRow(cmd2, 'UDP: ZKTeco Hardware Socket (4370)', isDark),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _buildFirewallCommandRow(String command, String label, [bool isDark = false]) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: isDark ? SoftPalette.slate900 : SoftPalette.gray50,
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: isDark ? SoftPalette.slate800 : SoftPalette.slate150),
-      ),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-            decoration: BoxDecoration(
-              color: isDark ? SoftPalette.slate800 : SoftPalette.slate100,
-              borderRadius: BorderRadius.circular(4),
-            ),
-            child: Text(
-              label,
-              style: GoogleFonts.inter(fontSize: 9.5, fontWeight: FontWeight.bold, color: SoftPalette.sky500),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: SelectableText(
-              command,
-              style: GoogleFonts.firaCode(fontSize: 10, color: isDark ? SoftPalette.emerald300 : SoftPalette.emerald600),
-            ),
-          ),
-          const SizedBox(width: 8),
-          IconButton(
-            icon: Icon(Icons.copy, size: 14, color: context.adapt(SoftPalette.slate550)),
-            onPressed: () {
-              Clipboard.setData(ClipboardData(text: command));
-              AppToast.showSnackBar(context, 
-                SnackBar(
-                  content: Text('Copied: $label', style: const TextStyle(color: SoftPalette.gray50, fontWeight: FontWeight.bold)),
-                  backgroundColor: SoftPalette.emerald350,
-                  behavior: SnackBarBehavior.floating,
-                  duration: const Duration(seconds: 2),
-                ),
-              );
-            },
-            tooltip: 'Copy command',
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _showFirewallStatusAndNextStepsDialog({required bool alreadyAdded}) {
-    final serverIpStr = _serverIp ?? '192.168.1.100';
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: SoftPalette.slate900,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: BorderSide(color: alreadyAdded ? SoftPalette.sky500 : SoftPalette.emerald350, width: 1.2),
-        ),
-        title: Row(
+  @override
+  Widget build(BuildContext context) {
+    final c = context.comfort;
+    return Dialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      clipBehavior: Clip.antiAlias,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: maxWidth),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
             Container(
-              padding: const EdgeInsets.all(8),
+              padding: const EdgeInsetsDirectional.fromSTEB(20, 16, 12, 14),
               decoration: BoxDecoration(
-                color: (alreadyAdded ? SoftPalette.sky500 : SoftPalette.emerald350).withOpacity(0.15),
-                shape: BoxShape.circle,
+                border: Border(bottom: BorderSide(color: c.border)),
               ),
-              child: Icon(
-                alreadyAdded ? Icons.verified_user_rounded : Icons.check_circle_rounded,
-                color: alreadyAdded ? SoftPalette.sky350 : SoftPalette.emerald300,
-                size: 22,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
+              child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    alreadyAdded ? 'Rules Already Added & Active' : 'Firewall Rules Successfully Configured',
-                    style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 16, color: SoftPalette.gray50),
+                  Container(
+                    width: 32,
+                    height: 32,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: tone.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Icon(icon, color: tone, size: 18),
                   ),
-                  Text(
-                    'Ports 53281 (TCP), 8088 (TCP), and 4370 (UDP) are open',
-                    style: GoogleFonts.inter(fontSize: 11, color: SoftPalette.slate350),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title,
+                          style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: c.textPrimary),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () => Navigator.pop(context),
+                    icon: Icon(GIcons.close, color: c.textSecondary),
                   ),
                 ],
               ),
             ),
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(20),
+                child: body,
+              ),
+            ),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+              decoration: BoxDecoration(
+                border: Border(top: BorderSide(color: c.border)),
+              ),
+              child: Wrap(
+                alignment: WrapAlignment.end,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 12,
+                runSpacing: 8,
+                children: actions,
+              ),
+            ),
           ],
         ),
-        content: SizedBox(
-          width: 540,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: SoftPalette.slate900,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: SoftPalette.slate800),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.info_outline_rounded, color: SoftPalette.sky350, size: 18),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        alreadyAdded
-                            ? 'Windows Defender Firewall is already allowing all LAN Sync and ZKTeco Biometric connections on this machine.'
-                            : 'All required firewall rules for LAN clients and biometric hardware have been registered.',
-                        style: GoogleFonts.inter(fontSize: 12, color: SoftPalette.slate200),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 16),
-              Text(
-                'WHAT TO DO NEXT:',
-                style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: SoftPalette.amber300, letterSpacing: 0.5),
-              ),
-              const SizedBox(height: 10),
-              _buildNextStepRow(
-                '1',
-                'Configure Physical Biometric Device',
-                'In the ZKTeco device Menu ➔ Comm. ➔ Cloud Server / ADMS:\n• Enable Domain Name: OFF\n• Server Address / IP: $serverIpStr\n• Server Port: 8088 (or direct UDP 4370)',
-              ),
-              const SizedBox(height: 10),
-              _buildNextStepRow(
-                '2',
-                'Connect Device via Ethernet',
-                'Ensure the biometric machine is connected via Ethernet cable to the same LAN router as this server PC.',
-              ),
-              const SizedBox(height: 10),
-              _buildNextStepRow(
-                '3',
-                'Perform Test Punch',
-                'Place a finger on the scanner. The Live Network System Log Stream on this dashboard will immediately capture and sync the punch.',
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: SoftPalette.sky500,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-            ),
-            child: const Text('Got It, Thanks!', style: TextStyle(color: SoftPalette.gray50, fontWeight: FontWeight.bold)),
-          ),
-        ],
       ),
-    );
-  }
-
-  Widget _buildNextStepRow(String stepNum, String title, String description) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Container(
-          width: 22,
-          height: 22,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: SoftPalette.slate800,
-            shape: BoxShape.circle,
-            border: Border.all(color: SoftPalette.sky500),
-          ),
-          child: Text(stepNum, style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: SoftPalette.sky350)),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(title, style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 12.5, color: SoftPalette.gray50)),
-              const SizedBox(height: 2),
-              Text(description, style: GoogleFonts.inter(fontSize: 11, color: SoftPalette.slate350, height: 1.35)),
-            ],
-          ),
-        ),
-      ],
     );
   }
 }
@@ -5090,7 +2458,7 @@ class HeartbeatWavePainter extends CustomPainter {
       ..strokeCap = StrokeCap.round;
 
     final glowPaint = Paint()
-      ..color = color.withOpacity(0.25)
+      ..color = color.withValues(alpha: 0.25)
       ..strokeWidth = 3.5
       ..style = PaintingStyle.stroke;
 
@@ -5286,6 +2654,7 @@ class ServerSyncManager {
     if (_queuePurgeRunning) return 0;
     _queuePurgeRunning = true;
     _lastQueuePurgeAt = DateTime.now();
+    UiStallMonitor.mark('server: purge invalid queue');
     try {
       await LocalStorageService.purgePhantomUnknownTokens(branchId);
       await LocalStorageService.purgeBloatedSyncQueue();
@@ -5544,6 +2913,7 @@ class ServerSyncManager {
       return;
     }
     _lastTokenDownloadTime = now;
+    UiStallMonitor.mark('server: download today tokens');
     try {
       final before = _todayTokenSignatures();
       await LocalStorageService.downloadTodayTokens(branchId, null, true);
@@ -5619,6 +2989,12 @@ class ServerSyncManager {
         _pushCatchUpToSocket(socketId, Map<String, dynamic>.from(info));
         _pushInventoryCatchUpToSocket(socketId, Map<String, dynamic>.from(info));
         _pushPendingRequestsCatchUpToSocket(socketId, Map<String, dynamic>.from(info));
+        // Which proforma medicines each branch sees: the whole (small) state.
+        _sendToSocket(socketId, {
+          'event_type': ProformaBranchAccess.changedEvent,
+          'branchId': 'all',
+          'data': ProformaBranchAccess.fullState(),
+        });
       });
       // Again a few seconds later: tokens that reached the server while this desk was
       // reconnecting may still have been saving during the first push (it reads the store).
@@ -5657,6 +3033,14 @@ class ServerSyncManager {
     };
     StockSync.serverSendTo = _sendToSocket;
     unawaited(StockSync.start(branchId: branchId));
+    // Proforma per branch: what this PC hears from the cloud goes to the desks at once.
+    ProformaBranchAccess.serverBroadcast = (payload) {
+      try {
+        server.broadcast(jsonEncode(payload));
+      } catch (e) {
+        debugPrint('[SSM] proforma access broadcast failed: $e');
+      }
+    };
     // Desk messages are ACKed (and leave the desk's outbox) only from here on.
     server.persistenceReady = true;
 
@@ -5718,6 +3102,9 @@ class ServerSyncManager {
   Future<void> _handleIncomingMessage(Map<String, dynamic> message) async {
     final eventType = message['event_type'] as String?;
     if (eventType == null) return;
+    // Step label for the freeze log (gmwf_perf.log): the server's log of 2026-12-02 showed it
+    // blocked half the time with no label saying which job was running.
+    UiStallMonitor.mark('server in: $eventType');
     // Before the first await: LanServer has just forwarded this to the other desks, and their
     // ACKs (which mark it seen again) must not arrive before this invalidation.
     if (_tokenChangeEvents.contains(eventType)) {
@@ -5740,6 +3127,13 @@ class ServerSyncManager {
     // ── Inventory activity log: kept here, uploaded once by id (StockLog) ──
     if (eventType == StockLog.evLog) {
       await StockLog.handleIncoming(message);
+      return;
+    }
+
+    // ── Proforma per branch: applied here; the sender uploads it (or relays it) ──
+    if (eventType == ProformaBranchAccess.changedEvent) {
+      final d = message['data'];
+      if (d is Map) await ProformaBranchAccess.applyRemote(Map<String, dynamic>.from(d));
       return;
     }
 
@@ -6940,9 +4334,19 @@ class ServerSyncManager {
     }
     final key = (branches.toList()..sort()).join('|');
     return _todayEntriesCache.putIfAbsent(key, () {
+      UiStallMonitor.mark('server: today tokens list');
       final Map<String, Map<String, dynamic>> deduped = {};
+      // Only the days around today are read (the exact check below is unchanged). Reading the
+      // whole history here after every token write was the server's steady main-thread cost.
+      final clock = CampSessionService.getAuthoritativeTime();
+      final fmt = DateFormat('ddMMyy');
+      final nearDays = <String>{
+        today,
+        for (final d in const [-1, 0, 1]) fmt.format(clock.add(Duration(days: d))),
+        for (final d in const [-1, 0, 1]) fmt.format(DateTime.now().add(Duration(days: d))),
+      };
       for (final b in branches) {
-        for (final e in LocalStorageService.getLocalEntries(b)) {
+        for (final e in LocalStorageService.getLocalEntries(b, onlyDateKeys: nearDays)) {
           final serial = (e['serial'] ?? e['id'] ?? '').toString().trim();
           // Only tokens dated today by their serial. The old 24-hour carry-over re-pushed
           // yesterday's tokens to every desk the next morning.
@@ -7023,6 +4427,7 @@ class ServerSyncManager {
 
     if (candidates.isEmpty) return 0;
 
+    UiStallMonitor.mark('server: catch-up ${candidates.length} tokens to $role');
     debugPrint('[SSM] 📤 Catch-up to $role ($socketId): ${candidates.length} entry(ies) (forceAll=$forceAll)');
     int pushedCount = 0;
     final patientByCnic = <String, Map<String, dynamic>?>{};
@@ -8416,26 +5821,24 @@ class ServerSyncManager {
 
   Future<void> _runBackgroundSweep({bool force = false}) async {
     try {
-      await Future.delayed(const Duration(milliseconds: 100));
-      await LocalStorageService.purgeStressTestLeftovers();
-      await Future.delayed(const Duration(milliseconds: 30));
-      await LocalStorageService.healLegacyHistoricalData();
-      await Future.delayed(const Duration(milliseconds: 30));
-      await _enqueueMissingEntries();
-      await Future.delayed(const Duration(milliseconds: 30));
-      await _enqueueMissingDonations();
-      await Future.delayed(const Duration(milliseconds: 30));
-      await _enqueueMissingEmployees();
-      await Future.delayed(const Duration(milliseconds: 30));
-      await _enqueueMissingAttendance();
-      await Future.delayed(const Duration(milliseconds: 30));
-      await _enqueueMissingPatients();
-      await Future.delayed(const Duration(milliseconds: 30));
-      await _enqueueMissingMadrassaStudents();
-      await Future.delayed(const Duration(milliseconds: 30));
-      await _enqueueMissingMadrassaLogs();
-      await Future.delayed(const Duration(milliseconds: 30));
-      await LocalStorageService.pushLocalUsersToFirestore();
+      // Each step is labelled for the freeze log, so a slow one is named there.
+      Future<void> step(String name, Future<void> Function() run) async {
+        await Future.delayed(const Duration(milliseconds: 30));
+        UiStallMonitor.mark('server sweep: $name');
+        await run();
+      }
+
+      await Future.delayed(const Duration(milliseconds: 70));
+      await step('stress-test leftovers', () async => LocalStorageService.purgeStressTestLeftovers());
+      await step('heal legacy history', () async => LocalStorageService.healLegacyHistoricalData());
+      await step('missing tokens', _enqueueMissingEntries);
+      await step('missing donations', _enqueueMissingDonations);
+      await step('missing employees', _enqueueMissingEmployees);
+      await step('missing attendance', _enqueueMissingAttendance);
+      await step('missing patients', _enqueueMissingPatients);
+      await step('missing madrassa students', _enqueueMissingMadrassaStudents);
+      await step('missing madrassa logs', _enqueueMissingMadrassaLogs);
+      await step('users to cloud', () async => LocalStorageService.pushLocalUsersToFirestore());
     } catch (e) {
       debugPrint('[SSM] _runBackgroundSweep error: $e');
     }

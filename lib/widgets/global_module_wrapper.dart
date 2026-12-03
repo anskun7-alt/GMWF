@@ -499,7 +499,7 @@ class _GlobalModuleWrapperState extends State<GlobalModuleWrapper>
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.lock_person_rounded, size: 64, color: SoftPalette.red400),
+              Icon(Icons.lock_person_rounded, size: 64, color: context.comfort.danger),
               const SizedBox(height: 16),
               Text('Access Restricted', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: t.textPrimary)),
               const SizedBox(height: 8),
@@ -524,7 +524,7 @@ class _GlobalModuleWrapperState extends State<GlobalModuleWrapper>
     const bool showWrapperAppBar = false;
 
     return Scaffold(
-      backgroundColor: _isGlobal ? SoftPalette.slate900 : t.bg,
+      backgroundColor: _isGlobal ? context.comfort.background : t.bg,
       // Disabled for the new HomeShell layout; _buildAppBar is kept intact for reuse.
       // ignore: dead_code
       appBar: showWrapperAppBar ? _buildAppBar(t, isMobile) : null,
@@ -541,20 +541,21 @@ class _GlobalModuleWrapperState extends State<GlobalModuleWrapper>
   AppBar _buildAppBar(RoleThemeData t, bool isMobile) {
     final screenWidth = MediaQuery.of(context).size.width;
     final isCompact = isMobile || screenWidth < 800;
+    final c = context.comfort;
 
     return AppBar(
       backgroundColor: Colors.transparent,
       elevation: 0,
       surfaceTintColor: Colors.transparent,
       flexibleSpace: Container(
-        decoration: const BoxDecoration(
+        decoration: BoxDecoration(
           gradient: LinearGradient(
-            begin: Alignment.centerLeft,
-            end: Alignment.centerRight,
+            begin: AlignmentDirectional.centerStart,
+            end: AlignmentDirectional.centerEnd,
             colors: [
-              Color(0xFF042F2E), // deep teal 950
-              Color(0xFF064E3B), // deep emerald 900
-              Color(0xFF022C22), // rich islamic emerald
+              c.brandStrong,
+              c.brand,
+              c.brandStrong,
             ],
           ),
         ),
@@ -567,11 +568,11 @@ class _GlobalModuleWrapperState extends State<GlobalModuleWrapper>
             width: 32,
             height: 32,
             decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.14),
+              color: c.onBrand.withValues(alpha: 0.14),
               shape: BoxShape.circle,
-              border: Border.all(color: Colors.white.withValues(alpha: 0.22)),
+              border: Border.all(color: c.onBrand.withValues(alpha: 0.22)),
             ),
-            child: const Icon(Icons.arrow_back_ios_new_rounded, size: 13, color: Colors.white),
+            child: Icon(Icons.arrow_back_ios_new_rounded, size: 13, color: c.onBrand),
           ),
         ),
       ),
@@ -582,9 +583,9 @@ class _GlobalModuleWrapperState extends State<GlobalModuleWrapper>
           Container(
             padding: const EdgeInsets.all(4),
             decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.14),
+              color: c.onBrand.withValues(alpha: 0.14),
               borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: Colors.white.withValues(alpha: 0.2)),
+              border: Border.all(color: c.onBrand.withValues(alpha: 0.2)),
             ),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(6),
@@ -605,7 +606,7 @@ class _GlobalModuleWrapperState extends State<GlobalModuleWrapper>
                 Text(
                   widget.module.title,
                   style: TextStyle(
-                    color: Colors.white,
+                    color: c.onBrand,
                     fontWeight: FontWeight.w800,
                     fontSize: isCompact ? 14 : 16,
                     letterSpacing: -0.2,
@@ -622,8 +623,8 @@ class _GlobalModuleWrapperState extends State<GlobalModuleWrapper>
                           child: Text(
                             _selectedBranchName!,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: Color(0xFF86EFAC), // soft mint green
+                            style: TextStyle(
+                              color: c.onBrand.withValues(alpha: 0.8),
                               fontSize: 11,
                               fontWeight: FontWeight.w500,
                             ),
@@ -648,8 +649,8 @@ class _GlobalModuleWrapperState extends State<GlobalModuleWrapper>
             margin: const EdgeInsets.only(right: 8),
             child: Text(
               'v${AutoUpdateService.currentVersion}',
-              style: const TextStyle(
-                color: Color(0xFF86EFAC),
+              style: TextStyle(
+                color: c.onBrand.withValues(alpha: 0.8),
                 fontSize: 11,
                 fontWeight: FontWeight.w600,
               ),
@@ -671,7 +672,7 @@ class _GlobalModuleWrapperState extends State<GlobalModuleWrapper>
         preferredSize: const Size.fromHeight(1),
         child: Container(
           height: 1,
-          color: Colors.white.withValues(alpha: 0.12),
+          color: c.onBrand.withValues(alpha: 0.12),
         ),
       ),
     );
@@ -689,31 +690,32 @@ class _LockedBranchLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (branchName.isEmpty) return const SizedBox.shrink();
+    final c = context.comfort;
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       constraints: const BoxConstraints(maxWidth: 240),
       decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.25),
+        color: c.brandStrong.withValues(alpha: 0.25),
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.22)),
+        border: Border.all(color: c.onBrand.withValues(alpha: 0.22)),
       ),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
-        const Icon(Icons.domain_rounded, color: Colors.white, size: 14),
+        Icon(Icons.domain_rounded, color: c.onBrand, size: 14),
         const SizedBox(width: 6),
         Flexible(
           child: Text(
             branchName,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: Colors.white,
+            style: TextStyle(
+              color: c.onBrand,
               fontSize: 11.5,
               fontWeight: FontWeight.w600,
             ),
           ),
         ),
         const SizedBox(width: 4),
-        const Icon(Icons.keyboard_arrow_down_rounded, color: Colors.white70, size: 16),
+        Icon(Icons.keyboard_arrow_down_rounded, color: c.onBrand.withValues(alpha: 0.7), size: 16),
       ]),
     );
   }
@@ -746,12 +748,12 @@ class _DesktopBranchDropdown extends StatelessWidget {
       constraints: const BoxConstraints(maxWidth: 200),
       decoration: BoxDecoration(
         color: state._isGlobal
-            ? SoftPalette.slate800
+            ? context.comfort.surfaceSunken
             : t.accent.withValues(alpha: 0.06),
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
             color: state._isGlobal
-                ? SoftPalette.slate750
+                ? context.comfort.border
                 : t.accent.withValues(alpha: 0.2)),
       ),
       child: Builder(
@@ -786,18 +788,18 @@ class _DesktopBranchDropdown extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                       color: state._isGlobal
-                          ? SoftPalette.slate400
+                          ? context.comfort.textMuted
                           : t.textTertiary,
                       fontSize: 12,
                       fontWeight: FontWeight.w600)),
               icon: Icon(Icons.keyboard_arrow_down_rounded,
                   color: t.accent, size: 16),
               dropdownColor: state._isGlobal
-                  ? SoftPalette.slate900
+                  ? context.comfort.surfaceRaised
                   : t.bgCard,
               style: TextStyle(
                   color: state._isGlobal
-                      ? SoftPalette.slate150
+                      ? context.comfort.textPrimary
                       : t.textPrimary,
                   fontSize: 12,
                   fontWeight: FontWeight.w600),
@@ -872,12 +874,12 @@ class _DesktopCampDropdown extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 10),
           decoration: BoxDecoration(
             color: state._isGlobal
-                ? SoftPalette.slate800
+                ? context.comfort.surfaceSunken
                 : t.accent.withValues(alpha: 0.06),
             borderRadius: BorderRadius.circular(10),
             border: Border.all(
               color: state._isGlobal
-                  ? SoftPalette.slate750
+                  ? context.comfort.border
                   : t.accent.withValues(alpha: 0.2),
             ),
           ),
@@ -885,9 +887,9 @@ class _DesktopCampDropdown extends StatelessWidget {
             child: DropdownButton<String>(
               value: safeValue,
               icon: Icon(Icons.keyboard_arrow_down_rounded, color: t.accent, size: 18),
-              dropdownColor: state._isGlobal ? SoftPalette.slate900 : t.bgCard,
+              dropdownColor: state._isGlobal ? context.comfort.surfaceRaised : t.bgCard,
               style: TextStyle(
-                color: state._isGlobal ? SoftPalette.slate150 : t.textPrimary,
+                color: state._isGlobal ? context.comfort.textPrimary : t.textPrimary,
                 fontSize: 12.5,
                 fontWeight: FontWeight.w600,
               ),
@@ -1125,10 +1127,10 @@ class _BranchPickerBody extends StatelessWidget {
               padding: EdgeInsets.all(isMobile ? 22 : 32),
               decoration: BoxDecoration(
                 gradient: _isGlobal
-                    ? const LinearGradient(
+                    ? LinearGradient(
                         colors: [
-                          SoftPalette.slate900,
-                          SoftPalette.slate900
+                          context.comfort.surface,
+                          context.comfort.surface
                         ],
                         begin: Alignment.topLeft,
                         end: Alignment.bottomRight,
@@ -1144,7 +1146,7 @@ class _BranchPickerBody extends StatelessWidget {
                 borderRadius: BorderRadius.circular(24),
                 border: Border.all(
                     color: _isGlobal
-                        ? SoftPalette.slate750
+                        ? context.comfort.border
                         : t.accent.withValues(alpha: 0.15)),
               ),
               child: Row(
@@ -1169,7 +1171,7 @@ class _BranchPickerBody extends StatelessWidget {
                           'Choose a Branch',
                           style: TextStyle(
                             color: _isGlobal
-                                ? SoftPalette.slate150
+                                ? context.comfort.textPrimary
                                 : t.textPrimary,
                             fontSize: isMobile ? 18 : 22,
                             fontWeight: FontWeight.w900,
@@ -1181,7 +1183,7 @@ class _BranchPickerBody extends StatelessWidget {
                           'Select a branch below to access ${state.widget.module.title}',
                           style: TextStyle(
                             color: _isGlobal
-                                ? SoftPalette.slate400
+                                ? context.comfort.textMuted
                                 : t.textTertiary,
                             fontSize: 13,
                             height: 1.4,
@@ -1210,7 +1212,7 @@ class _BranchPickerBody extends StatelessWidget {
                 Text('ALL BRANCHES',
                     style: TextStyle(
                         color: _isGlobal
-                            ? SoftPalette.slate400
+                            ? context.comfort.textMuted
                             : t.textTertiary,
                         fontSize: 11,
                         fontWeight: FontWeight.w700,
@@ -1306,6 +1308,7 @@ class _BranchTileState extends State<_BranchTile> {
   @override
   Widget build(BuildContext context) {
     final t = widget.t;
+    final c = context.comfort;
     final isGlobal = widget.state._isGlobal;
     final sel = widget.b['id'] == widget.state._selectedBranchId;
 
@@ -1321,7 +1324,7 @@ class _BranchTileState extends State<_BranchTile> {
           decoration: BoxDecoration(
             color: sel || _hovered
                 ? t.accent.withOpacity(isGlobal ? 0.12 : 0.06)
-                : (isGlobal ? SoftPalette.slate900 : t.bgCard),
+                : (isGlobal ? c.surface : t.bgCard),
             borderRadius: BorderRadius.circular(16),
             border: Border.all(
                 color: sel
@@ -1329,7 +1332,7 @@ class _BranchTileState extends State<_BranchTile> {
                     : (_hovered
                         ? t.accent.withValues(alpha: 0.3)
                         : (isGlobal
-                            ? SoftPalette.slate750
+                            ? c.border
                             : t.bgRule)),
                 width: sel ? 1.5 : 1),
             boxShadow: sel || _hovered
@@ -1350,7 +1353,7 @@ class _BranchTileState extends State<_BranchTile> {
                   color: sel
                       ? t.accent.withValues(alpha: 0.2)
                       : (isGlobal
-                          ? SoftPalette.slate800
+                          ? c.surfaceSunken
                           : t.accentMuted),
                   borderRadius: BorderRadius.circular(10),
                 ),
@@ -1371,9 +1374,9 @@ class _BranchTileState extends State<_BranchTile> {
                   widget.b['name'],
                   style: TextStyle(
                     color: sel
-                        ? (isGlobal ? SoftPalette.gray50 : t.textPrimary)
+                        ? (isGlobal ? c.textPrimary : t.textPrimary)
                         : (isGlobal
-                            ? SoftPalette.slate150
+                            ? c.textSecondary
                             : t.textSecondary),
                     fontWeight:
                         sel ? FontWeight.w700 : FontWeight.w500,
@@ -1388,7 +1391,7 @@ class _BranchTileState extends State<_BranchTile> {
               else
                 Icon(Icons.arrow_forward_ios_rounded,
                     color: isGlobal
-                        ? SoftPalette.slate400
+                        ? c.textMuted
                         : t.textTertiary,
                     size: 13),
             ],

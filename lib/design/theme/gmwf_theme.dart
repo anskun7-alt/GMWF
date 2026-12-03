@@ -94,6 +94,11 @@ class GTheme {
           borderSide: BorderSide(color: color, width: width),
         );
 
+    // Tooltips and snack bars sit on an "inverse" surface: the theme's own ink
+    // in light mode, a raised step above the cards in dark mode.
+    final inverseBg = isDark ? Color.alphaBlend(c.textMuted.withValues(alpha: 0.22), c.surfaceRaised) : c.textPrimary;
+    final inverseInk = isDark ? c.textPrimary : c.surface;
+
     final buttonShape = RoundedRectangleBorder(borderRadius: controlRadius);
     const buttonPadding = EdgeInsets.symmetric(horizontal: 18, vertical: 12);
     const buttonMinSize = Size(64, 40);
@@ -313,19 +318,19 @@ class GTheme {
 
       tooltipTheme: TooltipThemeData(
         decoration: BoxDecoration(
-          color: isDark ? SoftPalette.slate700 : SoftPalette.slate800,
+          color: inverseBg,
           borderRadius: BorderRadius.circular(Gr.r2),
           boxShadow: GShadow.s2(isDark),
         ),
-        textStyle: GText.caption(SoftPalette.gray150).copyWith(fontWeight: FontWeight.w500, fontSize: 12),
+        textStyle: GText.caption(inverseInk).copyWith(fontWeight: FontWeight.w500, fontSize: 12),
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
         waitDuration: const Duration(milliseconds: 400),
       ),
 
       snackBarTheme: SnackBarThemeData(
-        backgroundColor: isDark ? SoftPalette.slate700 : SoftPalette.slate800,
-        contentTextStyle: GText.body2Bold(SoftPalette.gray50).copyWith(fontSize: 13.5),
-        actionTextColor: GColor.accentOnDark(seedColor),
+        backgroundColor: inverseBg,
+        contentTextStyle: GText.body2Bold(inverseInk).copyWith(fontSize: 13.5),
+        actionTextColor: isDark ? primary : GColor.accentOnDark(primary),
         behavior: SnackBarBehavior.floating,
         elevation: 6,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Gr.r3)),
@@ -376,7 +381,7 @@ class GTheme {
       ),
 
       dataTableTheme: DataTableThemeData(
-        headingRowColor: WidgetStatePropertyAll(isDark ? SoftPalette.slate750 : SoftPalette.slate100),
+        headingRowColor: WidgetStatePropertyAll(c.surfaceSunken),
         headingTextStyle: GText.label(c.textSecondary),
         dataTextStyle: GText.body2(c.textPrimary),
         dividerThickness: 1,

@@ -22,8 +22,10 @@
 // Built only on gmwf_ui (follows the user's app theme: GMWF / Nexus / Twilight,
 // light or dark). Directional icons come from GIcons, so they mirror in Urdu.
 
+import 'package:gmwf/design/components/app_toast.dart' as toast; // the app's notifications
 import 'package:flutter/material.dart';
 import 'package:gmwf_ui/gmwf_ui.dart';
+import 'package:hive_flutter/hive_flutter.dart';
 
 import '../../pages/home/home_module_host.dart';
 
@@ -64,7 +66,7 @@ abstract final class OfficeErp {
 
   /// Snack bar used when an action needs one branch but "All Branches" is picked.
   static void needBranch(BuildContext context, {String action = 'do this'}) {
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+    toast.AppToast.fromSnackBar(
       SnackBar(content: Text('Pick one branch in the top bar to $action. "All Branches" is view only.')),
     );
   }
@@ -581,6 +583,249 @@ class OfficeErpFilter<T> extends StatelessWidget {
         onChanged: (v) {
           if (v != null) onChanged(v);
         },
+      ),
+    );
+  }
+}
+
+/// Show / hide filter (user, 2026-12-02: "what if I want to NOT see a few of those roles").
+///
+/// A toolbar control that opens a tick list: ticked values are shown, unticked ones are
+/// hidden. It keeps the set of HIDDEN values, so a value that appears later (a new role)
+/// is shown by default. "Only" on a row shows just that value; Show all clears the filter.
+/// With [storageKey] the choice is remembered on this PC (`app_settings`).
+///
+/// Use it wherever a list has a small set of values the user may want to leave out
+/// (roles, departments, sessions, categories, statuses). [OfficeErpFilter] stays for a
+/// single either-or choice (e.g. which branch to look at).
+class OfficeErpPickFilter extends StatelessWidget {
+  const OfficeErpPickFilter({
+    super.key,
+    required this.label,
+    required this.options,
+    required this.hidden,
+    required this.onChanged,
+    this.counts,
+    this.storageKey,
+    this.width = 180,
+  });
+
+  final String label;
+
+  /// value → text, in display order.
+  final Map<String, String> options;
+
+  /// Values currently hidden.
+  final Set<String> hidden;
+  final ValueChanged<Set<String>> onChanged;
+
+  /// Optional: how many rows each value has (shown beside it).
+  final Map<String, int>? counts;
+
+  /// When set, the hidden values are saved under this key and can be read back with
+  /// [loadHidden].
+  final String? storageKey;
+  final double width;
+
+  static String _boxKey(String storageKey) => 'erp_hidden_$storageKey';
+
+  /// The hidden values saved for [storageKey] on this PC (empty when none).
+  static Set<String> loadHidden(String storageKey) {
+    try {
+      if (Hive.isBoxOpen('app_settings')) {
+        final v = Hive.box('app_settings').get(_boxKey(storageKey));
+        if (v is List) return v.map((e) => e.toString()).toSet();
+      }
+    } catch (_) {}
+    return <String>{};
+  }
+
+  static void _save(String? storageKey, Set<String> hidden) {
+    if (storageKey == null) return;
+    try {
+      if (Hive.isBoxOpen('app_settings')) Hive.box('app_settings').put(_boxKey(storageKey), hidden.toList());
+    } catch (_) {}
+  }
+
+  void _apply(Set<String> next) {
+    _save(storageKey, next);
+    onChanged(next);
+  }
+
+  Future<void> _open(BuildContext context) async {
+    var working = {...hidden}..retainAll(options.keys);
+    var query = '';
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setLocal) {
+        final c = ctx.comfort;
+        void change(Set<String> next) {
+          setLocal(() => working = next);
+          _apply({...next});
+        }
+
+        final shown = options.entries
+            .where((e) => query.isEmpty || e.value.toLowerCase().contains(query))
+            .toList();
+        return Dialog(
+          insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+          clipBehavior: Clip.antiAlias,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 360, maxHeight: 520),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Container(
+                padding: const EdgeInsets.fromLTRB(16, 12, 8, 10),
+                decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border))),
+                child: Row(children: [
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text('Show $label', style: GText.h3(c.textPrimary)),
+                      Text('Untick what you do not want to see',
+                          style: GText.caption(c.textSecondary)),
+                    ]),
+                  ),
+                  IconButton(
+                    tooltip: 'Close',
+                    onPressed: () => Navigator.pop(ctx),
+                    icon: Icon(Icons.close_rounded, color: c.textSecondary),
+                  ),
+                ]),
+              ),
+              if (options.length > 8)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+                  child: TextField(
+                    autofocus: true,
+                    style: GText.body2(c.textPrimary),
+                    decoration: InputDecoration(
+                      isDense: true,
+                      hintText: 'Search $label',
+                      prefixIcon: Icon(Icons.search_rounded, size: 18, color: c.textMuted),
+                    ),
+                    onChanged: (v) => setLocal(() => query = v.trim().toLowerCase()),
+                  ),
+                ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(8, 4, 8, 0),
+                child: Row(children: [
+                  TextButton(onPressed: working.isEmpty ? null : () => change({}), child: const Text('Show all')),
+                  TextButton(
+                    onPressed: working.length == options.length ? null : () => change(options.keys.toSet()),
+                    child: const Text('Hide all'),
+                  ),
+                  const Spacer(),
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: Text('${options.length - working.length} of ${options.length} shown',
+                        style: GText.caption(c.textMuted)),
+                  ),
+                ]),
+              ),
+              Divider(height: 1, color: c.border),
+              Flexible(
+                child: ListView(
+                  shrinkWrap: true,
+                  padding: EdgeInsets.zero,
+                  children: [
+                    for (final e in shown)
+                      InkWell(
+                        onTap: () => change(
+                          working.contains(e.key) ? ({...working}..remove(e.key)) : {...working, e.key},
+                        ),
+                        child: Container(
+                          height: 40,
+                          padding: const EdgeInsets.only(left: 6, right: 8),
+                          decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border))),
+                          child: Row(children: [
+                            Checkbox(
+                              value: !working.contains(e.key),
+                              visualDensity: VisualDensity.compact,
+                              onChanged: (v) => change(
+                                v == true ? ({...working}..remove(e.key)) : {...working, e.key},
+                              ),
+                            ),
+                            Expanded(
+                              child: Text(e.value,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: GText.body2(working.contains(e.key) ? c.textMuted : c.textPrimary)),
+                            ),
+                            if (counts != null)
+                              Padding(
+                                padding: const EdgeInsets.only(right: 4),
+                                child: Text('${counts![e.key] ?? 0}', style: GText.caption(c.textMuted)),
+                              ),
+                            TextButton(
+                              style: TextButton.styleFrom(
+                                visualDensity: VisualDensity.compact,
+                                padding: const EdgeInsets.symmetric(horizontal: 8),
+                                minimumSize: const Size(0, 28),
+                              ),
+                              onPressed: () => change(options.keys.toSet()..remove(e.key)),
+                              child: const Text('Only'),
+                            ),
+                          ]),
+                        ),
+                      ),
+                    if (shown.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.all(20),
+                        child: Center(child: Text('Nothing matches', style: GText.body2(c.textMuted))),
+                      ),
+                  ],
+                ),
+              ),
+            ]),
+          ),
+        );
+      }),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.comfort;
+    final hiddenHere = hidden.where(options.containsKey).length;
+    final active = hiddenHere > 0;
+    final shownCount = options.length - hiddenHere;
+    final String summary;
+    if (!active) {
+      summary = 'All';
+    } else if (shownCount == 1) {
+      summary = options.entries.firstWhere((e) => !hidden.contains(e.key)).value;
+    } else if (hiddenHere <= 2) {
+      summary = 'All but ${options.entries.where((e) => hidden.contains(e.key)).map((e) => e.value).join(', ')}';
+    } else {
+      summary = '$shownCount of ${options.length}';
+    }
+    return SizedBox(
+      width: width,
+      height: 38,
+      child: InkWell(
+        borderRadius: Gr.input,
+        onTap: () => _open(context),
+        child: InputDecorator(
+          decoration: InputDecoration(
+            isDense: true,
+            labelText: label,
+            contentPadding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: 6),
+            suffixIcon: active
+                ? IconButton(
+                    tooltip: 'Show all',
+                    visualDensity: VisualDensity.compact,
+                    icon: Icon(Icons.close_rounded, size: 16, color: c.textSecondary),
+                    onPressed: () => _apply({...hidden}..removeAll(options.keys)),
+                  )
+                : Icon(Icons.filter_list_rounded, size: 16, color: c.textMuted),
+          ),
+          child: Text(
+            summary,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: GText.body2(active ? c.brandStrong : c.textPrimary)
+                .copyWith(fontWeight: active ? FontWeight.w600 : null),
+          ),
+        ),
       ),
     );
   }

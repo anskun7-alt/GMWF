@@ -10,6 +10,7 @@
 //     HQ Manager / Chairman approves them in the "Waiting for approval" box on this screen
 //     (or on the Requests page). Everyone else changes stock directly. All of it is logged.
 
+import 'package:gmwf/design/components/app_toast.dart' as toast; // the app's notifications
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -262,7 +263,7 @@ class _ExpiryPageState extends State<ExpiryPage> {
   void _toast(String msg, {bool error = false}) {
     if (!mounted) return;
     final c = context.comfort;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+    toast.AppToast.fromSnackBar(SnackBar(
       content: Text(msg),
       backgroundColor: error ? c.danger : null,
       behavior: SnackBarBehavior.floating,

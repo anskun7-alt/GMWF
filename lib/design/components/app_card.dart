@@ -121,12 +121,10 @@ class AppCard extends StatelessWidget {
       case AppCardVariant.glass:
         body = Container(
           decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF27272A) : const Color(0xFFF8FAFC),
+            // The theme's second card shade on its hairline (was fixed zinc/slate).
+            color: t.bgCardAlt,
             borderRadius: r,
-            border: Border.all(
-              color: isDark ? const Color(0xFF3F3F46) : const Color(0xFFE2E8F0),
-              width: 1,
-            ),
+            border: Border.all(color: t.bgRule, width: 1),
             boxShadow: elevation == 0
                 ? GShadow.s0
                 : GShadow.s3(isDark, t.accent),

@@ -1,10 +1,9 @@
 // lib/pages/office/finance_page.dart
 
 import 'package:gmwf/utils/debounced_box_listenable.dart';
-import 'package:gmwf/pages/home/home_module_host.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
-import 'package:gmwf/design/design_system.dart';
+import 'package:gmwf/design/design_system.dart' hide Gsp, GText, Gr;
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:intl/intl.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -29,17 +28,11 @@ import '../../services/finance_ledger_storage.dart';
 import 'finance_overview_dashboard.dart';
 import 'report_builder_page.dart';
 import 'bank_accounts_sheet.dart';
+import 'package:gmwf/widgets/erp/office_erp.dart';
+import 'package:gmwf_ui/gmwf_ui.dart' show Gsp, GText, GIcons, Gr;
 
-
-// ── Design tokens ─────────────────────────────────────────────────────────────
-const _kAccent     = SoftPalette.emerald500;
-const _kBg         = SoftPalette.gray50;
-const _kBgCard     = SoftPalette.gray50;
-const _kBorder     = SoftPalette.slate100;
-const _kTextPrimary   = SoftPalette.slate900;
-const _kTextSecondary = SoftPalette.slate550;
-const _kTextTertiary  = SoftPalette.slate350;
-const _kMobileBreak   = 700.0;
+// Colours come only from the user's app theme (`context.comfort`); the page is
+// built on the Office ERP kit (header + tabs, toolbar, tab body).
 
 class FinancePage extends StatefulWidget {
   final String branchId;
@@ -265,22 +258,22 @@ class _FinancePageState extends State<FinancePage> {
     
     // Strict Finance Gating
     if (!PermissionService().isFinanceUser(userRole) && !widget.isAdmin) {
+      final c = context.comfort;
       return Scaffold(
-        backgroundColor: context.adapt(_kBg),
+        backgroundColor: c.background,
         body: Center(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.lock_outline_rounded, size: 64, color: SoftPalette.red400),
-              const SizedBox(height: 16),
-              Text('Access Restricted', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: context.adapt(_kTextPrimary))),
-              const SizedBox(height: 8),
+              Icon(GIcons.lock, size: 56, color: c.danger),
+              const SizedBox(height: Gsp.sp4),
+              Text('Access Restricted', style: GText.h3(c.textPrimary)),
+              const SizedBox(height: Gsp.sp2),
               Text('You do not have permissions to access the Finance & HR module.',
-                  style: TextStyle(fontSize: 13, color: context.adapt(_kTextSecondary)), textAlign: TextAlign.center),
-              const SizedBox(height: 20),
-              ElevatedButton(
+                  style: GText.body2(c.textSecondary), textAlign: TextAlign.center),
+              const SizedBox(height: Gsp.sp5),
+              FilledButton(
                 onPressed: () => Navigator.pop(context),
-                style: ElevatedButton.styleFrom(backgroundColor: _kAccent),
                 child: const Text('Go Back'),
               ),
             ],
@@ -291,42 +284,66 @@ class _FinancePageState extends State<FinancePage> {
 
     final canViewAudits = PermissionService().getAuditTrailScope(userRole) != 'none';
 
+    // RoleThemeScope stays: the hosted tabs still read it.
     return RoleThemeScope(
       role: RoleTheme.globalUser,
       child: Builder(builder: (ctx) {
-        final wide = MediaQuery.of(ctx).size.width >= _kMobileBreak;
         final content = _buildContent(userRole, canViewAudits);
-        return wide
-            ? _buildDesktop(ctx, userRole, canViewAudits, content)
-            : _buildMobile(ctx, userRole, canViewAudits, content);
+        return _buildShell(ctx, userRole, content);
       }),
     );
   }
 
-  // ── Desktop & Mobile Layouts (Sidebar Removed) ──────────────────────────────
-  Widget _buildDesktop(BuildContext ctx, String userRole, bool canViewAudits, Widget content) {
-    final t = RoleThemeScope.dataOf(ctx);
+  // ── Shell: ERP header (title + actions + tabs) · filter toolbar · tab body ──
+  // Inside the executive shell OfficeErpPage drops its title row (one header
+  // rule); only the actions and the tabs stay, in a slim row.
+  Widget _buildShell(BuildContext ctx, String userRole, Widget content) {
+    final c = ctx.comfort;
+    final showCashTabs = _selectedIndex == 0 || _selectedIndex == 6;
     return Scaffold(
-      backgroundColor: t.bg,
-      body: Column(children: [
-        _buildHeader(ctx, canViewAudits, t),
-        if (_selectedIndex == 0 || _selectedIndex == 6) _buildCashFlowSubTabs(t),
-        _buildFilterBar(userRole, t),
-        Expanded(child: content),
-      ]),
-    );
-  }
-
-  Widget _buildMobile(BuildContext ctx, String userRole, bool canViewAudits, Widget content) {
-    final t = RoleThemeScope.dataOf(ctx);
-    return Scaffold(
-      backgroundColor: t.bg,
-      body: Column(children: [
-        _buildHeader(ctx, canViewAudits, t),
-        if (_selectedIndex == 0 || _selectedIndex == 6) _buildCashFlowSubTabs(t),
-        _buildFilterBar(userRole, t),
-        Expanded(child: content),
-      ]),
+      backgroundColor: c.background,
+      body: OfficeErpPage(
+        title: _sectionTitles[_selectedIndex],
+        subtitle: 'Manage and track employees across all branches and departments.',
+        icon: _sectionIcons[_selectedIndex],
+        breadcrumbs: const ['Finance'],
+        flush: true,
+        actions: [
+          _buildSyncChip(ctx),
+          IconButton(
+            tooltip: 'Force Refresh Data',
+            icon: Icon(_isDownloadingData ? GIcons.sync : GIcons.refresh, size: 18),
+            onPressed: () => _triggerDownloadForActiveBranch(force: true),
+          ),
+          IconButton(
+            tooltip: 'Export Reports',
+            icon: const Icon(GIcons.download, size: 18),
+            onPressed: () => _openExportDialog(ctx),
+          ),
+          IconButton(
+            tooltip: 'Manage Holidays',
+            icon: const Icon(GIcons.calendar, size: 18),
+            onPressed: () => _openHolidaysManager(ctx),
+          ),
+        ],
+        tabs: showCashTabs
+            ? OfficeErpTabs(
+                labels: const ['Treasury Overview', 'Audit Trail & Security Logs'],
+                icons: const [GIcons.bank, GIcons.audit],
+                selected: _selectedIndex == 6 ? 1 : 0,
+                onChanged: (i) => setState(() => _selectedIndex = i == 1 ? 6 : 0),
+              )
+            : null,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _buildFilterBar(ctx, userRole),
+            // This page already shows the title, so ERP pages hosted below
+            // drop their own title row.
+            Expanded(child: OfficeErpOuterHeader(child: content)),
+          ],
+        ),
+      ),
     );
   }
 
@@ -335,289 +352,90 @@ class _FinancePageState extends State<FinancePage> {
     'Loans & Advances', 'Expenses', 'Audit Trail & Security Logs', 'Reports & Reconcile'
   ];
   static const _sectionIcons = [
-    Icons.account_balance_wallet_outlined, Icons.badge_outlined, Icons.badge_outlined,
-    Icons.receipt_long_outlined, Icons.credit_card_outlined, Icons.payments_outlined,
-    Icons.history_edu_outlined, Icons.account_balance_outlined
+    GIcons.bank, GIcons.employee, GIcons.employee, GIcons.salary,
+    GIcons.money, GIcons.expense, GIcons.audit, GIcons.report
   ];
 
-  Widget _buildCircularActionButton({
-    required IconData icon,
-    required String tooltip,
-    required VoidCallback onPressed,
-    required RoleThemeData t,
-  }) {
-    return Tooltip(
-      message: tooltip,
-      child: InkWell(
-        onTap: onPressed,
-        borderRadius: BorderRadius.circular(20),
-        child: Container(
-          width: 32,
-          height: 32,
-          decoration: BoxDecoration(
-            color: t.bgCard,
-            shape: BoxShape.circle,
-            border: Border.all(color: t.bgRule),
-          ),
-          child: Icon(icon, color: t.textSecondary, size: 16),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildHeader(BuildContext ctx, bool canViewAudits, RoleThemeData t) {
-    // Inside the executive shell its header already shows the section title,
-    // so only this page's own actions stay, in a slim row.
-    final hosted = HomeModuleHost.isModuleRoot(ctx);
-    return Container(
-      padding: EdgeInsets.fromLTRB(24, hosted ? 8 : 14, 24, 6),
-      child: Row(
-        children: [
-          if (!hosted) ...[
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: const Color(0xFF059669), // primary emerald green
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: const Icon(Icons.people_alt_rounded, color: Colors.white, size: 20),
-          ),
-          const SizedBox(width: 12),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                _sectionTitles[_selectedIndex],
-                style: TextStyle(color: t.textPrimary, fontWeight: FontWeight.w800, fontSize: 17, letterSpacing: -0.2),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                'Manage and track employees across all branches and departments.',
-                style: TextStyle(color: t.textSecondary, fontSize: 11.5),
-              ),
-            ],
-          ),
-          ],
-          const Spacer(),
-          _buildSyncChip(),
-          const SizedBox(width: 10),
-          _buildCircularActionButton(
-            tooltip: 'Force Refresh Data',
-            icon: _isDownloadingData ? Icons.sync_rounded : Icons.refresh_rounded,
-            onPressed: () => _triggerDownloadForActiveBranch(force: true),
-            t: t,
-          ),
-          const SizedBox(width: 6),
-          _buildCircularActionButton(
-            tooltip: 'Export Reports',
-            icon: Icons.download_rounded,
-            onPressed: () => _openExportDialog(ctx),
-            t: t,
-          ),
-          const SizedBox(width: 6),
-          _buildCircularActionButton(
-            tooltip: 'Manage Holidays',
-            icon: Icons.calendar_month_outlined,
-            onPressed: () => _openHolidaysManager(ctx),
-            t: t,
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildCashFlowSubTabs(RoleThemeData t) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
-      decoration: BoxDecoration(
-        color: t.bgCard,
-        border: Border(bottom: BorderSide(color: t.bgRule)),
-      ),
-      child: Row(
-        children: [
-          ChoiceChip(
-            avatar: const Icon(Icons.account_balance_wallet_rounded, size: 16),
-            label: const Text('Treasury Overview'),
-            selected: _selectedIndex == 0,
-            backgroundColor: t.bgCardAlt,
-            selectedColor: t.accent.withValues(alpha: 0.15),
-            labelStyle: TextStyle(
-              fontWeight: FontWeight.bold,
-              color: _selectedIndex == 0 ? t.accent : t.textSecondary,
-              fontSize: 12,
-            ),
-            onSelected: (_) => setState(() => _selectedIndex = 0),
-          ),
-          const SizedBox(width: 10),
-          ChoiceChip(
-            avatar: const Icon(Icons.history_edu_rounded, size: 16),
-            label: const Text('Audit Trail & Security Logs'),
-            selected: _selectedIndex == 6,
-            backgroundColor: t.bgCardAlt,
-            selectedColor: t.accent.withValues(alpha: 0.15),
-            labelStyle: TextStyle(
-              fontWeight: FontWeight.bold,
-              color: _selectedIndex == 6 ? t.accent : t.textSecondary,
-              fontSize: 12,
-            ),
-            onSelected: (_) => setState(() => _selectedIndex = 6),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildFilterBar(String userRole, RoleThemeData t) {
+  // Branch / department filters for every hosted tab (same values and rules
+  // as before; only the look changed to the ERP toolbar).
+  Widget _buildFilterBar(BuildContext ctx, String userRole) {
+    final c = ctx.comfort;
     final cleanRole = userRole.toLowerCase().trim();
     final bool isBranchScoped = cleanRole == 'branch manager' || cleanRole == 'supervisor';
     final effectiveUserBranch = _getEffectiveUserBranch();
     final branchName = FinanceLocalStorage.getBranchName(effectiveUserBranch);
+    final pad = MediaQuery.sizeOf(ctx).width < 700 ? Gsp.sp4 : OfficeErp.pagePad;
+
+    final deptOptions = _getUniqueDepartmentOptions();
+    final safeDeptValue = deptOptions.containsKey(_selectedDeptFilter.toLowerCase())
+        ? _selectedDeptFilter.toLowerCase()
+        : 'all';
+
+    final filters = <Widget>[];
+    if (isBranchScoped) {
+      filters.add(SizedBox(
+        width: 200,
+        height: 38,
+        child: InputDecorator(
+          decoration: InputDecoration(
+            isDense: true,
+            labelText: 'Branch',
+            contentPadding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: 6),
+            suffixIcon: Icon(GIcons.lock, size: 14, color: c.textMuted),
+          ),
+          child: Text(
+            branchName.isNotEmpty ? branchName : effectiveUserBranch,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: GText.body2(c.textPrimary),
+          ),
+        ),
+      ));
+    } else if (_isLoadingBranches) {
+      filters.add(const SizedBox(
+        height: 38,
+        child: Center(child: SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))),
+      ));
+    } else if (_branches.isNotEmpty) {
+      final branchOptions = _getUniqueBranchOptions();
+      final normActive = _activeBranchId.toLowerCase().trim();
+      final safeBranchValue = branchOptions.containsKey(normActive) ? normActive : 'all';
+      filters.add(OfficeErpFilter<String>(
+        label: 'Branch',
+        value: safeBranchValue,
+        width: 200,
+        options: branchOptions,
+        onChanged: (val) {
+          setState(() {
+            _activeBranchId = val.toLowerCase().trim();
+          });
+          _triggerDownloadForActiveBranch();
+        },
+      ));
+    }
+    filters.add(OfficeErpFilter<String>(
+      label: 'Department',
+      value: safeDeptValue,
+      width: 200,
+      options: deptOptions,
+      onChanged: (val) {
+        setState(() {
+          _selectedDeptFilter = val;
+        });
+      },
+    ));
 
     return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 24, vertical: 6),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      decoration: BoxDecoration(
-        color: t.bgCard,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: t.bgRule),
-      ),
-      child: Row(
-        children: [
-          const Icon(Icons.filter_alt_outlined, size: 16, color: Color(0xFF042F2E)),
-          const SizedBox(width: 6),
-          const Text('Filters', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-          const SizedBox(width: 20),
-          if (isBranchScoped) ...[
-            Row(
-              children: [
-                Icon(Icons.domain_outlined, size: 15, color: t.textSecondary),
-                const SizedBox(width: 6),
-                Text('Branch', style: TextStyle(fontSize: 12, color: t.textSecondary)),
-                const SizedBox(width: 8),
-                Container(
-                  height: 32,
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: t.bgCardAlt,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: t.bgRule),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.lock_outline_rounded, size: 12, color: t.accent),
-                      const SizedBox(width: 6),
-                      Text(
-                        branchName.isNotEmpty ? branchName : effectiveUserBranch,
-                        style: TextStyle(color: t.textPrimary, fontSize: 11, fontWeight: FontWeight.bold),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(width: 16),
-          ] else if (_isLoadingBranches) ...[
-            const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
-            const SizedBox(width: 8),
-          ] else if (_branches.isNotEmpty) ...[
-            Row(
-              children: [
-                Icon(Icons.domain_outlined, size: 15, color: t.textSecondary),
-                const SizedBox(width: 6),
-                Text('Branch', style: TextStyle(fontSize: 12, color: t.textSecondary)),
-                const SizedBox(width: 8),
-                Builder(
-                  builder: (context) {
-                    final branchItems = _getUniqueBranchDropdownItems();
-                    final normActive = _activeBranchId.toLowerCase().trim();
-                    final safeBranchValue = branchItems.any((it) => it.value == normActive) ? normActive : 'all';
-                    return Container(
-                      height: 32,
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                      decoration: BoxDecoration(
-                        color: t.bgCardAlt,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: t.bgRule),
-                      ),
-                      child: DropdownButtonHideUnderline(
-                        child: DropdownButton<String>(
-                          value: safeBranchValue,
-                          icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 16),
-                          dropdownColor: t.bgCard,
-                          style: TextStyle(color: t.textPrimary, fontSize: 11, fontWeight: FontWeight.bold),
-                          items: branchItems,
-                          onChanged: (val) {
-                            if (val != null) {
-                              setState(() {
-                                _activeBranchId = val.toLowerCase().trim();
-                              });
-                              _triggerDownloadForActiveBranch();
-                            }
-                          },
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ],
-            ),
-            const SizedBox(width: 16),
-          ],
-          Row(
-            children: [
-              Icon(Icons.people_outline_rounded, size: 15, color: t.textSecondary),
-              const SizedBox(width: 6),
-              Text('Department', style: TextStyle(fontSize: 12, color: t.textSecondary)),
-              const SizedBox(width: 8),
-              Builder(
-                builder: (context) {
-                  final deptItems = _getUniqueDepartmentDropdownItems();
-                  final safeDeptValue = deptItems.any((it) => it.value == _selectedDeptFilter.toLowerCase())
-                      ? _selectedDeptFilter.toLowerCase()
-                      : 'all';
-                  return Container(
-                    height: 32,
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    decoration: BoxDecoration(
-                      color: t.bgCardAlt,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: t.bgRule),
-                    ),
-                    child: DropdownButtonHideUnderline(
-                      child: DropdownButton<String>(
-                        value: safeDeptValue,
-                        icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 16),
-                        dropdownColor: t.bgCard,
-                        style: TextStyle(color: t.textPrimary, fontSize: 11, fontWeight: FontWeight.bold),
-                        items: deptItems,
-                        onChanged: (val) {
-                          if (val != null) {
-                            setState(() {
-                              _selectedDeptFilter = val;
-                            });
-                          }
-                        },
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ],
-          ),
-          const Spacer(),
+      decoration: BoxDecoration(color: c.surface, border: Border(bottom: BorderSide(color: c.border))),
+      padding: EdgeInsetsDirectional.fromSTEB(pad, Gsp.sp2, pad, Gsp.sp2),
+      child: OfficeErpToolbar(
+        filters: filters,
+        trailing: [
           if ((!isBranchScoped && _activeBranchId != 'all') || _selectedDeptFilter != 'all')
             TextButton.icon(
-              style: TextButton.styleFrom(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                minimumSize: Size.zero,
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                foregroundColor: SoftPalette.red400,
-              ),
-              icon: const Icon(Icons.clear, size: 14),
-              label: const Text('Reset', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+              style: TextButton.styleFrom(foregroundColor: c.textSecondary, minimumSize: const Size(0, 38)),
+              icon: const Icon(GIcons.close, size: 14),
+              label: const Text('Reset'),
               onPressed: () {
                 setState(() {
                   _activeBranchId = isBranchScoped ? effectiveUserBranch : 'all';
@@ -631,32 +449,22 @@ class _FinancePageState extends State<FinancePage> {
     );
   }
 
-  List<DropdownMenuItem<String>> _getUniqueDepartmentDropdownItems() {
-    final dedupMap = <String, DropdownMenuItem<String>>{};
-    dedupMap['all'] = const DropdownMenuItem<String>(
-      value: 'all',
-      child: Text('All Departments', style: TextStyle(fontSize: 11)),
-    );
+  /// value → label; same de-dup rules as the old dropdown items.
+  Map<String, String> _getUniqueDepartmentOptions() {
+    final dedupMap = <String, String>{'all': 'All Departments'};
     final defaults = ['Administration', 'Office', 'Dasterkhwaan', 'Dispensary', 'Madrassa', 'School'];
     for (final d in [...defaults, ...FinanceLocalStorage.getCustomDepartments()]) {
       final norm = FinanceLocalStorage.normalizeDepartment(d);
       final key = norm.trim().toLowerCase();
       if (key.isNotEmpty && key != 'all' && !dedupMap.containsKey(key)) {
-        dedupMap[key] = DropdownMenuItem<String>(
-          value: key,
-          child: Text(norm, style: const TextStyle(fontSize: 11)),
-        );
+        dedupMap[key] = norm;
       }
     }
-    return dedupMap.values.toList();
+    return dedupMap;
   }
 
-  List<DropdownMenuItem<String>> _getUniqueBranchDropdownItems({bool includeDetails = false}) {
-    final dedupMap = <String, DropdownMenuItem<String>>{};
-    dedupMap['all'] = const DropdownMenuItem<String>(
-      value: 'all',
-      child: Text('All Branches', style: TextStyle(fontSize: 11)),
-    );
+  Map<String, String> _getUniqueBranchOptions({bool includeDetails = false}) {
+    final dedupMap = <String, String>{'all': 'All Branches'};
 
     for (final b in _branches) {
       final rawId = (b['id'] ?? b['branchId'] ?? '').toString().trim();
@@ -666,14 +474,10 @@ class _FinancePageState extends State<FinancePage> {
       if (!dedupMap.containsKey(normId)) {
         final rawName = (b['name'] ?? b['branchName'] ?? rawId).toString().trim();
         final name = rawName.isNotEmpty ? rawName : normId;
-        final label = includeDetails ? '$name ($rawId)' : name;
-        dedupMap[normId] = DropdownMenuItem<String>(
-          value: normId,
-          child: Text(label, style: const TextStyle(fontSize: 11), overflow: TextOverflow.ellipsis),
-        );
+        dedupMap[normId] = includeDetails ? '$name ($rawId)' : name;
       }
     }
-    return dedupMap.values.toList();
+    return dedupMap;
   }
 
   void _showSyncStatusDialog() {
@@ -845,82 +649,45 @@ class _FinancePageState extends State<FinancePage> {
     );
   }
 
-  Widget _buildSyncChip() {
+  // Same five states and texts as before, as one small theme-coloured pill.
+  Widget _buildSyncChip(BuildContext ctx) {
+    final c = ctx.comfort;
     final isSyncing = _isDownloadingData || SyncService().isUploading;
+    final Color tone;
+    final Widget lead;
+    final String label;
     if (_hasConflicts) {
-      return InkWell(
-        onTap: _showSyncStatusDialog,
-        borderRadius: BorderRadius.circular(20),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-          decoration: BoxDecoration(
-            color: SoftPalette.red400.withValues(alpha: 0.12),
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: SoftPalette.red400.withValues(alpha: 0.4)),
-          ),
-          child: const Row(mainAxisSize: MainAxisSize.min, children: [
-            Icon(Icons.warning_amber_rounded, color: SoftPalette.red400, size: 12),
-            SizedBox(width: 4),
-            Text('Needs Review', style: TextStyle(color: SoftPalette.red400, fontSize: 10, fontWeight: FontWeight.bold)),
-          ]),
-        ),
-      );
+      tone = c.danger;
+      lead = Icon(GIcons.warning, color: tone, size: 12);
+      label = 'Needs Review';
+    } else if (isSyncing) {
+      tone = c.warning;
+      lead = SizedBox(width: 8, height: 8, child: CircularProgressIndicator(strokeWidth: 2, color: tone));
+      label = 'Syncing...';
+    } else if (_pendingSyncCount > 0) {
+      tone = c.warning;
+      lead = Icon(GIcons.upload, color: tone, size: 12);
+      label = '$_pendingSyncCount Queued';
+    } else {
+      final isOnline = _syncBox.get('last_online_state') as bool? ?? true;
+      tone = isOnline ? c.success : c.info;
+      lead = Icon(isOnline ? GIcons.checkCircle : GIcons.cloudOff, color: tone, size: 12);
+      label = isOnline ? '✓ Synced' : '● Offline';
     }
-    if (isSyncing) {
-      return InkWell(
-        onTap: _showSyncStatusDialog,
-        borderRadius: BorderRadius.circular(20),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-          decoration: BoxDecoration(
-            color: SoftPalette.amber300.withValues(alpha: 0.12),
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: SoftPalette.amber300.withValues(alpha: 0.4)),
-          ),
-          child: const Row(mainAxisSize: MainAxisSize.min, children: [
-            SizedBox(width: 8, height: 8, child: CircularProgressIndicator(strokeWidth: 2, color: SoftPalette.amber300)),
-            SizedBox(width: 6),
-            Text('Syncing...', style: TextStyle(color: SoftPalette.amber300, fontSize: 10, fontWeight: FontWeight.bold)),
-          ]),
-        ),
-      );
-    }
-    if (_pendingSyncCount > 0) {
-      return InkWell(
-        onTap: _showSyncStatusDialog,
-        borderRadius: BorderRadius.circular(20),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-          decoration: BoxDecoration(
-            color: context.adapt(SoftPalette.amber200).withValues(alpha: 0.15),
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: context.adapt(SoftPalette.amber200).withValues(alpha: 0.5)),
-          ),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            const Icon(Icons.cloud_upload_outlined, color: SoftPalette.amber200, size: 12),
-            const SizedBox(width: 4),
-            Text('$_pendingSyncCount Queued', style: TextStyle(color: SoftPalette.orange350, fontSize: 10, fontWeight: FontWeight.bold)),
-          ]),
-        ),
-      );
-    }
-    final isOnline = _syncBox.get('last_online_state') as bool? ?? true;
     return InkWell(
       onTap: _showSyncStatusDialog,
-      borderRadius: BorderRadius.circular(20),
+      borderRadius: Gr.chip,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         decoration: BoxDecoration(
-          color: isOnline ? context.adapt(SoftPalette.emerald100) : SoftPalette.blue400.withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: isOnline ? context.adapt(SoftPalette.emerald200) : SoftPalette.blue400.withValues(alpha: 0.4)),
+          color: tone.withValues(alpha: 0.12),
+          borderRadius: Gr.chip,
+          border: Border.all(color: tone.withValues(alpha: 0.35)),
         ),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Icon(isOnline ? Icons.check_circle_outline_rounded : Icons.offline_pin_outlined,
-              color: isOnline ? _kAccent : SoftPalette.blue400, size: 12),
-          const SizedBox(width: 4),
-          Text(isOnline ? '✓ Synced' : '● Offline',
-              style: TextStyle(color: isOnline ? _kAccent : SoftPalette.blue400, fontSize: 10, fontWeight: FontWeight.bold)),
+          lead,
+          const SizedBox(width: 6),
+          Text(label, style: GText.caption(tone).copyWith(fontWeight: FontWeight.w600)),
         ]),
       ),
     );
@@ -983,16 +750,19 @@ class _FinancePageState extends State<FinancePage> {
   }
 
 
-  Widget _buildLockedAudit() => Center(
-    child: Column(mainAxisSize: MainAxisSize.min, children: [
-      Icon(Icons.lock_outline_rounded, size: 54, color: context.adapt(_kTextTertiary)),
-      SizedBox(height: 14),
-      Text('Access Restricted', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: context.adapt(_kTextSecondary))),
-      SizedBox(height: 6),
-      Text('You do not have permissions to view audit trails.',
-          style: TextStyle(fontSize: 12, color: context.adapt(_kTextTertiary)), textAlign: TextAlign.center),
-    ]),
-  );
+  Widget _buildLockedAudit() {
+    final c = context.comfort;
+    return Center(
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Icon(GIcons.lock, size: 48, color: c.textMuted),
+        const SizedBox(height: Gsp.sp3),
+        Text('Access Restricted', style: GText.body1Bold(c.textSecondary)),
+        const SizedBox(height: Gsp.sp1),
+        Text('You do not have permissions to view audit trails.',
+            style: GText.caption(c.textMuted), textAlign: TextAlign.center),
+      ]),
+    );
+  }
 
   // ── Dialogs ────────────────────────────────────────────────────────────────
   void _openExportDialog(BuildContext ctx) {
@@ -1229,7 +999,7 @@ class _FinancePageState extends State<FinancePage> {
           const SizedBox(height: 6),
           Row(children: [
             IconButton(
-              icon: const Icon(Icons.arrow_back_ios, size: 14),
+              icon: const Icon(GIcons.back, size: 16),
               onPressed: () {
                 final p = DateFormat('yyyy-MM').parse(selMonth);
                 setS(() => selMonth = DateFormat('yyyy-MM').format(DateTime(p.year, p.month - 1)));
@@ -1245,7 +1015,7 @@ class _FinancePageState extends State<FinancePage> {
               ),
             ),
             IconButton(
-              icon: const Icon(Icons.arrow_forward_ios, size: 14),
+              icon: const Icon(GIcons.forward, size: 16),
               onPressed: selMonth == DateFormat('yyyy-MM').format(DateTime.now()) ? null : () {
                 final p = DateFormat('yyyy-MM').parse(selMonth);
                 setS(() => selMonth = DateFormat('yyyy-MM').format(DateTime(p.year, p.month + 1)));

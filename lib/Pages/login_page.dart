@@ -1,12 +1,11 @@
 // lib/pages/login_page.dart
 import '../utils/ui_stall_monitor.dart';
-import 'package:gmwf/design/tokens/soft_palette.dart';
 import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:gmwf_ui/gmwf_ui.dart' show GComfortColorsContext;
+import 'package:gmwf_ui/gmwf_ui.dart' show GComfortColorsContext, GLogo, GBrand, GIcons;
 // ignore: depend_on_referenced_packages
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:gmwf/design/components/decorative_image.dart';
@@ -218,13 +217,13 @@ class _LoginPageState extends State<LoginPage> {
       if (online) {
         Flushbar(
           message: "Connected to internet! Switched to Online Mode.",
-          backgroundColor: SoftPalette.green500,
+          backgroundColor: context.comfort.success,
           duration: const Duration(seconds: 3),
         ).show(context);
       } else {
         Flushbar(
           message: "No internet connection detected. Remaining in Offline Mode.",
-          backgroundColor: SoftPalette.orange400,
+          backgroundColor: context.comfort.warning,
           duration: const Duration(seconds: 3),
         ).show(context);
       }
@@ -602,7 +601,7 @@ class _LoginPageState extends State<LoginPage> {
         if (mounted) {
           Flushbar(
             message: "Welcome back, ${activeUser['username'] ?? activeUser['name'] ?? input}!",
-            backgroundColor: SoftPalette.green500,
+            backgroundColor: context.comfort.success,
             duration: const Duration(seconds: 2),
           ).show(context);
           _navigateToHome(user, activeUser);
@@ -876,7 +875,7 @@ class _LoginPageState extends State<LoginPage> {
       if (mounted) {
         Flushbar(
           message: "Welcome back, ${fsUser['username'] ?? fsUser['name'] ?? input}!",
-          backgroundColor: SoftPalette.green500,
+          backgroundColor: context.comfort.success,
           duration: const Duration(seconds: 2),
         ).show(context);
         _navigateToHomeOffline(fsUser);
@@ -1081,7 +1080,7 @@ class _LoginPageState extends State<LoginPage> {
     if (mounted) {
       Flushbar(
         message: "Welcome back, ${userData['username'] ?? userData['name'] ?? input}!",
-        backgroundColor: SoftPalette.green500,
+        backgroundColor: context.comfort.success,
         duration: const Duration(seconds: 2),
       ).show(context);
       _navigateToHomeOffline(userData);
@@ -1204,7 +1203,7 @@ class _LoginPageState extends State<LoginPage> {
       if (mounted) {
         Flushbar(
           message: "Welcome back, ${userData['username']}! (Offline Mode)",
-          backgroundColor: SoftPalette.orange350,
+          backgroundColor: context.comfort.warning,
           duration: const Duration(seconds: 2),
         ).show(context);
         _navigateToHomeOffline(userData);
@@ -1304,7 +1303,7 @@ class _LoginPageState extends State<LoginPage> {
             if (mounted) {
               Flushbar(
                 message: "Welcome back, ${u['username'] ?? u['name'] ?? input}!",
-                backgroundColor: SoftPalette.green500,
+                backgroundColor: context.comfort.success,
                 duration: const Duration(seconds: 2),
               ).show(context);
               _navigateToHomeOffline(u);
@@ -1337,7 +1336,7 @@ class _LoginPageState extends State<LoginPage> {
     if (mounted) {
       Flushbar(
         message: "Logged in as Master Administrator (Offline Access)",
-        backgroundColor: SoftPalette.emerald500,
+        backgroundColor: context.comfort.success,
         duration: const Duration(seconds: 2),
       ).show(context);
       _navigateToHomeOffline(masterUser);
@@ -2672,7 +2671,7 @@ class _LoginPageState extends State<LoginPage> {
     if (!mounted) return;
     Flushbar(
       message: msg,
-      backgroundColor: SoftPalette.red500,
+      backgroundColor: context.comfort.danger,
       duration: const Duration(seconds: 5),
     ).show(context);
   }
@@ -2717,8 +2716,9 @@ class _LoginPageState extends State<LoginPage> {
   }
 
   Widget _buildMobileTopBar(BuildContext context) {
+    final c = context.comfort;
     final brand = Theme.of(context).colorScheme.primary;
-    final barBg = Color.lerp(brand, Colors.black, 0.62)!;
+    final barBg = Color.lerp(brand, c.sidebarBg, 0.62)!;
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
@@ -2727,10 +2727,10 @@ class _LoginPageState extends State<LoginPage> {
         children: [
           _buildLogoWidget(height: 26),
           const SizedBox(width: 10),
-          const Text(
+          Text(
             'GMWF',
             style: TextStyle(
-              color: Colors.white,
+              color: c.sidebarTextActive,
               fontSize: 16,
               fontWeight: FontWeight.w700,
               letterSpacing: 0.6,
@@ -2743,11 +2743,13 @@ class _LoginPageState extends State<LoginPage> {
 
   // ── Desktop Split-Screen Layout ───────────────────────────────────────────
   Widget _buildDesktopLayout(BuildContext context, bool isDark) {
+    final c = context.comfort;
     final brand = Theme.of(context).colorScheme.primary;
-    final panelTop = Color.lerp(brand, Colors.black, 0.56)!;
-    final panelBottom = Color.lerp(brand, Colors.black, 0.78)!;
-    final accentHighlight = Color.lerp(brand, Colors.white, 0.45)!;
-    const goldAccent = Color(0xFFD4A843);
+    final onPanel = c.sidebarTextActive;
+    final panelTop = Color.lerp(brand, c.sidebarBg, 0.56)!;
+    final panelBottom = Color.lerp(brand, c.sidebarBg, 0.78)!;
+    final accentHighlight = Color.lerp(brand, onPanel, 0.45)!;
+    final goldAccent = c.accent;
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2775,7 +2777,7 @@ class _LoginPageState extends State<LoginPage> {
                         cacheWidth: 900,
                         filterQuality: FilterQuality.low,
                         gaplessPlayback: true,
-                        color: Color.lerp(brand, Colors.white, 0.28)!
+                        color: Color.lerp(brand, onPanel, 0.28)!
                             .withValues(alpha: 0.085),
                         colorBlendMode: BlendMode.srcIn,
                       ),
@@ -2790,7 +2792,7 @@ class _LoginPageState extends State<LoginPage> {
                         center: const Alignment(0.0, 0.16),
                         radius: 0.62,
                         colors: [
-                          Color.lerp(brand, SoftPalette.emerald500, 0.35)!
+                          Color.lerp(brand, c.success, 0.35)!
                               .withValues(alpha: 0.18),
                           Colors.transparent,
                         ],
@@ -2834,22 +2836,22 @@ class _LoginPageState extends State<LoginPage> {
                           Container(
                             width: 1.2,
                             height: 34,
-                            color: Colors.white.withValues(alpha: 0.28),
+                            color: onPanel.withValues(alpha: 0.28),
                           ),
                           const SizedBox(width: 14),
-                          const Column(
+                          Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
                                 'GMWF',
                                 style: TextStyle(
-                                  color: Colors.white,
+                                  color: onPanel,
                                   fontSize: 17,
                                   fontWeight: FontWeight.w700,
                                   letterSpacing: 0.8,
                                 ),
                               ),
-                              SizedBox(height: 2),
+                              const SizedBox(height: 2),
                               Text(
                                 'EMPLOYEE PORTAL',
                                 style: TextStyle(
@@ -2875,9 +2877,9 @@ class _LoginPageState extends State<LoginPage> {
                             fontFamily: 'Roboto',
                           ),
                           children: [
-                            const TextSpan(
+                            TextSpan(
                               text: 'One Platform.\n',
-                              style: TextStyle(color: Colors.white),
+                              style: TextStyle(color: onPanel),
                             ),
                             TextSpan(
                               text: 'All Operations.',
@@ -2891,7 +2893,7 @@ class _LoginPageState extends State<LoginPage> {
                         'A unified digital system to manage welfare, education, healthcare and more.',
                         style: TextStyle(
                           fontSize: 13.5,
-                          color: Colors.white.withValues(alpha: 0.78),
+                          color: onPanel.withValues(alpha: 0.78),
                           height: 1.45,
                         ),
                       ),
@@ -2955,7 +2957,7 @@ class _LoginPageState extends State<LoginPage> {
                         'GMWF Management Platform  •  v${AutoUpdateService.resolvedVersion}',
                         style: TextStyle(
                           fontSize: 11,
-                          color: Colors.white.withValues(alpha: 0.5),
+                          color: onPanel.withValues(alpha: 0.5),
                           fontWeight: FontWeight.w500,
                         ),
                       ),
@@ -3001,13 +3003,14 @@ class _LoginPageState extends State<LoginPage> {
   }
 
   Widget _buildGlassFeatureTile(IconData icon, String title, String subtitle) {
+    final onPanel = context.comfort.sidebarTextActive;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 11),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.05),
+        color: onPanel.withValues(alpha: 0.05),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color: Colors.white.withValues(alpha: 0.07),
+          color: onPanel.withValues(alpha: 0.07),
         ),
       ),
       child: Column(
@@ -3015,17 +3018,17 @@ class _LoginPageState extends State<LoginPage> {
           Container(
             padding: const EdgeInsets.all(7),
             decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.1),
+              color: onPanel.withValues(alpha: 0.1),
               borderRadius: BorderRadius.circular(8),
             ),
-            child: Icon(icon, color: Colors.white, size: 16),
+            child: Icon(icon, color: onPanel, size: 16),
           ),
           const SizedBox(height: 7),
           Text(
             title,
             textAlign: TextAlign.center,
-            style: const TextStyle(
-              color: Colors.white,
+            style: TextStyle(
+              color: onPanel,
               fontSize: 11.5,
               fontWeight: FontWeight.w600,
             ),
@@ -3037,7 +3040,7 @@ class _LoginPageState extends State<LoginPage> {
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              color: Colors.white.withValues(alpha: 0.65),
+              color: onPanel.withValues(alpha: 0.65),
               fontSize: 9.5,
               height: 1.25,
             ),
@@ -3050,8 +3053,9 @@ class _LoginPageState extends State<LoginPage> {
   // ── Mobile Single-Column Layout ───────────────────────────────────────────
   Widget _buildMobileLayout(BuildContext context, bool isDark) {
     final brand = Theme.of(context).colorScheme.primary;
-    final titleMain = isDark ? SoftPalette.gray50 : SoftPalette.slate900;
-    final subtitleColor = isDark ? SoftPalette.slate350 : SoftPalette.slate600;
+    final c = context.comfort;
+    final titleMain = c.textPrimary;
+    final subtitleColor = c.textSecondary;
     final badgeColor = brand;
 
     return Column(
@@ -3063,7 +3067,7 @@ class _LoginPageState extends State<LoginPage> {
           children: [
             SizedBox(
               width: 18,
-              child: Divider(color: const Color(0xFFD4A843).withValues(alpha: 0.7), thickness: 1.5),
+              child: Divider(color: c.accent.withValues(alpha: 0.7), thickness: 1.5),
             ),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -3079,7 +3083,7 @@ class _LoginPageState extends State<LoginPage> {
             ),
             SizedBox(
               width: 18,
-              child: Divider(color: const Color(0xFFD4A843).withValues(alpha: 0.7), thickness: 1.5),
+              child: Divider(color: c.accent.withValues(alpha: 0.7), thickness: 1.5),
             ),
           ],
         ),
@@ -3225,18 +3229,18 @@ class _LoginPageState extends State<LoginPage> {
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               margin: const EdgeInsets.only(bottom: 14),
               decoration: BoxDecoration(
-                color: isDark ? SoftPalette.orange800.withValues(alpha: 0.6) : SoftPalette.amber100m,
+                color: c.warningBg,
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: SoftPalette.amber300),
+                border: Border.all(color: c.warning.withValues(alpha: 0.45)),
               ),
               child: Row(
                 children: [
-                  Icon(Icons.warning_amber_rounded, size: 16, color: SoftPalette.orange400),
+                  Icon(Icons.warning_amber_rounded, size: 16, color: c.warning),
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
                       "OFFLINE MODE ACTIVE",
-                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: SoftPalette.orange400),
+                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: c.warning),
                     ),
                   ),
                   InkWell(
@@ -3303,7 +3307,7 @@ class _LoginPageState extends State<LoginPage> {
               suffixIcon: IconButton(
                 icon: Icon(
                   _obscurePassword ? Icons.visibility_off_outlined : Icons.visibility_outlined,
-                  color: isDark ? SoftPalette.slate550 : SoftPalette.slate350,
+                  color: c.textMuted,
                   size: 18,
                 ),
                 onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
@@ -3353,10 +3357,10 @@ class _LoginPageState extends State<LoginPage> {
                     ? Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          const SizedBox(
+                          SizedBox(
                             height: 18,
                             width: 18,
-                            child: CircularProgressIndicator(color: SoftPalette.gray50, strokeWidth: 2.4),
+                            child: CircularProgressIndicator(color: c.onBrand, strokeWidth: 2.4),
                           ),
                           const SizedBox(width: 12),
                           Flexible(
@@ -3367,7 +3371,7 @@ class _LoginPageState extends State<LoginPage> {
                                 key: ValueKey(_loginStep),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: SoftPalette.gray50),
+                                style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: c.onBrand),
                               ),
                             ),
                           ),
@@ -3375,13 +3379,13 @@ class _LoginPageState extends State<LoginPage> {
                       )
                     : Row(
                         mainAxisAlignment: MainAxisAlignment.center,
-                        children: const [
+                        children: [
                           Text(
                             "Sign In",
-                            style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.bold, color: SoftPalette.gray50),
+                            style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.bold, color: c.onBrand),
                           ),
-                          SizedBox(width: 6),
-                          Icon(Icons.arrow_forward_rounded, color: SoftPalette.gray50, size: 18),
+                          const SizedBox(width: 6),
+                          Icon(GIcons.forward, color: c.onBrand, size: 18),
                         ],
                       ),
               ),
@@ -3400,10 +3404,10 @@ class _LoginPageState extends State<LoginPage> {
                     _showError("Login attempt cancelled. Please try again or sign in offline.");
                   }
                 },
-                child: const Text(
+                child: Text(
                   "Cancel",
                   style: TextStyle(
-                    color: SoftPalette.slate400,
+                    color: c.textMuted,
                     fontSize: 13,
                     fontWeight: FontWeight.w500,
                     decoration: TextDecoration.underline,
@@ -3447,7 +3451,7 @@ class _LoginPageState extends State<LoginPage> {
                 "GMWF Management Platform  •  v${AutoUpdateService.resolvedVersion}",
                 style: TextStyle(
                   fontSize: 11,
-                  color: isDark ? SoftPalette.slate600 : SoftPalette.slate550,
+                  color: c.textMuted,
                   fontWeight: FontWeight.w500,
                 ),
               ),
@@ -3464,25 +3468,92 @@ class _LoginPageState extends State<LoginPage> {
       onLongPress: () async {
         final confirm = await showDialog<bool>(
           context: context,
-          builder: (dialogCtx) => AlertDialog(
-            backgroundColor: SoftPalette.teal900,
-            title: const Text("Clear Saved Login?", style: TextStyle(color: SoftPalette.gray50)),
-            content: const Text(
-              "This will remove cached credentials and allow a fresh sign-in.",
-              style: TextStyle(color: SoftPalette.slate350),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(dialogCtx, false),
-                child: const Text("Cancel", style: TextStyle(color: SoftPalette.slate350)),
+          builder: (dialogCtx) {
+            final c = dialogCtx.comfort;
+            return Dialog(
+              insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+              clipBehavior: Clip.antiAlias,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 420),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // Header
+                    Container(
+                      padding: const EdgeInsetsDirectional.fromSTEB(20, 16, 12, 14),
+                      decoration: BoxDecoration(
+                        border: Border(bottom: BorderSide(color: c.border)),
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 32,
+                            height: 32,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: c.warning.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Icon(Icons.lock_reset_rounded, color: c.warning, size: 18),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              "Clear Saved Login?",
+                              style: Theme.of(dialogCtx)
+                                  .textTheme
+                                  .titleMedium
+                                  ?.copyWith(fontWeight: FontWeight.w700, color: c.textPrimary),
+                            ),
+                          ),
+                          IconButton(
+                            onPressed: () => Navigator.pop(dialogCtx, false),
+                            icon: Icon(Icons.close_rounded, color: c.textSecondary),
+                          ),
+                        ],
+                      ),
+                    ),
+                    // Body
+                    Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: Text(
+                        "This will remove cached credentials and allow a fresh sign-in.",
+                        style: TextStyle(fontSize: 13, color: c.textSecondary),
+                      ),
+                    ),
+                    // Footer
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                      decoration: BoxDecoration(
+                        border: Border(top: BorderSide(color: c.border)),
+                      ),
+                      child: Wrap(
+                        alignment: WrapAlignment.end,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 12,
+                        runSpacing: 8,
+                        children: [
+                          TextButton(
+                            onPressed: () => Navigator.pop(dialogCtx, false),
+                            child: const Text("Cancel"),
+                          ),
+                          FilledButton(
+                            style: FilledButton.styleFrom(
+                              backgroundColor: c.brand,
+                              foregroundColor: c.onBrand,
+                            ),
+                            onPressed: () => Navigator.pop(dialogCtx, true),
+                            child: const Text("Clear"),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(backgroundColor: SoftPalette.emerald350),
-                onPressed: () => Navigator.pop(dialogCtx, true),
-                child: const Text("Clear", style: TextStyle(color: SoftPalette.gray50)),
-              ),
-            ],
-          ),
+            );
+          },
         );
         if (confirm == true) {
           final targetUser = _usernameOrEmailController.text.trim().isNotEmpty
@@ -3498,22 +3569,12 @@ class _LoginPageState extends State<LoginPage> {
           _passwordController.clear();
           Flushbar(
             message: targetUser.isNotEmpty ? "Saved login for '$targetUser' cleared." : "Saved login session cleared.",
-            backgroundColor: SoftPalette.orange350,
+            backgroundColor: context.comfort.warning,
             duration: const Duration(seconds: 3),
           ).show(context);
         }
       },
-      child: Image.asset(
-        "assets/logo/gmwf-1.webp",
-        height: height,
-        fit: BoxFit.contain,
-        gaplessPlayback: true,
-        errorBuilder: (_, _, _) => const Icon(
-          Icons.local_pharmacy_rounded,
-          size: 80,
-          color: SoftPalette.emerald350,
-        ),
-      ),
+      child: GLogo(GBrand.gmwf, size: height),
     );
   }
 
@@ -3533,16 +3594,13 @@ class _LoginPageState extends State<LoginPage> {
       {'icon': LucideIcons.graduationCap, 'title': 'GMWF', 'sub': 'SCHOOL'},
     ];
 
+    final c = context.comfort;
     final bg = embeddedInCard
         ? Colors.transparent
-        : (isDark
-            ? Theme.of(context).cardColor.withValues(alpha: 0.95)
-            : SoftPalette.green100t.withValues(alpha: 0.95));
-    final border = isDark
-        ? brand.withValues(alpha: 0.25)
-        : brand.withValues(alpha: 0.16);
+        : c.surface.withValues(alpha: 0.95);
+    final border = brand.withValues(alpha: isDark ? 0.25 : 0.16);
     final iconColor = brand;
-    final textColor = isDark ? SoftPalette.slate350 : SoftPalette.slate800;
+    final textColor = c.textSecondary;
 
     return Container(
       width: double.infinity,
@@ -3562,9 +3620,7 @@ class _LoginPageState extends State<LoginPage> {
           children: List.generate(items.length * 2 - 1, (index) {
             if (index.isOdd) {
               return VerticalDivider(
-                color: isDark
-                    ? brand.withValues(alpha: 0.25)
-                    : brand.withValues(alpha: 0.16),
+                color: border,
                 width: 1,
                 thickness: 1,
                 indent: 2,
@@ -3618,7 +3674,8 @@ class _LoginPageState extends State<LoginPage> {
 // ── Islamic Geometric Pattern Custom Painter ─────────────────────────────────
 class IslamicPatternPainter extends CustomPainter {
   final Color color;
-  IslamicPatternPainter({this.color = SoftPalette.emerald350A6});
+  /// Pass a theme colour, e.g. `context.comfort.brand.withValues(alpha: 0.06)`.
+  IslamicPatternPainter({required this.color});
 
   @override
   void paint(Canvas canvas, Size size) {

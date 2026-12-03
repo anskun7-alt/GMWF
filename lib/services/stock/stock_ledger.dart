@@ -28,6 +28,7 @@ import 'package:flutter/foundation.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 
 import '../local_storage_service.dart';
+import 'stock_month_book.dart';
 import 'stock_movement.dart';
 import 'stock_pool.dart';
 
@@ -551,6 +552,8 @@ class StockLedger {
   static Future<List<StockMovement>> _apply(List<StockMovement> moves,
       {Map<String, Map<String, dynamic>>? details}) async {
     await ensureOpen();
+    // Before the new movements are stored, so the one-time backfill never includes them.
+    await StockMonthBook.backfillOnce();
     final idx = _idx();
     final applied = <StockMovement>[];
     final touched = <String>{};
@@ -573,6 +576,8 @@ class StockLedger {
       await _recompute(key);
     }
     if (touched.isNotEmpty) _changes.add(touched);
+    // Month-wise book (kept after the movement list is pruned).
+    await StockMonthBook.onApplied(applied);
     return applied;
   }
 

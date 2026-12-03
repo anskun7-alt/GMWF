@@ -1,10 +1,18 @@
 // lib/pages/office/employee_detail_page.dart
+//
+// Employee profile & history on the Office ERP kit (redesign 2026-12-02):
+// OfficeErpPage (title + actions + tabs) · record header with a slim stat strip
+// · tab bodies built from bordered fact rows, a stat strip, the month calendar
+// and OfficeErpTable history lists. Colours come only from `context.comfort`.
+// Behaviour, figures and texts are unchanged from the earlier hero/card layout.
 
 import 'package:gmwf/utils/debounced_box_listenable.dart';
 import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:gmwf/design/design_system.dart';
+import 'package:gmwf/design/components/app_toast.dart';
+import 'package:gmwf/widgets/erp/office_erp.dart';
+import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
 import 'package:intl/intl.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import '../../theme/role_theme_provider.dart';
@@ -13,10 +21,12 @@ import '../../services/finance_local_storage.dart';
 import '../../services/local_storage_service.dart';
 import '../../services/zkteco_network_service.dart';
 import '../../services/staff_patient_link_service.dart';
+import '../home/home_module_host.dart';
 import 'finance_report_helper.dart';
 import 'employee_form_sheet.dart';
 import 'shared_widgets.dart';
 import 'offboard_dialog.dart';
+import 'duty/employee_duty_tab.dart';
 
 class EmployeeDetailPage extends StatefulWidget {
   final String employeeId;
@@ -34,21 +44,12 @@ class EmployeeDetailPage extends StatefulWidget {
   State<EmployeeDetailPage> createState() => _EmployeeDetailPageState();
 }
 
-class _EmployeeDetailPageState extends State<EmployeeDetailPage> with SingleTickerProviderStateMixin {
-  late TabController _tabController;
+class _EmployeeDetailPageState extends State<EmployeeDetailPage> {
+  int _tab = 0;
   String _selectedMonthKey = DateFormat('yyyy-MM').format(DateTime.now());
 
-  @override
-  void initState() {
-    super.initState();
-    _tabController = TabController(length: 4, vsync: this);
-  }
-
-  @override
-  void dispose() {
-    _tabController.dispose();
-    super.dispose();
-  }
+  static const _tabLabels = ['Profile Details', 'Attendance Logs', 'Leave Quotas', 'Audit History', 'Duties & Increment'];
+  static const _tabIcons = [GIcons.employee, GIcons.attendance, Icons.verified_user_outlined, GIcons.history, GIcons.checklist];
 
   void _showOffboardDialog(Map<String, dynamic> emp) async {
     final result = await OffboardDialog.show(
@@ -58,7 +59,7 @@ class _EmployeeDetailPageState extends State<EmployeeDetailPage> with SingleTick
     );
     if (result == true && mounted) {
       setState(() {});
-      AppToast.showSnackBar(context, 
+      AppToast.showSnackBar(context,
         SnackBar(content: Text('${emp['name'] ?? 'Employee'} has been offboarded.')),
       );
     }
@@ -67,7 +68,7 @@ class _EmployeeDetailPageState extends State<EmployeeDetailPage> with SingleTick
   void _showTransferBranchDialog(Map<String, dynamic> emp) {
     final currentBranchId = emp['branchId']?.toString() ?? 'karachi';
     final allBranches = FinanceLocalStorage.getAllKnownBranches([]);
-    final t = RoleThemeScope.dataOf(context);
+    final c = context.comfort;
     final empName = emp['name']?.toString() ?? 'Employee';
     String targetBranchId = allBranches.firstWhereOrNull((b) => b['id'] != currentBranchId)?['id']?.toString() ?? currentBranchId;
     final reasonController = TextEditingController();
@@ -76,156 +77,111 @@ class _EmployeeDetailPageState extends State<EmployeeDetailPage> with SingleTick
     showDialog(
       context: context,
       builder: (dlgCtx) => StatefulBuilder(
-        builder: (c, setDlgState) {
+        builder: (dc, setDlgState) {
           String fromName = allBranches.firstWhereOrNull((b) => b['id'] == currentBranchId)?['name']?.toString() ?? currentBranchId;
           if (currentBranchId == 'karachi-1' || currentBranchId == 'karachi1') fromName = 'Karachi';
 
-          return AlertDialog(
-            backgroundColor: t.bgCard,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: t.bgRule)),
-            title: Row(
+          return _EdDialog(
+            icon: Icons.swap_horiz_rounded,
+            title: 'Transfer Employee Branch',
+            subtitle: 'Relocate active employee across facility branches',
+            maxWidth: 520,
+            onClose: isTransferring ? null : () => Navigator.pop(dlgCtx),
+            body: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF045D48).withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: const Icon(Icons.swap_horiz_rounded, color: Color(0xFF045D48), size: 22),
+                Text(
+                  'Transfer $empName to a different branch facility.',
+                  style: GText.body2(c.textSecondary),
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                const SizedBox(height: Gsp.sp4),
+                Container(
+                  padding: const EdgeInsets.all(Gsp.sp3),
+                  decoration: BoxDecoration(
+                    color: c.surfaceSunken,
+                    borderRadius: OfficeErp.radius,
+                    border: Border.all(color: c.border),
+                  ),
+                  child: Row(
                     children: [
-                      Text(
-                        'Transfer Employee Branch',
-                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: t.textPrimary),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('CURRENT BRANCH', style: GText.overline(c.textMuted)),
+                            const SizedBox(height: 3),
+                            Text(fromName, style: GText.body2Bold(c.textPrimary)),
+                          ],
+                        ),
                       ),
-                      Text(
-                        'Relocate active employee across facility branches',
-                        style: TextStyle(fontSize: 11, color: t.textSecondary),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: Gsp.sp2),
+                        child: Icon(GIcons.forward, color: c.textMuted, size: 16),
+                      ),
+                      const SizedBox(width: Gsp.sp2),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('DESTINATION BRANCH', style: GText.overline(c.textMuted)),
+                            const SizedBox(height: 3),
+                            DropdownButton<String>(
+                              value: targetBranchId,
+                              isDense: true,
+                              isExpanded: true,
+                              underline: const SizedBox.shrink(),
+                              style: GText.body2Bold(c.brand),
+                              items: allBranches.map((b) {
+                                final id = b['id']?.toString() ?? '';
+                                String name = b['name']?.toString() ?? id;
+                                if (id == 'karachi-1' || id == 'karachi1') name = 'Karachi';
+                                return DropdownMenuItem(value: id, child: Text('$name ($id)'));
+                              }).toList(),
+                              onChanged: (val) {
+                                if (val != null) setDlgState(() => targetBranchId = val);
+                              },
+                            ),
+                          ],
+                        ),
                       ),
                     ],
                   ),
+                ),
+                const SizedBox(height: Gsp.sp3),
+                TextField(
+                  controller: reasonController,
+                  decoration: const InputDecoration(
+                    labelText: 'Transfer Reason / Notes (Optional)',
+                    hintText: 'e.g. Relocation, Staff Rebalancing',
+                  ),
+                ),
+                const SizedBox(height: Gsp.sp3),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(GIcons.info, size: 14, color: c.textMuted),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        'Updates active records, biometric device routes, and cleans up cloud documents from old branch.',
+                        style: GText.caption(c.textMuted),
+                      ),
+                    ),
+                  ],
                 ),
               ],
-            ),
-            content: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 440),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Transfer $empName to a different branch facility.',
-                    style: TextStyle(fontSize: 12.5, color: t.textSecondary),
-                  ),
-                  const SizedBox(height: 16),
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: t.bgCardAlt,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: t.bgRule),
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text('CURRENT BRANCH', style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold, color: t.textTertiary, letterSpacing: 0.4)),
-                              const SizedBox(height: 3),
-                              Text(fromName, style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: t.textPrimary)),
-                            ],
-                          ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.all(6),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF045D48).withValues(alpha: 0.1),
-                            shape: BoxShape.circle,
-                          ),
-                          child: const Icon(Icons.arrow_forward_rounded, color: Color(0xFF045D48), size: 16),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text('DESTINATION BRANCH', style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold, color: t.textTertiary, letterSpacing: 0.4)),
-                              const SizedBox(height: 3),
-                              DropdownButton<String>(
-                                value: targetBranchId,
-                                isDense: true,
-                                isExpanded: true,
-                                underline: const SizedBox.shrink(),
-                                dropdownColor: t.bgCard,
-                                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFF045D48)),
-                                items: allBranches.map((b) {
-                                  final id = b['id']?.toString() ?? '';
-                                  String name = b['name']?.toString() ?? id;
-                                  if (id == 'karachi-1' || id == 'karachi1') name = 'Karachi';
-                                  return DropdownMenuItem(value: id, child: Text('$name ($id)'));
-                                }).toList(),
-                                onChanged: (val) {
-                                  if (val != null) setDlgState(() => targetBranchId = val);
-                                },
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  TextField(
-                    controller: reasonController,
-                    style: TextStyle(fontSize: 12.5, color: t.textPrimary),
-                    decoration: InputDecoration(
-                      labelText: 'Transfer Reason / Notes (Optional)',
-                      labelStyle: TextStyle(fontSize: 12, color: t.textSecondary),
-                      hintText: 'e.g. Relocation, Staff Rebalancing',
-                      hintStyle: TextStyle(fontSize: 11.5, color: t.textTertiary),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: t.bgRule)),
-                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: t.bgRule)),
-                      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: const BorderSide(color: Color(0xFF045D48), width: 1.5)),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      const Icon(Icons.info_outline_rounded, size: 14, color: Color(0xFF045D48)),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          'Updates active records, biometric device routes, and cleans up cloud documents from old branch.',
-                          style: TextStyle(fontSize: 10.5, color: t.textTertiary),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
             ),
             actions: [
               TextButton(
                 onPressed: isTransferring ? null : () => Navigator.pop(dlgCtx),
-                child: Text('Cancel', style: TextStyle(color: t.textSecondary)),
+                child: const Text('Cancel'),
               ),
-              ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF045D48),
-                  foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                ),
+              FilledButton.icon(
                 icon: isTransferring
-                    ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                    ? SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: c.onBrand))
                     : const Icon(Icons.swap_horiz_rounded, size: 16),
-                label: Text(isTransferring ? 'Transferring...' : 'Confirm Transfer', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5)),
+                label: Text(isTransferring ? 'Transferring...' : 'Confirm Transfer'),
                 onPressed: isTransferring || targetBranchId == currentBranchId
                     ? null
                     : () async {
@@ -241,14 +197,14 @@ class _EmployeeDetailPageState extends State<EmployeeDetailPage> with SingleTick
                           if (!mounted) return;
                           setState(() {});
                           if (dlgCtx.mounted) Navigator.pop(dlgCtx);
-                          AppToast.showSnackBar(context, 
+                          AppToast.showSnackBar(context,
                             SnackBar(content: Text('✅ $empName transferred to $targetBranchId successfully!')),
                           );
                         } catch (e) {
                           if (!mounted) return;
                           setDlgState(() => isTransferring = false);
-                          AppToast.showSnackBar(context, 
-                            SnackBar(content: Text('Transfer failed: $e'), backgroundColor: SoftPalette.red400),
+                          AppToast.showSnackBar(context,
+                            SnackBar(content: Text('Transfer failed: $e'), backgroundColor: c.danger),
                           );
                         }
                       },
@@ -267,7 +223,7 @@ class _EmployeeDetailPageState extends State<EmployeeDetailPage> with SingleTick
     final currentPin = (emp['biometricPin'] ?? emp['pin'] ?? '').toString().trim();
     final ctrl = TextEditingController(text: currentPin);
     bool overwriteConfirmed = false;
-    final t = RoleThemeScope.dataOf(context);
+    final c = context.comfort;
 
     showDialog(
       context: context,
@@ -277,221 +233,152 @@ class _EmployeeDetailPageState extends State<EmployeeDetailPage> with SingleTick
           final takenCred = enteredPin.isNotEmpty ? ZkTecoNetworkService.getCredentialByPin(enteredPin) : null;
           final isCollision = takenCred != null && takenCred.entityId != empId;
           final suggestedPins = ZkTecoNetworkService.getSuggestedPinsForDepartment(dept, count: 4, excludeEntityId: empId);
+          final tone = overwriteConfirmed ? c.success : c.warning;
 
-          return AlertDialog(
-            backgroundColor: t.bgCard,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: t.bgRule)),
-            title: Row(
+          return _EdDialog(
+            icon: GIcons.fingerprint,
+            title: 'Biometric PIN Assignment',
+            subtitle: '$empName • $dept',
+            maxWidth: 520,
+            onClose: () => Navigator.pop(ctx),
+            body: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF045D48).withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: const Icon(Icons.fingerprint_rounded, color: Color(0xFF045D48), size: 22),
+                Text(
+                  'Assign or update the ZKTeco biometric device punch PIN for $empName. Follows department sequence patterns.',
+                  style: GText.body2(c.textSecondary),
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('Biometric PIN Assignment', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: t.textPrimary)),
-                      Text('$empName • $dept', style: TextStyle(fontSize: 11.5, color: t.textSecondary)),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            content: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 440),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Assign or update the ZKTeco biometric device punch PIN for $empName. Follows department sequence patterns.',
-                    style: TextStyle(fontSize: 12.5, color: t.textSecondary),
-                  ),
-                  const SizedBox(height: 14),
+                const SizedBox(height: Gsp.sp3),
 
-                  // Suggested PINs chip row for this department
-                  if (suggestedPins.isNotEmpty) ...[
-                    Row(
-                      children: [
-                        const Icon(Icons.auto_awesome_rounded, size: 13, color: Color(0xFF045D48)),
-                        const SizedBox(width: 5),
-                        Text('SUGGESTED FOR ${dept.toUpperCase()}:', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: t.textTertiary, letterSpacing: 0.5)),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 6,
-                      children: suggestedPins.take(4).map((sug) {
-                        final isSel = sug == ctrl.text.trim();
-                        return InkWell(
-                          onTap: () {
-                            ctrl.text = sug;
-                            overwriteConfirmed = false;
-                            setDialogState(() {});
-                          },
-                          borderRadius: BorderRadius.circular(8),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                            decoration: BoxDecoration(
-                              color: isSel ? const Color(0xFF045D48) : const Color(0xFF045D48).withValues(alpha: 0.08),
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(color: isSel ? const Color(0xFF045D48) : const Color(0xFF045D48).withValues(alpha: 0.25)),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(Icons.tag_rounded, size: 12, color: isSel ? Colors.white : const Color(0xFF045D48)),
-                                const SizedBox(width: 4),
-                                Text(
-                                  'PIN $sug',
-                                  style: TextStyle(
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.bold,
-                                    color: isSel ? Colors.white : const Color(0xFF045D48),
-                                  ),
-                                ),
-                              ],
-                            ),
+                // Suggested PINs for this department
+                if (suggestedPins.isNotEmpty) ...[
+                  Text('SUGGESTED FOR ${dept.toUpperCase()}:', style: GText.overline(c.textMuted)),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: Gsp.sp2,
+                    runSpacing: 6,
+                    children: suggestedPins.take(4).map((sug) {
+                      final isSel = sug == ctrl.text.trim();
+                      return InkWell(
+                        onTap: () {
+                          ctrl.text = sug;
+                          overwriteConfirmed = false;
+                          setDialogState(() {});
+                        },
+                        borderRadius: Gr.chip,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                          decoration: BoxDecoration(
+                            color: isSel ? c.brand : c.surfaceSunken,
+                            borderRadius: Gr.chip,
+                            border: Border.all(color: isSel ? c.brand : c.border),
                           ),
-                        );
-                      }).toList(),
-                    ),
-                    const SizedBox(height: 14),
-                  ],
-
-                  TextField(
-                    controller: ctrl,
-                    keyboardType: TextInputType.number,
-                    autofocus: true,
-                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: t.textPrimary),
-                    onChanged: (_) {
-                      overwriteConfirmed = false;
-                      setDialogState(() {});
-                    },
-                    decoration: InputDecoration(
-                      labelText: 'Device Punch PIN',
-                      labelStyle: TextStyle(fontSize: 12.5, color: t.textSecondary),
-                      hintText: 'e.g. ${suggestedPins.isNotEmpty ? suggestedPins.first : '2001'}',
-                      hintStyle: TextStyle(fontSize: 12, color: t.textTertiary),
-                      prefixIcon: const Icon(Icons.tag_rounded, size: 18),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: t.bgRule)),
-                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: t.bgRule)),
-                      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: const BorderSide(color: Color(0xFF045D48), width: 1.5)),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-                    ),
+                          child: Text(
+                            'PIN $sug',
+                            style: GText.label(isSel ? c.onBrand : c.textPrimary),
+                          ),
+                        ),
+                      );
+                    }).toList(),
                   ),
+                  const SizedBox(height: Gsp.sp3),
+                ],
 
-                  // PIN Collision Warning Banner
-                  if (isCollision) ...[
-                    const SizedBox(height: 12),
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: overwriteConfirmed ? const Color(0xFFF0FDF4) : const Color(0xFFFEF3C7),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: overwriteConfirmed ? const Color(0xFF86EFAC) : const Color(0xFFFCD34D)),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Icon(
-                                overwriteConfirmed ? Icons.check_circle_rounded : Icons.warning_amber_rounded,
-                                color: overwriteConfirmed ? const Color(0xFF15803D) : const Color(0xFFB45309),
-                                size: 18,
+                TextField(
+                  controller: ctrl,
+                  keyboardType: TextInputType.number,
+                  autofocus: true,
+                  style: GText.body1Bold(c.textPrimary),
+                  onChanged: (_) {
+                    overwriteConfirmed = false;
+                    setDialogState(() {});
+                  },
+                  decoration: InputDecoration(
+                    labelText: 'Device Punch PIN',
+                    hintText: 'e.g. ${suggestedPins.isNotEmpty ? suggestedPins.first : '2001'}',
+                    prefixIcon: const Icon(Icons.tag_rounded, size: 18),
+                  ),
+                ),
+
+                // PIN collision notice
+                if (isCollision) ...[
+                  const SizedBox(height: Gsp.sp3),
+                  Container(
+                    padding: const EdgeInsets.all(Gsp.sp3),
+                    decoration: BoxDecoration(
+                      color: tone.withValues(alpha: 0.10),
+                      borderRadius: OfficeErp.radius,
+                      border: Border.all(color: tone.withValues(alpha: 0.35)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Icon(overwriteConfirmed ? GIcons.checkCircle : GIcons.warning, color: tone, size: 18),
+                            const SizedBox(width: Gsp.sp2),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    overwriteConfirmed
+                                        ? 'PIN Overwrite Confirmed'
+                                        : '⚠️ PIN $enteredPin is already taken!',
+                                    style: GText.body2Bold(tone),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    overwriteConfirmed
+                                        ? 'This PIN will be unassigned from ${takenCred.entityName} and reassigned to $empName.'
+                                        : 'Currently assigned to ${takenCred.entityName} (${takenCred.entityType.replaceAll('_', ' ')}). Should we overwrite this or use a new one?',
+                                    style: GText.caption(c.textSecondary),
+                                  ),
+                                ],
                               ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      overwriteConfirmed
-                                          ? 'PIN Overwrite Confirmed'
-                                          : '⚠️ PIN $enteredPin is already taken!',
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.bold,
-                                        color: overwriteConfirmed ? const Color(0xFF15803D) : const Color(0xFF92400E),
-                                      ),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      overwriteConfirmed
-                                          ? 'This PIN will be unassigned from ${takenCred.entityName} and reassigned to $empName.'
-                                          : 'Currently assigned to ${takenCred.entityName} (${takenCred.entityType.replaceAll('_', ' ')}). Should we overwrite this or use a new one?',
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        color: overwriteConfirmed ? const Color(0xFF166534) : const Color(0xFF78350F),
-                                      ),
-                                    ),
-                                  ],
+                            ),
+                          ],
+                        ),
+                        if (!overwriteConfirmed) ...[
+                          const SizedBox(height: Gsp.sp2),
+                          Wrap(
+                            alignment: WrapAlignment.end,
+                            spacing: Gsp.sp2,
+                            runSpacing: Gsp.sp1,
+                            children: [
+                              if (suggestedPins.isNotEmpty)
+                                TextButton(
+                                  onPressed: () {
+                                    ctrl.text = suggestedPins.first;
+                                    overwriteConfirmed = false;
+                                    setDialogState(() {});
+                                  },
+                                  child: Text('Use Suggested (${suggestedPins.first})'),
                                 ),
+                              FilledButton(
+                                style: FilledButton.styleFrom(backgroundColor: c.warning, foregroundColor: c.onBrand),
+                                onPressed: () => setDialogState(() => overwriteConfirmed = true),
+                                child: const Text('Overwrite PIN'),
                               ),
                             ],
                           ),
-                          if (!overwriteConfirmed) ...[
-                            const SizedBox(height: 8),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.end,
-                              children: [
-                                if (suggestedPins.isNotEmpty)
-                                  TextButton(
-                                    style: TextButton.styleFrom(
-                                      foregroundColor: const Color(0xFF045D48),
-                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                    ),
-                                    onPressed: () {
-                                      ctrl.text = suggestedPins.first;
-                                      overwriteConfirmed = false;
-                                      setDialogState(() {});
-                                    },
-                                    child: Text('Use Suggested (${suggestedPins.first})', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                                  ),
-                                const SizedBox(width: 4),
-                                ElevatedButton(
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: const Color(0xFFB45309),
-                                    foregroundColor: Colors.white,
-                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                    elevation: 0,
-                                  ),
-                                  onPressed: () => setDialogState(() => overwriteConfirmed = true),
-                                  child: const Text('Overwrite PIN', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                                ),
-                              ],
-                            ),
-                          ],
                         ],
-                      ),
+                      ],
                     ),
-                  ],
+                  ),
                 ],
-              ),
+              ],
             ),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(ctx),
-                child: Text('Cancel', style: TextStyle(color: t.textSecondary)),
+                child: const Text('Cancel'),
               ),
-              ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF045D48),
-                  foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                ),
-                icon: const Icon(Icons.check_rounded, size: 16),
-                label: const Text('Save PIN', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5)),
+              FilledButton.icon(
+                icon: const Icon(GIcons.check, size: 16),
+                label: const Text('Save PIN'),
                 onPressed: () async {
                   final newPin = ctrl.text.trim();
                   if (newPin.isEmpty) return;
@@ -499,14 +386,20 @@ class _EmployeeDetailPageState extends State<EmployeeDetailPage> with SingleTick
                   if (isCollision && !overwriteConfirmed) {
                     final proceed = await showDialog<bool>(
                       context: context,
-                      builder: (c) => AlertDialog(
-                        title: const Text('Confirm PIN Overwrite', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
-                        content: Text('PIN $newPin is currently assigned to ${takenCred.entityName}. Do you really want to overwrite and assign it to $empName?'),
+                      builder: (cc) => _EdDialog(
+                        icon: GIcons.warning,
+                        tone: c.warning,
+                        title: 'Confirm PIN Overwrite',
+                        maxWidth: 440,
+                        body: Text(
+                          'PIN $newPin is currently assigned to ${takenCred.entityName}. Do you really want to overwrite and assign it to $empName?',
+                          style: GText.body2(c.textSecondary),
+                        ),
                         actions: [
-                          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('No, cancel')),
-                          ElevatedButton(
-                            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFB45309), foregroundColor: Colors.white),
-                            onPressed: () => Navigator.pop(c, true),
+                          TextButton(onPressed: () => Navigator.pop(cc, false), child: const Text('No, cancel')),
+                          FilledButton(
+                            style: FilledButton.styleFrom(backgroundColor: c.warning, foregroundColor: c.onBrand),
+                            onPressed: () => Navigator.pop(cc, true),
                             child: const Text('Yes, Overwrite'),
                           ),
                         ],
@@ -537,8 +430,8 @@ class _EmployeeDetailPageState extends State<EmployeeDetailPage> with SingleTick
                   }
 
                   if (!mounted) return;
-                  AppToast.showSnackBar(context, 
-                    SnackBar(content: Text('✅ PIN $newPin assigned to $empName!'), backgroundColor: const Color(0xFF045D48)),
+                  AppToast.showSnackBar(context,
+                    SnackBar(content: Text('✅ PIN $newPin assigned to $empName!'), backgroundColor: c.brand),
                   );
                   setState(() {});
                 },
@@ -584,13 +477,16 @@ class _EmployeeDetailPageState extends State<EmployeeDetailPage> with SingleTick
     return 'Office / General Pattern: 101 - 999';
   }
 
+  double _pad(BuildContext context) => MediaQuery.sizeOf(context).width < 700 ? Gsp.sp4 : OfficeErp.pagePad;
+
   @override
   Widget build(BuildContext context) {
     final t = RoleThemeScope.dataOf(context);
+    final c = context.comfort;
 
     return ValueListenableBuilder(
       valueListenable: DebouncedBoxListenable.shared(FinanceLocalStorage.employeesBox),
-      builder: (c, Box box, _) {
+      builder: (bc, Box box, _) {
         final emp = FinanceLocalStorage.getEmployee(widget.employeeId);
 
         if (emp == null) {
@@ -600,9 +496,11 @@ class _EmployeeDetailPageState extends State<EmployeeDetailPage> with SingleTick
             }
           });
           return Scaffold(
-            backgroundColor: t.bg,
-            appBar: AppBar(title: const Text('Employee Details')),
-            body: const SizedBox.shrink(),
+            backgroundColor: c.background,
+            body: const SafeArea(
+              bottom: false,
+              child: OfficeErpPage(title: 'Employee Details', child: SizedBox.shrink()),
+            ),
           );
         }
 
@@ -627,271 +525,163 @@ class _EmployeeDetailPageState extends State<EmployeeDetailPage> with SingleTick
             curRole == 'hr';
         final canEditEmp = isSuperAdmin || (!isExecOrAdmin);
 
+        final branchName = FinanceLocalStorage.getBranchName(emp['branchId']?.toString() ?? '');
+        final standalone = !HomeModuleHost.isModuleRoot(context) && Navigator.of(context).canPop();
+
+        final Widget tabBody = switch (_tab) {
+          0 => _buildProfileTab(emp, t),
+          1 => _buildAttendanceTab(emp, t),
+          2 => _buildLeavesTab(emp, t),
+          3 => _buildHistoryTab(emp, t),
+          _ => EmployeeDutyTab(employee: emp, userRole: widget.userRole),
+        };
+
         return Scaffold(
-          backgroundColor: t.bg,
-          appBar: _buildAppBar(
-            context,
-            emp: emp,
-            t: t,
-            name: name,
-            role: role,
-            dept: dept,
-            isActive: isActive,
-            canEditEmp: canEditEmp,
-          ),
-          body: Column(
-            children: [
-              // Hero Profile Banner
-              _buildHeaderBanner(emp, t, isActive, status),
-
-              // Navigation TabBar
-              _buildTabBar(t),
-
-              // TabBar Body
-              Expanded(
-                child: TabBarView(
-                  controller: _tabController,
-                  children: [
-                    _buildProfileTab(emp, t),
-                    _buildAttendanceTab(emp, t),
-                    _buildLeavesTab(emp, t),
-                    _buildHistoryTab(emp, t),
-                  ],
-                ),
+          backgroundColor: c.background,
+          body: SafeArea(
+            bottom: false,
+            child: OfficeErpPage(
+              title: name,
+              subtitle: '$role • $dept ${branchName.isNotEmpty ? '($branchName)' : ''}',
+              icon: GIcons.employee,
+              breadcrumbs: const ['Office', 'Employees'],
+              flush: true,
+              actions: _buildPageActions(
+                emp: emp,
+                name: name,
+                role: role,
+                isActive: isActive,
+                canEditEmp: canEditEmp,
+                standalone: standalone,
               ),
-            ],
+              tabs: OfficeErpTabs(
+                labels: _tabLabels,
+                icons: _tabIcons,
+                selected: _tab,
+                onChanged: (i) => setState(() => _tab = i),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // Record header (who this is) stays above every tab.
+                  _buildRecordHeader(emp, t, isActive, status),
+                  Expanded(child: tabBody),
+                ],
+              ),
+            ),
           ),
         );
       },
     );
   }
 
-  PreferredSizeWidget _buildAppBar(
-    BuildContext context, {
+  /// Page actions (were the pills of the old gradient app bar).
+  List<Widget> _buildPageActions({
     required Map<String, dynamic> emp,
-    required RoleThemeData t,
     required String name,
     required String role,
-    required String dept,
     required bool isActive,
     required bool canEditEmp,
+    required bool standalone,
   }) {
-    final branchName = FinanceLocalStorage.getBranchName(emp['branchId']?.toString() ?? '');
-
-    return AppBar(
-      backgroundColor: Colors.transparent,
-      elevation: 0,
-      surfaceTintColor: Colors.transparent,
-      flexibleSpace: Container(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.centerLeft,
-            end: Alignment.centerRight,
-            colors: [
-              Color(0xFF042F2E), // deep teal 950
-              Color(0xFF064E3B), // deep emerald 900
-              Color(0xFF022C22), // rich islamic emerald
-            ],
-          ),
+    final c = context.comfort;
+    return [
+      if (standalone)
+        OutlinedButton.icon(
+          onPressed: () => Navigator.pop(context),
+          icon: const Icon(GIcons.back, size: 16),
+          label: const Text('Back'),
+        ),
+      OutlinedButton.icon(
+        icon: const Icon(Icons.medical_services_outlined, size: 16),
+        label: const Text('Medical'),
+        onPressed: () => StaffPatientLinkService.openStaffMedicalHistory(
+          context,
+          name: name,
+          cnic: emp['cnic']?.toString(),
+          branchId: emp['branchId']?.toString(),
+          role: role,
         ),
       ),
-      leading: Center(
-        child: InkWell(
-          onTap: () => Navigator.pop(context),
-          borderRadius: BorderRadius.circular(20),
-          child: Container(
-            width: 32,
-            height: 32,
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.14),
-              shape: BoxShape.circle,
-              border: Border.all(color: Colors.white.withValues(alpha: 0.22)),
-            ),
-            child: const Icon(Icons.arrow_back_ios_new_rounded, size: 13, color: Colors.white),
-          ),
+      if (isActive && canEditEmp) ...[
+        OutlinedButton.icon(
+          icon: const Icon(Icons.swap_horiz_rounded, size: 16),
+          label: const Text('Transfer'),
+          onPressed: () => _showTransferBranchDialog(emp),
         ),
-      ),
-      leadingWidth: 50,
-      titleSpacing: 4,
-      title: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            name,
-            style: const TextStyle(
-              color: Colors.white,
-              fontWeight: FontWeight.w800,
-              fontSize: 15.5,
-              letterSpacing: -0.2,
-            ),
-          ),
-          Text(
-            '$role • $dept ${branchName.isNotEmpty ? '($branchName)' : ''}',
-            style: const TextStyle(
-              color: Color(0xFF86EFAC),
-              fontSize: 11,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-        ],
-      ),
-      actions: [
-        if (isActive && canEditEmp) ...[
-          _buildAppBarActionPill(
-            icon: Icons.edit_rounded,
-            label: 'Edit Profile',
-            color: Colors.white,
-            onTap: () {
-              if (widget.openEmployeeForm != null) {
-                widget.openEmployeeForm!(context, widget.employeeId);
-              } else {
-                openEmployeeFormSheet(
-                  context,
-                  activeBranchId: emp['branchId']?.toString() ?? 'all',
-                  branches: const [],
-                  employeeId: widget.employeeId,
-                  onSaved: () => setState(() {}),
-                );
-              }
-            },
-          ),
-          const SizedBox(width: 6),
-          _buildAppBarActionPill(
-            icon: Icons.swap_horiz_rounded,
-            label: 'Transfer',
-            color: const Color(0xFFFDE68A),
-            onTap: () => _showTransferBranchDialog(emp),
-          ),
-          const SizedBox(width: 6),
-        ],
-        _buildAppBarActionPill(
-          icon: Icons.medical_services_outlined,
-          label: 'Medical',
-          color: const Color(0xFF5EEAD4),
-          onTap: () => StaffPatientLinkService.openStaffMedicalHistory(
-            context,
-            name: name,
-            cnic: emp['cnic']?.toString(),
-            branchId: emp['branchId']?.toString(),
-            role: role,
-          ),
+        FilledButton.icon(
+          icon: const Icon(GIcons.edit, size: 16),
+          label: const Text('Edit Profile'),
+          onPressed: () {
+            if (widget.openEmployeeForm != null) {
+              widget.openEmployeeForm!(context, widget.employeeId);
+            } else {
+              openEmployeeFormSheet(
+                context,
+                activeBranchId: emp['branchId']?.toString() ?? 'all',
+                branches: const [],
+                employeeId: widget.employeeId,
+                onSaved: () => setState(() {}),
+              );
+            }
+          },
         ),
-        const SizedBox(width: 6),
-        PopupMenuButton<String>(
-          tooltip: 'More actions & exports',
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-          color: t.bgCard,
-          offset: const Offset(0, 42),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: Colors.white.withValues(alpha: 0.2)),
-            ),
-            child: const Row(
-              mainAxisSize: MainAxisSize.min,
+      ],
+      PopupMenuButton<String>(
+        tooltip: 'More actions & exports',
+        icon: const Icon(GIcons.more),
+        onSelected: (val) {
+          if (val == 'pdf_profile') {
+            FinanceReportHelper.exportIndividualPdf(widget.employeeId);
+          } else if (val == 'pdf_payments') {
+            FinanceReportHelper.exportPaymentReportPdf(widget.employeeId);
+          } else if (val == 'offboard') {
+            _showOffboardDialog(emp);
+          }
+        },
+        itemBuilder: (ctx) => [
+          PopupMenuItem(
+            value: 'pdf_profile',
+            child: Row(
               children: [
-                Icon(Icons.more_horiz_rounded, size: 16, color: Colors.white),
-                SizedBox(width: 4),
-                Text('More', style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold)),
+                Icon(Icons.picture_as_pdf_outlined, size: 18, color: c.textSecondary),
+                const SizedBox(width: 10),
+                Text('Export Profile PDF', style: GText.body2(c.textPrimary)),
               ],
             ),
           ),
-          onSelected: (val) {
-            if (val == 'pdf_profile') {
-              FinanceReportHelper.exportIndividualPdf(widget.employeeId);
-            } else if (val == 'pdf_payments') {
-              FinanceReportHelper.exportPaymentReportPdf(widget.employeeId);
-            } else if (val == 'offboard') {
-              _showOffboardDialog(emp);
-            }
-          },
-          itemBuilder: (ctx) => [
-            const PopupMenuItem(
-              value: 'pdf_profile',
+          PopupMenuItem(
+            value: 'pdf_payments',
+            child: Row(
+              children: [
+                Icon(GIcons.receiptLong, size: 18, color: c.textSecondary),
+                const SizedBox(width: 10),
+                Text('Export Payment History PDF', style: GText.body2(c.textPrimary)),
+              ],
+            ),
+          ),
+          if (isActive && canEditEmp) ...[
+            const PopupMenuDivider(),
+            PopupMenuItem(
+              value: 'offboard',
               child: Row(
                 children: [
-                  Icon(Icons.picture_as_pdf_outlined, size: 18, color: Color(0xFF045D48)),
-                  SizedBox(width: 10),
-                  Text('Export Profile PDF', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+                  Icon(Icons.person_off_outlined, size: 18, color: c.danger),
+                  const SizedBox(width: 10),
+                  Text('Offboard Employee', style: GText.body2(c.danger)),
                 ],
               ),
             ),
-            const PopupMenuItem(
-              value: 'pdf_payments',
-              child: Row(
-                children: [
-                  Icon(Icons.receipt_long_outlined, size: 18, color: Color(0xFF2563EB)),
-                  SizedBox(width: 10),
-                  Text('Export Payment History PDF', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
-                ],
-              ),
-            ),
-            if (isActive && canEditEmp) ...[
-              const PopupMenuDivider(),
-              const PopupMenuItem(
-                value: 'offboard',
-                child: Row(
-                  children: [
-                    Icon(Icons.person_off_outlined, size: 18, color: Color(0xFFDC2626)),
-                    SizedBox(width: 10),
-                    Text('Offboard Employee', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Color(0xFFDC2626))),
-                  ],
-                ),
-              ),
-            ],
           ],
-        ),
-        const SizedBox(width: 12),
-      ],
-      bottom: PreferredSize(
-        preferredSize: const Size.fromHeight(1),
-        child: Container(
-          height: 1,
-          color: Colors.white.withValues(alpha: 0.12),
-        ),
+        ],
       ),
-    );
+    ];
   }
 
-  Widget _buildAppBarActionPill({
-    required IconData icon,
-    required String label,
-    required Color color,
-    required VoidCallback onTap,
-  }) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(8),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: Colors.white.withValues(alpha: 0.2)),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 14, color: color),
-            const SizedBox(width: 5),
-            Text(
-              label,
-              style: TextStyle(
-                color: color,
-                fontSize: 11.5,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildHeaderBanner(Map<String, dynamic> emp, RoleThemeData t, bool isActive, String status) {
+  // ── Record header ───────────────────────────────────────────────────────────
+  Widget _buildRecordHeader(Map<String, dynamic> emp, RoleThemeData t, bool isActive, String status) {
+    final c = context.comfort;
+    final pad = _pad(context);
     final name = emp['name']?.toString() ?? '';
     final role = emp['role']?.toString() ?? emp['designation']?.toString() ?? 'Employee';
     final dept = emp['department']?.toString() ?? 'Office';
@@ -900,337 +690,105 @@ class _EmployeeDetailPageState extends State<EmployeeDetailPage> with SingleTick
     final pin = (emp['biometricPin'] ?? emp['pin'] ?? '').toString().trim();
     final joiningDate = emp['joiningDate']?.toString() ?? '';
     final tenure = _calculateTenure(joiningDate);
+    final statusTone = isActive ? c.success : c.danger;
 
-    return Container(
-      width: double.infinity,
-      color: t.bgCard,
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 18),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1200),
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final isCompact = constraints.maxWidth < 800;
+    Widget meta(IconData icon, String text) => Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(icon, size: 13, color: c.textMuted),
+          const SizedBox(width: 4),
+          Flexible(child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.caption(c.textSecondary))),
+        ]);
 
-              return Column(
-                children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      // Avatar with active status indicator dot
-                      Stack(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(3),
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                color: isActive ? const Color(0xFF10B981) : t.bgRule,
-                                width: 2,
-                              ),
-                            ),
-                            child: buildInitialsAvatar(
-                              context: context,
-                              name: name,
-                              theme: t,
-                              radius: 32,
-                              imageUrl: emp['profilePictureUrl']?.toString(),
-                              imagePath: emp['profilePicturePath']?.toString(),
-                              gender: emp['gender']?.toString(),
-                            ),
-                          ),
-                          Positioned(
-                            bottom: 2,
-                            right: 2,
-                            child: Container(
-                              width: 14,
-                              height: 14,
-                              decoration: BoxDecoration(
-                                color: isActive ? const Color(0xFF10B981) : const Color(0xFFEF4444),
-                                shape: BoxShape.circle,
-                                border: Border.all(color: t.bgCard, width: 2.5),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(width: 16),
-
-                      // Name, Badges, and Info
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Flexible(
-                                  child: Text(
-                                    name,
-                                    style: TextStyle(
-                                      fontSize: 20,
-                                      fontWeight: FontWeight.w800,
-                                      color: t.textPrimary,
-                                      letterSpacing: -0.3,
-                                    ),
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                                const SizedBox(width: 10),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                  decoration: BoxDecoration(
-                                    color: isActive
-                                        ? const Color(0xFF10B981).withValues(alpha: 0.12)
-                                        : const Color(0xFFEF4444).withValues(alpha: 0.12),
-                                    borderRadius: BorderRadius.circular(6),
-                                    border: Border.all(
-                                      color: isActive
-                                          ? const Color(0xFF10B981).withValues(alpha: 0.3)
-                                          : const Color(0xFFEF4444).withValues(alpha: 0.3),
-                                    ),
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Container(
-                                        width: 6,
-                                        height: 6,
-                                        decoration: BoxDecoration(
-                                          color: isActive ? const Color(0xFF10B981) : const Color(0xFFEF4444),
-                                          shape: BoxShape.circle,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 5),
-                                      Text(
-                                        status.toUpperCase(),
-                                        style: TextStyle(
-                                          fontSize: 10.5,
-                                          fontWeight: FontWeight.bold,
-                                          color: isActive ? const Color(0xFF047857) : const Color(0xFFB91C1C),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 6),
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 6,
-                              children: [
-                                _buildIdentityPill(Icons.badge_outlined, role, t),
-                                _buildIdentityPill(Icons.domain_rounded, dept, t),
-                                if (branchName.isNotEmpty)
-                                  _buildIdentityPill(Icons.location_on_outlined, branchName, t),
-                                _buildIdentityPill(Icons.tag_rounded, 'ID: ${widget.employeeId}', t),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-
-                      // Desktop KPI Stat tiles on right
-                      if (!isCompact) ...[
-                        const SizedBox(width: 20),
-                        Row(
-                          children: [
-                            _buildHeroStatTile(
-                              icon: Icons.payments_rounded,
-                              label: 'SALARY',
-                              value: 'PKR ${NumberFormat('#,##0').format(salary.toInt())}',
-                              color: const Color(0xFF045D48),
-                              t: t,
-                            ),
-                            const SizedBox(width: 10),
-                            InkWell(
-                              onTap: () => _openQuickEditPinDialog(emp),
-                              borderRadius: BorderRadius.circular(10),
-                              child: _buildHeroStatTile(
-                                icon: Icons.fingerprint_rounded,
-                                label: 'DEVICE PIN',
-                                value: pin.isNotEmpty ? 'PIN $pin' : 'Unassigned',
-                                color: pin.isNotEmpty ? const Color(0xFF2563EB) : const Color(0xFFF59E0B),
-                                t: t,
-                                showEditBadge: true,
-                              ),
-                            ),
-                            if (joiningDate.isNotEmpty) ...[
-                              const SizedBox(width: 10),
-                              _buildHeroStatTile(
-                                icon: Icons.calendar_today_rounded,
-                                label: 'JOINED',
-                                value: joiningDate,
-                                subValue: tenure.isNotEmpty ? 'Tenure: $tenure' : null,
-                                color: const Color(0xFF6366F1),
-                                t: t,
-                              ),
-                            ],
-                          ],
-                        ),
-                      ],
-                    ],
-                  ),
-
-                  // Mobile stat tiles
-                  if (isCompact) ...[
-                    const SizedBox(height: 14),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _buildHeroStatTile(
-                            icon: Icons.payments_rounded,
-                            label: 'SALARY',
-                            value: 'PKR ${NumberFormat('#,##0').format(salary.toInt())}',
-                            color: const Color(0xFF045D48),
-                            t: t,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: InkWell(
-                            onTap: () => _openQuickEditPinDialog(emp),
-                            borderRadius: BorderRadius.circular(10),
-                            child: _buildHeroStatTile(
-                              icon: Icons.fingerprint_rounded,
-                              label: 'DEVICE PIN',
-                              value: pin.isNotEmpty ? 'PIN $pin' : 'Unassigned',
-                              color: pin.isNotEmpty ? const Color(0xFF2563EB) : const Color(0xFFF59E0B),
-                              t: t,
-                              showEditBadge: true,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ],
-              );
-            },
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildHeroStatTile({
-    required IconData icon,
-    required String label,
-    required String value,
-    String? subValue,
-    required Color color,
-    required RoleThemeData t,
-    bool showEditBadge = false,
-  }) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.07),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: color.withValues(alpha: 0.2)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
+    return Padding(
+      padding: EdgeInsetsDirectional.fromSTEB(pad, Gsp.sp3, pad, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Container(
-            padding: const EdgeInsets.all(7),
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Icon(icon, size: 16, color: color),
-          ),
-          const SizedBox(width: 10),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 9.5,
-                  fontWeight: FontWeight.bold,
-                  letterSpacing: 0.5,
-                  color: t.textTertiary,
-                ),
-              ),
-              const SizedBox(height: 1),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    value,
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.bold,
-                      color: color,
+            decoration: BoxDecoration(color: c.surface, borderRadius: OfficeErp.radius, border: Border.all(color: c.border)),
+            padding: const EdgeInsets.all(Gsp.sp3),
+            child: Row(
+              children: [
+                Stack(
+                  children: [
+                    buildInitialsAvatar(
+                      context: context,
+                      name: name,
+                      theme: t,
+                      radius: 22,
+                      imageUrl: emp['profilePictureUrl']?.toString(),
+                      imagePath: emp['profilePicturePath']?.toString(),
+                      gender: emp['gender']?.toString(),
                     ),
-                  ),
-                  if (showEditBadge) ...[
-                    const SizedBox(width: 4),
-                    Icon(Icons.edit_rounded, size: 11, color: color.withValues(alpha: 0.8)),
+                    PositionedDirectional(
+                      bottom: 0,
+                      end: 0,
+                      child: Container(
+                        width: 12,
+                        height: 12,
+                        decoration: BoxDecoration(
+                          color: statusTone,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: c.surface, width: 2),
+                        ),
+                      ),
+                    ),
                   ],
-                ],
-              ),
-              if (subValue != null && subValue.isNotEmpty)
-                Text(
-                  subValue,
-                  style: TextStyle(fontSize: 10, color: t.textTertiary),
                 ),
-            ],
+                const SizedBox(width: Gsp.sp3),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Wrap(
+                        spacing: Gsp.sp2,
+                        runSpacing: Gsp.sp1,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(name, style: GText.body1Bold(c.textPrimary)),
+                          OfficeErpChip(status.toUpperCase(), color: statusTone),
+                        ],
+                      ),
+                      const SizedBox(height: Gsp.sp1),
+                      Wrap(
+                        spacing: Gsp.sp3,
+                        runSpacing: Gsp.sp1,
+                        children: [
+                          meta(Icons.badge_outlined, role),
+                          meta(Icons.domain_rounded, dept),
+                          if (branchName.isNotEmpty) meta(GIcons.location, branchName),
+                          meta(Icons.tag_rounded, 'ID: ${widget.employeeId}'),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
+          const SizedBox(height: Gsp.sp2),
+          OfficeErpStatStrip([
+            OfficeErpStat(
+              label: 'SALARY',
+              value: 'PKR ${NumberFormat('#,##0').format(salary.toInt())}',
+              icon: GIcons.salary,
+            ),
+            OfficeErpStat(
+              label: 'DEVICE PIN',
+              value: pin.isNotEmpty ? 'PIN $pin' : 'Unassigned',
+              caption: 'Edit',
+              icon: GIcons.fingerprint,
+              color: pin.isNotEmpty ? c.brand : c.warning,
+              onTap: () => _openQuickEditPinDialog(emp),
+            ),
+            if (joiningDate.isNotEmpty)
+              OfficeErpStat(
+                label: 'JOINED',
+                value: joiningDate,
+                caption: tenure.isNotEmpty ? 'Tenure: $tenure' : null,
+                icon: GIcons.calendar,
+              ),
+          ]),
         ],
-      ),
-    );
-  }
-
-  Widget _buildIdentityPill(IconData icon, String text, RoleThemeData t) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: t.bgCardAlt,
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: t.bgRule),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 13, color: t.textSecondary),
-          const SizedBox(width: 5),
-          Text(
-            text,
-            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: t.textSecondary),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildTabBar(RoleThemeData t) {
-    return Container(
-      decoration: BoxDecoration(
-        color: t.bgCard,
-        border: Border(bottom: BorderSide(color: t.bgRule)),
-      ),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1200),
-          child: TabBar(
-            controller: _tabController,
-            indicatorColor: const Color(0xFF045D48),
-            indicatorWeight: 3,
-            labelColor: const Color(0xFF045D48),
-            unselectedLabelColor: t.textTertiary,
-            labelStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
-            unselectedLabelStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-            tabs: const [
-              Tab(icon: Icon(Icons.badge_outlined, size: 18), text: 'Profile Details'),
-              Tab(icon: Icon(Icons.event_available_rounded, size: 18), text: 'Attendance Logs'),
-              Tab(icon: Icon(Icons.verified_user_outlined, size: 18), text: 'Leave Quotas'),
-              Tab(icon: Icon(Icons.history_rounded, size: 18), text: 'Audit History'),
-            ],
-          ),
-        ),
       ),
     );
   }
@@ -1243,168 +801,135 @@ class _EmployeeDetailPageState extends State<EmployeeDetailPage> with SingleTick
     final pin = (emp['biometricPin'] ?? emp['pin'] ?? '').toString().trim();
     final dept = emp['department']?.toString() ?? 'Office';
     final branchName = FinanceLocalStorage.getBranchName(emp['branchId']?.toString() ?? '');
+    final pad = _pad(context);
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1200),
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final isWide = constraints.maxWidth >= 760;
+      padding: EdgeInsets.fromLTRB(pad, Gsp.sp3, pad, pad),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final isWide = constraints.maxWidth >= 760;
+          const gap = SizedBox(width: Gsp.sp4, height: Gsp.sp4);
 
-              if (isWide) {
-                return Column(
+          if (isWide) {
+            return Column(
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(child: _buildEmploymentCard(emp, t, branchName)),
-                        const SizedBox(width: 16),
-                        Expanded(child: _buildCompensationCard(emp, t, salary, bankName, iban)),
-                      ],
-                    ),
-                    const SizedBox(height: 16),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(child: _buildPersonalCard(emp, t)),
-                        const SizedBox(width: 16),
-                        Expanded(child: _buildBiometricCard(emp, t, pin, dept)),
-                      ],
-                    ),
+                    Expanded(child: _buildEmploymentCard(emp, t, branchName)),
+                    gap,
+                    Expanded(child: _buildCompensationCard(emp, t, salary, bankName, iban)),
                   ],
-                );
-              } else {
-                return Column(
+                ),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _buildEmploymentCard(emp, t, branchName),
-                    const SizedBox(height: 16),
-                    _buildCompensationCard(emp, t, salary, bankName, iban),
-                    const SizedBox(height: 16),
-                    _buildPersonalCard(emp, t),
-                    const SizedBox(height: 16),
-                    _buildBiometricCard(emp, t, pin, dept),
+                    Expanded(child: _buildPersonalCard(emp, t)),
+                    gap,
+                    Expanded(child: _buildBiometricCard(emp, t, pin, dept)),
                   ],
-                );
-              }
-            },
-          ),
-        ),
+                ),
+              ],
+            );
+          }
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _buildEmploymentCard(emp, t, branchName),
+              _buildCompensationCard(emp, t, salary, bankName, iban),
+              _buildPersonalCard(emp, t),
+              _buildBiometricCard(emp, t, pin, dept),
+            ],
+          );
+        },
       ),
     );
   }
 
   Widget _buildEmploymentCard(Map<String, dynamic> emp, RoleThemeData t, String branchName) {
-    return _buildSectionCard(
+    final c = context.comfort;
+    return _buildSection(
       title: 'EMPLOYMENT & POSITION',
-      icon: Icons.work_outline_rounded,
-      accentColor: const Color(0xFF045D48),
-      t: t,
-      children: [
-        _buildInfoTile(
-          icon: Icons.calendar_today_rounded,
+      rows: [
+        _buildFact(
+          icon: GIcons.calendar,
           label: 'Joining Date',
           value: emp['joiningDate']?.toString() ?? 'Not specified',
-          t: t,
         ),
         if (emp['exitDate'] != null && emp['exitDate'].toString().isNotEmpty)
-          _buildInfoTile(
+          _buildFact(
             icon: Icons.event_busy_rounded,
             label: 'Exit Date',
             value: emp['exitDate'].toString(),
-            accentColor: const Color(0xFFDC2626),
-            t: t,
+            tone: c.danger,
           ),
-        _buildInfoTile(
+        _buildFact(
           icon: Icons.domain_rounded,
           label: 'Department',
           value: emp['department']?.toString() ?? 'General Office',
-          t: t,
         ),
-        _buildInfoTile(
+        _buildFact(
           icon: Icons.badge_outlined,
           label: 'Designation / Role',
           value: emp['role']?.toString() ?? emp['designation']?.toString() ?? 'Staff Member',
-          t: t,
         ),
-        _buildInfoTile(
-          icon: Icons.location_on_outlined,
+        _buildFact(
+          icon: GIcons.location,
           label: 'Assigned Branch',
           value: branchName.isNotEmpty ? branchName : 'Headquarters',
-          t: t,
         ),
-        _buildInfoTile(
+        _buildFact(
           icon: Icons.school_outlined,
           label: 'Education / Qualification',
           value: emp['qualification']?.toString() ?? emp['education']?.toString() ?? 'Not specified',
-          t: t,
         ),
-        _buildInfoTile(
+        _buildFact(
           icon: Icons.calendar_view_week_rounded,
           label: 'Weekly Rest Schedule',
           value: FinanceLocalStorage.getEmployeeWeeklyOffDisplay(emp),
-          t: t,
         ),
-        _buildInfoTile(
+        _buildFact(
           icon: Icons.weekend_outlined,
           label: 'Sunday Working Status',
           value: (emp['isSundayOff'] == false) ? 'Working Day (Scheduled)' : 'Weekly Off (Excused)',
-          accentColor: (emp['isSundayOff'] == false) ? const Color(0xFFD97706) : const Color(0xFF10B981),
-          t: t,
+          tone: (emp['isSundayOff'] == false) ? c.warning : c.success,
         ),
       ],
     );
   }
 
   Widget _buildCompensationCard(Map<String, dynamic> emp, RoleThemeData t, double salary, String bankName, String iban) {
-    return _buildSectionCard(
+    final c = context.comfort;
+    return _buildSection(
       title: 'COMPENSATION & BANKING',
-      icon: Icons.account_balance_outlined,
-      accentColor: const Color(0xFF047857),
-      t: t,
-      children: [
-        _buildInfoTile(
-          icon: Icons.payments_rounded,
+      rows: [
+        _buildFact(
+          icon: GIcons.salary,
           label: 'Base Monthly Salary',
           value: 'PKR ${NumberFormat('#,##0').format(salary.toInt())}',
-          accentColor: const Color(0xFF045D48),
-          t: t,
+          bold: true,
         ),
-        _buildInfoTile(
-          icon: Icons.account_balance_rounded,
+        _buildFact(
+          icon: GIcons.bank,
           label: 'Disbursement Bank',
           value: bankName,
-          t: t,
         ),
-        _buildInfoTile(
+        _buildFact(
           icon: Icons.credit_card_rounded,
           label: 'Account / IBAN',
           value: iban,
-          trailing: iban.isNotEmpty && iban != 'N/A'
-              ? IconButton(
-                  icon: const Icon(Icons.copy_rounded, size: 14),
-                  tooltip: 'Copy IBAN',
-                  onPressed: () {
-                    Clipboard.setData(ClipboardData(text: iban));
-                    AppToast.showSnackBar(context, const SnackBar(content: Text('IBAN copied to clipboard')));
-                  },
-                )
-              : null,
-          t: t,
+          trailing: iban.isNotEmpty && iban != 'N/A' ? _copyButton('Copy IBAN', iban, 'IBAN copied to clipboard') : null,
         ),
-        _buildInfoTile(
-          icon: Icons.receipt_long_rounded,
+        _buildFact(
+          icon: GIcons.receiptLong,
           label: 'Disbursement Method',
           value: bankName.toLowerCase().contains('cash') ? 'Direct Cash Payment' : 'Bank Transfer',
-          t: t,
         ),
-        _buildInfoTile(
-          icon: Icons.security_rounded,
+        _buildFact(
+          icon: GIcons.shield,
           label: 'Payroll Ledger Status',
           value: (emp['isActive'] ?? true) ? 'Active In Payroll Registry' : 'Excluded From Run',
-          accentColor: (emp['isActive'] ?? true) ? const Color(0xFF10B981) : const Color(0xFFEF4444),
-          t: t,
+          tone: (emp['isActive'] ?? true) ? c.success : c.danger,
         ),
       ],
     );
@@ -1414,268 +939,169 @@ class _EmployeeDetailPageState extends State<EmployeeDetailPage> with SingleTick
     final cnic = emp['cnic']?.toString() ?? 'N/A';
     final phone = emp['phone']?.toString() ?? 'N/A';
 
-    return _buildSectionCard(
+    return _buildSection(
       title: 'PERSONAL & CONTACT DETAILS',
-      icon: Icons.person_outline_rounded,
-      accentColor: const Color(0xFF2563EB),
-      t: t,
-      children: [
-        _buildInfoTile(
+      rows: [
+        _buildFact(
           icon: Icons.badge_outlined,
           label: 'CNIC / Identification',
           value: cnic,
-          trailing: cnic.isNotEmpty && cnic != 'N/A'
-              ? IconButton(
-                  icon: const Icon(Icons.copy_rounded, size: 14),
-                  tooltip: 'Copy CNIC',
-                  onPressed: () {
-                    Clipboard.setData(ClipboardData(text: cnic));
-                    AppToast.showSnackBar(context, const SnackBar(content: Text('CNIC copied to clipboard')));
-                  },
-                )
-              : null,
-          t: t,
+          trailing: cnic.isNotEmpty && cnic != 'N/A' ? _copyButton('Copy CNIC', cnic, 'CNIC copied to clipboard') : null,
         ),
-        _buildInfoTile(
-          icon: Icons.phone_rounded,
+        _buildFact(
+          icon: GIcons.phone,
           label: 'Contact Phone',
           value: phone,
-          trailing: phone.isNotEmpty && phone != 'N/A'
-              ? IconButton(
-                  icon: const Icon(Icons.copy_rounded, size: 14),
-                  tooltip: 'Copy Phone',
-                  onPressed: () {
-                    Clipboard.setData(ClipboardData(text: phone));
-                    AppToast.showSnackBar(context, const SnackBar(content: Text('Phone number copied to clipboard')));
-                  },
-                )
-              : null,
-          t: t,
+          trailing: phone.isNotEmpty && phone != 'N/A' ? _copyButton('Copy Phone', phone, 'Phone number copied to clipboard') : null,
         ),
-        _buildInfoTile(
+        _buildFact(
           icon: Icons.cake_outlined,
           label: 'Date of Birth',
           value: emp['dob']?.toString() ?? 'Not specified',
-          t: t,
         ),
-        _buildInfoTile(
+        _buildFact(
           icon: Icons.people_outline_rounded,
           label: 'Gender',
           value: emp['gender']?.toString() ?? 'Not specified',
-          t: t,
         ),
-        _buildInfoTile(
+        _buildFact(
           icon: Icons.family_restroom_rounded,
           label: 'Relationship Type & Name',
           value: '${emp['relationshipType'] ?? 'Father'}: ${emp['fatherName'] ?? emp['guardianName'] ?? 'N/A'}',
-          t: t,
         ),
-        _buildInfoTile(
-          icon: Icons.home_outlined,
+        _buildFact(
+          icon: GIcons.home,
           label: 'Residential Address',
           value: emp['address']?.toString() ?? 'Not specified',
-          t: t,
         ),
       ],
     );
   }
 
   Widget _buildBiometricCard(Map<String, dynamic> emp, RoleThemeData t, String pin, String dept) {
+    final c = context.comfort;
     final deptRange = _getDepartmentRangeDisplay(dept);
 
-    return _buildSectionCard(
+    return _buildSection(
       title: 'BIOMETRIC & DEVICE ACCESS',
-      icon: Icons.fingerprint_rounded,
-      accentColor: const Color(0xFF6366F1),
-      headerAction: OutlinedButton.icon(
-        icon: const Icon(Icons.edit_rounded, size: 13),
-        label: const Text('Edit PIN', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
-        style: OutlinedButton.styleFrom(
-          foregroundColor: const Color(0xFF045D48),
-          side: const BorderSide(color: Color(0xFF045D48)),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-        ),
+      trailing: TextButton.icon(
+        icon: const Icon(GIcons.edit, size: 14),
+        label: const Text('Edit PIN'),
+        style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
         onPressed: () => _openQuickEditPinDialog(emp),
       ),
-      t: t,
-      children: [
-        _buildInfoTile(
-          icon: Icons.fingerprint_rounded,
+      rows: [
+        _buildFact(
+          icon: GIcons.fingerprint,
           label: 'Assigned Device PIN',
           value: pin.isNotEmpty ? 'PIN $pin' : 'No PIN Assigned',
-          accentColor: pin.isNotEmpty ? const Color(0xFF2563EB) : const Color(0xFFDC2626),
-          trailing: pin.isNotEmpty
-              ? Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF10B981).withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: const Color(0xFF10B981).withValues(alpha: 0.3)),
-                  ),
-                  child: const Text('Active', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF047857))),
-                )
-              : null,
-          t: t,
+          tone: pin.isNotEmpty ? null : c.danger,
+          bold: true,
+          trailing: pin.isNotEmpty ? OfficeErpChip('Active', color: c.success) : null,
         ),
-        _buildInfoTile(
+        _buildFact(
           icon: Icons.auto_awesome_rounded,
           label: 'Department PIN Pattern',
           value: deptRange,
-          t: t,
         ),
-        _buildInfoTile(
+        _buildFact(
           icon: Icons.router_outlined,
           label: 'Biometric Sync Status',
           value: pin.isNotEmpty ? 'Registered In Device Roster' : 'Needs PIN Enrollment',
-          accentColor: pin.isNotEmpty ? const Color(0xFF10B981) : const Color(0xFFF59E0B),
-          t: t,
+          tone: pin.isNotEmpty ? c.success : c.warning,
         ),
-        _buildInfoTile(
-          icon: Icons.access_time_rounded,
+        _buildFact(
+          icon: GIcons.time,
           label: 'Attendance Capture Method',
           value: 'Dual Shift Punch (In / Out)',
-          t: t,
         ),
       ],
     );
   }
 
-  Widget _buildSectionCard({
-    required String title,
-    required IconData icon,
-    required Color accentColor,
-    required List<Widget> children,
-    required RoleThemeData t,
-    Widget? headerAction,
-  }) {
-    return Container(
-      decoration: BoxDecoration(
-        color: t.bgCard,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: t.bgRule),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.02),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      padding: const EdgeInsets.all(18),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(7),
-                    decoration: BoxDecoration(
-                      color: accentColor.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Icon(icon, color: accentColor, size: 16),
-                  ),
-                  const SizedBox(width: 10),
-                  Text(
-                    title,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w800,
-                      color: accentColor,
-                      letterSpacing: 0.5,
-                    ),
-                  ),
-                ],
-              ),
-              if (headerAction != null) headerAction,
-            ],
-          ),
-          const SizedBox(height: 14),
-          Wrap(
-            spacing: 12,
-            runSpacing: 10,
-            children: children,
-          ),
-        ],
-      ),
+  Widget _copyButton(String tooltip, String value, String message) {
+    final c = context.comfort;
+    return IconButton(
+      icon: Icon(GIcons.copy, size: 14, color: c.textMuted),
+      tooltip: tooltip,
+      visualDensity: VisualDensity.compact,
+      onPressed: () {
+        Clipboard.setData(ClipboardData(text: value));
+        AppToast.showSnackBar(context, SnackBar(content: Text(message)));
+      },
     );
   }
 
-  Widget _buildInfoTile({
+  /// A titled group of bordered label / value rows (OfficeErpFacts look, with
+  /// a status tone and a trailing control per row).
+  Widget _buildSection({required String title, required List<Widget> rows, Widget? trailing}) {
+    final c = context.comfort;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: Gsp.sp3, bottom: Gsp.sp2),
+          child: SizedBox(
+            height: 28,
+            child: Row(children: [
+              Expanded(child: Text(title, style: GText.overline(c.textMuted))),
+              ?trailing,
+            ]),
+          ),
+        ),
+        Container(
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(color: c.surface, borderRadius: OfficeErp.radius, border: Border.all(color: c.border)),
+          child: Column(children: [
+            for (final (i, r) in rows.indexed)
+              Container(
+                decoration: BoxDecoration(border: i == 0 ? null : Border(top: BorderSide(color: c.border))),
+                child: r,
+              ),
+          ]),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildFact({
     required IconData icon,
     required String label,
     required String value,
-    Color? accentColor,
+    Color? tone,
     Widget? trailing,
-    required RoleThemeData t,
+    bool bold = false,
   }) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final cardWidth = constraints.maxWidth;
-        final tileWidth = cardWidth > 380 ? (cardWidth - 12) / 2 : cardWidth;
-
-        return Container(
-          width: tileWidth,
-          padding: const EdgeInsets.all(10),
-          decoration: BoxDecoration(
-            color: t.bgCardAlt,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: t.bgRule.withValues(alpha: 0.8)),
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(
-                  color: (accentColor ?? t.accent).withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(7),
-                ),
-                child: Icon(icon, size: 15, color: accentColor ?? t.accent),
+    final c = context.comfort;
+    final valueColor = tone ?? c.textPrimary;
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 40),
+      child: Padding(
+        padding: const EdgeInsetsDirectional.fromSTEB(Gsp.sp3, Gsp.sp2, Gsp.sp2, Gsp.sp2),
+        child: Row(
+          children: [
+            Icon(icon, size: 15, color: c.textMuted),
+            const SizedBox(width: Gsp.sp2),
+            SizedBox(width: 150, child: Text(label, style: GText.caption(c.textMuted))),
+            const SizedBox(width: Gsp.sp2),
+            Expanded(
+              child: Text(
+                value,
+                style: (bold || tone != null ? GText.body2Bold(valueColor) : GText.body2(valueColor))
+                    .copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      label.toUpperCase(),
-                      style: TextStyle(
-                        fontSize: 9.5,
-                        fontWeight: FontWeight.bold,
-                        color: t.textTertiary,
-                        letterSpacing: 0.4,
-                      ),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      value,
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.bold,
-                        color: accentColor ?? t.textPrimary,
-                      ),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
-                ),
-              ),
-              if (trailing != null) trailing,
-            ],
-          ),
-        );
-      },
+            ),
+            ?trailing,
+          ],
+        ),
+      ),
     );
   }
 
   // ── Tab 2: Attendance ──────────────────────────────────────────────────────
   Widget _buildAttendanceTab(Map<String, dynamic> emp, RoleThemeData t) {
+    final c = context.comfort;
+    final pad = _pad(context);
     final summary = FinanceLocalStorage.getPayrollAttendanceSummary(widget.employeeId, _selectedMonthKey);
     final daysInMonth = (summary['totalDays'] as num?)?.toInt() ?? 30;
     final present = (summary['presentDays'] as num?)?.toDouble() ?? 0.0;
@@ -1684,131 +1110,101 @@ class _EmployeeDetailPageState extends State<EmployeeDetailPage> with SingleTick
     final paidLeaves = (summary['paidLeaves'] as num?)?.toDouble() ?? 0.0;
     final unpaidLeaves = (summary['unpaidLeaves'] as num?)?.toDouble() ?? 0.0;
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1200),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Header & Month Selector
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: t.bgCard,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: t.bgRule),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(7),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF045D48).withValues(alpha: 0.1),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: const Icon(Icons.event_available_rounded, color: Color(0xFF045D48), size: 18),
-                        ),
-                        const SizedBox(width: 10),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Attendance Summary',
-                              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: t.textPrimary),
-                            ),
-                            Text(
-                              'Monthly audit breakdown and daily punch calendar',
-                              style: TextStyle(fontSize: 11, color: t.textSecondary),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        OutlinedButton.icon(
-                          icon: const Icon(Icons.picture_as_pdf_rounded, size: 14),
-                          label: const Text('Export Calendar PDF', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: const Color(0xFF045D48),
-                            side: const BorderSide(color: Color(0xFF045D48)),
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                          ),
-                          onPressed: () async {
-                            await FinanceReportHelper.exportAttendanceCalendarPdf(
-                              employeeId: widget.employeeId,
-                              monthKey: _selectedMonthKey,
-                              context: context,
-                            );
-                          },
-                        ),
-                        const SizedBox(width: 10),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: t.bgCardAlt,
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: t.bgRule),
-                          ),
-                          child: DropdownButton<String>(
-                            value: _selectedMonthKey,
-                            dropdownColor: t.bgCard,
-                            underline: const SizedBox.shrink(),
-                            style: TextStyle(color: t.textPrimary, fontSize: 12.5, fontWeight: FontWeight.bold),
-                            icon: const Icon(Icons.calendar_month_rounded, size: 16),
-                            onChanged: (val) {
-                              if (val != null) setState(() => _selectedMonthKey = val);
-                            },
-                            items: List.generate(12, (index) {
-                              final dt = DateTime(DateTime.now().year, DateTime.now().month - index, 1);
-                              final key = DateFormat('yyyy-MM').format(dt);
-                              return DropdownMenuItem(value: key, child: Text(DateFormat('MMMM yyyy').format(dt)));
-                            }),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 16),
+    final months = <String, String>{
+      for (final index in List.generate(12, (i) => i))
+        DateFormat('yyyy-MM').format(DateTime(DateTime.now().year, DateTime.now().month - index, 1)):
+            DateFormat('MMMM yyyy').format(DateTime(DateTime.now().year, DateTime.now().month - index, 1)),
+    };
 
-              // KPI Stats
-              GridView.count(
-                crossAxisCount: 6,
-                shrinkWrap: true,
-                crossAxisSpacing: 10,
-                mainAxisSpacing: 10,
-                childAspectRatio: 1.6,
-                physics: const NeverScrollableScrollPhysics(),
+    return SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(pad, Gsp.sp3, pad, pad),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Title + month picker + export
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: Gsp.sp3,
+            runSpacing: Gsp.sp2,
+            children: [
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  _buildAttendanceMetric('TOTAL DAYS', '$daysInMonth', SoftPalette.blue500, t),
-                  _buildAttendanceMetric('PRESENT', present.toStringAsFixed(1).replaceAll('.0', ''), const Color(0xFF10B981), t),
-                  _buildAttendanceMetric('LATE DAYS', lateDays.toStringAsFixed(1).replaceAll('.0', ''), const Color(0xFFF59E0B), t),
-                  _buildAttendanceMetric('ABSENT DAYS', absent.toStringAsFixed(1).replaceAll('.0', ''), const Color(0xFFEF4444), t),
-                  _buildAttendanceMetric('PAID LEAVES', paidLeaves.toStringAsFixed(1).replaceAll('.0', ''), const Color(0xFF0D9488), t),
-                  _buildAttendanceMetric('UNPAID LEAVES', unpaidLeaves.toStringAsFixed(1).replaceAll('.0', ''), const Color(0xFF8B5CF6), t),
+                  Text('Attendance Summary', style: GText.body1Bold(c.textPrimary)),
+                  Text('Monthly audit breakdown and daily punch calendar', style: GText.caption(c.textMuted)),
                 ],
               ),
-              const SizedBox(height: 16),
-
-              // Monthly Attendance Calendar
-              _buildDetailCalendar(summary, daysInMonth, t),
+              Wrap(
+                spacing: Gsp.sp2,
+                runSpacing: Gsp.sp2,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  OfficeErpFilter<String>(
+                    label: 'Month',
+                    value: _selectedMonthKey,
+                    options: months,
+                    width: 180,
+                    onChanged: (val) => setState(() => _selectedMonthKey = val),
+                  ),
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.picture_as_pdf_outlined, size: 16),
+                    label: const Text('Export Calendar PDF'),
+                    onPressed: () async {
+                      await FinanceReportHelper.exportAttendanceCalendarPdf(
+                        employeeId: widget.employeeId,
+                        monthKey: _selectedMonthKey,
+                        context: context,
+                      );
+                    },
+                  ),
+                ],
+              ),
             ],
           ),
-        ),
+          const SizedBox(height: Gsp.sp3),
+
+          // Month figures
+          OfficeErpStatStrip([
+            OfficeErpStat(label: 'TOTAL DAYS', value: '$daysInMonth', icon: GIcons.calendar, color: c.textSecondary),
+            OfficeErpStat(label: 'PRESENT', value: present.toStringAsFixed(1).replaceAll('.0', ''), icon: GIcons.checkCircle, color: c.success),
+            OfficeErpStat(label: 'LATE DAYS', value: lateDays.toStringAsFixed(1).replaceAll('.0', ''), icon: GIcons.time, color: c.warning),
+            OfficeErpStat(label: 'ABSENT DAYS', value: absent.toStringAsFixed(1).replaceAll('.0', ''), icon: GIcons.cancel, color: c.danger),
+            OfficeErpStat(label: 'PAID LEAVES', value: paidLeaves.toStringAsFixed(1).replaceAll('.0', ''), icon: GIcons.event, color: c.info),
+            OfficeErpStat(label: 'UNPAID LEAVES', value: unpaidLeaves.toStringAsFixed(1).replaceAll('.0', ''), icon: GIcons.event, color: c.textMuted),
+          ]),
+          const SizedBox(height: Gsp.sp3),
+
+          // Monthly Attendance Calendar
+          _buildDetailCalendar(summary, daysInMonth, t),
+        ],
       ),
     );
   }
 
+  /// Tone per day status (theme tokens only).
+  Color? _statusTone(String status) {
+    final c = context.comfort;
+    switch (status) {
+      case 'present':
+        return c.success;
+      case 'late':
+        return c.warning;
+      case 'leave':
+        return c.info;
+      case 'holiday':
+        return c.accent;
+      case 'off':
+        return c.textMuted;
+      case 'absent':
+        return c.danger;
+    }
+    return null;
+  }
+
   Widget _buildDetailCalendar(Map<String, dynamic> summary, int daysInMonth, RoleThemeData t) {
+    final c = context.comfort;
     final dailyStatus = (summary['dailyStatus'] as Map<dynamic, dynamic>?)?.map(
           (k, v) => MapEntry(k is int ? k : int.tryParse(k.toString()) ?? 0, v is Map ? Map<String, dynamic>.from(v) : <String, dynamic>{}),
         ) ??
@@ -1823,24 +1219,13 @@ class _EmployeeDetailPageState extends State<EmployeeDetailPage> with SingleTick
     final roundedTotal = ((totalCells + 6) ~/ 7) * 7;
     final weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
-    return Container(
-      decoration: BoxDecoration(
-        color: t.bgCard,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: t.bgRule),
-      ),
-      padding: const EdgeInsets.all(16),
+    return OfficeErpCard(
+      title: 'Monthly Attendance Calendar',
+      expand: false,
+      padding: const EdgeInsets.all(Gsp.sp3),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              const Icon(Icons.calendar_month_outlined, size: 16, color: Color(0xFF045D48)),
-              const SizedBox(width: 8),
-              Text('Monthly Attendance Calendar', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: t.textPrimary)),
-            ],
-          ),
-          const SizedBox(height: 12),
           Row(
             children: weekdays.map((w) {
               final isSun = w == 'Sun';
@@ -1849,17 +1234,10 @@ class _EmployeeDetailPageState extends State<EmployeeDetailPage> with SingleTick
                   alignment: Alignment.center,
                   padding: const EdgeInsets.symmetric(vertical: 6),
                   decoration: BoxDecoration(
-                    color: isSun ? SoftPalette.gray350.withValues(alpha: 0.08) : Colors.transparent,
+                    color: isSun ? c.surfaceSunken : null,
                     borderRadius: BorderRadius.circular(4),
                   ),
-                  child: Text(
-                    w,
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.bold,
-                      color: isSun ? context.adapt(SoftPalette.gray550) : t.textSecondary,
-                    ),
-                  ),
+                  child: Text(w, style: GText.overline(isSun ? c.textMuted : c.textSecondary)),
                 ),
               );
             }).toList(),
@@ -1879,7 +1257,7 @@ class _EmployeeDetailPageState extends State<EmployeeDetailPage> with SingleTick
               if (idx < totalOffset || idx >= totalCells) {
                 return Container(
                   decoration: BoxDecoration(
-                    color: t.bg.withValues(alpha: 0.3),
+                    color: c.surfaceSunken.withValues(alpha: 0.5),
                     borderRadius: BorderRadius.circular(6),
                   ),
                 );
@@ -1893,40 +1271,23 @@ class _EmployeeDetailPageState extends State<EmployeeDetailPage> with SingleTick
               final shifts = dayData['shifts'];
               final note = dayData['note']?.toString();
 
-              Color cellBg = t.bg;
-              Color borderColor = t.bgRule;
-              Color textColor = t.textSecondary;
+              final tone = _statusTone(status);
+              final Color cellBg = tone == null ? c.surface : tone.withValues(alpha: 0.10);
+              final Color borderColor = tone == null ? c.border : tone.withValues(alpha: 0.35);
+              final Color textColor = tone ?? c.textSecondary;
               String badge = '—';
 
               if (status == 'present') {
-                cellBg = context.adapt(SoftPalette.emerald50);
-                borderColor = context.adapt(SoftPalette.emerald150);
-                textColor = context.adapt(SoftPalette.emerald600);
                 badge = '✓ Present';
               } else if (status == 'late') {
-                cellBg = context.adapt(SoftPalette.yellow50m);
-                borderColor = context.adapt(SoftPalette.yellow150);
-                textColor = context.adapt(SoftPalette.orange600);
                 badge = '⏱ Late';
               } else if (status == 'leave') {
-                cellBg = context.adapt(SoftPalette.slate100);
-                borderColor = context.adapt(SoftPalette.slate200);
-                textColor = context.adapt(SoftPalette.blue600);
                 badge = '🏖 Leave';
               } else if (status == 'holiday') {
-                cellBg = context.adapt(SoftPalette.purple50t);
-                borderColor = context.adapt(SoftPalette.purple150);
-                textColor = context.adapt(SoftPalette.violet600);
                 badge = '🎉 Holiday';
               } else if (status == 'off') {
-                cellBg = context.adapt(SoftPalette.slate100);
-                borderColor = context.adapt(SoftPalette.slate150);
-                textColor = context.adapt(SoftPalette.slate600);
                 badge = 'Off Day';
               } else if (status == 'absent') {
-                cellBg = context.adapt(SoftPalette.red100t);
-                borderColor = context.adapt(SoftPalette.red200);
-                textColor = context.adapt(SoftPalette.red600);
                 badge = '✕ Absent';
               }
 
@@ -1962,22 +1323,27 @@ class _EmployeeDetailPageState extends State<EmployeeDetailPage> with SingleTick
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Text('$day', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: status == 'off' ? context.adapt(SoftPalette.gray350) : t.textPrimary)),
-                          Text(badge, style: TextStyle(fontSize: 8.5, fontWeight: FontWeight.bold, color: textColor)),
+                          Text('$day', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: status == 'off' ? c.textMuted : c.textPrimary)),
+                          Flexible(
+                            child: Text(badge,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: 8.5, fontWeight: FontWeight.bold, color: textColor)),
+                          ),
                         ],
                       ),
                       const Spacer(),
                       if (punchStr.isNotEmpty)
                         Text(
                           punchStr,
-                          style: TextStyle(fontSize: 8, fontWeight: FontWeight.w600, color: t.textPrimary),
+                          style: TextStyle(fontSize: 8, fontWeight: FontWeight.w600, color: c.textPrimary),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         )
                       else if (note != null && note.isNotEmpty)
                         Text(
                           note,
-                          style: TextStyle(fontSize: 7.5, fontStyle: FontStyle.italic, color: context.adapt(SoftPalette.gray350)),
+                          style: TextStyle(fontSize: 7.5, fontStyle: FontStyle.italic, color: c.textMuted),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -1987,21 +1353,18 @@ class _EmployeeDetailPageState extends State<EmployeeDetailPage> with SingleTick
               );
             },
           ),
-          const SizedBox(height: 12),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
+          const SizedBox(height: Gsp.sp3),
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: Gsp.sp3,
+            runSpacing: Gsp.sp1,
             children: [
-              _buildLegend(SoftPalette.emerald350, 'Present', t),
-              const SizedBox(width: 12),
-              _buildLegend(SoftPalette.amber300, 'Late', t),
-              const SizedBox(width: 12),
-              _buildLegend(SoftPalette.blue500, 'Leave', t),
-              const SizedBox(width: 12),
-              _buildLegend(SoftPalette.violet400, 'Holiday', t),
-              const SizedBox(width: 12),
-              _buildLegend(SoftPalette.slate550, 'Off Day', t),
-              const SizedBox(width: 12),
-              _buildLegend(SoftPalette.red400, 'Absent', t),
+              _buildLegend(_statusTone('present')!, 'Present'),
+              _buildLegend(_statusTone('late')!, 'Late'),
+              _buildLegend(_statusTone('leave')!, 'Leave'),
+              _buildLegend(_statusTone('holiday')!, 'Holiday'),
+              _buildLegend(_statusTone('off')!, 'Off Day'),
+              _buildLegend(_statusTone('absent')!, 'Absent'),
             ],
           ),
         ],
@@ -2009,13 +1372,14 @@ class _EmployeeDetailPageState extends State<EmployeeDetailPage> with SingleTick
     );
   }
 
-  Widget _buildLegend(Color color, String label, RoleThemeData t) {
+  Widget _buildLegend(Color color, String label) {
+    final c = context.comfort;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         Container(width: 7, height: 7, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
         const SizedBox(width: 4),
-        Text(label, style: TextStyle(fontSize: 10, color: t.textSecondary)),
+        Text(label, style: GText.caption(c.textSecondary)),
       ],
     );
   }
@@ -2023,59 +1387,22 @@ class _EmployeeDetailPageState extends State<EmployeeDetailPage> with SingleTick
   // ── Tab 3: Leaves & Quotas ─────────────────────────────────────────────────
   Widget _buildLeavesTab(Map<String, dynamic> emp, RoleThemeData t) {
     final usage = FinanceLocalStorage.getLeaveUsage(widget.employeeId, DateTime.now().year);
+    final pad = _pad(context);
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1200),
-          child: Container(
-            decoration: BoxDecoration(
-              color: t.bgCard,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: t.bgRule),
-            ),
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(7),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF045D48).withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: const Icon(Icons.verified_user_outlined, color: Color(0xFF045D48), size: 18),
-                    ),
-                    const SizedBox(width: 10),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Annual Leave Quotas (${DateTime.now().year})',
-                          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: t.textPrimary),
-                        ),
-                        Text(
-                          'Entitlements, usage ledger, and accumulated balances',
-                          style: TextStyle(fontSize: 11, color: t.textSecondary),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 18),
-                _buildLeaveRow('Casual Leaves', usage['casual'] ?? 0.0, 10.0, const Color(0xFF2563EB), t),
-                const SizedBox(height: 12),
-                _buildLeaveRow('Sick Leaves', usage['sick'] ?? 0.0, 8.0, const Color(0xFFD97706), t),
-                const SizedBox(height: 12),
-                _buildLeaveRow('Annual / Earned Leaves', usage['annual'] ?? 0.0, 14.0, const Color(0xFF059669), t),
-                const SizedBox(height: 12),
-                _buildLeaveRow('Unpaid / Special Leaves', usage['unpaid'] ?? 0.0, 0.0, const Color(0xFF7C3AED), t),
-              ],
-            ),
-          ),
+      padding: EdgeInsets.fromLTRB(pad, Gsp.sp3, pad, pad),
+      child: OfficeErpCard(
+        title: 'Annual Leave Quotas (${DateTime.now().year})',
+        subtitle: 'Entitlements, usage ledger, and accumulated balances',
+        expand: false,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _buildLeaveRow('Casual Leaves', usage['casual'] ?? 0.0, 10.0, first: true),
+            _buildLeaveRow('Sick Leaves', usage['sick'] ?? 0.0, 8.0),
+            _buildLeaveRow('Annual / Earned Leaves', usage['annual'] ?? 0.0, 14.0),
+            _buildLeaveRow('Unpaid / Special Leaves', usage['unpaid'] ?? 0.0, 0.0),
+          ],
         ),
       ),
     );
@@ -2083,234 +1410,242 @@ class _EmployeeDetailPageState extends State<EmployeeDetailPage> with SingleTick
 
   // ── Tab 4: History & Audit Ledger ──────────────────────────────────────────
   Widget _buildHistoryTab(Map<String, dynamic> emp, RoleThemeData t) {
+    final c = context.comfort;
+    final pad = _pad(context);
     final history = FinanceLocalStorage.getSalaryHistory(widget.employeeId);
     final transfers = FinanceLocalStorage.getTransfersForEmployee(widget.employeeId);
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1200),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Salary History
-              Container(
-                decoration: BoxDecoration(
-                  color: t.bgCard,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: t.bgRule),
-                ),
-                padding: const EdgeInsets.all(20),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(7),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF045D48).withValues(alpha: 0.1),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: const Icon(Icons.history_rounded, color: Color(0xFF045D48), size: 18),
-                        ),
-                        const SizedBox(width: 10),
-                        Text(
-                          'Salary Revision & Adjustment History',
-                          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: t.textPrimary),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
-                    if (history.isEmpty)
-                      Container(
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          color: t.bgCardAlt,
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: t.bgRule),
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(Icons.info_outline_rounded, size: 16, color: t.textTertiary),
-                            const SizedBox(width: 8),
-                            Text('No historical salary adjustments logged for this employee.', style: TextStyle(color: t.textTertiary, fontSize: 12)),
-                          ],
-                        ),
-                      )
-                    else
-                      ...history.map((h) {
-                        final amt = (h['amount'] as num?)?.toDouble() ?? 0.0;
-                        final date = h['effectiveDate']?.toString() ?? 'N/A';
-                        final reason = h['reason']?.toString() ?? 'Adjustment';
-                        return Container(
-                          margin: const EdgeInsets.only(bottom: 8),
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: t.bgCardAlt,
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: t.bgRule),
-                          ),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(reason, style: TextStyle(fontWeight: FontWeight.bold, color: t.textPrimary, fontSize: 13)),
-                                  const SizedBox(height: 2),
-                                  Text('Effective Date: $date', style: TextStyle(color: t.textTertiary, fontSize: 11)),
-                                ],
-                              ),
-                              Text('PKR ${NumberFormat('#,##0').format(amt.toInt())}', style: const TextStyle(fontWeight: FontWeight.w800, color: Color(0xFF045D48), fontSize: 13.5)),
-                            ],
-                          ),
-                        );
-                      }),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 16),
+    final salaryRows = history.indexed.toList();
+    final transferRows = transfers.indexed.toList();
 
-              // Branch Transfer History
-              Container(
-                decoration: BoxDecoration(
-                  color: t.bgCard,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: t.bgRule),
-                ),
-                padding: const EdgeInsets.all(20),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(7),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF2563EB).withValues(alpha: 0.1),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: const Icon(Icons.swap_horiz_rounded, color: Color(0xFF2563EB), size: 18),
-                        ),
-                        const SizedBox(width: 10),
-                        Text(
-                          'Branch Relocation & Transfer Timeline',
-                          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: t.textPrimary),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
-                    if (transfers.isEmpty)
-                      Container(
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          color: t.bgCardAlt,
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: t.bgRule),
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(Icons.info_outline_rounded, size: 16, color: t.textTertiary),
-                            const SizedBox(width: 8),
-                            Text('No branch transfers recorded.', style: TextStyle(color: t.textTertiary, fontSize: 12)),
-                          ],
-                        ),
-                      )
-                    else
-                      ...transfers.map((tr) {
-                        final from = FinanceLocalStorage.getBranchName(tr['fromBranchId']?.toString() ?? '');
-                        final to = FinanceLocalStorage.getBranchName(tr['toBranchId']?.toString() ?? '');
-                        final date = tr['transferDate']?.toString() ?? 'N/A';
-                        final reason = tr['reason']?.toString() ?? '';
-                        return Container(
-                          margin: const EdgeInsets.only(bottom: 8),
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: t.bgCardAlt,
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: t.bgRule),
-                          ),
-                          child: Row(
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.all(6),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFF2563EB).withValues(alpha: 0.1),
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                child: const Icon(Icons.compare_arrows_rounded, color: Color(0xFF2563EB), size: 16),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text('$from ➔ $to', style: TextStyle(fontWeight: FontWeight.bold, color: t.textPrimary, fontSize: 13)),
-                                    const SizedBox(height: 2),
-                                    Text('Transfer Date: $date${reason.isNotEmpty ? ' • Reason: $reason' : ''}', style: TextStyle(color: t.textTertiary, fontSize: 11)),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                        );
-                      }),
-                  ],
-                ),
-              ),
+    // A bounded height for each table (header + rows + paging footer, at most
+    // 10 rows before the table scrolls itself).
+    double tableHeight(int rows) => OfficeErp.headerHeight + 40 + (rows.clamp(1, 10)) * OfficeErp.rowHeight + 2;
+
+    Widget emptyRow(String text) => Padding(
+          padding: const EdgeInsets.all(Gsp.sp4),
+          child: Row(
+            children: [
+              Icon(GIcons.info, size: 16, color: c.textMuted),
+              const SizedBox(width: Gsp.sp2),
+              Expanded(child: Text(text, style: GText.body2(c.textMuted))),
             ],
           ),
-        ),
+        );
+
+    return SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(pad, Gsp.sp3, pad, pad),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Salary History
+          OfficeErpCard(
+            title: 'Salary Revision & Adjustment History',
+            expand: false,
+            child: history.isEmpty
+                ? emptyRow('No historical salary adjustments logged for this employee.')
+                : SizedBox(
+                    height: tableHeight(salaryRows.length),
+                    child: OfficeErpTable<(int, Map<String, dynamic>)>(
+                      rows: salaryRows,
+                      rowKey: (r) => '${r.$1}',
+                      columns: [
+                        OfficeErpColumn(
+                          label: 'Reason',
+                          flex: 4,
+                          cell: (r) => OfficeErpCell.primary(context, r.$2['reason']?.toString() ?? 'Adjustment'),
+                        ),
+                        OfficeErpColumn(
+                          label: 'Effective Date',
+                          flex: 2,
+                          sortValue: (r) => r.$2['effectiveDate']?.toString() ?? 'N/A',
+                          cell: (r) => OfficeErpCell.text(context, r.$2['effectiveDate']?.toString() ?? 'N/A'),
+                        ),
+                        OfficeErpColumn(
+                          label: 'Amount',
+                          flex: 2,
+                          numeric: true,
+                          sortValue: (r) => (r.$2['amount'] as num?)?.toDouble() ?? 0.0,
+                          cell: (r) {
+                            final amt = (r.$2['amount'] as num?)?.toDouble() ?? 0.0;
+                            return OfficeErpCell.mono(context, 'PKR ${NumberFormat('#,##0').format(amt.toInt())}');
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+          ),
+          const SizedBox(height: Gsp.sp4),
+
+          // Branch Transfer History
+          OfficeErpCard(
+            title: 'Branch Relocation & Transfer Timeline',
+            expand: false,
+            child: transfers.isEmpty
+                ? emptyRow('No branch transfers recorded.')
+                : SizedBox(
+                    height: tableHeight(transferRows.length),
+                    child: OfficeErpTable<(int, Map<String, dynamic>)>(
+                      rows: transferRows,
+                      rowKey: (r) => '${r.$1}',
+                      columns: [
+                        OfficeErpColumn(
+                          label: 'Transfer',
+                          flex: 4,
+                          cell: (r) {
+                            final from = FinanceLocalStorage.getBranchName(r.$2['fromBranchId']?.toString() ?? '');
+                            final to = FinanceLocalStorage.getBranchName(r.$2['toBranchId']?.toString() ?? '');
+                            return OfficeErpCell.primary(context, '$from ➔ $to');
+                          },
+                        ),
+                        OfficeErpColumn(
+                          label: 'Transfer Date',
+                          flex: 2,
+                          sortValue: (r) => r.$2['transferDate']?.toString() ?? 'N/A',
+                          cell: (r) => OfficeErpCell.text(context, r.$2['transferDate']?.toString() ?? 'N/A'),
+                        ),
+                        OfficeErpColumn(
+                          label: 'Reason',
+                          flex: 3,
+                          hideBelow: 520,
+                          cell: (r) => OfficeErpCell.text(context, r.$2['reason']?.toString() ?? '', muted: true),
+                        ),
+                      ],
+                    ),
+                  ),
+          ),
+        ],
       ),
     );
   }
 
   // ── Helper Widgets ────────────────────────────────────────────────────────
-  Widget _buildAttendanceMetric(String label, String value, Color color, RoleThemeData t) {
+  Widget _buildLeaveRow(String label, double used, double total, {bool first = false}) {
+    final c = context.comfort;
+    final progress = total > 0 ? (used / total).clamp(0.0, 1.0) : 0.0;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: color.withValues(alpha: 0.2)),
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: Gsp.sp4, vertical: Gsp.sp3),
+      decoration: BoxDecoration(border: first ? null : Border(top: BorderSide(color: c.border))),
       child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        crossAxisAlignment: CrossAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(value, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: color)),
-          const SizedBox(height: 2),
-          Text(label, style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold, letterSpacing: 0.3, color: t.textSecondary)),
+          Row(
+            children: [
+              Expanded(child: Text(label, style: GText.body2Bold(c.textPrimary))),
+              Text(
+                '${used.toStringAsFixed(1)} / ${total > 0 ? total.toStringAsFixed(0) : '∞'} Days',
+                style: GText.label(c.textSecondary).copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+              ),
+            ],
+          ),
+          if (total > 0) ...[
+            const SizedBox(height: Gsp.sp2),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(3),
+              child: LinearProgressIndicator(value: progress, backgroundColor: c.surfaceSunken, color: c.brand, minHeight: 6),
+            ),
+          ],
         ],
       ),
     );
   }
+}
 
-  Widget _buildLeaveRow(String label, double used, double total, Color color, RoleThemeData t) {
-    final progress = total > 0 ? (used / total).clamp(0.0, 1.0) : 0.0;
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(color: t.bgCardAlt, borderRadius: BorderRadius.circular(12), border: Border.all(color: t.bgRule)),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(label, style: TextStyle(fontWeight: FontWeight.bold, color: t.textPrimary, fontSize: 13)),
-              Text('${used.toStringAsFixed(1)} / ${total > 0 ? total.toStringAsFixed(0) : '∞'} Days', style: TextStyle(color: color, fontWeight: FontWeight.bold, fontSize: 12)),
-            ],
-          ),
-          if (total > 0) ...[
-            const SizedBox(height: 8),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(3),
-              child: LinearProgressIndicator(value: progress, backgroundColor: t.bgRule, color: color, minHeight: 6),
+/// Dialog shell of `offboard_dialog.dart`: icon + title header with a hairline,
+/// scrolling body, footer actions aligned to the end.
+class _EdDialog extends StatelessWidget {
+  const _EdDialog({
+    required this.icon,
+    required this.title,
+    required this.body,
+    required this.actions,
+    this.subtitle,
+    this.tone,
+    this.onClose,
+    this.maxWidth = 520,
+  });
+
+  final IconData icon;
+  final Color? tone;
+  final String title;
+  final String? subtitle;
+  final VoidCallback? onClose;
+  final Widget body;
+  final List<Widget> actions;
+  final double maxWidth;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.comfort;
+    final tint = tone ?? c.brand;
+    return Dialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      clipBehavior: Clip.antiAlias,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: maxWidth),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // Header
+            Container(
+              padding: const EdgeInsetsDirectional.fromSTEB(20, 16, 12, 14),
+              decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border))),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 32,
+                    height: 32,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: tint.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Icon(icon, color: tint, size: 18),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title,
+                          style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: c.textPrimary),
+                        ),
+                        if (subtitle != null) ...[
+                          const SizedBox(height: 2),
+                          Text(subtitle!, style: GText.caption(c.textSecondary)),
+                        ],
+                      ],
+                    ),
+                  ),
+                  if (onClose != null)
+                    IconButton(
+                      onPressed: onClose,
+                      icon: Icon(GIcons.close, color: c.textSecondary),
+                    ),
+                ],
+              ),
+            ),
+            // Body
+            Flexible(
+              child: SingleChildScrollView(padding: const EdgeInsets.all(20), child: body),
+            ),
+            // Footer
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+              decoration: BoxDecoration(border: Border(top: BorderSide(color: c.border))),
+              child: Wrap(
+                alignment: WrapAlignment.end,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 12,
+                runSpacing: 8,
+                children: actions,
+              ),
             ),
           ],
-        ],
+        ),
       ),
     );
   }

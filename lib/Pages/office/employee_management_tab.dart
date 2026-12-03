@@ -1,7 +1,22 @@
-import 'package:gmwf/utils/debounced_box_listenable.dart';
+// lib/pages/office/employee_management_tab.dart
+//
+// Employees + daily attendance (Finance tabs 1 and 2). Rebuilt 2026-12-02 on
+// the Office ERP kit (lib/widgets/erp/office_erp.dart): slim action row
+// (hosted by finance_page.dart, which draws the title) · Active / Offboarded
+// tabs · stat strip · toolbar (date, search, show/hide filters for department,
+// designation and attendance status) · dense sortable roster table · record
+// panel on the right (bottom sheet on narrow screens). The month calendar
+// stays a grid. Styling only: the roster is built by the same code as before
+// and every attendance edit still goes through _saveRecordInstantly →
+// FinanceLocalStorage.saveAttendanceRecord. Colours come from context.comfort.
+
 import 'dart:async';
+
 import 'package:flutter/material.dart';
-import 'package:gmwf/design/design_system.dart';
+import 'package:gmwf/design/components/app_toast.dart';
+import 'package:gmwf/utils/debounced_box_listenable.dart';
+import 'package:gmwf/widgets/erp/office_erp.dart';
+import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:intl/intl.dart';
 
@@ -16,124 +31,35 @@ import 'employee_detail_page.dart';
 import 'offboard_dialog.dart';
 import 'finance_report_helper.dart';
 
-// ── Executive Navy Design System Tokens ─────────────────────────────────────────
-class ExecTokens {
-  // 1. Structural & Surface Neutrals
-  static const navSurface      = SoftPalette.slate900; // Obsidian Navy
-  static const canvasBg        = SoftPalette.gray50; // Cool Off-White
-  static const cardSurface     = SoftPalette.gray50; // Pure White
-  static const rowHover        = SoftPalette.slate100; // Slate Tint
-  static const rowSelected     = SoftPalette.slate100; // Ice Blue
-  static const borderMuted     = SoftPalette.slate150; // Muted Slate
-  static const borderDivider   = SoftPalette.slate200; // Neutral Border
+/// One roster line: the attendance record of the day plus the fields the
+/// table shows (worked out once per build, not once per cell).
+class _RosterRow {
+  _RosterRow(this.record, this.empId, this.name, this.role, this.dept, this.pin);
+  final Map<String, dynamic> record;
+  final String empId;
+  final String name;
+  final String role;
+  final String dept;
+  final String pin;
 
-  // 2. Brand & Actions
-  static const primaryCTA      = SoftPalette.blue550; // Executive Cobalt
-  static const primaryHover    = SoftPalette.blue600; // Deep Cobalt
-  static const primaryRing     = SoftPalette.blue300; // Cobalt Glow
-  static const secBtnSurface   = SoftPalette.gray50;
-  static const secBtnBorder    = SoftPalette.slate200;
-  static const secBtnHover     = SoftPalette.gray50;
+  String get status => (record['status']?.toString() ?? 'absent').toLowerCase();
+}
 
-  // 3. Typography Colors
-  static const textPrimary     = SoftPalette.slate900; // Deep Slate Navy
-  static const textSecondary   = SoftPalette.slate700; // Mid Slate
-  static const textMuted       = SoftPalette.slate600; // Cool Gray
-  static const textInverse     = SoftPalette.gray50; // Pure White
+/// One offboarded employee line.
+class _OffRow {
+  _OffRow(this.emp, this.empId, this.name, this.role, this.dept, this.pin, this.reason, this.detailedReason, this.offboardedAt, this.advance);
+  final Map<String, dynamic> emp;
+  final String empId;
+  final String name;
+  final String role;
+  final String dept;
+  final String pin;
+  final String reason;
+  final String detailedReason;
+  final DateTime? offboardedAt;
+  final double advance;
 
-  // 4. Semantic Status Badges (BG / Border / Text / Dot)
-  // Present / Active
-  static const presentBg       = SoftPalette.emerald50;
-  static const presentBorder   = SoftPalette.emerald150;
-  static const presentText     = SoftPalette.emerald600;
-  static const presentDot      = SoftPalette.emerald350;
-
-  // Late
-  static const lateBg          = SoftPalette.yellow50m;
-  static const lateBorder      = SoftPalette.yellow150;
-  static const lateText        = SoftPalette.orange600;
-  static const lateDot         = SoftPalette.amber300;
-
-  // Absent / Inactive
-  static const absentBg        = SoftPalette.red100t;
-  static const absentBorder    = SoftPalette.red200;
-  static const absentText      = SoftPalette.red600;
-  static const absentDot       = SoftPalette.red400;
-
-  // On Leave / Remote
-  static const leaveBg         = SoftPalette.slate100;
-  static const leaveBorder     = SoftPalette.slate200;
-  static const leaveText       = SoftPalette.blue600;
-  static const leaveDot        = SoftPalette.blue500;
-
-  // Sunday / Off Day
-  static const sundayBg        = SoftPalette.slate100;
-  static const sundayBorder    = SoftPalette.slate150;
-  static const sundayText      = SoftPalette.slate600;
-  static const sundayDot       = SoftPalette.slate550;
-
-  // Holiday
-  static const holidayBg       = SoftPalette.purple50t;
-  static const holidayBorder   = SoftPalette.purple150;
-  static const holidayText     = SoftPalette.violet600;
-  static const holidayDot      = SoftPalette.violet400;
-
-  // Typography Styles
-  static const pageTitle = TextStyle(
-    fontSize: 20,
-    height: 28 / 20,
-    fontWeight: FontWeight.w600,
-    letterSpacing: -0.2,
-    color: textPrimary,
-  );
-
-  static const metricValue = TextStyle(
-    fontSize: 24,
-    height: 32 / 24,
-    fontWeight: FontWeight.w700,
-    letterSpacing: -0.4,
-    color: textPrimary,
-  );
-
-  static const tableHeader = TextStyle(
-    fontSize: 11,
-    height: 16 / 11,
-    fontWeight: FontWeight.w600,
-    letterSpacing: 0.55,
-    color: textMuted,
-  );
-
-  static const rowPrimary = TextStyle(
-    fontSize: 14,
-    height: 20 / 14,
-    fontWeight: FontWeight.w500,
-    letterSpacing: 0,
-    color: textPrimary,
-  );
-
-  static const rowSecondary = TextStyle(
-    fontSize: 12,
-    height: 16 / 12,
-    fontWeight: FontWeight.w400,
-    letterSpacing: 0,
-    color: textMuted,
-  );
-
-  static const monoData = TextStyle(
-    fontSize: 12,
-    height: 16 / 12,
-    fontWeight: FontWeight.w400,
-    letterSpacing: 0,
-    color: textSecondary,
-    fontFamily: 'monospace',
-  );
-
-  static const statusBadge = TextStyle(
-    fontSize: 11,
-    height: 16 / 11,
-    fontWeight: FontWeight.w500,
-    letterSpacing: 0.22,
-  );
+  String get offboardedLabel => offboardedAt == null ? 'Archived' : DateFormat('dd MMM yyyy').format(offboardedAt!);
 }
 
 class EmployeeManagementTab extends StatefulWidget {
@@ -167,14 +93,31 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
   final TextEditingController _searchCtrl = TextEditingController();
   String _selectedDeptFilter = 'all';
   String _searchQuery = '';
-  String _statusFilter = 'all';
   bool _isViewingOffboarded = false;
   StreamSubscription? _punchSubscription;
+
+  // Show / hide filters (OfficeErpPickFilter). Departments and designations are
+  // remembered on this PC; the attendance status filter resets like before.
+  late Set<String> _hiddenDepts = OfficeErpPickFilter.loadHidden('emp_mgmt_departments');
+  late Set<String> _hiddenRoles = OfficeErpPickFilter.loadHidden('emp_mgmt_designations');
+  Set<String> _hiddenStatuses = <String>{};
+
+  // Record panel: selected row (wide) or the row open in the bottom sheet.
+  String? _selectedKey;
+  String? _sheetKey;
+  final ValueNotifier<int> _panelTick = ValueNotifier<int>(0);
+  Map<String, _RosterRow> _lastRows = {};
+  Map<String, _OffRow> _lastOffRows = {};
+
+  // Month figures per employee, worked out at most once per build.
+  final Map<String, Map<String, dynamic>> _statsCache = {};
 
   // Calendar filter state
   late DateTime _calendarMonth;
   bool _isCalendarExpanded = false;
   bool _isSyncing = false;
+
+  static const _statusOrder = ['present', 'late', 'leave', 'absent', 'holiday', 'off'];
 
   @override
   void initState() {
@@ -215,6 +158,7 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
   void dispose() {
     _punchSubscription?.cancel();
     _searchCtrl.dispose();
+    _panelTick.dispose();
     super.dispose();
   }
 
@@ -264,41 +208,139 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
     }
   }
 
+  // ── Shared dialog shell (same look as offboard_dialog.dart) ────────────────
+  Widget _dialogShell(
+    BuildContext ctx, {
+    required IconData icon,
+    Color? tone,
+    required String title,
+    String? subtitle,
+    required Widget body,
+    List<Widget> actions = const [],
+    List<Widget> headerActions = const [],
+    double maxWidth = 480,
+    double maxHeight = 720,
+    bool scrollBody = true,
+    VoidCallback? onClose,
+  }) {
+    final c = ctx.comfort;
+    final t = tone ?? c.brand;
+    return Dialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      clipBehavior: Clip.antiAlias,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: maxWidth, maxHeight: maxHeight),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(
+              padding: const EdgeInsetsDirectional.fromSTEB(20, 16, 12, 14),
+              decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border))),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Container(
+                    width: 32,
+                    height: 32,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(color: t.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(8)),
+                    child: Icon(icon, color: t, size: 18),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(title, style: GText.body1Bold(c.textPrimary)),
+                        if (subtitle != null && subtitle.isNotEmpty) ...[
+                          const SizedBox(height: 2),
+                          Text(subtitle, style: GText.caption(c.textSecondary)),
+                        ],
+                      ],
+                    ),
+                  ),
+                  ...headerActions,
+                  IconButton(
+                    tooltip: 'Close',
+                    onPressed: onClose ?? () => Navigator.pop(ctx),
+                    icon: Icon(GIcons.close, color: c.textSecondary),
+                  ),
+                ],
+              ),
+            ),
+            Flexible(
+              child: scrollBody
+                  ? SingleChildScrollView(padding: const EdgeInsets.all(20), child: body)
+                  : Padding(padding: const EdgeInsets.all(20), child: body),
+            ),
+            if (actions.isNotEmpty)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                decoration: BoxDecoration(border: Border(top: BorderSide(color: c.border))),
+                child: Wrap(
+                  alignment: WrapAlignment.end,
+                  spacing: 12,
+                  runSpacing: 8,
+                  children: actions,
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Slim tinted notice used for the holiday / cross-branch / unmapped banners.
+  Widget _notice({required IconData icon, required Color tone, required Widget content, List<Widget> trailing = const []}) {
+    final c = context.comfort;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: Gsp.sp2),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: Gsp.sp2),
+        decoration: BoxDecoration(
+          color: tone.withValues(alpha: 0.10),
+          borderRadius: OfficeErp.radius,
+          border: Border.all(color: tone.withValues(alpha: 0.35)),
+        ),
+        child: Row(children: [
+          Icon(icon, size: 16, color: tone),
+          const SizedBox(width: Gsp.sp2),
+          Expanded(child: DefaultTextStyle.merge(style: GText.caption(c.textPrimary), child: content)),
+          ...trailing,
+        ]),
+      ),
+    );
+  }
+
   // ── Employee Removal Helper (Local & Firestore Queue) ──────────────────────
+  // ignore: unused_element
   Future<void> _confirmWipeAllEmployees() async {
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: context.adapt(ExecTokens.cardSurface),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        title: Row(
-          children: [
-            Icon(Icons.warning_amber_rounded, color: ExecTokens.absentDot, size: 24),
-            SizedBox(width: 8),
-            Text('Wipe All Employees?', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: context.adapt(ExecTokens.textPrimary))),
-          ],
-        ),
-        content: Text(
-          'This will delete all employees from local storage and enqueue deletion requests for Firestore sync when connected.\n\nAre you sure you want to proceed?',
-          style: TextStyle(fontSize: 13, color: context.adapt(ExecTokens.textSecondary), height: 1.4),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text('Cancel', style: TextStyle(color: context.adapt(ExecTokens.textMuted))),
+      builder: (ctx) {
+        final c = ctx.comfort;
+        return _dialogShell(
+          ctx,
+          icon: GIcons.warning,
+          tone: c.danger,
+          title: 'Wipe All Employees?',
+          onClose: () => Navigator.pop(ctx, false),
+          body: Text(
+            'This will delete all employees from local storage and enqueue deletion requests for Firestore sync when connected.\n\nAre you sure you want to proceed?',
+            style: GText.body2(c.textSecondary).copyWith(height: 1.4),
           ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: ExecTokens.absentDot,
-              foregroundColor: SoftPalette.gray50,
-              elevation: 0,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              style: FilledButton.styleFrom(backgroundColor: c.danger, foregroundColor: c.onBrand),
+              child: const Text('Delete All Staff'),
             ),
-            child: const Text('Delete All Staff'),
-          ),
-        ],
-      ),
+          ],
+        );
+      },
     );
 
     if (ok == true) {
@@ -306,11 +348,8 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
         performedBy: LocalStorageService.getActiveUsername(),
       );
       if (mounted) {
-        AppToast.showSnackBar(context, 
-          SnackBar(
-            content: Text('✅ Removed $removed employees from local storage & enqueued cloud deletes.'),
-            backgroundColor: ExecTokens.primaryCTA,
-          ),
+        AppToast.showSnackBar(context,
+          SnackBar(content: Text('✅ Removed $removed employees from local storage & enqueued cloud deletes.')),
         );
         setState(() {});
       }
@@ -356,28 +395,87 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
     }
   }
 
+  /// Same figures as [_computeEmployeeMonthStats], kept for the rest of this build
+  /// so the table cell, the sort and the panel do not each recompute them.
+  Map<String, dynamic> _statsFor(_RosterRow r, String monthKey) {
+    return _statsCache.putIfAbsent('${r.empId}|${r.pin}|${r.name}|$monthKey',
+        () => _computeEmployeeMonthStats(r.empId, monthKey, pin: r.pin, name: r.name));
+  }
+
+  // ── Look-ups for the show / hide filters ──────────────────────────────────
+  String _deptKey(Object? raw) {
+    final s = (raw ?? '').toString().trim();
+    return FinanceLocalStorage.normalizeDepartment(s.isEmpty ? 'Office' : s);
+  }
+
+  String _roleKey(Object? raw) {
+    final s = (raw ?? '').toString().trim();
+    return (s.isEmpty ? 'Staff' : s).toLowerCase();
+  }
+
+  /// Label + tone + icon for an attendance status (semantic tokens only).
+  (String, Color, IconData) _statusLook(String status) {
+    final c = context.comfort;
+    switch (status) {
+      case 'present':
+        return ('Present', c.success, GIcons.checkCircle);
+      case 'late':
+        return ('Late', c.warning, GIcons.time);
+      case 'leave':
+        return ('On leave', c.info, Icons.beach_access_rounded);
+      case 'holiday':
+        return ('Holiday', c.accent, GIcons.event);
+      case 'off':
+        return ('Off day', c.textMuted, GIcons.calendar);
+      case 'absent':
+      default:
+        return ('Absent', c.danger, GIcons.cancel);
+    }
+  }
+
+  Color _pctTone(double pct) {
+    final c = context.comfort;
+    return pct >= 85 ? c.success : (pct >= 60 ? c.warning : c.danger);
+  }
+
+  Widget _initialsAvatar(String name, {double size = 28, Color? tone}) {
+    final c = context.comfort;
+    final t = tone ?? c.brand;
+    return CircleAvatar(
+      radius: size / 2,
+      backgroundColor: t.withValues(alpha: 0.12),
+      child: Text(
+        name.isNotEmpty ? name[0].toUpperCase() : '?',
+        style: GText.caption(t).copyWith(fontWeight: FontWeight.w700, fontSize: size * 0.42),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final c = context.comfort;
     final dateStr = DateFormat('yyyy-MM-dd').format(widget.date);
     final monthKey = DateFormat('yyyy-MM').format(widget.date);
 
     if (!Hive.isBoxOpen(LocalStorageService.employeesBox) || !Hive.isBoxOpen(LocalStorageService.attendanceBox)) {
       return Scaffold(
-        backgroundColor: context.adapt(ExecTokens.canvasBg),
+        backgroundColor: c.background,
         body: Center(
-          child: CircularProgressIndicator(color: ExecTokens.primaryCTA),
+          child: CircularProgressIndicator(color: c.brand),
         ),
       );
     }
 
     return Scaffold(
-      backgroundColor: context.adapt(ExecTokens.canvasBg),
+      backgroundColor: c.background,
       body: ValueListenableBuilder(
         valueListenable: DebouncedBoxListenable.shared(FinanceLocalStorage.employeesBox),
         builder: (ctx, Box empBox, _) {
           return ValueListenableBuilder(
             valueListenable: DebouncedBoxListenable.shared(FinanceLocalStorage.attendanceBox),
             builder: (ctx, Box attBox, _) {
+              _statsCache.clear();
+
               // 1. Fetch active employees
               final allEmployees = FinanceLocalStorage.getEmployees(widget.branchId).where((e) {
                 final isActive = e['isActive'] as bool? ?? true;
@@ -557,16 +655,15 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
                 }
               }
 
-              // Filter by Status & Search Query
-              final visibleRecords = records.where((r) {
-                if (_statusFilter != 'all') {
-                  final s = (r['status']?.toString() ?? '').toLowerCase();
-                  if (_statusFilter == 'present' && s != 'present') return false;
-                  if (_statusFilter == 'late' && s != 'late') return false;
-                  if (_statusFilter == 'leave' && s != 'leave') return false;
-                  if (_statusFilter == 'absent' && s != 'absent') return false;
-                  if (_statusFilter == 'holiday' && s != 'holiday') return false;
-                }
+              // Roster rows (the identity fallback of the old row builder, done once).
+              final rows = records.map(_toRosterRow).toList();
+
+              // Filter by status / department / designation (show-hide) & search query
+              final visibleRows = rows.where((row) {
+                final r = row.record;
+                if (_hiddenStatuses.isNotEmpty && _hiddenStatuses.contains((r['status']?.toString() ?? '').toLowerCase())) return false;
+                if (_hiddenDepts.isNotEmpty && _hiddenDepts.contains(_deptKey(r['department']))) return false;
+                if (_hiddenRoles.isNotEmpty && _hiddenRoles.contains(_roleKey(r['role']))) return false;
                 if (_searchQuery.isNotEmpty) {
                   final q = _searchQuery.toLowerCase();
                   final name = (r['name'] ?? '').toString().toLowerCase();
@@ -587,6 +684,8 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
                   final target = FinanceLocalStorage.normalizeDepartment(_selectedDeptFilter);
                   if (dept.toLowerCase() != target.toLowerCase()) return false;
                 }
+                if (_hiddenDepts.isNotEmpty && _hiddenDepts.contains(_deptKey(emp['department']))) return false;
+                if (_hiddenRoles.isNotEmpty && _hiddenRoles.contains(_roleKey(emp['role'] ?? emp['designation']))) return false;
                 if (_searchQuery.isNotEmpty) {
                   final q = _searchQuery.toLowerCase();
                   final name = (emp['name'] ?? '').toString().toLowerCase();
@@ -599,45 +698,30 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
                 }
                 return true;
               }).toList();
+              final offRows = filteredOffboarded.map(_toOffRow).toList();
 
-              return Column(
-                children: [
-                  _buildHeaderToolbar(allEmployees.length, offboardedEmployees.length),
-                  if (_isViewingOffboarded) ...[
-                    _buildOffboardedBanner(filteredOffboarded.length),
-                    Expanded(
-                      child: _buildOffboardedList(filteredOffboarded),
-                    ),
-                  ] else ...[
-                    if (_isCalendarExpanded)
-                      _buildInteractiveCalendarFilter(
-                        monthKey: monthKey,
-                        totalStaff: allEmployees.length,
-                        present: presentCount,
-                        late: lateCount,
-                        leave: leaveCount,
-                        absent: absentCount,
-                        holiday: holidayCount,
-                        isSunday: isSunday,
-                      )
-                    else
-                      _buildCompactDateAndKPIStrip(
-                        totalStaff: allEmployees.length,
-                        present: presentCount,
-                        late: lateCount,
-                        leave: leaveCount,
-                        absent: absentCount,
-                        holiday: holidayCount,
-                        isSunday: isSunday,
-                      ),
-                    _buildHolidayBanner(widget.date),
-                    _buildCrossBranchBanner(dateStr),
-                    _buildUnmappedPunchesBanner(),
-                    Expanded(
-                      child: _buildRosterList(visibleRecords, monthKey, isSunday),
-                    ),
-                  ],
-                ],
+              _lastRows = {for (final r in rows) r.empId: r};
+              _lastOffRows = {for (final r in offRows) r.empId: r};
+              if (_sheetKey != null) {
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (mounted) _panelTick.value++;
+                });
+              }
+
+              return _buildPage(
+                monthKey: monthKey,
+                dateStr: dateStr,
+                isSunday: isSunday,
+                allEmployees: allEmployees,
+                offboardedEmployees: offboardedEmployees,
+                rows: rows,
+                visibleRows: visibleRows,
+                offRows: offRows,
+                present: presentCount,
+                late: lateCount,
+                leave: leaveCount,
+                absent: absentCount,
+                holiday: holidayCount,
               );
             },
           );
@@ -646,496 +730,380 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
     );
   }
 
-  // ── Header Toolbar ────────────────────────────────────────────────────────
-  Widget _buildHeaderToolbar(int totalStaffCount, int offboardedCount) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 10),
-      decoration: BoxDecoration(
-        color: context.adapt(ExecTokens.cardSurface),
-        border: Border(bottom: BorderSide(color: context.adapt(ExecTokens.borderMuted))),
+  _RosterRow _toRosterRow(Map<String, dynamic> record) {
+    var empId = record['employeeId']?.toString() ?? '';
+    final name = record['name']?.toString() ?? 'Employee';
+    final role = record['role']?.toString() ?? 'Staff';
+    final dept = record['department']?.toString() ?? 'Office';
+    final pin = record['pin']?.toString() ?? '';
+
+    // Robust fallback for empId if empty
+    if (empId.isEmpty) {
+      empId = (record['localId'] ?? record['id'] ?? '').toString();
+    }
+    if (empId.isEmpty && pin.isNotEmpty) {
+      final found = FinanceLocalStorage.getEmployee(pin);
+      if (found != null) {
+        empId = (found['localId'] ?? found['id'] ?? '').toString();
+      }
+    }
+    if (empId.isEmpty && name.isNotEmpty) {
+      final found = FinanceLocalStorage.getEmployee(name);
+      if (found != null) {
+        empId = (found['localId'] ?? found['id'] ?? '').toString();
+      }
+    }
+    return _RosterRow(record, empId, name, role, dept, pin);
+  }
+
+  _OffRow _toOffRow(Map<String, dynamic> emp) {
+    final empId = (emp['localId'] ?? emp['id'] ?? '').toString();
+    final name = emp['name']?.toString() ?? 'Employee';
+    final role = (emp['role'] ?? emp['designation'] ?? 'Staff').toString();
+    final dept = emp['department']?.toString() ?? 'Office';
+    final pin = (emp['pin'] ?? emp['biometricPin'] ?? '').toString();
+
+    final details = emp['offboardingDetails'] is Map ? emp['offboardingDetails'] as Map : null;
+    final reason = details?['reason'] ?? emp['offboardingStatus'] ?? emp['status'] ?? 'Offboarded';
+    final detailedReason = details?['detailedReason']?.toString() ?? '';
+    final offboardedAtStr = details?['offboardedAt']?.toString() ?? emp['updatedAt']?.toString();
+    DateTime? offboardedAt;
+    if (offboardedAtStr != null && offboardedAtStr.isNotEmpty) {
+      offboardedAt = DateTime.tryParse(offboardedAtStr);
+    }
+    final advance = (emp['currentAdvanceBalance'] as num?)?.toDouble() ?? 0.0;
+    return _OffRow(emp, empId, name, role, dept, pin, reason.toString(), detailedReason, offboardedAt, advance);
+  }
+
+  // ── Page ───────────────────────────────────────────────────────────────────
+  Widget _buildPage({
+    required String monthKey,
+    required String dateStr,
+    required bool isSunday,
+    required List<Map<String, dynamic>> allEmployees,
+    required List<Map<String, dynamic>> offboardedEmployees,
+    required List<_RosterRow> rows,
+    required List<_RosterRow> visibleRows,
+    required List<_OffRow> offRows,
+    required int present,
+    required int late,
+    required int leave,
+    required int absent,
+    required int holiday,
+  }) {
+    final c = context.comfort;
+    final wide = OfficeErp.wide(context);
+
+    // Show / hide filter options (from active + offboarded staff, one pass).
+    final deptCounts = <String, int>{};
+    final roleCounts = <String, int>{};
+    final roleLabels = <String, String>{};
+    void countEmp(Object? dept, Object? role) {
+      final d = _deptKey(dept);
+      deptCounts[d] = (deptCounts[d] ?? 0) + 1;
+      final rk = _roleKey(role);
+      roleCounts[rk] = (roleCounts[rk] ?? 0) + 1;
+      roleLabels.putIfAbsent(rk, () {
+        final s = (role ?? '').toString().trim();
+        return s.isEmpty ? 'Staff' : s;
+      });
+    }
+
+    if (_isViewingOffboarded) {
+      for (final e in offboardedEmployees) {
+        countEmp(e['department'], e['role'] ?? e['designation']);
+      }
+    } else {
+      for (final r in rows) {
+        countEmp(r.record['department'], r.record['role']);
+      }
+    }
+    final deptOptions = {for (final d in (deptCounts.keys.toList()..sort())) d: d};
+    final roleKeys = roleCounts.keys.toList()..sort((a, b) => roleLabels[a]!.toLowerCase().compareTo(roleLabels[b]!.toLowerCase()));
+    final roleOptions = {for (final k in roleKeys) k: roleLabels[k]!};
+
+    final statusCounts = <String, int>{};
+    for (final r in rows) {
+      final s = (r.record['status']?.toString() ?? '').toLowerCase();
+      statusCounts[s] = (statusCounts[s] ?? 0) + 1;
+    }
+    final statusOptions = <String, String>{
+      for (final s in _statusOrder) s: _statusLook(s).$1,
+      for (final s in statusCounts.keys)
+        if (!_statusOrder.contains(s)) s: s.isEmpty ? 'Not set' : s,
+    };
+
+    final filters = <Widget>[
+      if (!_isViewingOffboarded) _dateNavigator(isSunday),
+      if (deptOptions.length > 1)
+        OfficeErpPickFilter(
+          label: 'Departments',
+          storageKey: 'emp_mgmt_departments',
+          options: deptOptions,
+          counts: deptCounts,
+          hidden: _hiddenDepts,
+          onChanged: (h) => setState(() => _hiddenDepts = h),
+        ),
+      if (roleOptions.length > 1)
+        OfficeErpPickFilter(
+          label: 'Designations',
+          storageKey: 'emp_mgmt_designations',
+          options: roleOptions,
+          counts: roleCounts,
+          hidden: _hiddenRoles,
+          onChanged: (h) => setState(() => _hiddenRoles = h),
+        ),
+      if (!_isViewingOffboarded)
+        OfficeErpPickFilter(
+          label: 'Attendance',
+          options: statusOptions,
+          counts: statusCounts,
+          hidden: _hiddenStatuses,
+          onChanged: (h) => setState(() => _hiddenStatuses = h),
+        ),
+    ];
+
+    final toolbar = OfficeErpToolbar(
+      search: _searchCtrl,
+      searchHint: 'Search by name, PIN, role...',
+      onSearch: (v) => setState(() => _searchQuery = v.trim()),
+      filters: filters,
+    );
+
+    final actions = <Widget>[
+      OutlinedButton.icon(
+        onPressed: _isSyncing ? null : () => _syncPunches(widget.date, true),
+        icon: _isSyncing
+            ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
+            : const Icon(GIcons.sync, size: 16),
+        label: Text(_isSyncing ? 'Syncing...' : 'Sync & Refresh'),
       ),
-      child: LayoutBuilder(builder: (ctx, constraints) {
-        final isWide = constraints.maxWidth >= 950;
-
-        final searchAndCategoryToggle = Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // Active Staff Pill
-            InkWell(
-              borderRadius: BorderRadius.circular(20),
-              onTap: () => setState(() => _isViewingOffboarded = false),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-                decoration: BoxDecoration(
-                  color: !_isViewingOffboarded ? const Color(0xFF042F2E) : Colors.transparent,
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                    color: !_isViewingOffboarded ? const Color(0xFF042F2E) : context.adapt(ExecTokens.borderMuted),
-                  ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.people_alt_outlined,
-                      size: 14,
-                      color: !_isViewingOffboarded ? Colors.white : context.adapt(ExecTokens.textSecondary),
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      'Active Staff ($totalStaffCount)',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: !_isViewingOffboarded ? FontWeight.bold : FontWeight.w500,
-                        color: !_isViewingOffboarded ? Colors.white : context.adapt(ExecTokens.textSecondary),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-
-            // Offboarded Pill
-            InkWell(
-              borderRadius: BorderRadius.circular(20),
-              onTap: () => setState(() => _isViewingOffboarded = true),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-                decoration: BoxDecoration(
-                  color: _isViewingOffboarded ? const Color(0xFF042F2E) : Colors.transparent,
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                    color: _isViewingOffboarded ? const Color(0xFF042F2E) : context.adapt(ExecTokens.borderMuted),
-                  ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.person_off_outlined,
-                      size: 14,
-                      color: _isViewingOffboarded ? Colors.white : context.adapt(ExecTokens.textSecondary),
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      'Offboarded ($offboardedCount)',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: _isViewingOffboarded ? FontWeight.bold : FontWeight.w500,
-                        color: _isViewingOffboarded ? Colors.white : context.adapt(ExecTokens.textSecondary),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(width: 12),
-
-            // Search Input Pill
-            Container(
-              width: 230,
-              height: 36,
-              decoration: BoxDecoration(
-                color: context.adapt(ExecTokens.canvasBg),
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: context.adapt(ExecTokens.borderMuted)),
-              ),
-              child: TextField(
-                controller: _searchCtrl,
-                style: TextStyle(fontSize: 12, color: context.adapt(ExecTokens.textPrimary)),
-                decoration: InputDecoration(
-                  hintText: 'Search by name, PIN, role...',
-                  hintStyle: TextStyle(fontSize: 12, color: context.adapt(ExecTokens.textMuted)),
-                  prefixIcon: Icon(Icons.search_rounded, size: 16, color: context.adapt(ExecTokens.textMuted)),
-                  prefixIconConstraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-                  suffixIcon: _searchQuery.isNotEmpty
-                      ? IconButton(
-                          padding: EdgeInsets.zero,
-                          icon: Icon(Icons.close_rounded, size: 14, color: context.adapt(ExecTokens.textMuted)),
-                          onPressed: () {
-                            _searchCtrl.clear();
-                            setState(() => _searchQuery = '');
-                          },
-                        )
-                      : null,
-                  border: InputBorder.none,
-                  isDense: true,
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-                ),
-                onChanged: (v) => setState(() => _searchQuery = v.trim()),
-              ),
-            ),
-          ],
-        );
-
-        final actionButtons = Wrap(
-          spacing: 8,
-          runSpacing: 6,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            // Sync & Refresh Pill Button
-            InkWell(
-              borderRadius: BorderRadius.circular(20),
-              onTap: _isSyncing ? null : () => _syncPunches(widget.date, true),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                decoration: BoxDecoration(
-                  color: context.adapt(ExecTokens.secBtnSurface),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: context.adapt(ExecTokens.secBtnBorder)),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _isSyncing
-                        ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
-                        : Icon(Icons.sync_rounded, size: 14, color: context.adapt(ExecTokens.textSecondary)),
-                    const SizedBox(width: 6),
-                    Text(
-                      _isSyncing ? 'Syncing...' : 'Sync & Refresh',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: context.adapt(ExecTokens.textSecondary),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-
-            // Calendar Filter Pill Button
-            if (!_isViewingOffboarded)
-              InkWell(
-                borderRadius: BorderRadius.circular(20),
-                onTap: () => setState(() => _isCalendarExpanded = !_isCalendarExpanded),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                  decoration: BoxDecoration(
-                    color: _isCalendarExpanded ? context.adapt(ExecTokens.rowSelected) : context.adapt(ExecTokens.secBtnSurface),
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: _isCalendarExpanded ? ExecTokens.primaryRing : context.adapt(ExecTokens.secBtnBorder)),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        _isCalendarExpanded ? Icons.calendar_month_rounded : Icons.calendar_today_outlined,
-                        size: 14,
-                        color: _isCalendarExpanded ? ExecTokens.primaryCTA : context.adapt(ExecTokens.textSecondary),
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        _isCalendarExpanded ? 'Hide Calendar' : 'Calendar Filter',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: _isCalendarExpanded ? ExecTokens.primaryCTA : context.adapt(ExecTokens.textSecondary),
-                        ),
-                      ),
-                      const SizedBox(width: 4),
-                      Icon(Icons.keyboard_arrow_down_rounded, size: 14, color: context.adapt(ExecTokens.textSecondary)),
-                    ],
-                  ),
-                ),
-              ),
-
-            // Monthly Grid Pill Button
-            InkWell(
-              borderRadius: BorderRadius.circular(20),
-              onTap: () {
-                final t = RoleThemeScope.dataOf(context);
-                BulkAttendanceDialog.open(
-                  context: context,
-                  branchId: widget.branchId,
-                  theme: t,
-                  onSaved: () => setState(() {}),
-                );
-              },
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                decoration: BoxDecoration(
-                  color: context.adapt(ExecTokens.secBtnSurface),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: context.adapt(ExecTokens.secBtnBorder)),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.table_chart_outlined, size: 14, color: context.adapt(ExecTokens.textSecondary)),
-                    const SizedBox(width: 6),
-                    Text(
-                      'Monthly Grid',
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: context.adapt(ExecTokens.textSecondary)),
-                    ),
-                    const SizedBox(width: 4),
-                    Icon(Icons.keyboard_arrow_down_rounded, size: 14, color: context.adapt(ExecTokens.textSecondary)),
-                  ],
-                ),
-              ),
-            ),
-
-            // Holidays & Off Days Pill Button
-            InkWell(
-              borderRadius: BorderRadius.circular(20),
-              onTap: () {
-                HolidayManagerDialog.open(
-                  context: context,
-                  branchId: widget.branchId,
-                  branches: widget.branches,
-                  userRole: widget.userRole,
-                  onSaved: () => setState(() {}),
-                );
-              },
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                decoration: BoxDecoration(
-                  color: context.adapt(ExecTokens.secBtnSurface),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: context.adapt(ExecTokens.secBtnBorder)),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.beach_access_outlined, size: 14, color: context.adapt(ExecTokens.textSecondary)),
-                    const SizedBox(width: 6),
-                    Text(
-                      'Holidays & Off Days',
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: context.adapt(ExecTokens.textSecondary)),
-                    ),
-                    const SizedBox(width: 4),
-                    Icon(Icons.keyboard_arrow_down_rounded, size: 14, color: context.adapt(ExecTokens.textSecondary)),
-                  ],
-                ),
-              ),
-            ),
-
-            // Primary CTA: Register Employee (Green Pill)
-            InkWell(
-              borderRadius: BorderRadius.circular(20),
-              onTap: widget.onAddEmployee,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF045D48),
-                  borderRadius: BorderRadius.circular(20),
-                  boxShadow: [
-                    BoxShadow(
-                      color: const Color(0xFF045D48).withValues(alpha: 0.25),
-                      blurRadius: 4,
-                      offset: const Offset(0, 2),
-                    ),
-                  ],
-                ),
-                child: const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.person_add_alt_1_rounded, size: 14, color: Colors.white),
-                    SizedBox(width: 6),
-                    Text(
-                      'Register Employee',
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        );
-
-        if (!isWide) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              searchAndCategoryToggle,
-              const SizedBox(height: 10),
-              actionButtons,
-            ],
+      if (!_isViewingOffboarded)
+        OutlinedButton.icon(
+          onPressed: () => setState(() => _isCalendarExpanded = !_isCalendarExpanded),
+          style: _isCalendarExpanded ? OutlinedButton.styleFrom(foregroundColor: c.brand, side: BorderSide(color: c.brand)) : null,
+          icon: const Icon(GIcons.calendar, size: 16),
+          label: Text(_isCalendarExpanded ? 'Hide Calendar' : 'Calendar Filter'),
+        ),
+      OutlinedButton.icon(
+        onPressed: () {
+          final t = RoleThemeScope.dataOf(context);
+          BulkAttendanceDialog.open(
+            context: context,
+            branchId: widget.branchId,
+            theme: t,
+            onSaved: () => setState(() {}),
           );
-        }
+        },
+        icon: const Icon(GIcons.gridView, size: 16),
+        label: const Text('Monthly Grid'),
+      ),
+      OutlinedButton.icon(
+        onPressed: _openHolidayManager,
+        icon: const Icon(GIcons.event, size: 16),
+        label: const Text('Holidays & Off Days'),
+      ),
+      FilledButton.icon(
+        onPressed: widget.onAddEmployee,
+        icon: const Icon(GIcons.memberAdd, size: 16),
+        label: const Text('Register Employee'),
+      ),
+    ];
 
-        return Row(
-          children: [
-            searchAndCategoryToggle,
-            const Spacer(),
-            actionButtons,
-          ],
-        );
+    final tabs = OfficeErpTabs(
+      labels: const ['Active Staff', 'Offboarded'],
+      icons: const [GIcons.users, GIcons.noAccess],
+      counts: [allEmployees.length, offboardedEmployees.length],
+      selected: _isViewingOffboarded ? 1 : 0,
+      onChanged: (i) => setState(() {
+        _isViewingOffboarded = i == 1;
+        _selectedKey = null;
       }),
     );
-  }
 
-  // ── Compact Date Navigator & Live Status Strip (When Calendar is Collapsed) ─
-  Widget _buildCompactDateAndKPIStrip({
-    required int totalStaff,
-    required int present,
-    required int late,
-    required int leave,
-    required int absent,
-    required int holiday,
-    required bool isSunday,
-  }) {
-    final dateTitle = DateFormat('EEE, d MMM yyyy').format(widget.date);
+    if (_isViewingOffboarded) {
+      final withAdvance = offRows.where((r) => r.advance > 0).length;
+      final selected = _selectedKey == null ? null : offRows.where((r) => r.empId == _selectedKey).firstOrNull;
+      return OfficeErpPage(
+        title: 'Employees',
+        subtitle: 'Offboarded staff archive',
+        icon: GIcons.employee,
+        breadcrumbs: const ['Finance'],
+        actions: actions,
+        tabs: tabs,
+        banner: _notice(
+          icon: Icons.archive_rounded,
+          tone: c.info,
+          content: Text(
+            'Offboarded Staff Archive (${offRows.length}) · Historical attendance, profile records, and payroll settlements are preserved here permanently.',
+          ),
+        ),
+        stats: OfficeErpStatStrip([
+          OfficeErpStat(label: 'Offboarded', value: '${offRows.length}', icon: GIcons.noAccess, color: c.textSecondary),
+          OfficeErpStat(label: 'Advance outstanding', value: '$withAdvance', icon: GIcons.money, color: withAdvance > 0 ? c.danger : c.textMuted),
+          OfficeErpStat(label: 'Cleared', value: '${offRows.length - withAdvance}', icon: GIcons.checkCircle, color: c.success),
+        ]),
+        child: OfficeErpMasterDetail(
+          master: OfficeErpCard(toolbar: toolbar, child: _buildOffboardedTable(offRows, selected, wide)),
+          detail: (wide && selected != null) ? _offPanel(selected, onClose: () => setState(() => _selectedKey = null)) : null,
+        ),
+      );
+    }
 
-    return Container(
-      margin: const EdgeInsets.fromLTRB(24, 6, 24, 6),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-      decoration: BoxDecoration(
-        color: context.adapt(ExecTokens.cardSurface),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: context.adapt(ExecTokens.borderMuted)),
+    final selected = _selectedKey == null ? null : visibleRows.where((r) => r.empId == _selectedKey).firstOrNull;
+    final card = OfficeErpCard(toolbar: toolbar, child: _buildRosterTable(visibleRows, monthKey, isSunday, selected, wide));
+
+    return OfficeErpPage(
+      title: 'Employees',
+      subtitle: 'Staff roster and daily attendance',
+      icon: GIcons.employee,
+      breadcrumbs: const ['Finance'],
+      actions: actions,
+      tabs: tabs,
+      banner: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _buildHolidayBanner(widget.date),
+          _buildCrossBranchBanner(dateStr),
+          _buildUnmappedPunchesBanner(),
+        ],
       ),
-      child: LayoutBuilder(builder: (ctx, constraints) {
-            final isWide = constraints.maxWidth >= 850;
-
-            final dateNavigator = Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                IconButton(
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
-                  icon: Icon(Icons.chevron_left_rounded, size: 20, color: context.adapt(ExecTokens.textSecondary)),
-                  tooltip: 'Previous Day',
-                  onPressed: () {
-                    _draftRecords.clear();
-                    widget.onDateChanged(widget.date.subtract(const Duration(days: 1)));
-                  },
-                ),
-                const SizedBox(width: 4),
-                InkWell(
-                  borderRadius: BorderRadius.circular(20),
-                  onTap: () async {
-                    final picked = await showDatePicker(
-                      context: context,
-                      initialDate: widget.date,
-                      firstDate: DateTime(2020),
-                      lastDate: DateTime(2035),
-                    );
-                    if (picked != null) {
-                      _draftRecords.clear();
-                      widget.onDateChanged(picked);
-                    }
-                  },
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: isSunday ? context.adapt(ExecTokens.lateBg) : context.adapt(ExecTokens.rowSelected),
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: isSunday ? context.adapt(ExecTokens.lateBorder) : const Color(0xFFBBF7D0)),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          isSunday ? Icons.weekend_outlined : Icons.calendar_today_rounded,
-                          size: 13,
-                          color: isSunday ? context.adapt(ExecTokens.lateText) : const Color(0xFF045D48),
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          isSunday ? '$dateTitle (Sunday Off)' : dateTitle,
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: isSunday ? context.adapt(ExecTokens.lateText) : const Color(0xFF042F2E),
-                          ),
-                        ),
-                        const SizedBox(width: 4),
-                        Icon(Icons.keyboard_arrow_down_rounded, size: 14, color: const Color(0xFF045D48)),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 4),
-                IconButton(
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
-                  icon: Icon(Icons.chevron_right_rounded, size: 20, color: context.adapt(ExecTokens.textSecondary)),
-                  tooltip: 'Next Day',
-                  onPressed: () {
-                    _draftRecords.clear();
-                    widget.onDateChanged(widget.date.add(const Duration(days: 1)));
-                  },
-                ),
-                const SizedBox(width: 4),
-                InkWell(
-                  onTap: () {
-                    _draftRecords.clear();
-                    final now = DateTime.now();
-                    setState(() => _calendarMonth = DateTime(now.year, now.month, 1));
-                    widget.onDateChanged(now);
-                  },
-                  borderRadius: BorderRadius.circular(20),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: context.adapt(ExecTokens.canvasBg),
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: context.adapt(ExecTokens.borderMuted)),
-                    ),
-                    child: Text('Today', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: context.adapt(ExecTokens.textPrimary))),
-                  ),
-                ),
-              ],
-            );
-
-            final filterPills = Wrap(
-              spacing: 8,
-              runSpacing: 4,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                _statusFilterPill('All Staff', '$totalStaff', 'all', Colors.white, const Color(0xFF042F2E), const Color(0xFF042F2E)),
-                _statusFilterPill('Present', '$present', 'present', const Color(0xFF15803D), const Color(0xFFDCFCE7), const Color(0xFFBBF7D0)),
-                if (late > 0)
-                  _statusFilterPill('Late', '$late', 'late', context.adapt(ExecTokens.lateText), context.adapt(ExecTokens.lateBg), context.adapt(ExecTokens.lateBorder)),
-                if (leave > 0)
-                  _statusFilterPill('On Leave', '$leave', 'leave', context.adapt(ExecTokens.leaveText), context.adapt(ExecTokens.leaveBg), context.adapt(ExecTokens.leaveBorder)),
-                _statusFilterPill('Absent', '$absent', 'absent', const Color(0xFFB91C1C), const Color(0xFFFEE2E2), const Color(0xFFFECACA)),
-                if (holiday > 0)
-                  _statusFilterPill('Holiday', '$holiday', 'holiday', context.adapt(ExecTokens.holidayText), context.adapt(ExecTokens.holidayBg), context.adapt(ExecTokens.holidayBorder)),
-              ],
-            );
-
-            if (!isWide) {
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  dateNavigator,
-                  const SizedBox(height: 6),
-                  filterPills,
-                ],
-              );
-            }
-
-            return Row(
-              children: [
-                dateNavigator,
-                const SizedBox(width: 14),
-                Expanded(child: filterPills),
-              ],
-            );
-          }),
+      stats: OfficeErpStatStrip([
+        OfficeErpStat(
+          label: 'All Staff',
+          value: '${allEmployees.length}',
+          caption: isSunday ? 'Sunday' : null,
+          icon: GIcons.users,
+          onTap: () => setState(() => _hiddenStatuses = <String>{}),
+        ),
+        OfficeErpStat(label: 'Present', value: '$present', icon: GIcons.checkCircle, color: c.success, onTap: () => _onlyStatus('present')),
+        OfficeErpStat(label: 'Late', value: '$late', icon: GIcons.time, color: c.warning, onTap: () => _onlyStatus('late')),
+        OfficeErpStat(label: 'On Leave', value: '$leave', icon: Icons.beach_access_rounded, color: c.info, onTap: () => _onlyStatus('leave')),
+        OfficeErpStat(label: 'Absent', value: '$absent', icon: GIcons.cancel, color: c.danger, onTap: () => _onlyStatus('absent')),
+        OfficeErpStat(label: 'Holiday', value: '$holiday', icon: GIcons.event, color: c.accent, onTap: () => _onlyStatus('holiday')),
+      ]),
+      child: OfficeErpMasterDetail(
+        master: _isCalendarExpanded
+            ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                _buildInteractiveCalendarFilter(),
+                const SizedBox(height: Gsp.sp3),
+                Expanded(child: card),
+              ])
+            : card,
+        detail: (wide && selected != null)
+            ? _activePanel(selected, monthKey, isSunday, onClose: () => setState(() => _selectedKey = null))
+            : null,
+      ),
     );
   }
 
-  // ── Executive Side-by-Side Calendar & Analytics Panel (When Expanded) ────────
-  Widget _buildInteractiveCalendarFilter({
-    required String monthKey,
-    required int totalStaff,
-    required int present,
-    required int late,
-    required int leave,
-    required int absent,
-    required int holiday,
-    required bool isSunday,
-  }) {
+  /// Stat strip tap: show only this status (tapping it again shows all, like the old pill).
+  void _onlyStatus(String status) {
+    setState(() {
+      // Every other status is hidden (unknown ones too, as the old single-status filter did).
+      final others = <String>{
+        ..._statusOrder,
+        for (final r in _lastRows.values) (r.record['status']?.toString() ?? '').toLowerCase(),
+      }..remove(status);
+      final alreadyOnly = _hiddenStatuses.length == others.length && _hiddenStatuses.containsAll(others);
+      _hiddenStatuses = alreadyOnly ? <String>{} : others;
+    });
+  }
+
+  void _openHolidayManager() {
+    HolidayManagerDialog.open(
+      context: context,
+      branchId: widget.branchId,
+      branches: widget.branches,
+      userRole: widget.userRole,
+      onSaved: () => setState(() {}),
+    );
+  }
+
+  // ── Date navigator (toolbar) ──────────────────────────────────────────────
+  Widget _dateNavigator(bool isSunday) {
+    final c = context.comfort;
+    final dateTitle = DateFormat('EEE, d MMM yyyy').format(widget.date);
+    final tone = isSunday ? c.warning : c.textPrimary;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        IconButton(
+          visualDensity: VisualDensity.compact,
+          icon: Icon(GIcons.back, size: 18, color: c.textSecondary),
+          tooltip: 'Previous Day',
+          onPressed: () {
+            _draftRecords.clear();
+            widget.onDateChanged(widget.date.subtract(const Duration(days: 1)));
+          },
+        ),
+        InkWell(
+          borderRadius: Gr.input,
+          onTap: () async {
+            final picked = await showDatePicker(
+              context: context,
+              initialDate: widget.date,
+              firstDate: DateTime(2020),
+              lastDate: DateTime(2035),
+            );
+            if (picked != null) {
+              _draftRecords.clear();
+              widget.onDateChanged(picked);
+            }
+          },
+          child: Container(
+            height: 38,
+            padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3),
+            decoration: BoxDecoration(
+              color: isSunday ? c.warningBg : c.surface,
+              borderRadius: Gr.input,
+              border: Border.all(color: isSunday ? c.warning.withValues(alpha: 0.5) : c.border),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(GIcons.calendar, size: 15, color: isSunday ? c.warning : c.brand),
+                const SizedBox(width: Gsp.sp2),
+                Text(isSunday ? '$dateTitle (Sunday Off)' : dateTitle, style: GText.body2Bold(tone)),
+                const SizedBox(width: Gsp.sp1),
+                Icon(GIcons.chevronDown, size: 16, color: c.textMuted),
+              ],
+            ),
+          ),
+        ),
+        IconButton(
+          visualDensity: VisualDensity.compact,
+          icon: Icon(GIcons.forward, size: 18, color: c.textSecondary),
+          tooltip: 'Next Day',
+          onPressed: () {
+            _draftRecords.clear();
+            widget.onDateChanged(widget.date.add(const Duration(days: 1)));
+          },
+        ),
+        TextButton(
+          onPressed: () {
+            _draftRecords.clear();
+            final now = DateTime.now();
+            setState(() => _calendarMonth = DateTime(now.year, now.month, 1));
+            widget.onDateChanged(now);
+          },
+          child: const Text('Today'),
+        ),
+      ],
+    );
+  }
+
+  // ── Month calendar (when expanded) — stays a grid ─────────────────────────
+  Widget _buildInteractiveCalendarFilter() {
+    final c = context.comfort;
     final daysInMonth = DateUtils.getDaysInMonth(_calendarMonth.year, _calendarMonth.month);
     final firstWeekday = DateTime(_calendarMonth.year, _calendarMonth.month, 1).weekday; // 1 = Mon, 7 = Sun
     final monthTitle = DateFormat('MMMM yyyy').format(_calendarMonth);
 
-    // Compute month metrics
+    // Compute month metrics (holiday flag per day worked out once, used by the grid too)
     int totalWorkingDays = 0, totalSundays = 0, totalHolidays = 0;
+    final holidayDays = <int>{};
     for (int d = 1; d <= daysInMonth; d++) {
       final date = DateTime(_calendarMonth.year, _calendarMonth.month, d);
       final dateStr = DateFormat('yyyy-MM-dd').format(date);
@@ -1145,6 +1113,7 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
         department: 'all',
         dateStr: dateStr,
       );
+      if (isHol) holidayDays.add(d);
 
       if (isSun) {
         totalSundays++;
@@ -1157,340 +1126,192 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
 
     final weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
-    return Container(
-      margin: const EdgeInsets.fromLTRB(24, 6, 24, 6),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: context.adapt(ExecTokens.cardSurface),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: context.adapt(ExecTokens.borderMuted)),
-        boxShadow: const [BoxShadow(color: SoftPalette.gray900A2, blurRadius: 4, offset: Offset(0, 1))],
-      ),
-      child: LayoutBuilder(builder: (ctx, constraints) {
-        final isDesktop = constraints.maxWidth >= 900;
-
-        // Calendar component (compact, width 320)
-        final calendarBlock = SizedBox(
-          width: isDesktop ? 320 : double.infinity,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // Header
-              Row(
-                children: [
-                  const Icon(Icons.calendar_month_outlined, size: 16, color: ExecTokens.primaryCTA),
-                  const SizedBox(width: 6),
-                  Text(monthTitle, style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: context.adapt(ExecTokens.textPrimary))),
-                  const Spacer(),
-                  IconButton(
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
-                    icon: Icon(Icons.chevron_left_rounded, size: 18, color: context.adapt(ExecTokens.textSecondary)),
-                    onPressed: () {
-                      setState(() {
-                        _calendarMonth = DateTime(_calendarMonth.year, _calendarMonth.month - 1, 1);
-                      });
-                    },
-                  ),
-                  IconButton(
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
-                    icon: Icon(Icons.chevron_right_rounded, size: 18, color: context.adapt(ExecTokens.textSecondary)),
-                    onPressed: () {
-                      setState(() {
-                        _calendarMonth = DateTime(_calendarMonth.year, _calendarMonth.month + 1, 1);
-                      });
-                    },
-                  ),
-                  const SizedBox(width: 4),
-                  InkWell(
-                    onTap: () {
-                      final now = DateTime.now();
-                      setState(() => _calendarMonth = DateTime(now.year, now.month, 1));
-                      _draftRecords.clear();
-                      widget.onDateChanged(now);
-                    },
-                    borderRadius: BorderRadius.circular(4),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: context.adapt(ExecTokens.rowHover),
-                        borderRadius: BorderRadius.circular(4),
-                        border: Border.all(color: context.adapt(ExecTokens.borderMuted)),
-                      ),
-                      child: Text('Today', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: context.adapt(ExecTokens.textPrimary))),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              // Weekdays
-              Row(
-                children: weekdays.map((w) {
-                  final isSun = w == 'Sun';
-                  return Expanded(
-                    child: Center(
-                      child: Text(
-                        w.toUpperCase(),
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w600,
-                          color: isSun ? context.adapt(ExecTokens.lateText) : context.adapt(ExecTokens.textMuted),
-                        ),
-                      ),
-                    ),
-                  );
-                }).toList(),
-              ),
-              const SizedBox(height: 4),
-              // Grid
-              Builder(builder: (c) {
-                final List<Widget> dayWidgets = [];
-                for (int i = 1; i < firstWeekday; i++) {
-                  dayWidgets.add(const SizedBox.shrink());
-                }
-                for (int d = 1; d <= daysInMonth; d++) {
-                  final dayDate = DateTime(_calendarMonth.year, _calendarMonth.month, d);
-                  final dayDateStr = DateFormat('yyyy-MM-dd').format(dayDate);
-                  final isSelected = widget.date.year == dayDate.year &&
-                      widget.date.month == dayDate.month &&
-                      widget.date.day == dayDate.day;
-                  final isSun = dayDate.weekday == DateTime.sunday;
-                  final isHol = FinanceLocalStorage.isHoliday(
-                    branchId: widget.branchId,
-                    department: 'all',
-                    dateStr: dayDateStr,
-                  );
-
-                  dayWidgets.add(
-                    InkWell(
-                      onTap: () {
-                        _draftRecords.clear();
-                        widget.onDateChanged(dayDate);
-                      },
-                      borderRadius: BorderRadius.circular(4),
-                      child: Container(
-                        margin: const EdgeInsets.all(1),
-                        decoration: BoxDecoration(
-                          color: isSelected
-                              ? ExecTokens.primaryCTA
-                              : (isHol
-                                  ? context.adapt(ExecTokens.holidayBg)
-                                  : (isSun ? context.adapt(ExecTokens.sundayBg) : Colors.transparent)),
-                          borderRadius: BorderRadius.circular(4),
-                          border: Border.all(
-                            color: isSelected
-                                ? ExecTokens.primaryRing
-                                : (isHol
-                                    ? context.adapt(ExecTokens.holidayBorder)
-                                    : (isSun ? context.adapt(ExecTokens.sundayBorder) : Colors.transparent)),
-                            width: isSelected ? 1.2 : 0.8,
-                          ),
-                        ),
-                        alignment: Alignment.center,
-                        child: Text(
-                          '$d',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-                            color: isSelected
-                                ? ExecTokens.textInverse
-                                : (isHol
-                                    ? context.adapt(ExecTokens.holidayText)
-                                    : (isSun ? context.adapt(ExecTokens.lateText) : context.adapt(ExecTokens.textPrimary))),
-                          ),
-                        ),
-                      ),
-                    ),
-                  );
-                }
-
-                return GridView.count(
-                  crossAxisCount: 7,
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  childAspectRatio: 1.4,
-                  children: dayWidgets,
-                );
-              }),
-            ],
-          ),
-        );
-
-        // Analytics & Filter component
-        final analyticsBlock = Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
+    final calendarBlock = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
           children: [
-            Row(
-              children: [
-                Icon(Icons.analytics_outlined, size: 15, color: context.adapt(ExecTokens.textSecondary)),
-                const SizedBox(width: 6),
-                Text('$monthTitle Overview', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: context.adapt(ExecTokens.textPrimary))),
-                const Spacer(),
-                IconButton(
-                  tooltip: 'Hide Calendar',
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
-                  icon: Icon(Icons.close_rounded, size: 18, color: context.adapt(ExecTokens.textMuted)),
-                  onPressed: () => setState(() => _isCalendarExpanded = false),
-                ),
-              ],
+            Icon(GIcons.calendar, size: 16, color: c.brand),
+            const SizedBox(width: Gsp.sp2),
+            Expanded(child: Text(monthTitle, style: GText.body2Bold(c.textPrimary))),
+            IconButton(
+              visualDensity: VisualDensity.compact,
+              tooltip: 'Previous month',
+              icon: Icon(GIcons.back, size: 18, color: c.textSecondary),
+              onPressed: () {
+                setState(() {
+                  _calendarMonth = DateTime(_calendarMonth.year, _calendarMonth.month - 1, 1);
+                });
+              },
             ),
-            const SizedBox(height: 8),
-            // Metric cards in a row
-            Row(
-              children: [
-                Expanded(child: _metricCard('Total Days', '$daysInMonth', 'Month cycle', context.adapt(ExecTokens.textPrimary), context.adapt(ExecTokens.canvasBg), context.adapt(ExecTokens.borderMuted))),
-                const SizedBox(width: 8),
-                Expanded(child: _metricCard('Working Days', '$totalWorkingDays', 'Schedule', context.adapt(ExecTokens.presentText), context.adapt(ExecTokens.presentBg), context.adapt(ExecTokens.presentBorder))),
-                const SizedBox(width: 8),
-                Expanded(child: _metricCard('Sundays', '$totalSundays', 'Off days', context.adapt(ExecTokens.lateText), context.adapt(ExecTokens.lateBg), context.adapt(ExecTokens.lateBorder))),
-                const SizedBox(width: 8),
-                Expanded(child: _metricCard('Holidays', '$totalHolidays', 'Public/Gazetted', context.adapt(ExecTokens.holidayText), context.adapt(ExecTokens.holidayBg), context.adapt(ExecTokens.holidayBorder))),
-              ],
+            IconButton(
+              visualDensity: VisualDensity.compact,
+              tooltip: 'Next month',
+              icon: Icon(GIcons.forward, size: 18, color: c.textSecondary),
+              onPressed: () {
+                setState(() {
+                  _calendarMonth = DateTime(_calendarMonth.year, _calendarMonth.month + 1, 1);
+                });
+              },
             ),
-            const SizedBox(height: 10),
-            Divider(color: context.adapt(ExecTokens.borderMuted), height: 1),
-            const SizedBox(height: 8),
-            // Today / Selected Date Status Filter Pills
-            Row(
-              children: [
-                Text(
-                  '${DateFormat("EEE, d MMM").format(widget.date)} Live:',
-                  style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: context.adapt(ExecTokens.textSecondary)),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Wrap(
-                    spacing: 6,
-                    runSpacing: 4,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      _statusFilterPill('All Staff', '$totalStaff', 'all', context.adapt(ExecTokens.textSecondary), context.adapt(ExecTokens.canvasBg), context.adapt(ExecTokens.borderMuted)),
-                      _statusFilterPill('Present', '$present', 'present', context.adapt(ExecTokens.presentText), context.adapt(ExecTokens.presentBg), context.adapt(ExecTokens.presentBorder)),
-                      if (late > 0)
-                        _statusFilterPill('Late', '$late', 'late', context.adapt(ExecTokens.lateText), context.adapt(ExecTokens.lateBg), context.adapt(ExecTokens.lateBorder)),
-                      if (leave > 0)
-                        _statusFilterPill('On Leave', '$leave', 'leave', context.adapt(ExecTokens.leaveText), context.adapt(ExecTokens.leaveBg), context.adapt(ExecTokens.leaveBorder)),
-                      _statusFilterPill('Absent', '$absent', 'absent', context.adapt(ExecTokens.absentText), context.adapt(ExecTokens.absentBg), context.adapt(ExecTokens.absentBorder)),
-                      if (holiday > 0)
-                        _statusFilterPill('Holiday', '$holiday', 'holiday', context.adapt(ExecTokens.holidayText), context.adapt(ExecTokens.holidayBg), context.adapt(ExecTokens.holidayBorder)),
-                    ],
-                  ),
-                ),
-              ],
+            TextButton(
+              onPressed: () {
+                final now = DateTime.now();
+                setState(() => _calendarMonth = DateTime(now.year, now.month, 1));
+                _draftRecords.clear();
+                widget.onDateChanged(now);
+              },
+              child: const Text('Today'),
             ),
           ],
-        );
+        ),
+        const SizedBox(height: Gsp.sp1),
+        Row(
+          children: weekdays.map((w) {
+            final isSun = w == 'Sun';
+            return Expanded(
+              child: Center(
+                child: Text(w.toUpperCase(), style: GText.overline(isSun ? c.warning : c.textMuted)),
+              ),
+            );
+          }).toList(),
+        ),
+        const SizedBox(height: Gsp.sp1),
+        Builder(builder: (_) {
+          final List<Widget> dayWidgets = [];
+          for (int i = 1; i < firstWeekday; i++) {
+            dayWidgets.add(const SizedBox.shrink());
+          }
+          for (int d = 1; d <= daysInMonth; d++) {
+            final dayDate = DateTime(_calendarMonth.year, _calendarMonth.month, d);
+            final isSelected = widget.date.year == dayDate.year &&
+                widget.date.month == dayDate.month &&
+                widget.date.day == dayDate.day;
+            final isSun = dayDate.weekday == DateTime.sunday;
+            final isHol = holidayDays.contains(d);
+            final tone = isHol ? c.accent : (isSun ? c.warning : c.textPrimary);
 
-        if (!isDesktop) {
-          return Column(
+            dayWidgets.add(
+              InkWell(
+                onTap: () {
+                  _draftRecords.clear();
+                  widget.onDateChanged(dayDate);
+                },
+                borderRadius: BorderRadius.circular(4),
+                child: Container(
+                  margin: const EdgeInsets.all(1),
+                  decoration: BoxDecoration(
+                    color: isSelected ? c.brand : ((isHol || isSun) ? tone.withValues(alpha: 0.10) : null),
+                    borderRadius: BorderRadius.circular(4),
+                    border: (isSelected || isHol || isSun)
+                        ? Border.all(color: isSelected ? c.brandStrong : tone.withValues(alpha: 0.35), width: isSelected ? 1.2 : 0.8)
+                        : null,
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(
+                    '$d',
+                    style: GText.caption(isSelected ? c.onBrand : tone)
+                        .copyWith(fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500),
+                  ),
+                ),
+              ),
+            );
+          }
+
+          return GridView.count(
+            crossAxisCount: 7,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            childAspectRatio: 1.6,
+            children: dayWidgets,
+          );
+        }),
+      ],
+    );
+
+    final figures = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          children: [
+            Icon(GIcons.chart, size: 15, color: c.textSecondary),
+            const SizedBox(width: Gsp.sp2),
+            Expanded(child: Text('$monthTitle Overview', style: GText.body2Bold(c.textPrimary))),
+            IconButton(
+              tooltip: 'Hide Calendar',
+              visualDensity: VisualDensity.compact,
+              icon: Icon(GIcons.close, size: 18, color: c.textMuted),
+              onPressed: () => setState(() => _isCalendarExpanded = false),
+            ),
+          ],
+        ),
+        const SizedBox(height: Gsp.sp2),
+        Wrap(
+          spacing: Gsp.sp2,
+          runSpacing: Gsp.sp2,
+          children: [
+            _miniFigure('Total Days', '$daysInMonth', 'Month cycle', c.textPrimary),
+            _miniFigure('Working Days', '$totalWorkingDays', 'Schedule', c.success),
+            _miniFigure('Sundays', '$totalSundays', 'Off days', c.warning),
+            _miniFigure('Holidays', '$totalHolidays', 'Public/Gazetted', c.accent),
+          ],
+        ),
+        const SizedBox(height: Gsp.sp3),
+        Text(
+          'Pick a day in the calendar to show its attendance. ${DateFormat("EEE, d MMM").format(widget.date)} is shown now.',
+          style: GText.caption(c.textMuted),
+        ),
+      ],
+    );
+
+    return Container(
+      constraints: const BoxConstraints(maxHeight: 300),
+      decoration: BoxDecoration(color: c.surface, borderRadius: OfficeErp.radius, border: Border.all(color: c.border)),
+      padding: const EdgeInsets.all(Gsp.sp3),
+      child: SingleChildScrollView(
+        child: LayoutBuilder(builder: (ctx, constraints) {
+          if (constraints.maxWidth < 760) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [calendarBlock, Divider(height: Gsp.sp5, color: c.border), figures],
+            );
+          }
+          return Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              calendarBlock,
-              const SizedBox(height: 12),
-              Divider(color: context.adapt(ExecTokens.borderMuted), height: 1),
-              const SizedBox(height: 10),
-              analyticsBlock,
+              SizedBox(width: 340, child: calendarBlock),
+              const SizedBox(width: Gsp.sp4),
+              SizedBox(height: 200, child: VerticalDivider(width: 1, color: c.border)),
+              const SizedBox(width: Gsp.sp4),
+              Expanded(child: figures),
             ],
           );
-        }
-
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            calendarBlock,
-            const SizedBox(width: 16),
-            SizedBox(height: 200, child: VerticalDivider(color: context.adapt(ExecTokens.borderMuted), width: 1)),
-            const SizedBox(width: 16),
-            Expanded(child: analyticsBlock),
-          ],
-        );
-      }),
+        }),
+      ),
     );
   }
 
-  Widget _metricCard(String label, String value, String subtitle, Color color, Color bg, Color border) {
+  Widget _miniFigure(String label, String value, String caption, Color tone) {
+    final c = context.comfort;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      width: 128,
+      padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: Gsp.sp2),
       decoration: BoxDecoration(
-        color: bg,
+        color: c.surfaceSunken,
         borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: border),
+        border: Border.all(color: c.border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(label, style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: context.adapt(ExecTokens.textMuted))),
-          const SizedBox(height: 2),
-          Text(value, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: color, letterSpacing: -0.3)),
-          const SizedBox(height: 1),
-          Text(subtitle, style: TextStyle(fontSize: 9.5, color: context.adapt(ExecTokens.textMuted))),
+          Text(label, style: GText.caption(c.textMuted)),
+          Text(value, style: GText.body1Bold(tone).copyWith(fontSize: 17, fontFeatures: const [FontFeature.tabularFigures()])),
+          Text(caption, style: GText.caption(c.textMuted).copyWith(fontSize: 10)),
         ],
-      ),
-    );
-  }
-
-  Widget _statusFilterPill(String label, String count, String filterKey, Color textColor, Color bg, Color border) {
-    final isSelected = _statusFilter == filterKey;
-    final isAllStaff = filterKey == 'all';
-    final isPresent = filterKey == 'present';
-    final isAbsent = filterKey == 'absent';
-
-    return InkWell(
-      onTap: () => setState(() => _statusFilter = isSelected && filterKey != 'all' ? 'all' : filterKey),
-      borderRadius: BorderRadius.circular(20),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        decoration: BoxDecoration(
-          color: isSelected && !isAllStaff ? context.adapt(ExecTokens.rowSelected) : bg,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-            color: isSelected ? ExecTokens.primaryCTA : border,
-            width: isSelected ? 1.5 : 1,
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (isPresent) ...[
-              const Icon(Icons.check_circle_rounded, size: 13, color: Color(0xFF15803D)),
-              const SizedBox(width: 4),
-            ] else if (isAbsent) ...[
-              const Icon(Icons.cancel_rounded, size: 13, color: Color(0xFFB91C1C)),
-              const SizedBox(width: 4),
-            ],
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 11.5,
-                fontWeight: FontWeight.bold,
-                color: isSelected && !isAllStaff ? ExecTokens.primaryCTA : textColor,
-              ),
-            ),
-            const SizedBox(width: 6),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
-              decoration: BoxDecoration(
-                color: isAllStaff
-                    ? const Color(0xFF0F766E)
-                    : (isSelected ? ExecTokens.primaryCTA : textColor.withValues(alpha: 0.15)),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Text(
-                count,
-                style: TextStyle(
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.w800,
-                  color: isAllStaff ? Colors.white : (isSelected ? SoftPalette.gray50 : textColor),
-                ),
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }
@@ -1506,45 +1327,32 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
         if (unmappedList.isEmpty) return const SizedBox.shrink();
 
         final uniquePins = unmappedList.map((p) => p['pin']?.toString() ?? '').where((p) => p.isNotEmpty).toSet().toList();
+        final c = context.comfort;
 
-        return Container(
-          margin: const EdgeInsets.fromLTRB(24, 4, 24, 4),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-          decoration: BoxDecoration(
-            color: context.adapt(ExecTokens.absentBg),
-            borderRadius: BorderRadius.circular(6),
-            border: Border.all(color: context.adapt(ExecTokens.absentBorder)),
+        return _notice(
+          icon: GIcons.fingerprint,
+          tone: c.danger,
+          content: Text(
+            '${unmappedList.length} Unmapped Biometric Scans Detected (PINs: ${uniquePins.join(", ")})',
+            style: GText.caption(c.textPrimary).copyWith(fontWeight: FontWeight.w600),
           ),
-          child: Row(
-            children: [
-              const Icon(Icons.fingerprint_rounded, color: ExecTokens.absentDot, size: 18),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  '${unmappedList.length} Unmapped Biometric Scans Detected (PINs: ${uniquePins.join(", ")})',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: context.adapt(ExecTokens.absentText)),
-                ),
-              ),
-              OutlinedButton.icon(
-                onPressed: () async {
-                  final assigned = await ZkTecoNetworkService.bulkAutoAssignBiometricPins();
-                  final remapped = await ZkTecoNetworkService.processPendingUnmappedPunches();
-                  if (context.mounted) {
-                    AppToast.showSnackBar(context, 
-                      SnackBar(content: Text('✅ Auto-assigned $assigned PINs and routed $remapped punches!'), backgroundColor: ExecTokens.presentDot),
-                    );
-                    setState(() {});
-                  }
-                },
-                icon: Icon(Icons.auto_fix_high_rounded, size: 13, color: context.adapt(ExecTokens.absentText)),
-                label: Text('Auto-Route', style: TextStyle(fontSize: 11, color: context.adapt(ExecTokens.absentText), fontWeight: FontWeight.bold)),
-                style: OutlinedButton.styleFrom(
-                  side: BorderSide(color: context.adapt(ExecTokens.absentBorder)),
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                ),
-              ),
-            ],
-          ),
+          trailing: [
+            TextButton.icon(
+              onPressed: () async {
+                final assigned = await ZkTecoNetworkService.bulkAutoAssignBiometricPins();
+                final remapped = await ZkTecoNetworkService.processPendingUnmappedPunches();
+                if (context.mounted) {
+                  AppToast.showSnackBar(context,
+                    SnackBar(content: Text('✅ Auto-assigned $assigned PINs and routed $remapped punches!')),
+                  );
+                  setState(() {});
+                }
+              },
+              style: TextButton.styleFrom(foregroundColor: c.danger, visualDensity: VisualDensity.compact),
+              icon: const Icon(Icons.auto_fix_high_rounded, size: 14),
+              label: const Text('Auto-Route'),
+            ),
+          ],
         );
       },
     );
@@ -1587,73 +1395,36 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
         final scopeText = scopeNotes.isNotEmpty
             ? scopeNotes.join(' • ')
             : 'All branch personnel have an authorized organization day off.';
+        final c = context.comfort;
 
-        return Container(
-          margin: const EdgeInsets.fromLTRB(24, 8, 24, 4),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          decoration: BoxDecoration(
-            color: context.adapt(ExecTokens.holidayBg),
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: context.adapt(ExecTokens.holidayBorder)),
-          ),
-          child: Row(
+        return _notice(
+          icon: GIcons.event,
+          tone: c.accent,
+          content: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.festival_outlined, size: 20, color: context.adapt(ExecTokens.holidayText)),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Row(
-                      children: [
-                        Text(
-                          'OFFICIAL HOLIDAY: $name',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                            color: context.adapt(ExecTokens.holidayText),
-                            letterSpacing: 0.3,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: context.adapt(ExecTokens.holidayText).withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          child: Text(
-                            typeLabel,
-                            style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w600, color: context.adapt(ExecTokens.holidayText)),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      scopeText,
-                      style: TextStyle(fontSize: 11, color: context.adapt(ExecTokens.textSecondary), fontWeight: FontWeight.w500),
-                    ),
-                  ],
-                ),
+              Wrap(
+                spacing: Gsp.sp2,
+                runSpacing: 2,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text('Official holiday: $name', style: GText.caption(c.textPrimary).copyWith(fontWeight: FontWeight.w700)),
+                  OfficeErpChip(typeLabel, color: c.accentStrong),
+                ],
               ),
-              TextButton.icon(
-                onPressed: () {
-                  HolidayManagerDialog.open(
-                    context: context,
-                    branchId: widget.branchId,
-                    branches: widget.branches,
-                    userRole: widget.userRole,
-                    onSaved: () => setState(() {}),
-                  );
-                },
-                icon: const Icon(Icons.tune, size: 14),
-                label: const Text('Manage', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                style: TextButton.styleFrom(foregroundColor: context.adapt(ExecTokens.holidayText)),
-              ),
+              const SizedBox(height: 2),
+              Text(scopeText, style: GText.caption(c.textSecondary)),
             ],
           ),
+          trailing: [
+            TextButton.icon(
+              onPressed: _openHolidayManager,
+              style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+              icon: const Icon(GIcons.settings, size: 14),
+              label: const Text('Manage'),
+            ),
+          ],
         );
       },
     );
@@ -1671,1089 +1442,534 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
           dateStr: dateStr,
         );
         if (pendingList.isEmpty) return const SizedBox.shrink();
+        final c = context.comfort;
 
-        return Container(
-          margin: const EdgeInsets.fromLTRB(24, 4, 24, 4),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-          decoration: BoxDecoration(
-            color: context.adapt(ExecTokens.lateBg),
-            borderRadius: BorderRadius.circular(6),
-            border: Border.all(color: context.adapt(ExecTokens.lateBorder)),
+        return _notice(
+          icon: GIcons.info,
+          tone: c.warning,
+          content: Text(
+            'Cross-Branch Approvals (${pendingList.length} Pending)',
+            style: GText.caption(c.textPrimary).copyWith(fontWeight: FontWeight.w600),
           ),
-          child: Row(
-            children: [
-              const Icon(Icons.info_outline_rounded, color: ExecTokens.lateDot, size: 18),
-              const SizedBox(width: 8),
-              Text(
-                'Cross-Branch Approvals (${pendingList.length} Pending)',
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: context.adapt(ExecTokens.lateText)),
+          trailing: [
+            FilledButton(
+              onPressed: () async {
+                for (final p in pendingList) {
+                  await ZkTecoNetworkService.approveCrossBranchPunch(
+                    pendingId: p['id']?.toString() ?? '',
+                    reviewerName: LocalStorageService.getActiveUsername(),
+                  );
+                }
+                if (context.mounted) {
+                  AppToast.showSnackBar(context,
+                    const SnackBar(content: Text('✅ Approved cross-branch punches!')),
+                  );
+                  setState(() {});
+                }
+              },
+              style: FilledButton.styleFrom(
+                backgroundColor: c.warning,
+                foregroundColor: c.onBrand,
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3),
               ),
-              const Spacer(),
-              ElevatedButton(
-                onPressed: () async {
-                  for (final p in pendingList) {
-                    await ZkTecoNetworkService.approveCrossBranchPunch(
-                      pendingId: p['id']?.toString() ?? '',
-                      reviewerName: LocalStorageService.getActiveUsername(),
-                    );
-                  }
-                  if (context.mounted) {
-                    AppToast.showSnackBar(context, 
-                      const SnackBar(content: Text('✅ Approved cross-branch punches!'), backgroundColor: ExecTokens.presentDot),
-                    );
-                    setState(() {});
-                  }
-                },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: ExecTokens.lateDot,
-                  foregroundColor: SoftPalette.gray50,
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
-                ),
-                child: const Text('Approve All', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-              ),
-            ],
-          ),
+              child: const Text('Approve All'),
+            ),
+          ],
         );
       },
     );
   }
 
-  // ── Table Column Headers (11px, Semi-Bold, Caps, +0.05em, Text-Muted) ─────
-  Widget _buildTableHeader() {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-      decoration: BoxDecoration(
-        color: context.adapt(ExecTokens.canvasBg),
-        borderRadius: BorderRadius.vertical(top: Radius.circular(8)),
-        border: Border(bottom: BorderSide(color: context.adapt(ExecTokens.borderMuted))),
-      ),
-      child: Row(
-        children: [
-          SizedBox(width: 36), // avatar space
-          SizedBox(width: 12),
-          Expanded(flex: 3, child: Text('EMPLOYEE', style: ExecTokens.tableHeader.copyWith(color: context.adapt(ExecTokens.textMuted)))),
-          Expanded(flex: 2, child: Text('DEPARTMENT', style: ExecTokens.tableHeader.copyWith(color: context.adapt(ExecTokens.textMuted)))),
-          Expanded(flex: 2, child: Text('WORKING HOURS', style: ExecTokens.tableHeader.copyWith(color: context.adapt(ExecTokens.textMuted)))),
-          Expanded(flex: 2, child: Text('CLOCK IN / OUT', style: ExecTokens.tableHeader.copyWith(color: context.adapt(ExecTokens.textMuted)))),
-          Expanded(flex: 2, child: Text('DURATION', style: ExecTokens.tableHeader.copyWith(color: context.adapt(ExecTokens.textMuted)))),
-          Expanded(flex: 2, child: Text('STATUS', style: ExecTokens.tableHeader.copyWith(color: context.adapt(ExecTokens.textMuted)))),
-          Expanded(flex: 2, child: Text('ATTENDANCE % & DAYS', style: ExecTokens.tableHeader.copyWith(color: context.adapt(ExecTokens.textMuted)))),
-          Expanded(flex: 2, child: Text('NOTES', style: ExecTokens.tableHeader.copyWith(color: context.adapt(ExecTokens.textMuted)))),
-          SizedBox(width: 36), // 3 dots
-        ],
-      ),
-    );
+  // ── Roster table ──────────────────────────────────────────────────────────
+  void _onRowTap(_RosterRow row, String monthKey, bool isSunday, bool wide) {
+    if (wide) {
+      setState(() => _selectedKey = row.empId == _selectedKey ? null : row.empId);
+      return;
+    }
+    _sheetKey = row.empId;
+    OfficeErp.showDetail(context, (sheetCtx) {
+      return ValueListenableBuilder<int>(
+        valueListenable: _panelTick,
+        builder: (_, _, _) {
+          final current = _lastRows[row.empId];
+          if (current == null) return const SizedBox.shrink();
+          return _activePanel(current, monthKey, isSunday, onClose: () => Navigator.pop(sheetCtx));
+        },
+      );
+    }).whenComplete(() => _sheetKey = null);
   }
 
-  // ── Roster Table / List (Matching Screenshot Design) ───────────────────────
-  Widget _buildRosterList(List<Map<String, dynamic>> records, String monthKey, bool isSunday) {
-    if (records.isEmpty) {
-      return Container(
-        margin: const EdgeInsets.fromLTRB(24, 6, 24, 16),
-        decoration: BoxDecoration(
-          color: context.adapt(ExecTokens.cardSurface),
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: context.adapt(ExecTokens.borderMuted)),
+  Widget _buildRosterTable(List<_RosterRow> rows, String monthKey, bool isSunday, _RosterRow? selected, bool wide) {
+    final c = context.comfort;
+    return OfficeErpTable<_RosterRow>(
+      rows: rows,
+      rowKey: (r) => r.empId,
+      selectedKey: selected?.empId,
+      minWidth: 920,
+      rowHeight: 52,
+      pageSizes: const [50, 100, 200],
+      onRowTap: (r) => _onRowTap(r, monthKey, isSunday, wide),
+      empty: AppEmptyState(
+        icon: GIcons.users,
+        title: 'No employees found',
+        subtitle: 'Add a new employee to get started or adjust your filters.',
+        compact: true,
+        action: FilledButton.icon(
+          onPressed: widget.onAddEmployee,
+          icon: const Icon(GIcons.memberAdd, size: 16),
+          label: const Text('Register Employee'),
         ),
-        child: Column(
-          children: [
-            _buildTableHeader(),
-            Expanded(
-              child: Center(
-                child: SingleChildScrollView(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const GEmptyIllustration(
-                          GEmptyIllustrationKind.people,
-                          size: 132,
-                          fallbackIcon: Icons.people_outline_rounded,
-                        ),
-                        const SizedBox(height: 10),
-                        Text('No employees found', style: ExecTokens.pageTitle.copyWith(color: context.adapt(ExecTokens.textPrimary))),
-                        const SizedBox(height: 4),
-                        Text('Add a new employee to get started or adjust your filters.', style: ExecTokens.rowSecondary.copyWith(color: context.adapt(ExecTokens.textMuted))),
-                        const SizedBox(height: 12),
-                        ElevatedButton.icon(
-                          onPressed: widget.onAddEmployee,
-                          icon: const Icon(Icons.person_add_alt_1_rounded, size: 14),
-                          label: const Text('Register Employee', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: ExecTokens.primaryCTA,
-                            foregroundColor: SoftPalette.gray50,
-                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
+      ),
+      columns: [
+        OfficeErpColumn(
+          label: 'Employee',
+          flex: 4,
+          sortValue: (r) => r.name.toLowerCase(),
+          cell: (r) => OfficeErpCell.primary(context, r.name, sub: r.role, leading: _initialsAvatar(r.name)),
+        ),
+        OfficeErpColumn(
+          label: 'PIN',
+          width: 84,
+          hideBelow: 1050,
+          sortValue: (r) => r.pin,
+          cell: (r) => _pinCell(r),
+        ),
+        OfficeErpColumn(
+          label: 'Department',
+          flex: 2,
+          hideBelow: 900,
+          sortValue: (r) => r.dept.toLowerCase(),
+          cell: (r) => OfficeErpCell.text(context, r.dept),
+        ),
+        OfficeErpColumn(
+          label: 'Working hours',
+          flex: 2,
+          hideBelow: 1300,
+          cell: (r) => _shiftHoursCell(r),
+        ),
+        OfficeErpColumn(
+          label: 'Clock in / out',
+          flex: 3,
+          sortValue: (r) => (r.record['checkInTime'] ?? r.record['arrivalTime'] ?? '').toString(),
+          cell: (r) => _clockCell(r, monthKey, isSunday, wide),
+        ),
+        OfficeErpColumn(
+          label: 'Duration',
+          flex: 2,
+          hideBelow: 1000,
+          cell: (r) => _durationCell(r),
+        ),
+        OfficeErpColumn(
+          label: 'Status',
+          flex: 2,
+          sortValue: (r) => _statusOrder.contains(r.status) ? _statusOrder.indexOf(r.status) : 99,
+          cell: (r) => _buildStatusPill(r.status, r.empId, r.record, isSunday),
+        ),
+        OfficeErpColumn(
+          label: 'Attendance',
+          flex: 2,
+          hideBelow: 800,
+          sortValue: (r) => _statsFor(r, monthKey)['percentage'] as double,
+          cell: (r) => _attendanceCell(r, monthKey),
+        ),
+        OfficeErpColumn(
+          label: 'Notes',
+          flex: 2,
+          hideBelow: 1180,
+          cell: (r) {
+            final note = r.record['note']?.toString() ?? '';
+            return InkWell(
+              onTap: () => _editNoteDialog(r.empId, r.record),
+              child: Text(
+                note.isNotEmpty ? note : 'Add Note',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: GText.caption(note.isNotEmpty ? c.textPrimary : c.textMuted)
+                    .copyWith(fontStyle: note.isNotEmpty ? FontStyle.normal : FontStyle.italic),
               ),
-            ),
-          ],
+            );
+          },
         ),
-      );
-    }
+        OfficeErpColumn(
+          label: '',
+          width: 36,
+          cell: (r) => _rowMenu(r, monthKey),
+        ),
+      ],
+    );
+  }
 
-    return Container(
-      margin: const EdgeInsets.fromLTRB(24, 6, 24, 16),
-      decoration: BoxDecoration(
-        color: context.adapt(ExecTokens.cardSurface),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: context.adapt(ExecTokens.borderMuted)),
-      ),
-      child: Column(
-        children: [
-          _buildTableHeader(),
-          // Scrollable List of Rows
-          Expanded(
-            child: ListView.separated(
-              itemCount: records.length,
-              separatorBuilder: (c, i) => Divider(color: context.adapt(ExecTokens.borderDivider), height: 1, thickness: 0.5),
-              itemBuilder: (ctx, idx) {
-                final r = records[idx];
-                return _buildEmployeeRow(r, monthKey, isSunday);
-              },
-            ),
-          ),
-        ],
+  Widget _pinCell(_RosterRow r) {
+    final c = context.comfort;
+    final has = r.pin.isNotEmpty;
+    return Tooltip(
+      message: 'Change Biometric PIN',
+      child: InkWell(
+        borderRadius: Gr.chip,
+        onTap: () => _editBiometricPin(r.empId, r.name, r.pin),
+        child: OfficeErpChip(has ? r.pin : 'Set PIN', color: has ? c.textSecondary : c.danger, icon: GIcons.fingerprint),
       ),
     );
   }
 
-  Widget _buildOffboardedBanner(int count) {
-    return Container(
-      margin: const EdgeInsets.fromLTRB(24, 12, 24, 0),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      decoration: BoxDecoration(
-        color: context.adapt(ExecTokens.absentBg).withValues(alpha: 0.5),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: context.adapt(ExecTokens.absentBorder).withValues(alpha: 0.6)),
-      ),
-      child: Row(
-        children: [
-          const Icon(Icons.archive_outlined, size: 20, color: ExecTokens.absentDot),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              'Offboarded Staff Archive ($count) · Historical attendance, profile records, and payroll settlements are preserved here permanently.',
-              style: TextStyle(fontSize: 12.5, color: context.adapt(ExecTokens.textPrimary), fontWeight: FontWeight.w500),
-            ),
+  Widget _shiftHoursCell(_RosterRow r) {
+    final c = context.comfort;
+    final shiftHours = r.record['shiftHours']?.toString() ?? '09:00 - 17:00';
+    final camps = r.record['camps'] is List ? (r.record['camps'] as List) : null;
+    final showCamps = camps != null && camps.isNotEmpty && (CampSessionService.hasCampsForBranch(widget.branchId) || CampSessionService.isKarachiFamily(widget.branchId));
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        OfficeErpCell.mono(context, shiftHours, color: c.textSecondary),
+        if (showCamps)
+          Text(
+            camps.map((x) => x.toString()).join(' • '),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: GText.caption(c.brand).copyWith(fontSize: 10, fontWeight: FontWeight.w600),
           ),
-          OutlinedButton.icon(
-            onPressed: () => setState(() => _isViewingOffboarded = false),
-            icon: const Icon(Icons.arrow_back_rounded, size: 14, color: ExecTokens.primaryCTA),
-            label: const Text('Back to Active Staff', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: ExecTokens.primaryCTA)),
-            style: OutlinedButton.styleFrom(
-              backgroundColor: context.adapt(ExecTokens.cardSurface),
-              side: BorderSide(color: context.adapt(ExecTokens.borderMuted)),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            ),
+      ],
+    );
+  }
+
+  /// A tappable punch time (dotted underline = can be changed).
+  Widget _timeText(String? value, {required Color filled, required VoidCallback onTap, bool dense = false}) {
+    final c = context.comfort;
+    final v = value ?? '';
+    final has = v.isNotEmpty && v != '--:--';
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(4),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 1),
+        child: Text(
+          has ? v : (dense ? '--:--' : '-- : --'),
+          style: GText.label(has ? filled : c.textMuted).copyWith(
+            fontSize: dense ? 11 : 12,
+            fontFeatures: const [FontFeature.tabularFigures()],
+            decoration: TextDecoration.underline,
+            decorationStyle: TextDecorationStyle.dotted,
+            decorationColor: c.textMuted,
           ),
-        ],
+        ),
       ),
     );
   }
 
-  Widget _buildOffboardedList(List<Map<String, dynamic>> employees) {
-    if (employees.isEmpty) {
-      return Container(
-        margin: const EdgeInsets.fromLTRB(24, 12, 24, 16),
-        decoration: BoxDecoration(
-          color: context.adapt(ExecTokens.cardSurface),
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: context.adapt(ExecTokens.borderMuted)),
-        ),
-        child: Center(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 40),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(color: context.adapt(ExecTokens.rowHover), shape: BoxShape.circle),
-                  child: Icon(Icons.people_outline_rounded, size: 28, color: context.adapt(ExecTokens.textMuted)),
-                ),
-                const SizedBox(height: 10),
-                Text('No offboarded staff found', style: ExecTokens.pageTitle.copyWith(color: context.adapt(ExecTokens.textPrimary))),
-                const SizedBox(height: 4),
-                Text('Employees moved to offboarded status will appear in this category.', style: ExecTokens.rowSecondary.copyWith(color: context.adapt(ExecTokens.textMuted))),
-              ],
-            ),
+  /// One shift line ("MORNING 09:00 AM → 01:00 PM (4h)"), same edit code as before.
+  Widget _shiftLine(_RosterRow row, MapEntry<dynamic, dynamic> entry, Map shifts, {bool dense = true}) {
+    final c = context.comfort;
+    final record = row.record;
+    final empId = row.empId;
+    final sData = entry.value is Map ? entry.value as Map : {};
+    final campLabel = (sData['camp'] ?? entry.key).toString().toUpperCase();
+    final sIn = sData['checkIn']?.toString() ?? sData['checkInTime']?.toString() ?? '--:--';
+    final sOut = sData['checkOut']?.toString() ?? sData['checkOutTime']?.toString() ?? '--:--';
+    final sDur = sData['duration']?.toString() ?? '';
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ConstrainedBox(
+          constraints: BoxConstraints(minWidth: dense ? 0 : 84),
+          child: Text(
+            campLabel.length > 9 ? campLabel.substring(0, 9) : campLabel,
+            style: GText.overline(c.textMuted).copyWith(fontSize: dense ? 9 : 10),
           ),
         ),
-      );
-    }
-
-    return Container(
-      margin: const EdgeInsets.fromLTRB(24, 12, 24, 16),
-      decoration: BoxDecoration(
-        color: context.adapt(ExecTokens.cardSurface),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: context.adapt(ExecTokens.borderMuted)),
-      ),
-      child: Column(
-        children: [
-          // Table Header
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-            decoration: BoxDecoration(
-              color: context.adapt(ExecTokens.canvasBg),
-              borderRadius: BorderRadius.vertical(top: Radius.circular(8)),
-              border: Border(bottom: BorderSide(color: context.adapt(ExecTokens.borderMuted))),
-            ),
-            child: Row(
-              children: [
-                SizedBox(width: 36), // avatar
-                SizedBox(width: 12),
-                Expanded(flex: 3, child: Text('EMPLOYEE', style: ExecTokens.tableHeader.copyWith(color: context.adapt(ExecTokens.textMuted)))),
-                Expanded(flex: 2, child: Text('DEPARTMENT', style: ExecTokens.tableHeader.copyWith(color: context.adapt(ExecTokens.textMuted)))),
-                Expanded(flex: 2, child: Text('OFFBOARDED DATE', style: ExecTokens.tableHeader.copyWith(color: context.adapt(ExecTokens.textMuted)))),
-                Expanded(flex: 3, child: Text('REASON / STATUS', style: ExecTokens.tableHeader.copyWith(color: context.adapt(ExecTokens.textMuted)))),
-                Expanded(flex: 2, child: Text('ADVANCE BALANCE', style: ExecTokens.tableHeader.copyWith(color: context.adapt(ExecTokens.textMuted)))),
-                SizedBox(width: 140, child: Text('ACTIONS', style: ExecTokens.tableHeader.copyWith(color: context.adapt(ExecTokens.textMuted)), textAlign: TextAlign.right)),
-              ],
-            ),
-          ),
-          // List of Rows
-          Expanded(
-            child: ListView.separated(
-              itemCount: employees.length,
-              separatorBuilder: (c, i) => Divider(color: context.adapt(ExecTokens.borderDivider), height: 1, thickness: 0.5),
-              itemBuilder: (ctx, idx) {
-                final emp = employees[idx];
-                final empId = (emp['localId'] ?? emp['id'] ?? '').toString();
-                final name = emp['name']?.toString() ?? 'Employee';
-                final role = emp['role'] ?? emp['designation'] ?? 'Staff';
-                final dept = emp['department']?.toString() ?? 'Office';
-                final pin = (emp['pin'] ?? emp['biometricPin'] ?? '').toString();
-
-                final details = emp['offboardingDetails'] is Map ? emp['offboardingDetails'] as Map : null;
-                final reason = details?['reason'] ?? emp['offboardingStatus'] ?? emp['status'] ?? 'Offboarded';
-                final detailedReason = details?['detailedReason']?.toString() ?? '';
-                final offboardedAtStr = details?['offboardedAt']?.toString() ?? emp['updatedAt']?.toString();
-                String formattedDate = 'Archived';
-                if (offboardedAtStr != null && offboardedAtStr.isNotEmpty) {
-                  final dt = DateTime.tryParse(offboardedAtStr);
-                  if (dt != null) formattedDate = DateFormat('dd MMM yyyy').format(dt);
-                }
-
-                final advance = (emp['currentAdvanceBalance'] as num?)?.toDouble() ?? 0.0;
-
-                return Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                  child: Row(
-                    children: [
-                      // Avatar
-                      CircleAvatar(
-                        radius: 17,
-                        backgroundColor: context.adapt(ExecTokens.absentBg),
-                        child: Text(
-                          name.isNotEmpty ? name[0].toUpperCase() : '?',
-                          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: ExecTokens.absentDot),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      // Name, Role, Pin
-                      Expanded(
-                        flex: 3,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(name, style: ExecTokens.rowPrimary.copyWith(color: context.adapt(ExecTokens.textPrimary))),
-                            const SizedBox(height: 2),
-                            Row(
-                              children: [
-                                Text(role, style: ExecTokens.rowSecondary.copyWith(color: context.adapt(ExecTokens.textMuted))),
-                                if (pin.isNotEmpty) ...[
-                                  const SizedBox(width: 6),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                                    decoration: BoxDecoration(
-                                      color: context.adapt(ExecTokens.borderMuted),
-                                      borderRadius: BorderRadius.circular(3),
-                                    ),
-                                    child: Text('PIN $pin', style: TextStyle(fontSize: 10, fontFamily: 'monospace', color: context.adapt(ExecTokens.textMuted))),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                      // Department
-                      Expanded(
-                        flex: 2,
-                        child: Text(dept, style: ExecTokens.rowSecondary.copyWith(color: context.adapt(ExecTokens.textMuted))),
-                      ),
-                      // Offboarded Date
-                      Expanded(
-                        flex: 2,
-                        child: Text(formattedDate, style: ExecTokens.rowSecondary.copyWith(color: context.adapt(ExecTokens.textMuted))),
-                      ),
-                      // Reason & Details
-                      Expanded(
-                        flex: 3,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: context.adapt(ExecTokens.absentBg),
-                                borderRadius: BorderRadius.circular(4),
-                                border: Border.all(color: context.adapt(ExecTokens.absentBorder), width: 0.8),
-                              ),
-                              child: Text(
-                                reason.toString().toUpperCase(),
-                                style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: context.adapt(ExecTokens.absentText)),
-                              ),
-                            ),
-                            if (detailedReason.isNotEmpty) ...[
-                              const SizedBox(height: 2),
-                              Text(detailedReason, style: TextStyle(fontSize: 11, color: context.adapt(ExecTokens.textMuted)), maxLines: 1, overflow: TextOverflow.ellipsis),
-                            ],
-                          ],
-                        ),
-                      ),
-                      // Advance Balance
-                      Expanded(
-                        flex: 2,
-                        child: Text(
-                          advance > 0 ? 'Rs ${advance.toStringAsFixed(0)}' : 'Cleared',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: advance > 0 ? ExecTokens.absentDot : context.adapt(ExecTokens.presentText),
-                          ),
-                        ),
-                      ),
-                      // Actions
-                      SizedBox(
-                        width: 140,
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.end,
-                          children: [
-                            IconButton(
-                              tooltip: 'View Profile & History',
-                              icon: Icon(Icons.visibility_outlined, size: 18, color: context.adapt(ExecTokens.textSecondary)),
-                              onPressed: () => _openEmployeeProfile(empId),
-                            ),
-                            const SizedBox(width: 4),
-                            ElevatedButton.icon(
-                              onPressed: () => _confirmReinstateEmployee(empId, name),
-                              icon: const Icon(Icons.restore_rounded, size: 14),
-                              label: const Text('Reinstate', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: ExecTokens.primaryCTA,
-                                foregroundColor: SoftPalette.gray50,
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              },
-            ),
-          ),
+        const SizedBox(width: 4),
+        // Interactive Check-In for this shift
+        _timeText(
+          (sIn != '--:--' && sIn.isNotEmpty) ? sIn : '--:--',
+          filled: c.success,
+          dense: true,
+          onTap: () => _pickTime(context, (t) async {
+            final curShifts = Map<String, dynamic>.from(shifts);
+            final curShiftData = Map<String, dynamic>.from(sData);
+            curShiftData['checkIn'] = t;
+            curShiftData['checkInTime'] = t;
+            curShiftData['arrivalTime'] = t;
+            curShiftData['status'] = 'present';
+            curShifts[entry.key.toString()] = curShiftData;
+            record['shifts'] = curShifts;
+            record['status'] = 'present';
+            final earliest = _findEarliestTime(curShifts);
+            if (earliest != null) {
+              record['checkInTime'] = earliest;
+              record['arrivalTime'] = earliest;
+            }
+            await _saveRecordInstantly(empId, record);
+          }),
+        ),
+        Text(' → ', style: GText.caption(c.textMuted)),
+        // Interactive Check-Out for this shift
+        _timeText(
+          (sOut != '--:--' && sOut.isNotEmpty) ? sOut : '--:--',
+          filled: c.brand,
+          dense: true,
+          onTap: () => _pickTime(context, (t) async {
+            final curShifts = Map<String, dynamic>.from(shifts);
+            final curShiftData = Map<String, dynamic>.from(sData);
+            curShiftData['checkOut'] = t;
+            curShiftData['checkOutTime'] = t;
+            curShiftData['departureTime'] = t;
+            curShifts[entry.key.toString()] = curShiftData;
+            record['shifts'] = curShifts;
+            final latest = _findLatestTime(curShifts);
+            if (latest != null) {
+              record['checkOutTime'] = latest;
+              record['departureTime'] = latest;
+            }
+            await _saveRecordInstantly(empId, record);
+          }),
+        ),
+        if (sDur.isNotEmpty) ...[
+          const SizedBox(width: 4),
+          Text('($sDur)', style: GText.caption(c.textMuted).copyWith(fontSize: 10)),
         ],
-      ),
+      ],
     );
   }
 
-  void _confirmReinstateEmployee(String empId, String name) {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: context.adapt(ExecTokens.cardSurface),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        title: Row(
-          children: [
-            const Icon(Icons.restore_rounded, color: ExecTokens.primaryCTA, size: 22),
-            const SizedBox(width: 8),
-            Text('Reinstate $name', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: context.adapt(ExecTokens.textPrimary))),
-          ],
-        ),
-        content: Text(
-          'Are you sure you want to reinstate $name back to Active Staff?\n\nThis will restore their profile in daily attendance and payroll rosters.',
-          style: TextStyle(fontSize: 13, color: context.adapt(ExecTokens.textSecondary)),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text('Cancel', style: TextStyle(color: context.adapt(ExecTokens.textMuted))),
-          ),
-          ElevatedButton(
-            onPressed: () async {
-              Navigator.pop(ctx);
-              await FinanceLocalStorage.reinstateEmployee(empId, performedBy: LocalStorageService.getActiveUsername());
-              if (mounted) {
-                setState(() {});
-                AppToast.showSnackBar(context, 
-                  SnackBar(
-                    content: Text('$name has been reinstated to Active Staff.'),
-                    backgroundColor: ExecTokens.primaryCTA,
-                  ),
-                );
-              }
-            },
-            style: ElevatedButton.styleFrom(backgroundColor: ExecTokens.primaryCTA, foregroundColor: SoftPalette.gray50),
-            child: const Text('Reinstate'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildEmployeeRow(Map<String, dynamic> record, String monthKey, bool isSunday) {
-    var empId = record['employeeId']?.toString() ?? '';
-    final name = record['name']?.toString() ?? 'Employee';
-    final role = record['role']?.toString() ?? 'Staff';
-    final dept = record['department']?.toString() ?? 'Office';
-    final pin = record['pin']?.toString() ?? '';
-    final shiftHours = record['shiftHours']?.toString() ?? '09:00 - 17:00';
+  /// Single-shift check-in / check-out, same edit code as before.
+  Widget _singleClock(_RosterRow row) {
+    final c = context.comfort;
+    final record = row.record;
     final inTime = record['checkInTime']?.toString() ?? record['arrivalTime']?.toString();
     final outTime = record['checkOutTime']?.toString() ?? record['departureTime']?.toString();
-    final status = (record['status']?.toString() ?? 'absent').toLowerCase();
-    final note = record['note']?.toString() ?? '';
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        // Check In
+        _timeText(
+          inTime,
+          filled: c.success,
+          onTap: () => _pickTime(context, (t) async {
+            record['checkInTime'] = t;
+            record['arrivalTime'] = t;
+            await _saveRecordInstantly(row.empId, record);
+          }),
+        ),
+        Text('  →  ', style: GText.caption(c.textMuted)),
+        // Check Out
+        _timeText(
+          outTime,
+          filled: c.brand,
+          onTap: () => _pickTime(context, (t) async {
+            record['checkOutTime'] = t;
+            record['departureTime'] = t;
+            await _saveRecordInstantly(row.empId, record);
+          }),
+        ),
+      ],
+    );
+  }
 
-    // Robust fallback for empId if empty
-    if (empId.isEmpty) {
-      empId = (record['localId'] ?? record['id'] ?? '').toString();
+  Widget _clockCell(_RosterRow row, String monthKey, bool isSunday, bool wide) {
+    final c = context.comfort;
+    final shifts = row.record['shifts'] is Map ? (row.record['shifts'] as Map) : null;
+    if (shifts == null || shifts.length <= 1) return _singleClock(row);
+    if (shifts.length == 2) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [for (final e in shifts.entries) _shiftLine(row, e, shifts)],
+      );
     }
-    if (empId.isEmpty && pin.isNotEmpty) {
-      final found = FinanceLocalStorage.getEmployee(pin);
-      if (found != null) {
-        empId = (found['localId'] ?? found['id'] ?? '').toString();
-      }
-    }
-    if (empId.isEmpty && name.isNotEmpty) {
-      final found = FinanceLocalStorage.getEmployee(name);
-      if (found != null) {
-        empId = (found['localId'] ?? found['id'] ?? '').toString();
-      }
-    }
+    // Three or more shifts do not fit a row: the panel lists and edits each one.
+    return InkWell(
+      onTap: () => _onRowTap(row, monthKey, isSunday, wide),
+      child: Text('${shifts.length} shifts · open to edit', style: GText.caption(c.brand).copyWith(fontWeight: FontWeight.w600)),
+    );
+  }
 
+  Widget _durationCell(_RosterRow row) {
+    final c = context.comfort;
+    final record = row.record;
+    final inTime = record['checkInTime']?.toString() ?? record['arrivalTime']?.toString();
+    final outTime = record['checkOutTime']?.toString() ?? record['departureTime']?.toString();
     final shifts = record['shifts'] is Map ? (record['shifts'] as Map) : null;
-    final camps = record['camps'] is List ? (record['camps'] as List) : null;
-
     // Calculate duration across single or multiple shifts/camps
-    String duration = _computeTotalDuration(inTime, outTime, shifts);
+    final duration = _computeTotalDuration(inTime, outTime, shifts);
+    if (duration == 'Running') {
+      return Row(mainAxisSize: MainAxisSize.min, children: [
+        Container(width: 6, height: 6, decoration: BoxDecoration(color: c.success, shape: BoxShape.circle)),
+        const SizedBox(width: 5),
+        Text('Running', style: GText.caption(c.success).copyWith(fontWeight: FontWeight.w700)),
+      ]);
+    }
+    return OfficeErpCell.text(context, duration, muted: true);
+  }
 
+  Widget _attendanceCell(_RosterRow r, String monthKey) {
+    final c = context.comfort;
     // Monthly stats
-    final stats = _computeEmployeeMonthStats(empId, monthKey, pin: pin, name: name);
+    final stats = _statsFor(r, monthKey);
     final double pct = stats['percentage'] as double;
     final int workedDays = stats['workingDays'] as int;
     final int totalDays = stats['totalDays'] as int;
-
-    return InkWell(
-      hoverColor: context.adapt(ExecTokens.rowHover),
-      onTap: () => _openEmployeeProfile(empId, empName: name, pin: pin),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-        child: Row(
+    final tone = _pctTone(pct);
+    return Tooltip(
+      message: 'Click to open monthly attendance calendar for ${r.name}',
+      child: InkWell(
+        onTap: () => _showEmployeeAttendanceCalendarDialog(
+          empId: r.empId,
+          empName: r.name,
+          role: r.role,
+          dept: r.dept,
+          pin: r.pin,
+          monthKey: monthKey,
+        ),
+        borderRadius: BorderRadius.circular(6),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
           children: [
-            // Avatar Circle
-            CircleAvatar(
-              radius: 17,
-              backgroundColor: context.adapt(ExecTokens.rowSelected),
-              child: Text(
-                name.isNotEmpty ? name[0].toUpperCase() : '?',
-                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: ExecTokens.primaryCTA),
-              ),
-            ),
-            const SizedBox(width: 12),
-
-            // Employee Name, Designation, PIN
-            Expanded(
-              flex: 3,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(name, style: ExecTokens.rowPrimary.copyWith(color: context.adapt(ExecTokens.textPrimary))),
-                  const SizedBox(height: 2),
-                  Row(
-                    children: [
-                      Text(role, style: ExecTokens.rowSecondary.copyWith(color: context.adapt(ExecTokens.textMuted))),
-                      const SizedBox(width: 6),
-                      // PIN Chip
-                      InkWell(
-                        onTap: () => _editBiometricPin(empId, name, pin),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                          decoration: BoxDecoration(
-                            color: pin.isNotEmpty ? context.adapt(ExecTokens.rowSelected) : context.adapt(ExecTokens.absentBg),
-                            borderRadius: BorderRadius.circular(3),
-                            border: Border.all(
-                              color: pin.isNotEmpty ? context.adapt(ExecTokens.leaveBorder) : context.adapt(ExecTokens.absentBorder),
-                              width: 0.8,
-                            ),
-                          ),
-                          child: Text(
-                            pin.isNotEmpty ? 'PIN $pin' : 'Set PIN',
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontFamily: 'monospace',
-                              fontWeight: FontWeight.bold,
-                              color: pin.isNotEmpty ? ExecTokens.primaryCTA : context.adapt(ExecTokens.absentText),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-
-            // Department
-            Expanded(
-              flex: 2,
-              child: Text(dept, style: ExecTokens.rowSecondary.copyWith(color: context.adapt(ExecTokens.textMuted))),
-            ),
-
-            // Working Hours (Shift) + Camp tags
-            Expanded(
-              flex: 2,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(shiftHours, style: ExecTokens.monoData.copyWith(color: context.adapt(ExecTokens.textSecondary))),
-                  if (camps != null && camps.isNotEmpty && (CampSessionService.hasCampsForBranch(widget.branchId) || CampSessionService.isKarachiFamily(widget.branchId)))
-                    Padding(
-                      padding: const EdgeInsets.only(top: 2),
-                      child: Text(
-                        camps.map((c) => c.toString()).join(' • '),
-                        style: const TextStyle(fontSize: 9.5, color: ExecTokens.primaryCTA, fontWeight: FontWeight.bold),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                ],
-              ),
-            ),
-
-            // Clock In / Clock Out (Supports multi-session / multi-camp punches)
-            Expanded(
-              flex: (shifts != null && shifts.length > 1) ? 3 : 2,
-              child: (shifts != null && shifts.length > 1)
-                  ? Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: shifts.entries.map((entry) {
-                        final sData = entry.value is Map ? entry.value as Map : {};
-                        final campLabel = (sData['camp'] ?? entry.key).toString().toUpperCase();
-                        final sIn = sData['checkIn']?.toString() ?? sData['checkInTime']?.toString() ?? '--:--';
-                        final sOut = sData['checkOut']?.toString() ?? sData['checkOutTime']?.toString() ?? '--:--';
-                        final sDur = sData['duration']?.toString() ?? '';
-                        return Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 2),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                                decoration: BoxDecoration(
-                                  color: context.adapt(ExecTokens.rowSelected),
-                                  borderRadius: BorderRadius.circular(4),
-                                  border: Border.all(color: context.adapt(ExecTokens.leaveBorder), width: 0.6),
-                                ),
-                                child: Text(
-                                  campLabel.length > 9 ? campLabel.substring(0, 9) : campLabel,
-                                  style: const TextStyle(fontSize: 8.5, fontWeight: FontWeight.bold, color: ExecTokens.primaryCTA),
-                                ),
-                              ),
-                              const SizedBox(width: 4),
-                              // Interactive Check-In for this shift
-                              InkWell(
-                                onTap: () => _pickTime(context, (t) async {
-                                  final curShifts = Map<String, dynamic>.from(shifts);
-                                  final curShiftData = Map<String, dynamic>.from(sData);
-                                  curShiftData['checkIn'] = t;
-                                  curShiftData['checkInTime'] = t;
-                                  curShiftData['arrivalTime'] = t;
-                                  curShiftData['status'] = 'present';
-                                  curShifts[entry.key.toString()] = curShiftData;
-                                  record['shifts'] = curShifts;
-                                  record['status'] = 'present';
-                                  final earliest = _findEarliestTime(curShifts);
-                                  if (earliest != null) {
-                                    record['checkInTime'] = earliest;
-                                    record['arrivalTime'] = earliest;
-                                  }
-                                  await _saveRecordInstantly(empId, record);
-                                }),
-                                child: Text(
-                                  (sIn != '--:--' && sIn.isNotEmpty) ? sIn : '--:--',
-                                  style: ExecTokens.monoData.copyWith(
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.w600,
-                                    color: (sIn != '--:--' && sIn.isNotEmpty) ? context.adapt(ExecTokens.presentText) : context.adapt(ExecTokens.textMuted),
-                                    decoration: TextDecoration.underline,
-                                    decorationStyle: TextDecorationStyle.dotted,
-                                  ),
-                                ),
-                              ),
-                              Text(' → ', style: TextStyle(fontSize: 9.5, color: context.adapt(ExecTokens.textMuted))),
-                              // Interactive Check-Out for this shift
-                              InkWell(
-                                onTap: () => _pickTime(context, (t) async {
-                                  final curShifts = Map<String, dynamic>.from(shifts);
-                                  final curShiftData = Map<String, dynamic>.from(sData);
-                                  curShiftData['checkOut'] = t;
-                                  curShiftData['checkOutTime'] = t;
-                                  curShiftData['departureTime'] = t;
-                                  curShifts[entry.key.toString()] = curShiftData;
-                                  record['shifts'] = curShifts;
-                                  final latest = _findLatestTime(curShifts);
-                                  if (latest != null) {
-                                    record['checkOutTime'] = latest;
-                                    record['departureTime'] = latest;
-                                  }
-                                  await _saveRecordInstantly(empId, record);
-                                }),
-                                child: Text(
-                                  (sOut != '--:--' && sOut.isNotEmpty) ? sOut : '--:--',
-                                  style: ExecTokens.monoData.copyWith(
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.w600,
-                                    color: (sOut != '--:--' && sOut.isNotEmpty) ? ExecTokens.primaryCTA : context.adapt(ExecTokens.textMuted),
-                                    decoration: TextDecoration.underline,
-                                    decorationStyle: TextDecorationStyle.dotted,
-                                  ),
-                                ),
-                              ),
-                              if (sDur.isNotEmpty) ...[
-                                const SizedBox(width: 4),
-                                Text('($sDur)', style: TextStyle(fontSize: 9.5, color: context.adapt(ExecTokens.textMuted))),
-                              ],
-                            ],
-                          ),
-                        );
-                      }).toList(),
-                    )
-                  : Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        // Check In
-                        InkWell(
-                          onTap: () => _pickTime(context, (t) async {
-                            record['checkInTime'] = t;
-                            record['arrivalTime'] = t;
-                            await _saveRecordInstantly(empId, record);
-                          }),
-                          child: Text(
-                            inTime != null && inTime.isNotEmpty ? inTime : '-- : --',
-                            style: ExecTokens.monoData.copyWith(
-                              color: (inTime != null && inTime.isNotEmpty && inTime != '--:--')
-                                  ? context.adapt(ExecTokens.presentText)
-                                  : context.adapt(ExecTokens.textMuted),
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                        Text('  ', style: TextStyle(color: context.adapt(ExecTokens.textMuted))),
-                        // Check Out
-                        InkWell(
-                          onTap: () => _pickTime(context, (t) async {
-                            record['checkOutTime'] = t;
-                            record['departureTime'] = t;
-                            await _saveRecordInstantly(empId, record);
-                          }),
-                          child: Text(
-                            outTime != null && outTime.isNotEmpty ? outTime : '-- : --',
-                            style: ExecTokens.monoData.copyWith(
-                              color: (outTime != null && outTime.isNotEmpty && outTime != '--:--')
-                                  ? ExecTokens.primaryCTA
-                                  : context.adapt(ExecTokens.textMuted),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-            ),
-
-            // Work Duration
-            Expanded(
-              flex: 2,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (duration == 'Running') ...[
-                    Container(
-                      width: 6,
-                      height: 6,
-                      margin: const EdgeInsets.only(right: 5),
-                      decoration: const BoxDecoration(color: ExecTokens.presentDot, shape: BoxShape.circle),
-                    ),
-                    Text('Running', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: context.adapt(ExecTokens.presentText))),
-                  ] else ...[
-                    Text(duration, style: ExecTokens.rowSecondary.copyWith(color: context.adapt(ExecTokens.textMuted))),
-                  ],
-                ],
-              ),
-            ),
-
-            // Semantic Status Badge (Matching Screenshot)
-            Expanded(
-              flex: 2,
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: _buildStatusPill(status, empId, record, isSunday),
-              ),
-            ),
-
-            // Attendance % & Total Days
-            Expanded(
-              flex: 2,
-              child: Tooltip(
-                message: 'Click to open monthly attendance calendar for $name',
-                child: InkWell(
-                  onTap: () => _showEmployeeAttendanceCalendarDialog(
-                    empId: empId,
-                    empName: name,
-                    role: role,
-                    dept: dept,
-                    pin: pin,
-                    monthKey: monthKey,
-                  ),
-                  borderRadius: BorderRadius.circular(6),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 2),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: pct >= 85 ? context.adapt(ExecTokens.presentBg) : (pct >= 60 ? context.adapt(ExecTokens.lateBg) : context.adapt(ExecTokens.absentBg)),
-                                borderRadius: BorderRadius.circular(4),
-                                border: Border.all(
-                                  color: pct >= 85 ? context.adapt(ExecTokens.presentBorder) : (pct >= 60 ? context.adapt(ExecTokens.lateBorder) : context.adapt(ExecTokens.absentBorder)),
-                                  width: 0.8,
-                                ),
-                              ),
-                              child: Text(
-                                '${pct.toStringAsFixed(0)}% Att.',
-                                style: TextStyle(
-                                  fontSize: 10.5,
-                                  fontWeight: FontWeight.bold,
-                                  color: pct >= 85 ? context.adapt(ExecTokens.presentText) : (pct >= 60 ? context.adapt(ExecTokens.lateText) : context.adapt(ExecTokens.absentText)),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 4),
-                            const Icon(Icons.calendar_month_outlined, size: 13, color: ExecTokens.primaryCTA),
-                          ],
-                        ),
-                        const SizedBox(height: 3),
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              '$workedDays / $totalDays Days',
-                              style: TextStyle(
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w600,
-                                color: context.adapt(ExecTokens.textPrimary),
-                              ),
-                            ),
-                            const SizedBox(width: 3),
-                            const Text(
-                              '• View',
-                              style: TextStyle(
-                                fontSize: 9.5,
-                                color: ExecTokens.primaryCTA,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-
-            // Quick Note
-            Expanded(
-              flex: 2,
-              child: InkWell(
-                onTap: () => _editNoteDialog(empId, record),
-                child: Text(
-                  note.isNotEmpty ? note : 'Add Note',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    color: note.isNotEmpty ? context.adapt(ExecTokens.textPrimary) : context.adapt(ExecTokens.textMuted),
-                    fontStyle: note.isNotEmpty ? FontStyle.normal : FontStyle.italic,
-                  ),
-                ),
-              ),
-            ),
-
-            // 3-Dots Actions Menu
-            PopupMenuButton<String>(
-              icon: Icon(Icons.more_vert_rounded, size: 18, color: context.adapt(ExecTokens.textMuted)),
-              color: context.adapt(ExecTokens.cardSurface),
-              elevation: 4,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-              onSelected: (val) async {
-                if (val == 'calendar') {
-                  _showEmployeeAttendanceCalendarDialog(
-                    empId: empId,
-                    empName: name,
-                    role: role,
-                    dept: dept,
-                    pin: pin,
-                    monthKey: monthKey,
-                  );
-                } else if (val == 'profile') {
-                  _openEmployeeProfile(empId, empName: name, pin: pin);
-                } else if (val == 'edit') {
-                  var resolvedId = empId.trim();
-                  if (resolvedId.isEmpty || FinanceLocalStorage.getEmployee(resolvedId) == null) {
-                    if (pin.isNotEmpty) {
-                      final emp = FinanceLocalStorage.getEmployee(pin);
-                      if (emp != null) resolvedId = (emp['localId'] ?? emp['id'] ?? '').toString();
-                    }
-                    if ((resolvedId.isEmpty || FinanceLocalStorage.getEmployee(resolvedId) == null) && name.isNotEmpty) {
-                      final emp = FinanceLocalStorage.getEmployee(name);
-                      if (emp != null) resolvedId = (emp['localId'] ?? emp['id'] ?? '').toString();
-                    }
-                  }
-                  if (resolvedId.isEmpty) resolvedId = empId;
-                  widget.onEditEmployee?.call(context, resolvedId);
-                } else if (val == 'edit_times') {
-                  _showEditAttendanceTimesDialog(empId, name, record);
-                } else if (val == 'pin') {
-                  _editBiometricPin(empId, name, pin);
-                } else if (val == 'mark_present') {
-                  record['status'] = 'present';
-                  record['leaveType'] = null;
-                  record['manualOverride'] = true;
-                  if (record['checkInTime'] == null) {
-                    record['checkInTime'] = DateFormat('hh:mm a').format(DateTime.now());
-                  }
-                  await _saveRecordInstantly(empId, record);
-                } else if (val == 'mark_absent') {
-                  record['status'] = 'absent';
-                  record['leaveType'] = null;
-                  record['checkInTime'] = null;
-                  record['checkOutTime'] = null;
-                  record['arrivalTime'] = null;
-                  record['departureTime'] = null;
-                  record['lastPunchTime'] = null;
-                  record['manualOverride'] = true;
-                  await _saveRecordInstantly(empId, record);
-                } else if (val == 'mark_leave') {
-                  record['status'] = 'leave';
-                  record['leaveType'] = record['leaveType'] ?? 'Paid';
-                  record['checkInTime'] = null;
-                  record['checkOutTime'] = null;
-                  record['arrivalTime'] = null;
-                  record['departureTime'] = null;
-                  record['lastPunchTime'] = null;
-                  record['manualOverride'] = true;
-                  await _saveRecordInstantly(empId, record);
-                } else if (val == 'mark_holiday') {
-                  record['status'] = 'holiday';
-                  record['leaveType'] = null;
-                  record['checkInTime'] = null;
-                  record['checkOutTime'] = null;
-                  record['arrivalTime'] = null;
-                  record['departureTime'] = null;
-                  record['lastPunchTime'] = null;
-                  record['manualOverride'] = true;
-                  await _saveRecordInstantly(empId, record);
-                } else if (val == 'mark_off') {
-                  record['status'] = 'off';
-                  record['leaveType'] = null;
-                  record['checkInTime'] = null;
-                  record['checkOutTime'] = null;
-                  record['arrivalTime'] = null;
-                  record['departureTime'] = null;
-                  record['lastPunchTime'] = null;
-                  record['manualOverride'] = true;
-                  await _saveRecordInstantly(empId, record);
-                } else if (val == 'offboard') {
-                  _offboardEmployee(empId);
-                }
-              },
-              itemBuilder: (ctx) => [
-                const PopupMenuItem(
-                  value: 'calendar',
-                  child: Row(children: [
-                    Icon(Icons.calendar_month_outlined, size: 16, color: ExecTokens.primaryCTA),
-                    SizedBox(width: 8),
-                    Text('Attendance Calendar', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
-                  ]),
-                ),
-                const PopupMenuItem(
-                  value: 'edit_times',
-                  child: Row(children: [
-                    Icon(Icons.access_time_rounded, size: 16, color: ExecTokens.primaryCTA),
-                    SizedBox(width: 8),
-                    Text('Edit Check-In / Out Times', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
-                  ]),
-                ),
-                const PopupMenuItem(
-                  value: 'profile',
-                  child: Row(children: [
-                    Icon(Icons.badge_outlined, size: 16, color: ExecTokens.primaryCTA),
-                    SizedBox(width: 8),
-                    Text('View Profile & History', style: TextStyle(fontSize: 12.5)),
-                  ]),
-                ),
-                PopupMenuItem(
-                  value: 'edit',
-                  child: Row(children: [
-                    Icon(Icons.edit_outlined, size: 16, color: context.adapt(ExecTokens.textSecondary)),
-                    SizedBox(width: 8),
-                    Text('Edit Details / Profile', style: TextStyle(fontSize: 12.5)),
-                  ]),
-                ),
-                PopupMenuItem(
-                  value: 'pin',
-                  child: Row(children: [
-                    Icon(Icons.fingerprint_rounded, size: 16, color: context.adapt(ExecTokens.textSecondary)),
-                    SizedBox(width: 8),
-                    Text('Change Biometric PIN', style: TextStyle(fontSize: 12.5)),
-                  ]),
-                ),
-                const PopupMenuDivider(height: 1),
-                const PopupMenuItem(
-                  value: 'mark_present',
-                  child: Row(children: [
-                    Icon(Icons.check_circle_outline_rounded, size: 16, color: ExecTokens.presentDot),
-                    SizedBox(width: 8),
-                    Text('Mark Present', style: TextStyle(fontSize: 12.5)),
-                  ]),
-                ),
-                const PopupMenuItem(
-                  value: 'mark_absent',
-                  child: Row(children: [
-                    Icon(Icons.cancel_outlined, size: 16, color: ExecTokens.absentDot),
-                    SizedBox(width: 8),
-                    Text('Mark Absent', style: TextStyle(fontSize: 12.5)),
-                  ]),
-                ),
-                const PopupMenuItem(
-                  value: 'mark_leave',
-                  child: Row(children: [
-                    Icon(Icons.time_to_leave_outlined, size: 16, color: ExecTokens.leaveDot),
-                    SizedBox(width: 8),
-                    Text('Mark On Leave', style: TextStyle(fontSize: 12.5)),
-                  ]),
-                ),
-                const PopupMenuItem(
-                  value: 'mark_holiday',
-                  child: Row(children: [
-                    Icon(Icons.festival_outlined, size: 16, color: ExecTokens.holidayDot),
-                    SizedBox(width: 8),
-                    Text('Mark Holiday', style: TextStyle(fontSize: 12.5)),
-                  ]),
-                ),
-                const PopupMenuItem(
-                  value: 'mark_off',
-                  child: Row(children: [
-                    Icon(Icons.beach_access_outlined, size: 16, color: ExecTokens.sundayDot),
-                    SizedBox(width: 8),
-                    Text('Mark Off Day', style: TextStyle(fontSize: 12.5)),
-                  ]),
-                ),
-                const PopupMenuDivider(height: 1),
-                const PopupMenuItem(
-                  value: 'offboard',
-                  child: Row(children: [
-                    Icon(Icons.person_remove_outlined, size: 16, color: ExecTokens.absentDot),
-                    SizedBox(width: 8),
-                    Text('Offboard / Terminate', style: TextStyle(fontSize: 12.5, color: ExecTokens.absentDot)),
-                  ]),
-                ),
-              ],
-            ),
+            OfficeErpChip('${pct.toStringAsFixed(0)}% Att.', color: tone),
+            const SizedBox(height: 2),
+            Text('$workedDays / $totalDays Days', style: GText.caption(c.textSecondary).copyWith(fontSize: 10.5)),
           ],
         ),
       ),
+    );
+  }
+
+  // ── Row actions (the old 3-dot menu; shared by the table and the panel) ────
+  List<PopupMenuEntry<String>> _rowMenuItems(BuildContext ctx) {
+    final c = ctx.comfort;
+    PopupMenuItem<String> item(String value, IconData icon, String label, {Color? tone}) => PopupMenuItem(
+          value: value,
+          height: 40,
+          child: Row(children: [
+            Icon(icon, size: 16, color: tone ?? c.textSecondary),
+            const SizedBox(width: 10),
+            Text(label, style: GText.body2(tone ?? c.textPrimary)),
+          ]),
+        );
+    return [
+      item('calendar', GIcons.calendar, 'Attendance Calendar'),
+      item('edit_times', GIcons.time, 'Edit Check-In / Out Times'),
+      item('profile', GIcons.profile, 'View Profile & History'),
+      item('edit', GIcons.edit, 'Edit Details / Profile'),
+      item('pin', GIcons.fingerprint, 'Change Biometric PIN'),
+      const PopupMenuDivider(height: 1),
+      item('mark_present', GIcons.checkCircle, 'Mark Present', tone: c.success),
+      item('mark_absent', GIcons.cancel, 'Mark Absent', tone: c.danger),
+      item('mark_leave', Icons.beach_access_rounded, 'Mark On Leave', tone: c.info),
+      item('mark_holiday', GIcons.event, 'Mark Holiday', tone: c.accent),
+      item('mark_off', GIcons.calendar, 'Mark Off Day', tone: c.textMuted),
+      const PopupMenuDivider(height: 1),
+      item('offboard', GIcons.noAccess, 'Offboard / Terminate', tone: c.danger),
+    ];
+  }
+
+  Future<void> _onRowAction(String val, _RosterRow row, String monthKey) async {
+    final record = row.record;
+    final empId = row.empId;
+    final name = row.name;
+    final role = row.role;
+    final dept = row.dept;
+    final pin = row.pin;
+    if (val == 'calendar') {
+      _showEmployeeAttendanceCalendarDialog(
+        empId: empId,
+        empName: name,
+        role: role,
+        dept: dept,
+        pin: pin,
+        monthKey: monthKey,
+      );
+    } else if (val == 'profile') {
+      _openEmployeeProfile(empId, empName: name, pin: pin);
+    } else if (val == 'edit') {
+      var resolvedId = empId.trim();
+      if (resolvedId.isEmpty || FinanceLocalStorage.getEmployee(resolvedId) == null) {
+        if (pin.isNotEmpty) {
+          final emp = FinanceLocalStorage.getEmployee(pin);
+          if (emp != null) resolvedId = (emp['localId'] ?? emp['id'] ?? '').toString();
+        }
+        if ((resolvedId.isEmpty || FinanceLocalStorage.getEmployee(resolvedId) == null) && name.isNotEmpty) {
+          final emp = FinanceLocalStorage.getEmployee(name);
+          if (emp != null) resolvedId = (emp['localId'] ?? emp['id'] ?? '').toString();
+        }
+      }
+      if (resolvedId.isEmpty) resolvedId = empId;
+      widget.onEditEmployee?.call(context, resolvedId);
+    } else if (val == 'edit_times') {
+      _showEditAttendanceTimesDialog(empId, name, record);
+    } else if (val == 'pin') {
+      _editBiometricPin(empId, name, pin);
+    } else if (val == 'mark_present') {
+      record['status'] = 'present';
+      record['leaveType'] = null;
+      record['manualOverride'] = true;
+      if (record['checkInTime'] == null) {
+        record['checkInTime'] = DateFormat('hh:mm a').format(DateTime.now());
+      }
+      await _saveRecordInstantly(empId, record);
+    } else if (val == 'mark_absent') {
+      record['status'] = 'absent';
+      record['leaveType'] = null;
+      record['checkInTime'] = null;
+      record['checkOutTime'] = null;
+      record['arrivalTime'] = null;
+      record['departureTime'] = null;
+      record['lastPunchTime'] = null;
+      record['manualOverride'] = true;
+      await _saveRecordInstantly(empId, record);
+    } else if (val == 'mark_leave') {
+      record['status'] = 'leave';
+      record['leaveType'] = record['leaveType'] ?? 'Paid';
+      record['checkInTime'] = null;
+      record['checkOutTime'] = null;
+      record['arrivalTime'] = null;
+      record['departureTime'] = null;
+      record['lastPunchTime'] = null;
+      record['manualOverride'] = true;
+      await _saveRecordInstantly(empId, record);
+    } else if (val == 'mark_holiday') {
+      record['status'] = 'holiday';
+      record['leaveType'] = null;
+      record['checkInTime'] = null;
+      record['checkOutTime'] = null;
+      record['arrivalTime'] = null;
+      record['departureTime'] = null;
+      record['lastPunchTime'] = null;
+      record['manualOverride'] = true;
+      await _saveRecordInstantly(empId, record);
+    } else if (val == 'mark_off') {
+      record['status'] = 'off';
+      record['leaveType'] = null;
+      record['checkInTime'] = null;
+      record['checkOutTime'] = null;
+      record['arrivalTime'] = null;
+      record['departureTime'] = null;
+      record['lastPunchTime'] = null;
+      record['manualOverride'] = true;
+      await _saveRecordInstantly(empId, record);
+    } else if (val == 'offboard') {
+      _offboardEmployee(empId);
+    }
+  }
+
+  Widget _rowMenu(_RosterRow row, String monthKey, {IconData? icon, String tooltip = 'Actions'}) {
+    final c = context.comfort;
+    return PopupMenuButton<String>(
+      tooltip: tooltip,
+      padding: EdgeInsets.zero,
+      icon: Icon(icon ?? GIcons.more, size: 18, color: c.textMuted),
+      onSelected: (val) => _onRowAction(val, row, monthKey),
+      itemBuilder: _rowMenuItems,
     );
   }
 
   // ── Status Pill Widget ────────────────────────────────────────────────────
   Widget _buildStatusPill(String status, String empId, Map<String, dynamic> record, bool isSunday) {
-    Color bg, border, text, dot;
-    String label;
-
-    switch (status) {
-      case 'present':
-        bg = context.adapt(ExecTokens.presentBg);
-        border = context.adapt(ExecTokens.presentBorder);
-        text = context.adapt(ExecTokens.presentText);
-        dot = ExecTokens.presentDot;
-        label = 'PRESENT';
-        break;
-      case 'late':
-        bg = context.adapt(ExecTokens.lateBg);
-        border = context.adapt(ExecTokens.lateBorder);
-        text = context.adapt(ExecTokens.lateText);
-        dot = ExecTokens.lateDot;
-        label = 'LATE';
-        break;
-      case 'leave':
-        bg = context.adapt(ExecTokens.leaveBg);
-        border = context.adapt(ExecTokens.leaveBorder);
-        text = context.adapt(ExecTokens.leaveText);
-        dot = ExecTokens.leaveDot;
-        label = 'ON LEAVE';
-        break;
-      case 'holiday':
-        bg = context.adapt(ExecTokens.holidayBg);
-        border = context.adapt(ExecTokens.holidayBorder);
-        text = context.adapt(ExecTokens.holidayText);
-        dot = ExecTokens.holidayDot;
-        label = 'HOLIDAY';
-        break;
-      case 'off':
-        bg = context.adapt(ExecTokens.sundayBg);
-        border = context.adapt(ExecTokens.sundayBorder);
-        text = context.adapt(ExecTokens.sundayText);
-        dot = context.adapt(ExecTokens.sundayDot);
-        label = 'OFF DAY';
-        break;
-      case 'absent':
-      default:
-        bg = context.adapt(ExecTokens.absentBg);
-        border = context.adapt(ExecTokens.absentBorder);
-        text = context.adapt(ExecTokens.absentText);
-        dot = ExecTokens.absentDot;
-        label = 'ABSENT';
-        break;
-    }
+    final look = _statusLook(status);
 
     return PopupMenuButton<String>(
       tooltip: 'Change status',
-      color: context.adapt(ExecTokens.cardSurface),
-      elevation: 4,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
       onSelected: (newStatus) async {
         setState(() {
           record['status'] = newStatus;
@@ -2788,29 +2004,324 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
         await _saveRecordInstantly(empId, record);
       },
       itemBuilder: (_) => [
-        PopupMenuItem(value: 'present', child: Text('● PRESENT', style: TextStyle(color: context.adapt(ExecTokens.presentText), fontWeight: FontWeight.bold, fontSize: 12))),
-        PopupMenuItem(value: 'late', child: Text('● LATE', style: TextStyle(color: context.adapt(ExecTokens.lateText), fontWeight: FontWeight.bold, fontSize: 12))),
-        PopupMenuItem(value: 'leave', child: Text('● ON LEAVE', style: TextStyle(color: context.adapt(ExecTokens.leaveText), fontWeight: FontWeight.bold, fontSize: 12))),
-        PopupMenuItem(value: 'absent', child: Text('● ABSENT', style: TextStyle(color: context.adapt(ExecTokens.absentText), fontWeight: FontWeight.bold, fontSize: 12))),
-        PopupMenuItem(value: 'holiday', child: Text('● HOLIDAY', style: TextStyle(color: context.adapt(ExecTokens.holidayText), fontWeight: FontWeight.bold, fontSize: 12))),
-        PopupMenuItem(value: 'off', child: Text('● OFF DAY', style: TextStyle(color: context.adapt(ExecTokens.sundayText), fontWeight: FontWeight.bold, fontSize: 12))),
+        for (final s in ['present', 'late', 'leave', 'absent', 'holiday', 'off'])
+          PopupMenuItem(
+            value: s,
+            height: 38,
+            child: Row(children: [
+              Container(width: 8, height: 8, decoration: BoxDecoration(color: _statusLook(s).$2, shape: BoxShape.circle)),
+              const SizedBox(width: 10),
+              Text(_statusLook(s).$1, style: GText.body2(context.comfort.textPrimary)),
+            ]),
+          ),
       ],
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        decoration: BoxDecoration(
-          color: bg,
-          borderRadius: BorderRadius.circular(6),
-          border: Border.all(color: border, width: 1),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(width: 6, height: 6, decoration: BoxDecoration(color: dot, shape: BoxShape.circle)),
-            const SizedBox(width: 5),
-            Text(label, style: ExecTokens.statusBadge.copyWith(color: text, fontWeight: FontWeight.bold)),
-          ],
-        ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          OfficeErpChip(look.$1, color: look.$2, icon: look.$3),
+          Icon(GIcons.chevronDown, size: 14, color: context.comfort.textMuted),
+        ],
       ),
+    );
+  }
+
+  // ── Record panel (active staff) ──────────────────────────────────────────
+  Widget _activePanel(_RosterRow row, String monthKey, bool isSunday, {VoidCallback? onClose}) {
+    final c = context.comfort;
+    final record = row.record;
+    final look = _statusLook(row.status);
+    final stats = _statsFor(row, monthKey);
+    final double pct = stats['percentage'] as double;
+    final int workedDays = stats['workingDays'] as int;
+    final int totalDays = stats['totalDays'] as int;
+    final shifts = record['shifts'] is Map ? (record['shifts'] as Map) : null;
+    final inTime = record['checkInTime']?.toString() ?? record['arrivalTime']?.toString();
+    final outTime = record['checkOutTime']?.toString() ?? record['departureTime']?.toString();
+    final duration = _computeTotalDuration(inTime, outTime, shifts);
+    final note = record['note']?.toString() ?? '';
+    final camps = record['camps'] is List ? (record['camps'] as List).map((e) => e.toString()).join(', ') : '';
+
+    Widget sectionTitle(String t, {Widget? trailing}) => Padding(
+          padding: const EdgeInsets.only(top: Gsp.sp4, bottom: Gsp.sp2),
+          child: Row(children: [Expanded(child: Text(t.toUpperCase(), style: GText.overline(c.textMuted))), ?trailing]),
+        );
+
+    return OfficeErpDetailPanel(
+      title: row.name,
+      subtitle: '${row.role} · ${row.dept}',
+      leading: _initialsAvatar(row.name, size: 44),
+      onClose: onClose,
+      chips: [
+        OfficeErpChip(look.$1, color: look.$2, icon: look.$3),
+        OfficeErpChip(row.pin.isNotEmpty ? 'PIN ${row.pin}' : 'No PIN', color: row.pin.isNotEmpty ? c.textSecondary : c.danger, icon: GIcons.fingerprint),
+        OfficeErpChip('${pct.toStringAsFixed(0)}% this month', color: _pctTone(pct)),
+      ],
+      actions: [
+        FilledButton.icon(
+          onPressed: () => _onRowAction('edit_times', row, monthKey),
+          icon: const Icon(GIcons.time, size: 16),
+          label: const Text('Edit times'),
+        ),
+        OutlinedButton.icon(
+          onPressed: () => _onRowAction('calendar', row, monthKey),
+          icon: const Icon(GIcons.calendar, size: 16),
+          label: const Text('Calendar'),
+        ),
+        OutlinedButton.icon(
+          onPressed: () => _onRowAction('profile', row, monthKey),
+          icon: const Icon(GIcons.profile, size: 16),
+          label: const Text('Profile & history'),
+        ),
+        _rowMenu(row, monthKey, tooltip: 'More actions'),
+      ],
+      children: [
+        sectionTitle(
+          'Attendance · ${DateFormat('EEE, d MMM yyyy').format(widget.date)}',
+          trailing: _buildStatusPill(row.status, row.empId, record, isSunday),
+        ),
+        Container(
+          decoration: BoxDecoration(borderRadius: OfficeErp.radius, border: Border.all(color: c.border)),
+          padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: Gsp.sp2),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (shifts != null && shifts.length > 1)
+                for (final e in shifts.entries)
+                  Padding(padding: const EdgeInsets.symmetric(vertical: 3), child: _shiftLine(row, e, shifts, dense: false))
+              else
+                Row(children: [
+                  SizedBox(width: 108, child: Text('Clock in / out', style: GText.caption(c.textMuted))),
+                  _singleClock(row),
+                ]),
+              const SizedBox(height: Gsp.sp2),
+              Row(children: [
+                SizedBox(width: 108, child: Text('Duration', style: GText.caption(c.textMuted))),
+                Text(duration, style: GText.body2(c.textPrimary)),
+              ]),
+              const SizedBox(height: Gsp.sp2),
+              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                SizedBox(width: 108, child: Text('Note', style: GText.caption(c.textMuted))),
+                Expanded(
+                  child: InkWell(
+                    onTap: () => _editNoteDialog(row.empId, record),
+                    child: Text(
+                      note.isNotEmpty ? note : 'Add Note',
+                      style: GText.body2(note.isNotEmpty ? c.textPrimary : c.textMuted)
+                          .copyWith(fontStyle: note.isNotEmpty ? FontStyle.normal : FontStyle.italic),
+                    ),
+                  ),
+                ),
+              ]),
+            ],
+          ),
+        ),
+        OfficeErpFacts(
+          title: 'This month',
+          facts: [
+            ('Attendance', '${pct.toStringAsFixed(0)}%'),
+            ('Days worked', '$workedDays / $totalDays Days'),
+          ],
+          trailing: TextButton(
+            onPressed: () => _onRowAction('calendar', row, monthKey),
+            child: const Text('View'),
+          ),
+        ),
+        OfficeErpFacts(
+          title: 'Employee',
+          facts: [
+            ('Designation', row.role),
+            ('Department', row.dept),
+            ('Working hours', record['shiftHours']?.toString() ?? '09:00 - 17:00'),
+            if (camps.isNotEmpty) ('Camps', camps),
+            ('Biometric PIN', row.pin),
+          ],
+          trailing: TextButton(
+            onPressed: () => _onRowAction('pin', row, monthKey),
+            child: Text(row.pin.isNotEmpty ? 'Change PIN' : 'Set PIN'),
+          ),
+        ),
+      ],
+    );
+  }
+
+  // ── Offboarded table + panel ─────────────────────────────────────────────
+  Widget _buildOffboardedTable(List<_OffRow> rows, _OffRow? selected, bool wide) {
+    final c = context.comfort;
+    return OfficeErpTable<_OffRow>(
+      rows: rows,
+      rowKey: (r) => r.empId,
+      selectedKey: selected?.empId,
+      minWidth: 860,
+      pageSizes: const [50, 100, 200],
+      onRowTap: (r) {
+        if (wide) {
+          setState(() => _selectedKey = r.empId == _selectedKey ? null : r.empId);
+          return;
+        }
+        _sheetKey = r.empId;
+        OfficeErp.showDetail(context, (sheetCtx) {
+          return ValueListenableBuilder<int>(
+            valueListenable: _panelTick,
+            builder: (_, _, _) {
+              final current = _lastOffRows[r.empId];
+              if (current == null) return const SizedBox.shrink();
+              return _offPanel(current, onClose: () => Navigator.pop(sheetCtx));
+            },
+          );
+        }).whenComplete(() => _sheetKey = null);
+      },
+      empty: const AppEmptyState(
+        icon: GIcons.users,
+        title: 'No offboarded staff found',
+        subtitle: 'Employees moved to offboarded status will appear in this category.',
+        compact: true,
+      ),
+      columns: [
+        OfficeErpColumn(
+          label: 'Employee',
+          flex: 4,
+          sortValue: (r) => r.name.toLowerCase(),
+          cell: (r) => OfficeErpCell.primary(
+            context,
+            r.name,
+            sub: r.pin.isNotEmpty ? '${r.role} · PIN ${r.pin}' : r.role,
+            leading: _initialsAvatar(r.name, tone: c.danger),
+          ),
+        ),
+        OfficeErpColumn(
+          label: 'Department',
+          flex: 2,
+          hideBelow: 900,
+          sortValue: (r) => r.dept.toLowerCase(),
+          cell: (r) => OfficeErpCell.text(context, r.dept),
+        ),
+        OfficeErpColumn(
+          label: 'Offboarded date',
+          flex: 2,
+          sortValue: (r) => r.offboardedAt ?? DateTime(1970),
+          cell: (r) => OfficeErpCell.text(context, r.offboardedLabel),
+        ),
+        OfficeErpColumn(
+          label: 'Reason / status',
+          flex: 3,
+          sortValue: (r) => r.reason.toLowerCase(),
+          cell: (r) => Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              OfficeErpChip(r.reason, color: c.danger),
+              if (r.detailedReason.isNotEmpty)
+                Text(r.detailedReason, maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.caption(c.textMuted)),
+            ],
+          ),
+        ),
+        OfficeErpColumn(
+          label: 'Advance balance',
+          flex: 2,
+          numeric: true,
+          sortValue: (r) => r.advance,
+          cell: (r) => OfficeErpCell.mono(context, r.advance > 0 ? 'Rs ${r.advance.toStringAsFixed(0)}' : 'Cleared',
+              color: r.advance > 0 ? c.danger : c.success),
+        ),
+        OfficeErpColumn(
+          label: 'Actions',
+          width: 150,
+          numeric: true,
+          cell: (r) => Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IconButton(
+                tooltip: 'View Profile & History',
+                visualDensity: VisualDensity.compact,
+                icon: Icon(GIcons.visibility, size: 18, color: c.textSecondary),
+                onPressed: () => _openEmployeeProfile(r.empId),
+              ),
+              TextButton.icon(
+                onPressed: () => _confirmReinstateEmployee(r.empId, r.name),
+                style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                icon: const Icon(Icons.restore_rounded, size: 16),
+                label: const Text('Reinstate'),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _offPanel(_OffRow r, {VoidCallback? onClose}) {
+    final c = context.comfort;
+    return OfficeErpDetailPanel(
+      title: r.name,
+      subtitle: '${r.role} · ${r.dept}',
+      leading: _initialsAvatar(r.name, size: 44, tone: c.danger),
+      onClose: onClose,
+      chips: [
+        OfficeErpChip(r.reason, color: c.danger),
+        if (r.pin.isNotEmpty) OfficeErpChip('PIN ${r.pin}', color: c.textSecondary, icon: GIcons.fingerprint),
+      ],
+      actions: [
+        FilledButton.icon(
+          onPressed: () => _confirmReinstateEmployee(r.empId, r.name),
+          icon: const Icon(Icons.restore_rounded, size: 16),
+          label: const Text('Reinstate'),
+        ),
+        OutlinedButton.icon(
+          onPressed: () => _openEmployeeProfile(r.empId),
+          icon: const Icon(GIcons.profile, size: 16),
+          label: const Text('Profile & history'),
+        ),
+      ],
+      children: [
+        OfficeErpFacts(title: 'Offboarding', facts: [
+          ('Date', r.offboardedLabel),
+          ('Reason / status', r.reason),
+          ('Details', r.detailedReason),
+          ('Advance balance', r.advance > 0 ? 'Rs ${r.advance.toStringAsFixed(0)}' : 'Cleared'),
+        ]),
+        OfficeErpFacts(title: 'Employee', facts: [
+          ('Designation', r.role),
+          ('Department', r.dept),
+          ('Biometric PIN', r.pin),
+        ]),
+      ],
+    );
+  }
+
+  void _confirmReinstateEmployee(String empId, String name) {
+    showDialog(
+      context: context,
+      builder: (ctx) {
+        final c = ctx.comfort;
+        return _dialogShell(
+          ctx,
+          icon: Icons.restore_rounded,
+          title: 'Reinstate $name',
+          body: Text(
+            'Are you sure you want to reinstate $name back to Active Staff?\n\nThis will restore their profile in daily attendance and payroll rosters.',
+            style: GText.body2(c.textSecondary),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                Navigator.pop(ctx);
+                await FinanceLocalStorage.reinstateEmployee(empId, performedBy: LocalStorageService.getActiveUsername());
+                if (mounted) {
+                  setState(() {});
+                  AppToast.showSnackBar(context,
+                    SnackBar(content: Text('$name has been reinstated to Active Staff.')),
+                  );
+                }
+              },
+              child: const Text('Reinstate'),
+            ),
+          ],
+        );
+      },
     );
   }
 
@@ -2856,6 +2367,7 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
 
         return StatefulBuilder(
           builder: (modalCtx, setModalState) {
+            final c = modalCtx.comfort;
             final summary = FinanceLocalStorage.getPayrollAttendanceSummary(empId, activeMonth);
             final dailyStatus = (summary['dailyStatus'] as Map<dynamic, dynamic>?)?.map(
                   (k, v) => MapEntry(k is int ? k : int.tryParse(k.toString()) ?? 0, v is Map ? Map<String, dynamic>.from(v) : <String, dynamic>{}),
@@ -2883,217 +2395,130 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
 
             final weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
-            return Dialog(
-              backgroundColor: context.adapt(ExecTokens.cardSurface),
-              insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 860, maxHeight: 820),
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
+            return _dialogShell(
+              modalCtx,
+              icon: GIcons.calendar,
+              title: pin.isNotEmpty ? '$empName · PIN $pin' : empName,
+              subtitle: '$role • $dept',
+              maxWidth: 860,
+              maxHeight: 820,
+              scrollBody: false,
+              onClose: () => Navigator.pop(dialogCtx),
+              headerActions: [
+                // Month Selector
+                IconButton(
+                  icon: Icon(GIcons.back, size: 18, color: c.textPrimary),
+                  tooltip: 'Previous Month',
+                  onPressed: () {
+                    final prev = DateTime(yr, mo - 1, 1);
+                    setModalState(() {
+                      activeMonth = DateFormat('yyyy-MM').format(prev);
+                    });
+                  },
+                ),
+                Text(monthTitle, style: GText.body2Bold(c.textPrimary)),
+                IconButton(
+                  icon: Icon(GIcons.forward, size: 18, color: c.textPrimary),
+                  tooltip: 'Next Month',
+                  onPressed: () {
+                    final next = DateTime(yr, mo + 1, 1);
+                    setModalState(() {
+                      activeMonth = DateFormat('yyyy-MM').format(next);
+                    });
+                  },
+                ),
+                const SizedBox(width: Gsp.sp2),
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.picture_as_pdf_rounded, size: 16),
+                  label: const Text('Export PDF'),
+                  onPressed: () async {
+                    await FinanceReportHelper.exportAttendanceCalendarPdf(
+                      employeeId: empId,
+                      monthKey: activeMonth,
+                      context: dialogCtx,
+                    );
+                  },
+                ),
+                const SizedBox(width: Gsp.sp1),
+              ],
+              body: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // ── Month Metrics Summary Ribbon ──
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
                     children: [
-                      // ── Header Row ──
-                      Row(
-                        children: [
-                          CircleAvatar(
-                            radius: 20,
-                            backgroundColor: context.adapt(ExecTokens.rowSelected),
-                            child: Text(
-                              empName.isNotEmpty ? empName[0].toUpperCase() : '?',
-                              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: ExecTokens.primaryCTA),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  children: [
-                                    Text(
-                                      empName,
-                                      style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: context.adapt(ExecTokens.textPrimary)),
-                                    ),
-                                    if (pin.isNotEmpty) ...[
-                                      const SizedBox(width: 8),
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                        decoration: BoxDecoration(
-                                          color: context.adapt(ExecTokens.borderMuted),
-                                          borderRadius: BorderRadius.circular(4),
-                                        ),
-                                        child: Text(
-                                          'PIN $pin',
-                                          style: TextStyle(fontSize: 11, fontFamily: 'monospace', fontWeight: FontWeight.bold, color: context.adapt(ExecTokens.textMuted)),
-                                        ),
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  '$role • $dept',
-                                  style: TextStyle(fontSize: 12, color: context.adapt(ExecTokens.textSecondary)),
-                                ),
-                              ],
-                            ),
-                          ),
-                          // Month Selector
-                          Container(
-                            decoration: BoxDecoration(
-                              color: context.adapt(ExecTokens.canvasBg),
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(color: context.adapt(ExecTokens.borderMuted)),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                IconButton(
-                                  icon: Icon(Icons.chevron_left_rounded, size: 20, color: context.adapt(ExecTokens.textPrimary)),
-                                  tooltip: 'Previous Month',
-                                  onPressed: () {
-                                    final prev = DateTime(yr, mo - 1, 1);
-                                    setModalState(() {
-                                      activeMonth = DateFormat('yyyy-MM').format(prev);
-                                    });
-                                  },
-                                ),
-                                Padding(
-                                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                                  child: Text(
-                                    monthTitle,
-                                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: context.adapt(ExecTokens.textPrimary)),
-                                  ),
-                                ),
-                                IconButton(
-                                  icon: Icon(Icons.chevron_right_rounded, size: 20, color: context.adapt(ExecTokens.textPrimary)),
-                                  tooltip: 'Next Month',
-                                  onPressed: () {
-                                    final next = DateTime(yr, mo + 1, 1);
-                                    setModalState(() {
-                                      activeMonth = DateFormat('yyyy-MM').format(next);
-                                    });
-                                  },
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          OutlinedButton.icon(
-                            icon: const Icon(Icons.picture_as_pdf_rounded, size: 16, color: ExecTokens.primaryCTA),
-                            label: const Text('Export PDF', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: ExecTokens.primaryCTA)),
-                            style: OutlinedButton.styleFrom(
-                              side: const BorderSide(color: ExecTokens.primaryCTA, width: 1),
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                            ),
-                            onPressed: () async {
-                              await FinanceReportHelper.exportAttendanceCalendarPdf(
-                                employeeId: empId,
-                                monthKey: activeMonth,
-                                context: dialogCtx,
-                              );
-                            },
-                          ),
-                          const SizedBox(width: 8),
-                          IconButton(
-                            icon: Icon(Icons.close_rounded, size: 20, color: context.adapt(ExecTokens.textMuted)),
-                            onPressed: () => Navigator.pop(dialogCtx),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 16),
-
-                      // ── Month Metrics Summary Ribbon ──
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          _buildCalendarSummaryBadge('Present', '$presentDays Days', context.adapt(ExecTokens.presentBg), context.adapt(ExecTokens.presentBorder), context.adapt(ExecTokens.presentText), Icons.check_circle_outline_rounded),
-                          if (lateDays > 0)
-                            _buildCalendarSummaryBadge('Late', '$lateDays Days', context.adapt(ExecTokens.lateBg), context.adapt(ExecTokens.lateBorder), context.adapt(ExecTokens.lateText), Icons.alarm_rounded),
-                          if (totalLeaves > 0)
-                            _buildCalendarSummaryBadge('Leave', '${totalLeaves.toStringAsFixed(1).replaceAll('.0', '')} Days', context.adapt(ExecTokens.leaveBg), context.adapt(ExecTokens.leaveBorder), context.adapt(ExecTokens.leaveText), Icons.beach_access_outlined),
-                          if (holidayCount > 0)
-                            _buildCalendarSummaryBadge('Holidays', '$holidayCount Days', context.adapt(ExecTokens.holidayBg), context.adapt(ExecTokens.holidayBorder), context.adapt(ExecTokens.holidayText), Icons.celebration_outlined),
-                          _buildCalendarSummaryBadge('Absent', '$absentDays Days', context.adapt(ExecTokens.absentBg), context.adapt(ExecTokens.absentBorder), context.adapt(ExecTokens.absentText), Icons.highlight_off_rounded),
-                          _buildCalendarSummaryBadge(
-                            'Attendance',
-                            '${pct.toStringAsFixed(0)}% (${workingDays.round()}/$totalEmployed)',
-                            pct >= 85 ? context.adapt(ExecTokens.presentBg) : (pct >= 60 ? context.adapt(ExecTokens.lateBg) : context.adapt(ExecTokens.absentBg)),
-                            pct >= 85 ? context.adapt(ExecTokens.presentBorder) : (pct >= 60 ? context.adapt(ExecTokens.lateBorder) : context.adapt(ExecTokens.absentBorder)),
-                            pct >= 85 ? context.adapt(ExecTokens.presentText) : (pct >= 60 ? context.adapt(ExecTokens.lateText) : context.adapt(ExecTokens.absentText)),
-                            Icons.pie_chart_outline_rounded,
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 16),
-
-                      // ── Weekday Headers Row ──
-                      Row(
-                        children: weekdays.map((w) {
-                          final isSun = w == 'Sun';
-                          return Expanded(
-                            child: Container(
-                              alignment: Alignment.center,
-                              padding: const EdgeInsets.symmetric(vertical: 6),
-                              decoration: BoxDecoration(
-                                color: isSun ? context.adapt(ExecTokens.sundayBg) : context.adapt(ExecTokens.canvasBg),
-                                borderRadius: BorderRadius.circular(4),
-                              ),
-                              child: Text(
-                                w,
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.bold,
-                                  color: isSun ? context.adapt(ExecTokens.sundayText) : context.adapt(ExecTokens.textSecondary),
-                                ),
-                              ),
-                            ),
-                          );
-                        }).toList(),
-                      ),
-                      const SizedBox(height: 6),
-
-                      // ── Calendar Grid ──
-                      Expanded(
-                        child: SingleChildScrollView(
-                          child: _buildMonthCalendarGrid(
-                            year: yr,
-                            month: mo,
-                            daysInMonth: daysInMonth,
-                            firstWeekday: firstWeekday,
-                            dailyStatus: dailyStatus,
-                            empName: empName,
-                            empId: empId,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-
-                      // ── Legend Bar ──
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          _buildCalendarLegendDot(ExecTokens.presentDot, 'Present'),
-                          const SizedBox(width: 14),
-                          _buildCalendarLegendDot(ExecTokens.lateDot, 'Late'),
-                          const SizedBox(width: 14),
-                          _buildCalendarLegendDot(ExecTokens.leaveDot, 'On Leave'),
-                          const SizedBox(width: 14),
-                          _buildCalendarLegendDot(ExecTokens.holidayDot, 'Holiday'),
-                          const SizedBox(width: 14),
-                          _buildCalendarLegendDot(context.adapt(ExecTokens.sundayDot), 'Sunday Off'),
-                          const SizedBox(width: 14),
-                          _buildCalendarLegendDot(ExecTokens.absentDot, 'Absent'),
-                        ],
+                      _buildCalendarSummaryBadge('Present', '$presentDays Days', c.success, GIcons.checkCircle),
+                      if (lateDays > 0)
+                        _buildCalendarSummaryBadge('Late', '$lateDays Days', c.warning, GIcons.time),
+                      if (totalLeaves > 0)
+                        _buildCalendarSummaryBadge('Leave', '${totalLeaves.toStringAsFixed(1).replaceAll('.0', '')} Days', c.info, Icons.beach_access_rounded),
+                      if (holidayCount > 0)
+                        _buildCalendarSummaryBadge('Holidays', '$holidayCount Days', c.accent, GIcons.event),
+                      _buildCalendarSummaryBadge('Absent', '$absentDays Days', c.danger, GIcons.cancel),
+                      _buildCalendarSummaryBadge(
+                        'Attendance',
+                        '${pct.toStringAsFixed(0)}% (${workingDays.round()}/$totalEmployed)',
+                        _pctTone(pct),
+                        GIcons.chart,
                       ),
                     ],
                   ),
-                ),
+                  const SizedBox(height: 16),
+
+                  // ── Weekday Headers Row ──
+                  Row(
+                    children: weekdays.map((w) {
+                      final isSun = w == 'Sun';
+                      return Expanded(
+                        child: Container(
+                          alignment: Alignment.center,
+                          margin: const EdgeInsets.symmetric(horizontal: 3),
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          decoration: BoxDecoration(
+                            color: c.surfaceSunken,
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: Text(w, style: GText.overline(isSun ? c.warning : c.textSecondary)),
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 6),
+
+                  // ── Calendar Grid ──
+                  Flexible(
+                    child: SingleChildScrollView(
+                      child: _buildMonthCalendarGrid(
+                        year: yr,
+                        month: mo,
+                        daysInMonth: daysInMonth,
+                        firstWeekday: firstWeekday,
+                        dailyStatus: dailyStatus,
+                        empName: empName,
+                        empId: empId,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+
+                  // ── Legend Bar ──
+                  Wrap(
+                    alignment: WrapAlignment.center,
+                    spacing: 14,
+                    runSpacing: 6,
+                    children: [
+                      _buildCalendarLegendDot(c.success, 'Present'),
+                      _buildCalendarLegendDot(c.warning, 'Late'),
+                      _buildCalendarLegendDot(c.info, 'On Leave'),
+                      _buildCalendarLegendDot(c.accent, 'Holiday'),
+                      _buildCalendarLegendDot(c.textMuted, 'Sunday Off'),
+                      _buildCalendarLegendDot(c.danger, 'Absent'),
+                    ],
+                  ),
+                ],
               ),
             );
           },
@@ -3102,27 +2527,21 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
     );
   }
 
-  Widget _buildCalendarSummaryBadge(String label, String value, Color bg, Color border, Color text, IconData icon) {
+  Widget _buildCalendarSummaryBadge(String label, String value, Color tone, IconData icon) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
-        color: bg,
+        color: tone.withValues(alpha: 0.10),
         borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: border, width: 0.8),
+        border: Border.all(color: tone.withValues(alpha: 0.35), width: 0.8),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 14, color: text),
+          Icon(icon, size: 14, color: tone),
           const SizedBox(width: 6),
-          Text(
-            '$label: ',
-            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w500, color: text),
-          ),
-          Text(
-            value,
-            style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: text),
-          ),
+          Text('$label: ', style: GText.caption(tone)),
+          Text(value, style: GText.caption(tone).copyWith(fontWeight: FontWeight.w700)),
         ],
       ),
     );
@@ -3134,7 +2553,7 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
       children: [
         Container(width: 8, height: 8, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
         const SizedBox(width: 5),
-        Text(label, style: TextStyle(fontSize: 11, color: context.adapt(ExecTokens.textSecondary))),
+        Text(label, style: GText.caption(context.comfort.textSecondary)),
       ],
     );
   }
@@ -3163,10 +2582,11 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
         mainAxisSpacing: 6,
       ),
       itemBuilder: (context, idx) {
+        final c = context.comfort;
         if (idx < totalOffset || idx >= totalCells) {
           return Container(
             decoration: BoxDecoration(
-              color: context.adapt(ExecTokens.canvasBg).withValues(alpha: 0.3),
+              color: c.surfaceSunken.withValues(alpha: 0.4),
               borderRadius: BorderRadius.circular(6),
             ),
           );
@@ -3180,42 +2600,29 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
         final shifts = dayData['shifts'];
         final note = dayData['note']?.toString();
 
-        Color bg = context.adapt(ExecTokens.canvasBg);
-        Color border = context.adapt(ExecTokens.borderMuted);
-        Color textColor = context.adapt(ExecTokens.textSecondary);
+        Color? tone;
         String badgeText = '—';
 
         if (status == 'present') {
-          bg = context.adapt(ExecTokens.presentBg);
-          border = context.adapt(ExecTokens.presentBorder);
-          textColor = context.adapt(ExecTokens.presentText);
+          tone = c.success;
           badgeText = '✓ Present';
         } else if (status == 'late') {
-          bg = context.adapt(ExecTokens.lateBg);
-          border = context.adapt(ExecTokens.lateBorder);
-          textColor = context.adapt(ExecTokens.lateText);
+          tone = c.warning;
           badgeText = '⏱ Late';
         } else if (status == 'leave') {
-          bg = context.adapt(ExecTokens.leaveBg);
-          border = context.adapt(ExecTokens.leaveBorder);
-          textColor = context.adapt(ExecTokens.leaveText);
+          tone = c.info;
           badgeText = '🏖 Leave';
         } else if (status == 'holiday') {
-          bg = context.adapt(ExecTokens.holidayBg);
-          border = context.adapt(ExecTokens.holidayBorder);
-          textColor = context.adapt(ExecTokens.holidayText);
+          tone = c.accent;
           badgeText = '🎉 Holiday';
         } else if (status == 'off') {
-          bg = context.adapt(ExecTokens.sundayBg);
-          border = context.adapt(ExecTokens.sundayBorder);
-          textColor = context.adapt(ExecTokens.sundayText);
+          tone = c.textMuted;
           badgeText = 'Off Day';
         } else if (status == 'absent') {
-          bg = context.adapt(ExecTokens.absentBg);
-          border = context.adapt(ExecTokens.absentBorder);
-          textColor = context.adapt(ExecTokens.absentText);
+          tone = c.danger;
           badgeText = '✕ Absent';
         }
+        final textColor = tone ?? c.textSecondary;
 
         // Punches string
         String punchStr = '';
@@ -3242,9 +2649,9 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
           child: Container(
             padding: const EdgeInsets.all(6),
             decoration: BoxDecoration(
-              color: bg,
+              color: tone == null ? c.surfaceSunken : tone.withValues(alpha: 0.10),
               borderRadius: BorderRadius.circular(6),
-              border: Border.all(color: border, width: 0.8),
+              border: Border.all(color: tone == null ? c.border : tone.withValues(alpha: 0.35), width: 0.8),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -3254,18 +2661,14 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
                   children: [
                     Text(
                       '$day',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                        color: status == 'off' ? context.adapt(ExecTokens.textMuted) : context.adapt(ExecTokens.textPrimary),
-                      ),
+                      style: GText.caption(status == 'off' ? c.textMuted : c.textPrimary).copyWith(fontWeight: FontWeight.w700, fontSize: 12),
                     ),
-                    Text(
-                      badgeText,
-                      style: TextStyle(
-                        fontSize: 9.5,
-                        fontWeight: FontWeight.bold,
-                        color: textColor,
+                    Flexible(
+                      child: Text(
+                        badgeText,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GText.caption(textColor).copyWith(fontSize: 9.5, fontWeight: FontWeight.w700),
                       ),
                     ),
                   ],
@@ -3274,31 +2677,19 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
                 if (punchStr.isNotEmpty) ...[
                   Text(
                     punchStr,
-                    style: TextStyle(
-                      fontSize: 9,
-                      fontWeight: FontWeight.w600,
-                      color: context.adapt(ExecTokens.textPrimary),
-                    ),
+                    style: GText.caption(c.textPrimary).copyWith(fontSize: 9, fontWeight: FontWeight.w600),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
                   if (duration != '0h')
                     Text(
                       '⏱ $duration',
-                      style: TextStyle(
-                        fontSize: 8.5,
-                        color: textColor,
-                        fontWeight: FontWeight.w500,
-                      ),
+                      style: GText.caption(textColor).copyWith(fontSize: 8.5),
                     ),
                 ] else if (note != null && note.isNotEmpty) ...[
                   Text(
                     note,
-                    style: TextStyle(
-                      fontSize: 8.5,
-                      fontStyle: FontStyle.italic,
-                      color: context.adapt(ExecTokens.textMuted),
-                    ),
+                    style: GText.caption(c.textMuted).copyWith(fontSize: 8.5, fontStyle: FontStyle.italic),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -3322,194 +2713,152 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (dialogCtx, setDialogState) {
+          final c = dialogCtx.comfort;
           final enteredPin = ctrl.text.trim();
           final takenCred = enteredPin.isNotEmpty ? ZkTecoNetworkService.getCredentialByPin(enteredPin) : null;
           final isCollision = takenCred != null && takenCred.entityId != empId;
+          final bannerTone = overwriteConfirmed ? c.success : c.warning;
 
-          return AlertDialog(
-            backgroundColor: context.adapt(ExecTokens.cardSurface),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-            title: Row(
+          return _dialogShell(
+            dialogCtx,
+            icon: GIcons.fingerprint,
+            title: 'Biometric PIN - $empName',
+            onClose: () => Navigator.pop(ctx),
+            body: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Icon(Icons.fingerprint_rounded, color: ExecTokens.primaryCTA, size: 22),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text('Biometric PIN - $empName', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: context.adapt(ExecTokens.textPrimary))),
+                Text(
+                  'Enter the numeric PIN registered on physical ZKTeco attendance hardware. Department pattern for $dept is applied.',
+                  style: GText.caption(c.textSecondary),
                 ),
-              ],
-            ),
-            content: SizedBox(
-              width: 440,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Enter the numeric PIN registered on physical ZKTeco attendance hardware. Department pattern for $dept is applied.',
-                    style: TextStyle(fontSize: 12, color: context.adapt(ExecTokens.textSecondary)),
+                const SizedBox(height: 12),
+
+                // Suggested PIN chips
+                if (suggestedPins.isNotEmpty) ...[
+                  Row(
+                    children: [
+                      Icon(GIcons.star, size: 13, color: c.brand),
+                      const SizedBox(width: 4),
+                      Text('Suggested for $dept:', style: GText.caption(c.textSecondary).copyWith(fontWeight: FontWeight.w600)),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: suggestedPins.map((pin) {
+                      final isCur = enteredPin == pin;
+                      return InkWell(
+                        borderRadius: BorderRadius.circular(16),
+                        onTap: () {
+                          ctrl.text = pin;
+                          overwriteConfirmed = false;
+                          setDialogState(() {});
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: isCur ? c.brand : c.brandSoft,
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: isCur ? c.brand : c.brand.withValues(alpha: 0.3)),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.pin_rounded, size: 12, color: isCur ? c.onBrand : c.brand),
+                              const SizedBox(width: 4),
+                              Text(pin, style: GText.caption(isCur ? c.onBrand : c.brand).copyWith(fontWeight: FontWeight.w700)),
+                            ],
+                          ),
+                        ),
+                      );
+                    }).toList(),
                   ),
                   const SizedBox(height: 12),
+                ],
 
-                  // Suggested PIN chips
-                  if (suggestedPins.isNotEmpty) ...[
-                    Row(
+                TextField(
+                  controller: ctrl,
+                  keyboardType: TextInputType.number,
+                  autofocus: true,
+                  style: GText.body2(c.textPrimary),
+                  onChanged: (_) => setDialogState(() {
+                    overwriteConfirmed = false;
+                  }),
+                  decoration: const InputDecoration(labelText: 'Hardware PIN'),
+                ),
+
+                // PIN Collision Warning Banner
+                if (isCollision) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: bannerTone.withValues(alpha: 0.10),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: bannerTone.withValues(alpha: 0.4)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Icon(Icons.auto_awesome_rounded, size: 13, color: ExecTokens.primaryCTA),
-                        const SizedBox(width: 4),
-                        Text(
-                          'Suggested for $dept:',
-                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: context.adapt(ExecTokens.textSecondary)),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      children: suggestedPins.map((pin) {
-                        final isCur = enteredPin == pin;
-                        return InkWell(
-                          borderRadius: BorderRadius.circular(16),
-                          onTap: () {
-                            ctrl.text = pin;
-                            overwriteConfirmed = false;
-                            setDialogState(() {});
-                          },
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                            decoration: BoxDecoration(
-                              color: isCur ? const Color(0xFF042F2E) : const Color(0xFFDCFCE7),
-                              borderRadius: BorderRadius.circular(16),
-                              border: Border.all(color: isCur ? const Color(0xFF042F2E) : const Color(0xFFBBF7D0)),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(Icons.pin, size: 12, color: isCur ? Colors.white : const Color(0xFF15803D)),
-                                const SizedBox(width: 4),
-                                Text(
-                                  pin,
-                                  style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: isCur ? Colors.white : const Color(0xFF15803D)),
-                                ),
-                              ],
-                            ),
-                          ),
-                        );
-                      }).toList(),
-                    ),
-                    const SizedBox(height: 12),
-                  ],
-
-                  TextField(
-                    controller: ctrl,
-                    keyboardType: TextInputType.number,
-                    autofocus: true,
-                    onChanged: (_) => setDialogState(() {
-                      overwriteConfirmed = false;
-                    }),
-                    decoration: InputDecoration(
-                      labelText: 'Hardware PIN',
-                      filled: true,
-                      fillColor: context.adapt(ExecTokens.canvasBg),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: context.adapt(ExecTokens.borderMuted))),
-                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: context.adapt(ExecTokens.borderMuted))),
-                      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: const BorderSide(color: ExecTokens.primaryCTA, width: 1.5)),
-                    ),
-                  ),
-
-                  // PIN Collision Warning Banner
-                  if (isCollision) ...[
-                    const SizedBox(height: 12),
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: overwriteConfirmed ? const Color(0xFFF0FDF4) : const Color(0xFFFEF3C7),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: overwriteConfirmed ? const Color(0xFF86EFAC) : const Color(0xFFFCD34D)),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Icon(
-                                overwriteConfirmed ? Icons.check_circle_rounded : Icons.warning_amber_rounded,
-                                color: overwriteConfirmed ? const Color(0xFF15803D) : const Color(0xFFB45309),
-                                size: 18,
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Icon(overwriteConfirmed ? GIcons.checkCircle : GIcons.warning, color: bannerTone, size: 18),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    overwriteConfirmed ? 'PIN Overwrite Confirmed' : 'PIN $enteredPin is already taken!',
+                                    style: GText.caption(c.textPrimary).copyWith(fontWeight: FontWeight.w700),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    overwriteConfirmed
+                                        ? 'This PIN will be unassigned from ${takenCred.entityName} and reassigned to $empName.'
+                                        : 'Currently assigned to ${takenCred.entityName} (${takenCred.entityType.replaceAll('_', ' ')}). Should we overwrite this or use a new one?',
+                                    style: GText.caption(c.textSecondary),
+                                  ),
+                                ],
                               ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      overwriteConfirmed
-                                          ? 'PIN Overwrite Confirmed'
-                                          : 'PIN $enteredPin is already taken!',
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.bold,
-                                        color: overwriteConfirmed ? const Color(0xFF15803D) : const Color(0xFF92400E),
-                                      ),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      overwriteConfirmed
-                                          ? 'This PIN will be unassigned from ${takenCred.entityName} and reassigned to $empName.'
-                                          : 'Currently assigned to ${takenCred.entityName} (${takenCred.entityType.replaceAll('_', ' ')}). Should we overwrite this or use a new one?',
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        color: overwriteConfirmed ? const Color(0xFF166534) : const Color(0xFF78350F),
-                                      ),
-                                    ),
-                                  ],
+                            ),
+                          ],
+                        ),
+                        if (!overwriteConfirmed) ...[
+                          const SizedBox(height: 8),
+                          Wrap(
+                            alignment: WrapAlignment.end,
+                            spacing: 4,
+                            children: [
+                              if (suggestedPins.isNotEmpty)
+                                TextButton(
+                                  onPressed: () {
+                                    ctrl.text = suggestedPins.first;
+                                    overwriteConfirmed = false;
+                                    setDialogState(() {});
+                                  },
+                                  child: Text('Use Suggested (${suggestedPins.first})'),
                                 ),
+                              FilledButton(
+                                style: FilledButton.styleFrom(backgroundColor: c.warning, foregroundColor: c.onBrand, visualDensity: VisualDensity.compact),
+                                onPressed: () => setDialogState(() => overwriteConfirmed = true),
+                                child: const Text('Overwrite PIN'),
                               ),
                             ],
                           ),
-                          if (!overwriteConfirmed) ...[
-                            const SizedBox(height: 8),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.end,
-                              children: [
-                                if (suggestedPins.isNotEmpty)
-                                  TextButton(
-                                    style: TextButton.styleFrom(
-                                      foregroundColor: const Color(0xFF045D48),
-                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                    ),
-                                    onPressed: () {
-                                      ctrl.text = suggestedPins.first;
-                                      overwriteConfirmed = false;
-                                      setDialogState(() {});
-                                    },
-                                    child: Text('Use Suggested (${suggestedPins.first})', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                                  ),
-                                const SizedBox(width: 4),
-                                ElevatedButton(
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: const Color(0xFFB45309),
-                                    foregroundColor: Colors.white,
-                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                    elevation: 0,
-                                  ),
-                                  onPressed: () => setDialogState(() => overwriteConfirmed = true),
-                                  child: const Text('Overwrite PIN', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                                ),
-                              ],
-                            ),
-                          ],
                         ],
-                      ),
+                      ],
                     ),
-                  ],
+                  ),
                 ],
-              ),
+              ],
             ),
             actions: [
-              TextButton(onPressed: () => Navigator.pop(ctx), child: Text('Cancel', style: TextStyle(color: context.adapt(ExecTokens.textMuted)))),
-              ElevatedButton(
+              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+              FilledButton(
                 onPressed: () async {
                   final newPin = ctrl.text.trim();
                   if (newPin.isEmpty) return;
@@ -3517,22 +2866,33 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
                   if (isCollision && !overwriteConfirmed) {
                     final proceed = await showDialog<bool>(
                       context: context,
-                      builder: (c) => AlertDialog(
-                        title: const Text('Confirm PIN Overwrite', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
-                        content: Text('PIN $newPin is currently assigned to ${takenCred.entityName}. Do you really want to overwrite and assign it to $empName?'),
-                        actions: [
-                          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('No, cancel')),
-                          ElevatedButton(
-                            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFB45309), foregroundColor: Colors.white),
-                            onPressed: () => Navigator.pop(c, true),
-                            child: const Text('Yes, Overwrite'),
+                      builder: (cx) {
+                        final cc = cx.comfort;
+                        return _dialogShell(
+                          cx,
+                          icon: GIcons.warning,
+                          tone: cc.warning,
+                          title: 'Confirm PIN Overwrite',
+                          onClose: () => Navigator.pop(cx, false),
+                          body: Text(
+                            'PIN $newPin is currently assigned to ${takenCred.entityName}. Do you really want to overwrite and assign it to $empName?',
+                            style: GText.body2(cc.textSecondary),
                           ),
-                        ],
-                      ),
+                          actions: [
+                            TextButton(onPressed: () => Navigator.pop(cx, false), child: const Text('No, cancel')),
+                            FilledButton(
+                              style: FilledButton.styleFrom(backgroundColor: cc.warning, foregroundColor: cc.onBrand),
+                              onPressed: () => Navigator.pop(cx, true),
+                              child: const Text('Yes, Overwrite'),
+                            ),
+                          ],
+                        );
+                      },
                     );
                     if (proceed != true) return;
                   }
 
+                  if (!ctx.mounted) return;
                   Navigator.pop(ctx);
 
                   await ZkTecoNetworkService.assignPinToEntity(
@@ -3555,13 +2915,12 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
                   }
 
                   if (mounted) {
-                    AppToast.showSnackBar(context, 
-                      SnackBar(content: Text('✅ PIN $newPin assigned to $empName!'), backgroundColor: ExecTokens.primaryCTA),
+                    AppToast.showSnackBar(context,
+                      SnackBar(content: Text('✅ PIN $newPin assigned to $empName!')),
                     );
                     setState(() {});
                   }
                 },
-                style: ElevatedButton.styleFrom(backgroundColor: ExecTokens.primaryCTA, foregroundColor: SoftPalette.gray50),
                 child: const Text('Save PIN'),
               ),
             ],
@@ -3575,34 +2934,34 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
     final ctrl = TextEditingController(text: record['note']?.toString() ?? '');
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: context.adapt(ExecTokens.cardSurface),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        title: Text('Attendance Remarks', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: context.adapt(ExecTokens.textPrimary))),
-        content: TextField(
-          controller: ctrl,
-          maxLines: 3,
-          autofocus: true,
-          decoration: InputDecoration(
-            hintText: 'Enter reason, late notes, or remarks...',
-            filled: true,
-            fillColor: context.adapt(ExecTokens.canvasBg),
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(6), borderSide: BorderSide(color: context.adapt(ExecTokens.borderMuted))),
+      builder: (ctx) {
+        final c = ctx.comfort;
+        return _dialogShell(
+          ctx,
+          icon: GIcons.edit,
+          title: 'Attendance Remarks',
+          body: TextField(
+            controller: ctrl,
+            maxLines: 3,
+            autofocus: true,
+            style: GText.body2(c.textPrimary),
+            decoration: const InputDecoration(
+              hintText: 'Enter reason, late notes, or remarks...',
+            ),
           ),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: Text('Cancel', style: TextStyle(color: context.adapt(ExecTokens.textMuted)))),
-          ElevatedButton(
-            onPressed: () async {
-              record['note'] = ctrl.text.trim();
-              Navigator.pop(ctx);
-              await _saveRecordInstantly(empId, record);
-            },
-            style: ElevatedButton.styleFrom(backgroundColor: ExecTokens.primaryCTA, foregroundColor: SoftPalette.gray50),
-            child: const Text('Save'),
-          ),
-        ],
-      ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: () async {
+                record['note'] = ctrl.text.trim();
+                Navigator.pop(ctx);
+                await _saveRecordInstantly(empId, record);
+              },
+              child: const Text('Save'),
+            ),
+          ],
+        );
+      },
     );
   }
 
@@ -3648,6 +3007,30 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
     return latestStr;
   }
 
+  /// A bordered "pick a time" field used by the edit-times dialog.
+  Widget _timeField(BuildContext ctx, {required IconData icon, required Color tone, required String value, String empty = 'Pick Time', required VoidCallback onTap}) {
+    final c = ctx.comfort;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: Gr.input,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(color: c.surfaceSunken, borderRadius: Gr.input, border: Border.all(color: c.border)),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 15, color: tone),
+            const SizedBox(width: 6),
+            Text(
+              value.isNotEmpty ? value : empty,
+              style: GText.label(value.isNotEmpty ? c.textPrimary : c.textMuted).copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   void _showEditAttendanceTimesDialog(String empId, String empName, Map<String, dynamic> record) {
     final dateStr = (record['date'] ?? DateFormat('yyyy-MM-dd').format(widget.date)).toString();
     final noteCtrl = TextEditingController(text: record['note']?.toString() ?? '');
@@ -3664,191 +3047,127 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDlgState) {
-          return AlertDialog(
-            backgroundColor: context.adapt(ExecTokens.cardSurface),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-            title: Row(
+          final c = ctx.comfort;
+          Widget label(String t) => Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Text(t, style: GText.caption(c.textSecondary).copyWith(fontWeight: FontWeight.w700)),
+              );
+          return _dialogShell(
+            ctx,
+            icon: GIcons.edit,
+            title: 'Edit Attendance: $empName',
+            subtitle: 'Date: $dateStr',
+            body: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Icon(Icons.edit_calendar_rounded, color: ExecTokens.primaryCTA, size: 22),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
+                // Status Selector
+                label('Attendance Status'),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: ['present', 'late', 'absent', 'leave', 'off'].map((st) {
+                    final isSel = curStatus == st;
+                    return ChoiceChip(
+                      label: Text(st.toUpperCase(), style: GText.caption(isSel ? c.onBrand : c.textSecondary).copyWith(fontWeight: FontWeight.w700)),
+                      selected: isSel,
+                      showCheckmark: false,
+                      selectedColor: c.brand,
+                      backgroundColor: c.surfaceSunken,
+                      onSelected: (val) {
+                        if (val) setDlgState(() => curStatus = st);
+                      },
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 16),
+
+                // Multi-shift editor if shifts exist
+                if (localShifts.isNotEmpty) ...[
+                  label('Shift / Camp Punches'),
+                  ...localShifts.entries.map((entry) {
+                    final sData = entry.value is Map ? Map<String, dynamic>.from(entry.value as Map) : <String, dynamic>{};
+                    final campLabel = (sData['camp'] ?? entry.key).toString();
+                    final sIn = sData['checkIn']?.toString() ?? sData['checkInTime']?.toString() ?? '--:--';
+                    final sOut = sData['checkOut']?.toString() ?? sData['checkOutTime']?.toString() ?? '--:--';
+
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: c.border),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(child: Text(campLabel, style: GText.body2Bold(c.textPrimary))),
+                          // Shift In Time
+                          _timeField(ctx, icon: Icons.login_rounded, tone: c.success, value: sIn, onTap: () => _pickTime(ctx, (t) {
+                            setDlgState(() {
+                              sData['checkIn'] = t;
+                              sData['checkInTime'] = t;
+                              sData['arrivalTime'] = t;
+                              sData['status'] = 'present';
+                              localShifts[entry.key] = sData;
+                            });
+                          })),
+                          Text('  →  ', style: GText.caption(c.textMuted)),
+                          // Shift Out Time
+                          _timeField(ctx, icon: GIcons.logout, tone: c.brand, value: sOut, onTap: () => _pickTime(ctx, (t) {
+                            setDlgState(() {
+                              sData['checkOut'] = t;
+                              sData['checkOutTime'] = t;
+                              sData['departureTime'] = t;
+                              localShifts[entry.key] = sData;
+                            });
+                          })),
+                        ],
+                      ),
+                    );
+                  }),
+                ] else ...[
+                  // Single shift editor
+                  Row(
                     children: [
-                      Text('Edit Attendance: $empName', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: context.adapt(ExecTokens.textPrimary))),
-                      Text('Date: $dateStr', style: TextStyle(fontSize: 12, color: context.adapt(ExecTokens.textMuted))),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            label('Check In Time'),
+                            _timeField(ctx, icon: Icons.login_rounded, tone: c.success, value: inTime, onTap: () => _pickTime(ctx, (t) => setDlgState(() => inTime = t))),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            label('Check Out Time'),
+                            _timeField(ctx, icon: GIcons.logout, tone: c.brand, value: outTime, onTap: () => _pickTime(ctx, (t) => setDlgState(() => outTime = t))),
+                          ],
+                        ),
+                      ),
                     ],
+                  ),
+                ],
+                const SizedBox(height: 16),
+
+                // Remarks / Note
+                label('Remarks / Note'),
+                TextField(
+                  controller: noteCtrl,
+                  maxLines: 2,
+                  style: GText.body2(c.textPrimary),
+                  decoration: const InputDecoration(
+                    hintText: 'e.g. Overtime approved, late arrival note...',
                   ),
                 ),
               ],
             ),
-            content: SingleChildScrollView(
-              child: SizedBox(
-                width: 440,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // Status Selector
-                    Text('Attendance Status', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: context.adapt(ExecTokens.textSecondary))),
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 6,
-                      children: ['present', 'late', 'absent', 'leave', 'off'].map((st) {
-                        final isSel = curStatus == st;
-                        return ChoiceChip(
-                          label: Text(st.toUpperCase(), style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: isSel ? SoftPalette.gray50 : context.adapt(ExecTokens.textSecondary))),
-                          selected: isSel,
-                          selectedColor: ExecTokens.primaryCTA,
-                          backgroundColor: context.adapt(ExecTokens.canvasBg),
-                          onSelected: (val) {
-                            if (val) setDlgState(() => curStatus = st);
-                          },
-                        );
-                      }).toList(),
-                    ),
-                    const SizedBox(height: 16),
-
-                    // Multi-shift editor if shifts exist
-                    if (localShifts.isNotEmpty) ...[
-                      Text('Shift / Camp Punches', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: context.adapt(ExecTokens.textSecondary))),
-                      const SizedBox(height: 8),
-                      ...localShifts.entries.map((entry) {
-                        final sData = entry.value is Map ? Map<String, dynamic>.from(entry.value as Map) : <String, dynamic>{};
-                        final campLabel = (sData['camp'] ?? entry.key).toString();
-                        final sIn = sData['checkIn']?.toString() ?? sData['checkInTime']?.toString() ?? '--:--';
-                        final sOut = sData['checkOut']?.toString() ?? sData['checkOutTime']?.toString() ?? '--:--';
-
-                        return Container(
-                          margin: const EdgeInsets.only(bottom: 8),
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            color: context.adapt(ExecTokens.canvasBg),
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: context.adapt(ExecTokens.borderMuted)),
-                          ),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                flex: 3,
-                                child: Text(campLabel, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: context.adapt(ExecTokens.textPrimary))),
-                              ),
-                              // Shift In Time
-                              InkWell(
-                                onTap: () => _pickTime(ctx, (t) {
-                                  setDlgState(() {
-                                    sData['checkIn'] = t;
-                                    sData['checkInTime'] = t;
-                                    sData['arrivalTime'] = t;
-                                    sData['status'] = 'present';
-                                    localShifts[entry.key] = sData;
-                                  });
-                                }),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                  decoration: BoxDecoration(color: context.adapt(SoftPalette.gray50), borderRadius: BorderRadius.circular(4), border: Border.all(color: context.adapt(ExecTokens.borderDivider))),
-                                  child: Text(sIn, style: TextStyle(fontSize: 11, fontFamily: 'monospace', fontWeight: FontWeight.bold, color: context.adapt(ExecTokens.presentText))),
-                                ),
-                              ),
-                              Text('  →  ', style: TextStyle(fontSize: 11, color: context.adapt(ExecTokens.textMuted))),
-                              // Shift Out Time
-                              InkWell(
-                                onTap: () => _pickTime(ctx, (t) {
-                                  setDlgState(() {
-                                    sData['checkOut'] = t;
-                                    sData['checkOutTime'] = t;
-                                    sData['departureTime'] = t;
-                                    localShifts[entry.key] = sData;
-                                  });
-                                }),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                  decoration: BoxDecoration(color: context.adapt(SoftPalette.gray50), borderRadius: BorderRadius.circular(4), border: Border.all(color: context.adapt(ExecTokens.borderDivider))),
-                                  child: Text(sOut, style: const TextStyle(fontSize: 11, fontFamily: 'monospace', fontWeight: FontWeight.bold, color: ExecTokens.primaryCTA)),
-                                ),
-                              ),
-                            ],
-                          ),
-                        );
-                      }),
-                    ] else ...[
-                      // Single shift editor
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text('Check In Time', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: context.adapt(ExecTokens.textSecondary))),
-                                const SizedBox(height: 4),
-                                InkWell(
-                                  onTap: () => _pickTime(ctx, (t) => setDlgState(() => inTime = t)),
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                                    decoration: BoxDecoration(color: context.adapt(ExecTokens.canvasBg), borderRadius: BorderRadius.circular(6), border: Border.all(color: context.adapt(ExecTokens.borderMuted))),
-                                    child: Row(
-                                      children: [
-                                        Icon(Icons.login_rounded, size: 16, color: context.adapt(ExecTokens.presentText)),
-                                        const SizedBox(width: 8),
-                                        Text(inTime.isNotEmpty ? inTime : 'Pick Time', style: TextStyle(fontSize: 13, fontFamily: 'monospace', color: inTime.isNotEmpty ? context.adapt(ExecTokens.textPrimary) : context.adapt(ExecTokens.textMuted))),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text('Check Out Time', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: context.adapt(ExecTokens.textSecondary))),
-                                const SizedBox(height: 4),
-                                InkWell(
-                                  onTap: () => _pickTime(ctx, (t) => setDlgState(() => outTime = t)),
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                                    decoration: BoxDecoration(color: context.adapt(ExecTokens.canvasBg), borderRadius: BorderRadius.circular(6), border: Border.all(color: context.adapt(ExecTokens.borderMuted))),
-                                    child: Row(
-                                      children: [
-                                        const Icon(Icons.logout_rounded, size: 16, color: ExecTokens.primaryCTA),
-                                        const SizedBox(width: 8),
-                                        Text(outTime.isNotEmpty ? outTime : 'Pick Time', style: TextStyle(fontSize: 13, fontFamily: 'monospace', color: outTime.isNotEmpty ? context.adapt(ExecTokens.textPrimary) : context.adapt(ExecTokens.textMuted))),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                    const SizedBox(height: 16),
-
-                    // Remarks / Note
-                    Text('Remarks / Note', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: context.adapt(ExecTokens.textSecondary))),
-                    const SizedBox(height: 4),
-                    TextField(
-                      controller: noteCtrl,
-                      maxLines: 2,
-                      decoration: InputDecoration(
-                        hintText: 'e.g. Overtime approved, late arrival note...',
-                        filled: true,
-                        fillColor: context.adapt(ExecTokens.canvasBg),
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(6), borderSide: BorderSide(color: context.adapt(ExecTokens.borderMuted))),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
             actions: [
-              TextButton(onPressed: () => Navigator.pop(ctx), child: Text('Cancel', style: TextStyle(color: context.adapt(ExecTokens.textMuted)))),
-              ElevatedButton(
+              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+              FilledButton(
                 onPressed: () async {
                   record['status'] = curStatus;
                   record['note'] = noteCtrl.text.trim();
@@ -3877,12 +3196,11 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
                   Navigator.pop(ctx);
                   await _saveRecordInstantly(empId, record);
                   if (mounted) {
-                    AppToast.showSnackBar(context, 
+                    AppToast.showSnackBar(context,
                       SnackBar(content: Text('Attendance updated for $empName')),
                     );
                   }
                 },
-                style: ElevatedButton.styleFrom(backgroundColor: ExecTokens.primaryCTA, foregroundColor: SoftPalette.gray50),
                 child: const Text('Save Changes'),
               ),
             ],
@@ -3905,6 +3223,7 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
     );
   }
 
+  // ignore: unused_element
   void _openLeaveRangeDialog() {
     DateTimeRange? range;
     String selectedEmpId = 'all';
@@ -3915,99 +3234,91 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
     showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setS) => AlertDialog(
-          backgroundColor: context.adapt(ExecTokens.cardSurface),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-          title: const Row(
-            children: [
-              Icon(Icons.date_range_outlined, color: ExecTokens.primaryCTA),
-              SizedBox(width: 8),
-              Text('Mark Leave Range', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-            ],
-          ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('Select Staff Member', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-              const SizedBox(height: 6),
-              DropdownButtonFormField<String>(
-                initialValue: selectedEmpId,
-                decoration: InputDecoration(
-                  filled: true,
-                  fillColor: context.adapt(ExecTokens.canvasBg),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(6), borderSide: BorderSide(color: context.adapt(ExecTokens.borderMuted))),
+        builder: (ctx, setS) {
+          final c = ctx.comfort;
+          return _dialogShell(
+            ctx,
+            icon: GIcons.calendar,
+            title: 'Mark Leave Range',
+            body: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Select Staff Member', style: GText.caption(c.textSecondary).copyWith(fontWeight: FontWeight.w700)),
+                const SizedBox(height: 6),
+                DropdownButtonFormField<String>(
+                  initialValue: selectedEmpId,
+                  isExpanded: true,
+                  items: [
+                    const DropdownMenuItem(value: 'all', child: Text('All Employees')),
+                    ...employees.map((e) => DropdownMenuItem(
+                      value: (e['localId'] ?? e['id']).toString(),
+                      child: Text(e['name']?.toString() ?? 'Staff'),
+                    )),
+                  ],
+                  onChanged: (v) { if (v != null) setS(() => selectedEmpId = v); },
                 ),
-                items: [
-                  const DropdownMenuItem(value: 'all', child: Text('All Employees')),
-                  ...employees.map((e) => DropdownMenuItem(
-                    value: (e['localId'] ?? e['id']).toString(),
-                    child: Text(e['name']?.toString() ?? 'Staff'),
-                  )),
-                ],
-                onChanged: (v) { if (v != null) setS(() => selectedEmpId = v); },
-              ),
-              const SizedBox(height: 12),
-              const Text('Date Range', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-              const SizedBox(height: 6),
-              OutlinedButton.icon(
-                onPressed: () async {
-                  final picked = await showDateRangePicker(
-                    context: context,
-                    firstDate: DateTime(2025),
-                    lastDate: DateTime.now().add(const Duration(days: 365)),
-                  );
-                  if (picked != null) setS(() => range = picked);
-                },
-                icon: const Icon(Icons.calendar_today_rounded, size: 14),
-                label: Text(
-                  range == null
-                      ? 'Pick Date Range'
-                      : '${DateFormat('d MMM').format(range!.start)} - ${DateFormat('d MMM yyyy').format(range!.end)}',
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-            ElevatedButton(
-              onPressed: range == null ? null : () async {
-                Navigator.pop(ctx);
-                final cur = range!.start;
-                final end = range!.end;
-                final targets = selectedEmpId == 'all'
-                    ? employees
-                    : employees.where((e) => (e['localId'] ?? e['id']).toString() == selectedEmpId).toList();
-
-                for (var d = cur; !d.isAfter(end); d = d.add(const Duration(days: 1))) {
-                  final dStr = DateFormat('yyyy-MM-dd').format(d);
-                  for (final emp in targets) {
-                    final eId = (emp['localId'] ?? emp['id']).toString();
-                    await FinanceLocalStorage.saveAttendanceRecord(
-                      branchId: widget.branchId,
-                      data: {
-                        'employeeId': eId,
-                        'date': dStr,
-                        'status': 'leave',
-                        'leaveType': leaveType,
-                      },
-                      performedBy: LocalStorageService.getActiveUsername(),
+                const SizedBox(height: 12),
+                Text('Date Range', style: GText.caption(c.textSecondary).copyWith(fontWeight: FontWeight.w700)),
+                const SizedBox(height: 6),
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    final picked = await showDateRangePicker(
+                      context: context,
+                      firstDate: DateTime(2025),
+                      lastDate: DateTime.now().add(const Duration(days: 365)),
                     );
-                  }
-                }
-                if (!context.mounted) return;
-                AppToast.showSnackBar(context, 
-                  const SnackBar(content: Text('✅ Leave marked for range!'), backgroundColor: ExecTokens.presentDot),
-                );
-                if (mounted) {
-                  setState(() {});
-                }
-              },
-              style: ElevatedButton.styleFrom(backgroundColor: ExecTokens.primaryCTA, foregroundColor: SoftPalette.gray50),
-              child: const Text('Apply Leaves'),
+                    if (picked != null) setS(() => range = picked);
+                  },
+                  icon: const Icon(GIcons.calendar, size: 14),
+                  label: Text(
+                    range == null
+                        ? 'Pick Date Range'
+                        : '${DateFormat('d MMM').format(range!.start)} - ${DateFormat('d MMM yyyy').format(range!.end)}',
+                  ),
+                ),
+              ],
             ),
-          ],
-        ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+              FilledButton(
+                onPressed: range == null ? null : () async {
+                  Navigator.pop(ctx);
+                  final cur = range!.start;
+                  final end = range!.end;
+                  final targets = selectedEmpId == 'all'
+                      ? employees
+                      : employees.where((e) => (e['localId'] ?? e['id']).toString() == selectedEmpId).toList();
+
+                  for (var d = cur; !d.isAfter(end); d = d.add(const Duration(days: 1))) {
+                    final dStr = DateFormat('yyyy-MM-dd').format(d);
+                    for (final emp in targets) {
+                      final eId = (emp['localId'] ?? emp['id']).toString();
+                      await FinanceLocalStorage.saveAttendanceRecord(
+                        branchId: widget.branchId,
+                        data: {
+                          'employeeId': eId,
+                          'date': dStr,
+                          'status': 'leave',
+                          'leaveType': leaveType,
+                        },
+                        performedBy: LocalStorageService.getActiveUsername(),
+                      );
+                    }
+                  }
+                  if (!mounted) return;
+                  AppToast.showSnackBar(context,
+                    const SnackBar(content: Text('✅ Leave marked for range!')),
+                  );
+                  if (mounted) {
+                    setState(() {});
+                  }
+                },
+                child: const Text('Apply Leaves'),
+              ),
+            ],
+          );
+        },
       ),
     );
   }

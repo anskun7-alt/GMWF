@@ -4,17 +4,14 @@
 // Allows selecting a donor and generates a slip based on their weekly donations.
 
 import 'package:flutter/material.dart';
-import 'package:gmwf/design/tokens/soft_palette.dart';
 import 'package:gmwf/design/components/app_toast.dart';
 import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:intl/intl.dart';
 
 import 'package:gmwf/pages/donations/donations_shared.dart';
-import 'package:gmwf/theme/role_theme_provider.dart';
 import 'package:gmwf/services/donations_local_storage.dart';
 import 'package:gmwf/models/donation_models.dart';
-// FIX: Import DonDS from donations_screen
-import 'package:gmwf/pages/donations/donations_screen.dart' show DonDS;
+import 'package:gmwf_ui/gmwf_ui.dart' show GIcons;
 import 'package:share_plus/share_plus.dart';
 
 class BankSlipDialog extends StatefulWidget {
@@ -118,7 +115,7 @@ class _BankSlipDialogState extends State<BankSlipDialog> {
           children: [
             // ── Header ────────────────────────────────────────────────────
             Padding(
-              padding: const EdgeInsets.fromLTRB(24, 20, 12, 12),
+              padding: const EdgeInsetsDirectional.fromSTEB(24, 20, 12, 12),
               child: Row(children: [
                 Container(
                   width: 32,
@@ -149,7 +146,7 @@ class _BankSlipDialogState extends State<BankSlipDialog> {
                 ),
                 if (_step == 1)
                   IconButton(
-                    icon: Icon(Icons.arrow_back_rounded, color: c.textMuted),
+                    icon: Icon(GIcons.back, color: c.textMuted),
                     onPressed: () => setState(() { _step = 0; _selectedDonor = null; }),
                     tooltip: 'Back to donor selection',
                   ),
@@ -202,6 +199,31 @@ class _BankSlipDialogState extends State<BankSlipDialog> {
                       onSave:         _save,
                     ),
             ),
+
+            // ── Footer actions (shell of office/offboard_dialog.dart) ─────
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+              decoration: BoxDecoration(border: Border(top: BorderSide(color: c.border))),
+              child: Wrap(
+                alignment: WrapAlignment.end,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 12,
+                runSpacing: 8,
+                children: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('Cancel'),
+                  ),
+                  if (_step == 1)
+                    FilledButton.icon(
+                      onPressed: (!_loading && _totalAmount > 0) ? _save : null,
+                      icon: const Icon(Icons.picture_as_pdf_rounded, size: 18),
+                      label: const Text('Save & Preview PDF'),
+                    ),
+                ],
+              ),
+            ),
           ],
         ),
       ),
@@ -209,6 +231,7 @@ class _BankSlipDialogState extends State<BankSlipDialog> {
   }
 
   void _save() async {
+    final c = context.comfort;
     if (!(_formKey.currentState?.validate() ?? false)) return;
 
     final slip = BankSlip(
@@ -239,12 +262,12 @@ class _BankSlipDialogState extends State<BankSlipDialog> {
         Navigator.pop(context);
         AppToast.showSnackBar(context, 
           SnackBar(
-            content: Row(children: const [
-              Icon(Icons.check_circle_rounded, color: SoftPalette.gray50, size: 16),
-              SizedBox(width: 8),
-              Text('Bank slip saved & PDF generated!'),
+            content: Row(children: [
+              Icon(Icons.check_circle_rounded, color: c.onBrand, size: 16),
+              const SizedBox(width: 8),
+              const Text('Bank slip saved & PDF generated!'),
             ]),
-            backgroundColor: DonDS.teal,
+            backgroundColor: c.success,
             behavior: SnackBarBehavior.floating,
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(DS.rMd)),
           ),
@@ -255,7 +278,7 @@ class _BankSlipDialogState extends State<BankSlipDialog> {
         AppToast.showSnackBar(context, 
           SnackBar(
             content: Text('Error: $e'),
-            backgroundColor: SoftPalette.red500,
+            backgroundColor: c.danger,
             behavior: SnackBarBehavior.floating,
           ),
         );
@@ -403,7 +426,7 @@ class _DonorSelector extends StatelessWidget {
                             border: Border.all(color: c.brand.withValues(alpha: 0.35)),
                           ),
                           child: Row(mainAxisSize: MainAxisSize.min, children: [
-                            Icon(Icons.arrow_forward_rounded, size: 12, color: c.brand),
+                            Icon(GIcons.forward, size: 12, color: c.brand),
                             const SizedBox(width: 4),
                             Text('Select', style: DS.label(color: c.brand).copyWith(fontSize: 11)),
                           ]),
@@ -515,14 +538,14 @@ class _SlipForm extends StatelessWidget {
               border: Border.all(color: c.border),
             ),
             child: Row(children: [
-              IconButton(onPressed: () => onChangeWeek(-1), icon: const Icon(Icons.chevron_left)),
+              IconButton(onPressed: () => onChangeWeek(-1), icon: const Icon(GIcons.back), tooltip: 'Previous week'),
               Expanded(
                 child: Column(children: [
                   Text('Week', style: DS.label(color: c.textMuted).copyWith(fontSize: 10)),
                   Text(weekStr, style: DS.heading(color: c.textPrimary).copyWith(fontSize: 13)),
                 ]),
               ),
-              IconButton(onPressed: () => onChangeWeek(1), icon: const Icon(Icons.chevron_right)),
+              IconButton(onPressed: () => onChangeWeek(1), icon: const Icon(GIcons.forward), tooltip: 'Next week'),
             ]),
           ),
           const SizedBox(height: 20),
@@ -600,18 +623,6 @@ class _SlipForm extends StatelessWidget {
                   const SizedBox(height: 14),
                   _Field('Notes (Optional)', notesCtrl, Icons.notes_rounded, context, optional: true, maxLines: 2),
                 ],
-              ),
-            ),
-
-            const SizedBox(height: 24),
-
-            SizedBox(
-              width: double.infinity,
-              height: 48,
-              child: FilledButton.icon(
-                onPressed: totalAmount > 0 ? onSave : null,
-                icon: const Icon(Icons.picture_as_pdf_rounded, size: 20),
-                label: const Text('Save & Preview PDF'),
               ),
             ),
           ],

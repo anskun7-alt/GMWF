@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:gmwf_ui/gmwf_ui.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 
+import '../../design/tokens/comfort_colors.dart' as app show GComfortColors, GmwfThemeChoice;
 import '../../services/user_theme_service.dart';
 
 /// The user's theme choice in gmwf_ui terms.
@@ -34,12 +35,24 @@ class HomeThemeScope extends StatelessWidget {
   }
 
   Widget _themed(BuildContext context, Box? box) {
+    final choice = homeThemeChoice();
     final theme = GTheme.forChoice(
-      homeThemeChoice(),
+      choice,
       darkModeOn: UserThemeService.isDarkMode(),
       brandOverride: _accent(box),
     );
-    return Theme(data: theme, child: child);
+    // The app's own colour layer (`context.comfort` from lib/design, the old
+    // RoleThemeScope colours and `context.adapt`) reads its own extensions:
+    // give it this theme too, so older widgets inside the home follow it.
+    final ds = theme.extension<GComfortColors>();
+    final data = ds == null
+        ? theme
+        : theme.copyWith(extensions: [
+            ...theme.extensions.values,
+            app.GmwfThemeChoice(choice, ds),
+            app.GComfortColors.fromDesignSystem(ds),
+          ]);
+    return Theme(data: data, child: child);
   }
 
   @override

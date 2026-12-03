@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:gmwf/design/tokens/soft_palette.dart';
 import 'package:gmwf/services/user_theme_service.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' as ui show GTheme, GComfortColors;
+import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:bitsdojo_window/bitsdojo_window.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'sync_status_indicator.dart';
@@ -30,7 +30,7 @@ class CustomTitleBar extends StatelessWidget {
         barColor: c.sidebarBg,
         borderColor: c.sidebarBorder,
         isDarkBar: c.sidebarBg.computeLuminance() < 0.45,
-        textPrimary: c.textPrimary,
+        colors: c,
       );
     }
 
@@ -56,17 +56,12 @@ class CustomTitleBar extends StatelessWidget {
     required Color barColor,
     required Color borderColor,
     required bool isDarkBar,
-    Color textPrimary = SoftPalette.slate900,
+    required ui.GComfortColors colors,
   }) {
-    final fgColor = isDarkBar ? SoftPalette.gray50 : textPrimary;
-    final mouseOverColor = Color.alphaBlend(
-      (isDarkBar ? SoftPalette.gray50 : SoftPalette.slate900).withValues(alpha: 0.12),
-      barColor,
-    );
-    final mouseDownColor = Color.alphaBlend(
-      (isDarkBar ? SoftPalette.gray50 : SoftPalette.slate900).withValues(alpha: 0.22),
-      barColor,
-    );
+    // The theme's own text colour for its sidebar, so it reads on the bar in every theme.
+    final fgColor = colors.sidebarTextActive;
+    final mouseOverColor = Color.alphaBlend(fgColor.withValues(alpha: 0.12), barColor);
+    final mouseDownColor = Color.alphaBlend(fgColor.withValues(alpha: 0.22), barColor);
 
     return WindowTitleBarBox(
       child: AnimatedContainer(
@@ -115,6 +110,8 @@ class CustomTitleBar extends StatelessWidget {
               iconColor: fgColor,
               mouseOver: mouseOverColor,
               mouseDown: mouseDownColor,
+              danger: colors.danger,
+              onDanger: colors.onBrand,
             ),
           ],
         ),
@@ -124,19 +121,29 @@ class CustomTitleBar extends StatelessWidget {
 }
 
 class WindowButtons extends StatelessWidget {
-  final Color iconColor;
+  final Color? iconColor;
   final Color mouseOver;
   final Color mouseDown;
 
+  /// Close-button hover fill and its icon colour (theme danger by default).
+  final Color? danger;
+  final Color? onDanger;
+
   const WindowButtons({
     super.key,
-    this.iconColor = SoftPalette.gray50,
+    this.iconColor,
     required this.mouseOver,
     required this.mouseDown,
+    this.danger,
+    this.onDanger,
   });
 
   @override
   Widget build(BuildContext context) {
+    final c = context.comfort;
+    final iconColor = this.iconColor ?? c.textPrimary;
+    final danger = this.danger ?? c.danger;
+    final onDanger = this.onDanger ?? c.onBrand;
     final buttonColors = WindowButtonColors(
       iconNormal: iconColor,
       mouseOver: mouseOver,
@@ -146,10 +153,10 @@ class WindowButtons extends StatelessWidget {
     );
 
     final closeButtonColors = WindowButtonColors(
-      mouseOver: SoftPalette.red500,
-      mouseDown: SoftPalette.red550,
+      mouseOver: danger,
+      mouseDown: Color.alphaBlend(onDanger.withValues(alpha: 0.12), danger),
       iconNormal: iconColor,
-      iconMouseOver: SoftPalette.gray50,
+      iconMouseOver: onDanger,
     );
 
     return Row(

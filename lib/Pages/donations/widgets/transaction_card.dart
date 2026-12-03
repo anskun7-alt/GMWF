@@ -1,27 +1,60 @@
 // lib/pages/donations/widgets/transaction_card.dart
 //
-// TransactionCard — updated with:
-//   • "EDITED" badge when donation.isEdited == true
-//   • Edit button in the details dialog (for canApprove roles)
-//   • Edit history panel inside the details dialog
-//   • Branch name shown properly in PDF receipt
+// One donation: the compact list row ([TransactionCard]) and the record panel
+// ([DonationDetailPanel]). Restyled 2026-12-02 to the Office ERP kit
+// (lib/widgets/erp/office_erp.dart): the details dialog became an
+// OfficeErpDetailPanel (right-hand panel in the ledger table, a dialog when a
+// TransactionCard is tapped, a bottom sheet on narrow screens).
+// Every action is kept with its old rules: Share, PDF, Mark Received,
+// Edit Donor, Edit Donation, Delete (with reason), edit history, donor
+// lifetime total. Colours come from context.comfort only.
 
 import 'package:flutter/material.dart';
-import 'package:gmwf/design/tokens/soft_palette.dart';
-import 'package:gmwf/design/tokens/comfort_colors.dart';
+import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
 import 'package:gmwf/design/components/app_toast.dart';
-import 'package:google_fonts/google_fonts.dart';
-import '../../../constants/colors.dart';
+import 'package:gmwf/widgets/erp/office_erp.dart';
+import 'package:intl/intl.dart';
 import '../../../models/donation_models.dart';
-import '../../../theme/app_theme.dart';
-import '../../../theme/role_theme_provider.dart';
+import '../../../services/donations_local_storage.dart';
 import '../donations_shared.dart';
 import '../donors_registry.dart';
 import 'edit_donation_dialog.dart';
-import 'package:intl/intl.dart';
-import '../../../services/donations_local_storage.dart';
 
-class TransactionCard extends StatefulWidget {
+/// "GMWF - DISPENSARY (ZAKAT)" style label of a donation (same text as before).
+String donationCategoryLabel(DonationRecord donation) {
+  String label = donation.category.shortLabel.toUpperCase();
+  if (donation.gmwfSubCategory != null) {
+    label += ' - ${donation.gmwfSubCategory!.label.toUpperCase()}';
+  }
+  if (donation.subtype != null) {
+    label += ' (${donation.subtype!.label.toUpperCase()})';
+  }
+  return label;
+}
+
+/// When the donation was recorded: its timestamp, else the millis in the
+/// local id, else its date (same order as before).
+DateTime donationDisplayDate(DonationRecord donation) {
+  final ts = donation.timestamp != null ? DateTime.tryParse(donation.timestamp!) : null;
+  if (ts != null) return ts;
+  final millis = int.tryParse(donation.localId);
+  if (millis != null && millis > 1000000000000) return DateTime.fromMillisecondsSinceEpoch(millis);
+  return DateTime.tryParse(donation.date) ?? DateTime.now();
+}
+
+/// Received / Pending pill (goods always count as received, as before).
+Widget donationStatusChip(BuildContext context, DonationRecord d) {
+  final c = context.comfort;
+  final received = (d.isGoods ? DonationStatus.received : d.status) == DonationStatus.received;
+  return received
+      ? OfficeErpChip('Received', color: c.success, icon: Icons.verified_rounded)
+      : OfficeErpChip('Pending', color: c.warning, icon: Icons.hourglass_bottom_rounded);
+}
+
+bool _isVerifiedDonor(DonationRecord d) =>
+    d.donorId != 'anonymous' && !d.donorId.startsWith('guest_') && d.donorName.trim().isNotEmpty && d.phone.trim().isNotEmpty;
+
+class TransactionCard extends StatelessWidget {
   final DonationRecord donation;
   final UserRole currentUserRole;
   final VoidCallback onTap;
@@ -36,773 +69,447 @@ class TransactionCard extends StatefulWidget {
   });
 
   @override
-  State<TransactionCard> createState() => _TransactionCardState();
-}
-
-class _TransactionCardState extends State<TransactionCard> {
-  bool _isHovered = false;
-
-  @override
   Widget build(BuildContext context) {
-    final t = RoleThemeScope.dataOf(context);
-    final donation = widget.donation;
-    final cat = donation.category;
-    final displayDate = donation.timestamp != null
-        ? DateTime.parse(donation.timestamp!)
-        : (int.tryParse(donation.localId) != null && int.parse(donation.localId) > 1000000000000
-            ? DateTime.fromMillisecondsSinceEpoch(int.parse(donation.localId))
-            : DateTime.parse(donation.date));
+    final c = context.comfort;
+    final d = donation;
+    final dateStr = DateFormat('dd MMM yyyy, hh:mm a').format(donationDisplayDate(d));
 
-    final dateStr = DateFormat('dd MMM yyyy, hh:mm a').format(displayDate);
-    final displayColor = donation.subtype?.color ?? cat.color;
-    final displayIcon  = donation.subtype?.icon  ?? cat.icon;
-    final isEdited = donation.isEdited;
-
-    return MouseRegion(
-      onEnter: (_) => setState(() => _isHovered = true),
-      onExit: (_) => setState(() => _isHovered = false),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        curve: Curves.easeInOut,
-        margin: const EdgeInsets.only(bottom: 10),
-        decoration: BoxDecoration(
-          color: t.bgCard,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: _isHovered
-                ? displayColor.withValues(alpha: 0.5)
-                : (isEdited ? SoftPalette.amber300 : t.bgRule),
-            width: _isHovered || isEdited ? 1.5 : 1.0,
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: _isHovered
-                  ? displayColor.withValues(alpha: 0.08)
-                  : SoftPalette.gray900.withValues(alpha: 0.04),
-              blurRadius: _isHovered ? 12 : 6,
-              offset: Offset(0, _isHovered ? 4 : 2),
-            ),
-          ],
+    return Container(
+      margin: const EdgeInsets.only(bottom: Gsp.sp2),
+      child: Material(
+        color: c.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: OfficeErp.radius,
+          side: BorderSide(color: d.isEdited ? c.warning.withValues(alpha: 0.5) : c.border),
         ),
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: () => _showDetailsDialog(context, dateStr),
-            borderRadius: BorderRadius.circular(14),
-            hoverColor: displayColor.withValues(alpha: 0.02),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  // Category Icon
-                  Container(
-                    width: 44, height: 44,
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: [
-                          displayColor.withValues(alpha: 0.15),
-                          displayColor.withValues(alpha: 0.05),
-                        ],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                      ),
-                      shape: BoxShape.circle,
-                    ),
-                    child: Center(
-                      child: Icon(displayIcon, color: displayColor, size: 20),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // Top row: category chip + edited badge (constrained to not overflow)
-                        Row(
-                          children: [
-                            Flexible(
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                                decoration: BoxDecoration(
-                                  color: displayColor.withValues(alpha: 0.09),
-                                  borderRadius: BorderRadius.circular(6),
-                                  border: Border.all(color: displayColor.withValues(alpha: 0.18)),
-                                ),
-                                child: Text(
-                                  _getCategoryLabel(),
-                                  style: TextStyle(fontSize: 9, fontWeight: FontWeight.w800, color: displayColor, letterSpacing: 0.4),
-                                  maxLines: 1, overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            ),
-                            if (isEdited) ...[
-                              const SizedBox(width: 6),
-                              const EditedBadge(),
-                            ],
-                          ],
-                        ),
-                        const SizedBox(height: 6),
-                        // Donor name row
-                        Row(
-                          children: [
-                            Flexible(
-                              child: Text(
-                                donation.donorName,
-                                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: t.textPrimary, letterSpacing: -0.2),
-                                maxLines: 1, overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                            if (donation.donorId != 'anonymous' && !donation.donorId.startsWith('guest_') && donation.donorName.trim().isNotEmpty && donation.phone.trim().isNotEmpty)
-                              Padding(
-                                padding: const EdgeInsets.only(left: 4),
-                                child: Icon(Icons.verified_rounded, size: 13, color: t.accent),
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          '${cleanReceiptNumber(donation.receiptNo)} • ${donation.branchName.isNotEmpty ? donation.branchName : donation.branchId}',
-                          style: TextStyle(fontSize: 10, color: t.textSecondary),
-                          maxLines: 1, overflow: TextOverflow.ellipsis,
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  // Right: amount + status (fixed width column)
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (donation.isGoods)
-                        SizedBox(
-                          width: 90,
-                          child: Text(
-                            donation.goodsItem ?? 'Goods',
-                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: cat.color),
-                            maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.end,
-                          ),
-                        )
-                      else
-                        Text(
-                          'PKR ${NumberFormat('#,##0').format(donation.amount)}',
-                          style: GoogleFonts.inter(fontFeatures: const [FontFeature.tabularFigures()], fontSize: 14, fontWeight: FontWeight.w900, color: t.textPrimary),
-                        ),
-                      const SizedBox(height: 5),
-                      _statusPill(donation.isGoods ? DonationStatus.received : donation.status),
-                    ],
-                  ),
-                ],
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          hoverColor: c.textPrimary.withValues(alpha: 0.04),
+          onTap: () => showDialog(
+            context: context,
+            builder: (ctx) => Dialog(
+              insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+              clipBehavior: Clip.antiAlias,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 480, maxHeight: 760),
+                child: DonationDetailPanel(
+                  donation: d,
+                  currentUserRole: currentUserRole,
+                  currentUsername: currentUsername,
+                  dateStr: dateStr,
+                  onClose: () => Navigator.pop(ctx),
+                ),
               ),
             ),
           ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: Gsp.sp2 + 2),
+            child: Row(
+              children: [
+                Icon(d.subtype?.icon ?? d.category.icon, color: c.textSecondary, size: 18),
+                const SizedBox(width: Gsp.sp3),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(children: [
+                        Flexible(
+                          child: Text(d.donorName, maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.body2Bold(c.textPrimary)),
+                        ),
+                        if (_isVerifiedDonor(d))
+                          Padding(
+                            padding: const EdgeInsetsDirectional.only(start: 4),
+                            child: Icon(Icons.verified_rounded, size: 13, color: c.brand),
+                          ),
+                        if (d.isEdited) ...[const SizedBox(width: Gsp.sp2), const EditedBadge()],
+                      ]),
+                      Text(
+                        '${cleanReceiptNumber(d.receiptNo)} • ${d.branchName.isNotEmpty ? d.branchName : d.branchId} • ${donationCategoryLabel(d)}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GText.caption(c.textMuted),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: Gsp.sp3),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (d.isGoods)
+                      SizedBox(
+                        width: 90,
+                        child: Text(d.goodsItem ?? 'Goods',
+                            maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.end, style: GText.label(c.textPrimary)),
+                      )
+                    else
+                      Text('PKR ${NumberFormat('#,##0').format(d.amount)}',
+                          style: GText.body2Bold(c.textPrimary).copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
+                    const SizedBox(height: 4),
+                    donationStatusChip(context, d),
+                  ],
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );
   }
-
-  String _getCategoryLabel() {
-    final donation = widget.donation;
-    String label = donation.category.shortLabel.toUpperCase();
-    if (donation.gmwfSubCategory != null) {
-      label += ' - ${donation.gmwfSubCategory!.label.toUpperCase()}';
-    }
-    if (donation.subtype != null) {
-      label += ' (${donation.subtype!.label.toUpperCase()})';
-    }
-    return label;
-  }
-
-  Widget _statusPill(String status) {
-    final isReceived = status == DonationStatus.received;
-    final Color bgColor = isReceived 
-        ? SoftPalette.emerald350.withValues(alpha: 0.08)
-        : SoftPalette.amber300.withValues(alpha: 0.08);
-    final Color borderClr = isReceived
-        ? SoftPalette.emerald350.withValues(alpha: 0.2)
-        : SoftPalette.amber300.withValues(alpha: 0.2);
-    final Color textClr = isReceived
-        ? context.adapt(SoftPalette.emerald600)
-        : context.adapt(SoftPalette.orange500);
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: bgColor,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: borderClr),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            isReceived ? Icons.verified_rounded : Icons.hourglass_bottom_rounded, 
-            size: 10, 
-            color: textClr,
-          ),
-          const SizedBox(width: 4),
-          Text(
-            isReceived ? 'RECEIVED' : 'PENDING',
-            style: TextStyle(
-              fontSize: 9, 
-              fontWeight: FontWeight.w900, 
-              color: textClr, 
-              letterSpacing: 0.5,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _showDetailsDialog(BuildContext context, String dateStr) {
-    showDialog(
-      context: context,
-      builder: (ctx) => _DonationDetailsDialog(
-        donation: widget.donation,
-        dateStr: dateStr,
-        currentUserRole: widget.currentUserRole,
-        currentUsername: widget.currentUsername,
-        categoryLabel: _getCategoryLabel(),
-      ),
-    );
-  }
 }
 
-
 // ─────────────────────────────────────────────────────────────────────────────
-// DETAILS DIALOG — extracted as StatefulWidget to support edit navigation
+// RECORD PANEL
 // ─────────────────────────────────────────────────────────────────────────────
 
-class _DonationDetailsDialog extends StatefulWidget {
+/// The donation record panel with every action of the old details dialog.
+/// [onClose] closes the host (dialog, sheet, or clears the table selection);
+/// it is also called where the old dialog closed itself before an action.
+class DonationDetailPanel extends StatefulWidget {
   final DonationRecord donation;
-  final String dateStr;
   final UserRole currentUserRole;
   final String currentUsername;
-  final String categoryLabel;
+  final VoidCallback? onClose;
 
-  const _DonationDetailsDialog({
+  /// Optional pre-formatted date (defaults to the recorded time).
+  final String? dateStr;
+
+  const DonationDetailPanel({
+    super.key,
     required this.donation,
-    required this.dateStr,
     required this.currentUserRole,
-    required this.currentUsername,
-    required this.categoryLabel,
+    this.currentUsername = '',
+    this.onClose,
+    this.dateStr,
   });
 
   @override
-  State<_DonationDetailsDialog> createState() => _DonationDetailsDialogState();
+  State<DonationDetailPanel> createState() => _DonationDetailPanelState();
 }
 
-class _DonationDetailsDialogState extends State<_DonationDetailsDialog> {
+class _DonationDetailPanelState extends State<DonationDetailPanel> {
   bool _showHistory = false;
-  late DonationRecord _donation;
+  late Future<Map<String, dynamic>> _lifetime;
 
   @override
   void initState() {
     super.initState();
-    _donation = widget.donation;
+    _lifetime = DonationsLocalStorage.getDonorLifetimeStats(widget.donation.donorId);
   }
 
-  Widget _statusPill(String status) {
-    final isReceived = status == DonationStatus.received;
-    final c = context.comfort;
-    final Color tone = isReceived ? c.success : c.warning;
-    final Color bgColor = tone.withValues(alpha: 0.10);
-    final Color borderClr = tone.withValues(alpha: 0.35);
-    final Color textClr = tone;
+  @override
+  void didUpdateWidget(covariant DonationDetailPanel old) {
+    super.didUpdateWidget(old);
+    if (old.donation.donorId != widget.donation.donorId) {
+      _lifetime = DonationsLocalStorage.getDonorLifetimeStats(widget.donation.donorId);
+      _showHistory = false;
+    }
+  }
 
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(
-        color: bgColor,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: borderClr, width: 1),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            isReceived ? Icons.verified_rounded : Icons.hourglass_bottom_rounded, 
-            size: 11, 
-            color: textClr,
-          ),
-          const SizedBox(width: 4),
-          Text(
-            isReceived ? 'RECEIVED' : 'PENDING',
-            style: GoogleFonts.inter(
-              fontSize: 9, 
-              fontWeight: FontWeight.w800, 
-              color: textClr, 
-              letterSpacing: 0.8,
-            ),
-          ),
-        ],
+  void _close() => widget.onClose?.call();
+
+  Future<void> _markReceived() async {
+    final d = widget.donation;
+    final nav = Navigator.of(context);
+    final marked = await DonationsLocalStorage.updateDonationStatus(
+      branchId: d.branchId, localId: d.localId, date: d.date, newStatus: DonationStatus.received,
+      firestoreId: d.firestoreId, hiveKey: d.hiveKey,
+    );
+    if (!nav.mounted) return;
+    _close();
+    AppToast.showSnackBar(nav.context, SnackBar(
+      content: Text(marked ? 'Marked as Received' : 'Could not find this donation on this PC — sync and try again'),
+    ));
+  }
+
+  void _editDonor() {
+    final d = widget.donation;
+    final nav = Navigator.of(context);
+    _close();
+    final donors = DonationsLocalStorage.getAllDonors('all');
+    final matches = donors.where((donor) => donor.id == d.donorId).toList();
+    if (!nav.mounted) return;
+    if (matches.isNotEmpty) {
+      showEditDonorDialog(nav.context, matches.first);
+    } else {
+      AppToast.showSnackBar(nav.context, const SnackBar(content: Text('Donor details not available locally')));
+    }
+  }
+
+  Future<void> _editDonation() async {
+    final nav = Navigator.of(context);
+    _close();
+    if (!nav.mounted) return;
+    await showDialog<bool>(
+      context: nav.context,
+      barrierDismissible: false,
+      builder: (_) => EditDonationDialog(
+        donation: widget.donation,
+        currentUsername: widget.currentUsername,
+        currentUserRole: widget.currentUserRole,
       ),
     );
   }
 
-  Widget _detailBlock(String label, String value, RoleThemeData t) {
+  Future<void> _confirmDelete() async {
+    final d = widget.donation;
+    final nav = Navigator.of(context);
+    final reason = await showDialog<String>(
+      context: context,
+      builder: (_) => const _DeleteDonationDialog(),
+    );
+    if (reason == null || !nav.mounted) return;
+    _close();
+    await DonationsLocalStorage.deleteDonation(
+      d.hiveKey,
+      d.branchId,
+      reason: reason,
+      userId: widget.currentUsername, // Use username as ID if ID is missing
+      username: widget.currentUsername,
+    );
+    if (nav.mounted) {
+      AppToast.showSnackBar(nav.context,
+        SnackBar(content: const Text('Donation deleted successfully'), backgroundColor: nav.context.comfort.danger),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final c = context.comfort;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          label.toUpperCase(),
-          style: GoogleFonts.inter(
-            fontSize: 9.5,
-            fontWeight: FontWeight.w800,
-            color: c.textMuted,
-            letterSpacing: 0.8,
-          ),
+    final d = widget.donation;
+    final role = widget.currentUserRole;
+    final fmt = NumberFormat('#,##0');
+    final dateStr = widget.dateStr ?? DateFormat('dd MMM yyyy, hh:mm a').format(donationDisplayDate(d));
+
+    final title = d.isGoods
+        ? ((d.probableAmount ?? 0) > 0 ? '${d.goodsItem ?? 'Goods'} (Est. PKR ${fmt.format(d.probableAmount)})' : d.goodsItem ?? 'Goods')
+        : 'PKR ${fmt.format(d.amount)}';
+
+    final canEditDonor = d.donorId != 'anonymous' && !d.donorId.startsWith('guest_') && role.canApprove;
+
+    return OfficeErpDetailPanel(
+      title: title,
+      subtitle: 'Receipt: ${cleanReceiptNumber(d.receiptNo)}',
+      onClose: widget.onClose,
+      leading: Container(
+        width: 36,
+        height: 36,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(color: c.surface, borderRadius: OfficeErp.radius, border: Border.all(color: c.border)),
+        child: Icon(d.subtype?.icon ?? d.category.icon, size: 18, color: c.textSecondary),
+      ),
+      chips: [
+        OfficeErpChip(d.isGoods ? 'Goods' : 'Cash', color: d.isGoods ? c.info : c.brand),
+        donationStatusChip(context, d),
+        if (d.isEdited) const EditedBadge(),
+      ],
+      actions: [
+        FilledButton.tonalIcon(
+          onPressed: () => showReceiptShareSheet(context, d.toMap()),
+          icon: const Icon(Icons.share_rounded, size: 16),
+          label: const Text('Share'),
         ),
-        const SizedBox(height: 6),
-        Text(
-          value,
-          style: GoogleFonts.inter(
-            fontSize: 13,
-            fontWeight: FontWeight.w600,
-            color: c.textPrimary,
-            letterSpacing: -0.1,
+        OutlinedButton.icon(
+          onPressed: () => downloadReceiptPdf(d, context),
+          icon: const Icon(Icons.picture_as_pdf_rounded, size: 16),
+          label: const Text('PDF'),
+        ),
+        if (d.status == DonationStatus.pending && role.canMarkReceived)
+          OutlinedButton.icon(
+            onPressed: _markReceived,
+            icon: Icon(Icons.check_circle_rounded, size: 16, color: c.success),
+            label: const Text('Mark Received'),
           ),
+        if (canEditDonor || role.canApprove || role.isChairman || role.isHqManager)
+          PopupMenuButton<String>(
+            tooltip: 'More actions',
+            icon: Icon(Icons.more_vert_rounded, color: c.textSecondary),
+            onSelected: (value) {
+              switch (value) {
+                case 'edit_donor':
+                  _editDonor();
+                  break;
+                case 'edit':
+                  _editDonation();
+                  break;
+                case 'delete':
+                  _confirmDelete();
+                  break;
+              }
+            },
+            itemBuilder: (ctx) => [
+              if (canEditDonor)
+                _menuItem(ctx, 'edit_donor', Icons.person_rounded, 'Edit Donor'),
+              if (role.canApprove)
+                _menuItem(ctx, 'edit', Icons.edit_rounded, 'Edit Donation'),
+              if (role.isChairman || role.isHqManager)
+                _menuItem(ctx, 'delete', Icons.delete_forever_rounded, 'Delete', danger: true),
+            ],
+          ),
+      ],
+      children: [
+        if (d.isEdited) ...[
+          const SizedBox(height: Gsp.sp3),
+          Material(
+            color: c.warning.withValues(alpha: 0.10),
+            shape: RoundedRectangleBorder(borderRadius: OfficeErp.radius, side: BorderSide(color: c.warning.withValues(alpha: 0.35))),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: () => setState(() => _showHistory = !_showHistory),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: Gsp.sp2),
+                child: Row(children: [
+                  Icon(Icons.edit_rounded, size: 14, color: c.warning),
+                  const SizedBox(width: Gsp.sp2),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text('This donation was edited', style: GText.label(c.textPrimary)),
+                      if (d.editReason?.isNotEmpty == true)
+                        Text('Reason: ${d.editReason}', style: GText.caption(c.textSecondary)),
+                      if (d.editedBy?.isNotEmpty == true)
+                        Text('By ${d.editedBy} ${d.editedAt != null ? "on ${DateFormat('dd MMM yyyy').format(DateTime.tryParse(d.editedAt!) ?? DateTime.now())}" : ""}',
+                            style: GText.caption(c.textSecondary)),
+                    ]),
+                  ),
+                  Icon(_showHistory ? Icons.expand_less_rounded : Icons.expand_more_rounded, size: 18, color: c.textSecondary),
+                ]),
+              ),
+            ),
+          ),
+          if (_showHistory) EditHistoryViewer(donation: d),
+        ],
+        OfficeErpFacts(title: 'Donation', facts: [
+          ('Donor Name', d.donorName),
+          ('Phone', d.phone.isEmpty ? 'N/A' : d.phone),
+          ('Category', donationCategoryLabel(d)),
+          ('Date', dateStr),
+          if (!d.isGoods) ('Method', d.paymentMethod),
+          if (d.bookReceiptNo != null && d.bookReceiptNo!.isNotEmpty) ('Book Receipt #', d.bookReceiptNo!),
+          if (d.notes.isNotEmpty) ('Notes', d.notes),
+        ]),
+        OfficeErpFacts(title: 'Record', facts: [
+          ('Branch', d.branchName.isNotEmpty ? d.branchName : (d.branchId.isNotEmpty ? d.branchId : 'N/A')),
+          ('Collected By', d.recordedBy.isEmpty ? 'Unknown' : d.recordedBy),
+        ]),
+        FutureBuilder<Map<String, dynamic>>(
+          future: _lifetime,
+          builder: (context, snap) {
+            final stats = snap.data;
+            final lifetimeTotal = (stats?['total'] as num?)?.toDouble() ?? d.amount;
+            final lifetimeCount = (stats?['count'] as int?) ?? 1;
+            return OfficeErpFacts(title: 'Donor', facts: [
+              ('Donor Lifetime Total', 'PKR ${fmt.format(lifetimeTotal)} ($lifetimeCount total ${lifetimeCount == 1 ? "gift" : "gifts"})'),
+            ]);
+          },
         ),
       ],
     );
   }
 
-  Widget _actionBtn(IconData icon, String label, Color color, VoidCallback onTap) {
-    return ScaleButton(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.10),
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(
-            color: color.withValues(alpha: 0.35),
-            width: 1,
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, color: color, size: 15),
-            const SizedBox(width: 6),
-            Text(
-              label,
-              style: GoogleFonts.inter(
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
-                color: color,
-              ),
-            ),
-          ],
-        ),
-      ),
+  PopupMenuItem<String> _menuItem(BuildContext ctx, String value, IconData icon, String label, {bool danger = false}) {
+    final c = ctx.comfort;
+    return PopupMenuItem(
+      value: value,
+      child: Row(children: [
+        Icon(icon, size: 16, color: danger ? c.danger : c.textSecondary),
+        const SizedBox(width: Gsp.sp3),
+        Text(label, style: GText.body2(danger ? c.danger : c.textPrimary)),
+      ]),
     );
+  }
+}
+
+/// "Delete Donation?" — asks for the reason (required). Returns the reason, or
+/// null when cancelled. Shell of office/offboard_dialog.dart.
+class _DeleteDonationDialog extends StatefulWidget {
+  const _DeleteDonationDialog();
+
+  @override
+  State<_DeleteDonationDialog> createState() => _DeleteDonationDialogState();
+}
+
+class _DeleteDonationDialogState extends State<_DeleteDonationDialog> {
+  final _reason = TextEditingController();
+
+  @override
+  void dispose() {
+    _reason.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final reason = _reason.text.trim();
+    if (reason.isEmpty) {
+      AppToast.showSnackBar(context,
+        SnackBar(content: const Text('Please provide a reason for deletion'), backgroundColor: context.comfort.warning),
+      );
+      return;
+    }
+    Navigator.pop(context, reason);
   }
 
   @override
   Widget build(BuildContext context) {
-    final t = RoleThemeScope.dataOf(context);
     final c = context.comfort;
-    final d = _donation;
-    final isEdited = d.isEdited;
-
-    final screenWidth = MediaQuery.of(context).size.width;
-    final isCompact = screenWidth < 460;
-    final kindTone = d.isGoods ? c.info : c.brand;
-
     return Dialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 460, maxHeight: 720),
-        child: SingleChildScrollView(
-          padding: EdgeInsets.symmetric(horizontal: isCompact ? 18 : 28, vertical: 24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // Header row
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: kindTone.withValues(alpha: 0.10),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: kindTone.withValues(alpha: 0.35),
-                        width: 1,
-                      ),
-                    ),
-                    child: Text(
-                      d.isGoods ? 'GOODS' : 'CASH',
-                      style: GoogleFonts.inter(
-                        fontSize: 9,
-                        fontWeight: FontWeight.w800,
-                        color: kindTone,
-                        letterSpacing: 1.0,
-                      ),
-                    ),
-                  ),
-                  Row(children: [
-                    if (isEdited)
-                      const Padding(padding: EdgeInsets.only(right: 8), child: EditedBadge()),
-                    _statusPill(d.isGoods ? DonationStatus.received : d.status),
-                  ]),
-                ],
+        constraints: const BoxConstraints(maxWidth: 440),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Container(
+            padding: const EdgeInsets.fromLTRB(20, 16, 12, 14),
+            decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border))),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Container(
+                width: 32,
+                height: 32,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(color: c.dangerBg, borderRadius: BorderRadius.circular(8)),
+                child: Icon(Icons.delete_forever_rounded, color: c.danger, size: 18),
               ),
-
-              const SizedBox(height: 24),
-
-              // Amount Header
-              if (d.isGoods)
-                Text(
-                  (d.probableAmount ?? 0) > 0 
-                      ? '${d.goodsItem ?? 'Goods'} (Est. PKR ${NumberFormat('#,##0').format(d.probableAmount)})' 
-                      : d.goodsItem ?? 'Goods', 
-                  style: GoogleFonts.inter(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w800,
-                    color: c.textPrimary,
-                    letterSpacing: -0.5,
-                  ),
-                  textAlign: TextAlign.center,
-                )
-              else
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.baseline,
-                    textBaseline: TextBaseline.alphabetic,
-                    children: [
-                      Text(
-                        'PKR ',
-                        style: GoogleFonts.inter(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                          color: c.textSecondary,
-                          letterSpacing: 0.5,
-                        ),
-                      ),
-                      Text(
-                        NumberFormat('#,##0').format(d.amount),
-                        style: GoogleFonts.inter(
-                          fontSize: 34,
-                          fontWeight: FontWeight.w800,
-                          color: c.textPrimary,
-                          letterSpacing: -1.0,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              const SizedBox(height: 8),
-              Text(
-                'RECEIPT: ${cleanReceiptNumber(d.receiptNo)}',
-                style: GoogleFonts.inter(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  color: c.textMuted,
-                  letterSpacing: 0.8,
-                ),
-              ),
-
-              // Edited notice banner
-              if (isEdited) ...[
-                const SizedBox(height: 12),
-                GestureDetector(
-                  onTap: () => setState(() => _showHistory = !_showHistory),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: c.warning.withValues(alpha: 0.10),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: c.warning.withValues(alpha: 0.35)),
-                    ),
-                    child: Row(children: [
-                      Icon(Icons.edit_rounded, size: 13, color: c.warning),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Text('This donation was edited', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: c.textPrimary)),
-                          if (d.editReason?.isNotEmpty == true)
-                            Text('Reason: ${d.editReason}', style: TextStyle(fontSize: 10, color: c.textSecondary)),
-                          if (d.editedBy?.isNotEmpty == true)
-                            Text('By ${d.editedBy} ${d.editedAt != null ? "on ${DateFormat('dd MMM yyyy').format(DateTime.tryParse(d.editedAt!) ?? DateTime.now())}" : ""}',
-                                style: TextStyle(fontSize: 10, color: c.textSecondary)),
-                        ]),
-                      ),
-                      Icon(_showHistory ? Icons.expand_less_rounded : Icons.expand_more_rounded, size: 16, color: c.warning),
-                    ]),
-                  ),
-                ),
-
-                // Edit history collapsible
-                if (_showHistory)
-                  EditHistoryViewer(donation: d),
-              ],
-
-              Padding(padding: const EdgeInsets.symmetric(vertical: 18), child: Divider(height: 1, color: c.border)),
-
-              // Details Grid
-              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Expanded(child: _detailBlock('Donor Name', d.donorName, t)),
-                Expanded(child: _detailBlock('Phone', d.phone.isEmpty ? 'N/A' : d.phone, t)),
-              ]),
-              const SizedBox(height: 18),
-              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Expanded(child: _detailBlock('Category', widget.categoryLabel, t)),
-                Expanded(child: _detailBlock('Date', widget.dateStr, t)),
-              ]),
-              const SizedBox(height: 18),
-              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Expanded(child: _detailBlock('Branch', d.branchName.isNotEmpty ? d.branchName : (d.branchId.isNotEmpty ? d.branchId : 'N/A'), t)),
-                Expanded(child: _detailBlock('Collected By', d.recordedBy.isEmpty ? 'Unknown' : d.recordedBy, t)),
-              ]),
-              if (d.bookReceiptNo != null && d.bookReceiptNo!.isNotEmpty) ...[
-                const SizedBox(height: 18),
-                Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Expanded(child: _detailBlock('Book Receipt #', d.bookReceiptNo!, t)),
-                  const Spacer(),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('Delete Donation?', style: GText.h3(c.textPrimary)),
+                  const SizedBox(height: 2),
+                  Text('This will permanently remove the donation record. This action cannot be undone.',
+                      style: GText.caption(c.textSecondary)),
                 ]),
-              ],
-              if (d.notes.isNotEmpty) ...[
-                const SizedBox(height: 18),
-                Row(children: [
-                  Expanded(child: _detailBlock('Notes', d.notes, t)),
-                  const Spacer(),
-                ]),
-              ],
-
-              const SizedBox(height: 16),
-              // Overall donor contributions
-              FutureBuilder<Map<String, dynamic>>(
-                future: DonationsLocalStorage.getDonorLifetimeStats(d.donorId),
-                builder: (context, snap) {
-                  final stats = snap.data;
-                  final lifetimeTotal = (stats?['total'] as num?)?.toDouble() ?? d.amount;
-                  final lifetimeCount = (stats?['count'] as int?) ?? 1;
-                  return Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                    decoration: BoxDecoration(
-                      color: c.brand.withValues(alpha: 0.10),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: c.brand.withValues(alpha: 0.35)),
-                    ),
-                    child: Wrap(
-                      alignment: WrapAlignment.spaceBetween,
-                      runAlignment: WrapAlignment.center,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: 8,
-                      runSpacing: 4,
-                      children: [
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.volunteer_activism_rounded, size: 16, color: c.brand),
-                            const SizedBox(width: 8),
-                            Text(
-                              'Donor Lifetime Total:',
-                              style: GoogleFonts.inter(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: c.textSecondary,
-                              ),
-                            ),
-                          ],
-                        ),
-                        Text(
-                          'PKR ${NumberFormat('#,##0').format(lifetimeTotal)} ($lifetimeCount total ${lifetimeCount == 1 ? "gift" : "gifts"})',
-                          style: GoogleFonts.inter(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w800,
-                            color: c.brand,
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-                },
               ),
-
-              Padding(padding: const EdgeInsets.symmetric(vertical: 18), child: Divider(height: 1, color: c.border)),
-
-              // Actions row: primary buttons + overflow menu
-              Row(
-                children: [
-                  _actionBtn(Icons.share_rounded, 'Share', c.brand, () => showReceiptShareSheet(context, d.toMap())),
-                  const SizedBox(width: 8),
-                  _actionBtn(Icons.picture_as_pdf_rounded, 'PDF', c.danger, () => downloadReceiptPdf(d, context)),
-                  const Spacer(),
-                  // 3-dot overflow menu for remaining actions
-                  PopupMenuButton<String>(
-                    icon: Icon(Icons.more_vert_rounded, color: c.textSecondary, size: 22),
-                    tooltip: 'More actions',
-                    offset: const Offset(0, 40),
-                    onSelected: (value) async {
-                      switch (value) {
-                        case 'received':
-                          final marked = await DonationsLocalStorage.updateDonationStatus(
-                            branchId: d.branchId, localId: d.localId, date: d.date, newStatus: DonationStatus.received,
-                            firestoreId: d.firestoreId, hiveKey: d.hiveKey,
-                          );
-                          if (context.mounted) {
-                            Navigator.pop(context);
-                            AppToast.showSnackBar(context, SnackBar(
-                              content: Text(marked ? 'Marked as Received' : 'Could not find this donation on this PC — sync and try again'),
-                            ));
-                          }
-                          break;
-                        case 'edit_donor':
-                          Navigator.pop(context);
-                          final donors = DonationsLocalStorage.getAllDonors('all');
-                          final matches = donors.where((donor) => donor.id == d.donorId).toList();
-                          if (matches.isNotEmpty && context.mounted) {
-                            showEditDonorDialog(context, matches.first);
-                          } else if (context.mounted) {
-                            AppToast.showSnackBar(context, const SnackBar(content: Text('Donor details not available locally')));
-                          }
-                          break;
-                        case 'edit':
-                          Navigator.pop(context);
-                          await showDialog<bool>(
-                            context: context,
-                            barrierDismissible: false,
-                            builder: (_) => EditDonationDialog(
-                              donation: d,
-                              currentUsername: widget.currentUsername,
-                              currentUserRole: widget.currentUserRole,
-                            ),
-                          );
-                          break;
-                        case 'delete':
-                          _confirmDelete(context);
-                          break;
-                        case 'close':
-                          Navigator.pop(context);
-                          break;
-                      }
-                    },
-                    itemBuilder: (ctx) => [
-                      if (d.status == DonationStatus.pending && widget.currentUserRole.canMarkReceived)
-                        PopupMenuItem(
-                          value: 'received',
-                          child: Row(children: [
-                            Icon(Icons.check_circle_rounded, size: 16, color: c.success),
-                            const SizedBox(width: 10),
-                            Text('Mark Received', style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600)),
-                          ]),
-                        ),
-                      if (d.donorId != 'anonymous' && !d.donorId.startsWith('guest_') && widget.currentUserRole.canApprove)
-                        PopupMenuItem(
-                          value: 'edit_donor',
-                          child: Row(children: [
-                            Icon(Icons.person_rounded, size: 16, color: c.info),
-                            const SizedBox(width: 10),
-                            Text('Edit Donor', style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600)),
-                          ]),
-                        ),
-                      if (widget.currentUserRole.canApprove)
-                        PopupMenuItem(
-                          value: 'edit',
-                          child: Row(children: [
-                            Icon(Icons.edit_rounded, size: 16, color: c.warning),
-                            const SizedBox(width: 10),
-                            Text('Edit Donation', style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600)),
-                          ]),
-                        ),
-                      if (widget.currentUserRole.isChairman || widget.currentUserRole.isHqManager)
-                        PopupMenuItem(
-                          value: 'delete',
-                          child: Row(children: [
-                            Icon(Icons.delete_forever_rounded, size: 16, color: c.danger),
-                            const SizedBox(width: 10),
-                            Text('Delete', style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600, color: c.danger)),
-                          ]),
-                        ),
-                      const PopupMenuDivider(),
-                      PopupMenuItem(
-                        value: 'close',
-                        child: Row(children: [
-                          Icon(Icons.close_rounded, size: 16, color: c.textMuted),
-                          const SizedBox(width: 10),
-                          Text('Close', style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600, color: c.textSecondary)),
-                        ]),
-                      ),
-                    ],
-                  ),
-                ],
+              IconButton(
+                tooltip: 'Close',
+                onPressed: () => Navigator.pop(context),
+                icon: Icon(Icons.close_rounded, color: c.textSecondary),
               ),
-            ],
+            ]),
           ),
-        ),
-      ),
-    );
-  }
-
-  void _confirmDelete(BuildContext context) {
-    final reasonController = TextEditingController();
-    
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Delete Donation?'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('This will permanently remove the donation record. This action cannot be undone.'),
-            const SizedBox(height: 16),
-            const Text('Reason for Deletion:', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 8),
-            TextField(
-              controller: reasonController,
-              decoration: InputDecoration(
-                hintText: 'Enter reason here...',
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              ),
+          Padding(
+            padding: const EdgeInsets.all(20),
+            child: TextField(
+              controller: _reason,
+              autofocus: true,
               maxLines: 2,
-              style: const TextStyle(fontSize: 13),
+              style: GText.body2(c.textPrimary),
+              decoration: const InputDecoration(labelText: 'Reason for Deletion', hintText: 'Enter reason here...'),
             ),
-          ],
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('CANCEL')),
-          TextButton(
-            onPressed: () async {
-              final reason = reasonController.text.trim();
-              if (reason.isEmpty) {
-                AppToast.showSnackBar(context, 
-                  const SnackBar(content: Text('Please provide a reason for deletion'), backgroundColor: SoftPalette.amber300),
-                );
-                return;
-              }
-
-              Navigator.pop(ctx); // Close confirmation
-              Navigator.pop(context); // Close details dialog
-              
-              await DonationsLocalStorage.deleteDonation(
-                _donation.hiveKey,
-                _donation.branchId,
-                reason: reason,
-                userId: widget.currentUsername, // Use username as ID if ID is missing
-                username: widget.currentUsername,
-              );
-              
-              if (context.mounted) {
-                AppToast.showSnackBar(context, 
-                  const SnackBar(content: Text('Donation deleted successfully'), backgroundColor: SoftPalette.red400),
-                );
-              }
-            },
-            style: TextButton.styleFrom(foregroundColor: SoftPalette.red400),
-            child: const Text('DELETE'),
           ),
-        ],
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+            decoration: BoxDecoration(border: Border(top: BorderSide(color: c.border))),
+            child: Wrap(alignment: WrapAlignment.end, spacing: 12, runSpacing: 8, children: [
+              TextButton(onPressed: () => Navigator.pop(context), child: const Text('CANCEL')),
+              FilledButton(
+                style: FilledButton.styleFrom(backgroundColor: c.danger, foregroundColor: GColor.onAccent(c.danger)),
+                onPressed: _submit,
+                child: const Text('DELETE'),
+              ),
+            ]),
+          ),
+        ]),
       ),
     );
   }

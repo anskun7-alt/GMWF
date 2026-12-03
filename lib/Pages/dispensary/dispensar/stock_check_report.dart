@@ -10,6 +10,7 @@
 // Data: StockDriftLog (box stock_drift_log — the LAN server sends every entry to all desks),
 // the stock book (live), and StockRepair.quarantined() (box stock_quarantine).
 
+import 'package:gmwf/design/components/app_toast.dart' as toast; // the app's notifications
 import 'package:flutter/material.dart';
 import 'package:gmwf_ui/gmwf_ui.dart';
 import 'package:hive_flutter/hive_flutter.dart';
@@ -92,7 +93,10 @@ class _StockReportPageState extends State<StockReportPage> {
 
   static String _fmtQty(Object? v) {
     final n = v is num ? v : num.tryParse(v?.toString() ?? '') ?? 0;
-    return n == n.roundToDouble() ? n.toInt().toString() : n.toStringAsFixed(1);
+    // Up to 3 decimals (nebulization takes part of a bottle).
+    return n == n.roundToDouble()
+        ? n.toInt().toString()
+        : n.toStringAsFixed(3).replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '');
   }
 
   static String _fmtDate(Object? iso) {
@@ -106,7 +110,7 @@ class _StockReportPageState extends State<StockReportPage> {
     try {
       await StockSync.runCheckNow();
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      toast.AppToast.fromSnackBar(SnackBar(
         content: Text(StockSync.isLanClient
             ? 'Check sent to the server. The result appears here in a few seconds.'
             : 'Stock check finished.'),
@@ -500,7 +504,7 @@ class _StockReportPageState extends State<StockReportPage> {
       'quantityChange': delta,
     });
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
+    toast.AppToast.fromSnackBar(
       SnackBar(content: Text('Count saved: ${_fmtQty(counted)} ${(it['name'] ?? '').toString()}')),
     );
   }

@@ -23,6 +23,7 @@
 //       a Dart duplicate-case compile error). Each event type now maps to
 //       exactly ONE case clause in routeMessage().
 
+import 'package:gmwf/utils/quiet_log.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -31,6 +32,7 @@ import 'package:intl/intl.dart';
 
 import '../services/local_storage_service.dart';
 import '../services/master_proforma_service.dart';
+import '../services/stock/proforma_branch_access.dart';
 import '../services/pre_login_security_service.dart';
 import '../services/camp_session_service.dart';
 import '../services/sync_service.dart';
@@ -92,11 +94,11 @@ class RealtimeRouter {
         }
         box.deleteAll(expired);
         if (kDebugMode) {
-          print('RealtimeRouter: pruned ${expired.length} expired dedup entries');
+          vprint('RealtimeRouter: pruned ${expired.length} expired dedup entries');
         }
       }
     } catch (e) {
-      if (kDebugMode) print('RealtimeRouter: _pruneExpired error: $e');
+      if (kDebugMode) vprint('RealtimeRouter: _pruneExpired error: $e');
     }
   }
 
@@ -238,7 +240,7 @@ class RealtimeRouter {
 
     // O(1) Instant In-memory set lookup - allow catchup / server-push replays so missed tokens are not dropped
     if (!isServerPush && _seenMessageIds.contains(messageId)) {
-      if (kDebugMode) print('⚠️ Duplicate message ignored: $messageId');
+      if (kDebugMode) vprint('⚠️ Duplicate message ignored: $messageId');
       return;
     }
 
@@ -274,7 +276,7 @@ class RealtimeRouter {
         final localVersion = versionBox.get(versionKey) ?? 0;
         if (incomingVersion <= localVersion) {
           if (kDebugMode) {
-            print('🛑 Stale update ignored for $entityId: incoming version $incomingVersion <= local $localVersion');
+            vprint('🛑 Stale update ignored for $entityId: incoming version $incomingVersion <= local $localVersion');
           }
           return;
         }
@@ -284,7 +286,7 @@ class RealtimeRouter {
         }
         await versionBox.put(versionKey, incomingVersion);
       } catch (e) {
-        if (kDebugMode) print('RealtimeRouter: Version check error: $e');
+        if (kDebugMode) vprint('RealtimeRouter: Version check error: $e');
       }
     }
 
@@ -299,7 +301,7 @@ class RealtimeRouter {
         incomingBranch != 'all' &&
         !CampSessionService.areBranchesMatching(incomingBranch, activeBranch)) {
       if (kDebugMode) {
-        print('🛑 Cross-branch packet rejected: Inbound branch "$incomingBranch" != active branch "$activeBranch" (type: $type)');
+        vprint('🛑 Cross-branch packet rejected: Inbound branch "$incomingBranch" != active branch "$activeBranch" (type: $type)');
       }
       return;
     }
@@ -311,11 +313,11 @@ class RealtimeRouter {
     if (eventBoxes != null) {
       try {
         if (!await LocalStorageService.prepareBoxesForIncoming(eventBoxes)) {
-          if (kDebugMode) print('RealtimeRouter: "$type" skipped, its boxes are not used on this PC');
+          if (kDebugMode) vprint('RealtimeRouter: "$type" skipped, its boxes are not used on this PC');
           return;
         }
       } catch (e) {
-        if (kDebugMode) print('RealtimeRouter: could not open boxes for "$type": $e');
+        if (kDebugMode) vprint('RealtimeRouter: could not open boxes for "$type": $e');
         // A failure, not a skip: returning normally made the desk ACK the token, so the server
         // counted it as delivered and never sent it again.
         rethrow;
@@ -323,7 +325,7 @@ class RealtimeRouter {
     }
 
     if (kDebugMode) {
-      print('''
+      vprint('''
 ════════════ REALTIME ROUTER ════════════
 Type: $type
 Msg ID: $messageId
@@ -530,6 +532,11 @@ Serial: ${data['serial'] ?? 'N/A'}
         await _handleProformaEvent(data);
         break;
 
+      // Which proforma medicines each branch sees (ProformaBranchAccess).
+      case ProformaBranchAccess.changedEvent:
+        await ProformaBranchAccess.applyRemote(data);
+        break;
+
       // ── TOKEN REVERSAL APPROVED / REJECTED ─────────────────────────────────
       case RealtimeEvents.tokenReversalApproved:
         await _handleTokenReversalApproved(data);
@@ -705,7 +712,7 @@ Serial: ${data['serial'] ?? 'N/A'}
         break;
 
       default:
-        if (kDebugMode) print('⚠️ Unhandled realtime event: $type');
+        if (kDebugMode) vprint('⚠️ Unhandled realtime event: $type');
     }
   }
 
@@ -724,10 +731,10 @@ Serial: ${data['serial'] ?? 'N/A'}
 
     if (branchId.isEmpty || serial == null || serial.isEmpty) {
       if (kDebugMode) {
-        print('❌ save_entry missing branchId or serial');
-        print('   fullMessage branchId: ${fullMessage['branchId']}');
-        print('   data branchId: ${data['branchId']}');
-        print('   serial: $serial');
+        vprint('❌ save_entry missing branchId or serial');
+        vprint('   fullMessage branchId: ${fullMessage['branchId']}');
+        vprint('   data branchId: ${data['branchId']}');
+        vprint('   serial: $serial');
       }
       return;
     }
@@ -787,7 +794,7 @@ Serial: ${data['serial'] ?? 'N/A'}
     // CRITICAL: Save via LocalStorageService.saveEntryLocal to enforce terminal status protection & auto-link prescriptions
     await LocalStorageService.saveEntryLocal(branchId, serial, entryData);
 
-    if (kDebugMode) print('✅ ENTRY SAVED → $uniqueKey');
+    if (kDebugMode) vprint('✅ ENTRY SAVED → $uniqueKey');
 
     // [GAP-RECOVERY] Token N arrived: check if ANY prior token 1..(N-1) is missing on this desk.
     // If so, ask the server for catch-up immediately!
@@ -830,13 +837,13 @@ Serial: ${data['serial'] ?? 'N/A'}
 
     if (branchId == null || branchId.isEmpty ||
         serial == null || serial.isEmpty) {
-      if (kDebugMode) print('❌ delete_entry missing branchId or serial');
+      if (kDebugMode) vprint('❌ delete_entry missing branchId or serial');
       return;
     }
 
     final key = '$branchId-$serial';
     await Hive.box(LocalStorageService.entriesBox).delete(key);
-    if (kDebugMode) print('✅ ENTRY DELETED → $key');
+    if (kDebugMode) vprint('✅ ENTRY DELETED → $key');
   }
 
   static Future<void> _handleSavePrescription(
@@ -849,7 +856,7 @@ Serial: ${data['serial'] ?? 'N/A'}
                      '').toLowerCase().trim();
 
     if (serial == null || serial.isEmpty) {
-      if (kDebugMode) print('❌ save_prescription missing serial');
+      if (kDebugMode) vprint('❌ save_prescription missing serial');
       return;
     }
 
@@ -870,9 +877,11 @@ Serial: ${data['serial'] ?? 'N/A'}
       final normSerial = serial.toLowerCase().trim();
 
       bool found = false;
-      for (final k in box.keys) {
-        final kStr = k.toString().toLowerCase().trim();
-        if (kStr == '$normBranch-$normSerial' || kStr == normSerial || kStr.endsWith('-$normSerial')) {
+      // [PERF] Direct key lookups. This used to lower-case and compare every key of the whole
+      // token history for each prescription message; a catch-up re-sends hundreds of them and
+      // froze the desk for seconds.
+      for (final k in _entryKeysForSerial(box, normBranch, normSerial)) {
+        {
           final entry = box.get(k);
           if (entry is Map && LocalStorageService.mayReplacePrescription(data, entry['prescription'])) {
             final updated = Map<String, dynamic>.from(entry);
@@ -942,13 +951,13 @@ Serial: ${data['serial'] ?? 'N/A'}
       if (found) LocalStorageService.invalidateLocalEntriesCache();
 
       if (kDebugMode && found) {
-        print('╔════════════════════════════════════════════════════════════╗');
-        print('║ ✅ PRESCRIPTION SAVED TO HIVE (ROUTER)                    ║');
-        print('╠════════════════════════════════════════════════════════════╣');
-        print('║ Serial: $serial');
-        print('║ Entry Status Updated: completed');
-        print('║ Prescription ID: ${data['id'] ?? serial}');
-        print('╚════════════════════════════════════════════════════════════╝');
+        vprint('╔════════════════════════════════════════════════════════════╗');
+        vprint('║ ✅ PRESCRIPTION SAVED TO HIVE (ROUTER)                    ║');
+        vprint('╠════════════════════════════════════════════════════════════╣');
+        vprint('║ Serial: $serial');
+        vprint('║ Entry Status Updated: completed');
+        vprint('║ Prescription ID: ${data['id'] ?? serial}');
+        vprint('╚════════════════════════════════════════════════════════════╝');
       }
     }
 
@@ -958,7 +967,7 @@ Serial: ${data['serial'] ?? 'N/A'}
     final id = data['id']?.toString();
     if (id != null && id.isNotEmpty) {
       await LocalStorageService.deleteLocalPrescription(id);
-      if (kDebugMode) print('✅ PRESCRIPTION DELETED → $id');
+      if (kDebugMode) vprint('✅ PRESCRIPTION DELETED → $id');
     }
   }
 
@@ -971,7 +980,7 @@ Serial: ${data['serial'] ?? 'N/A'}
     final serial   = data['serial']?.toString().trim();
 
     if (branchId.isEmpty || serial == null || serial.isEmpty) {
-      if (kDebugMode) print('❌ dispense_completed missing branchId or serial');
+      if (kDebugMode) vprint('❌ dispense_completed missing branchId or serial');
       return;
     }
 
@@ -1030,13 +1039,13 @@ Serial: ${data['serial'] ?? 'N/A'}
       }
 
       if (kDebugMode) {
-        print('╔════════════════════════════════════════════════════════════╗');
-        print('║ ✅ DISPENSE COMPLETED (ROUTER)                            ║');
-        print('╠════════════════════════════════════════════════════════════╣');
-        print('║ Serial: $normSerialUpper');
-        print('║ Entry Key: $canonicalKey');
-        print('║ Dispensed By: ${data['dispensedBy']}');
-        print('╚════════════════════════════════════════════════════════════╝');
+        vprint('╔════════════════════════════════════════════════════════════╗');
+        vprint('║ ✅ DISPENSE COMPLETED (ROUTER)                            ║');
+        vprint('╠════════════════════════════════════════════════════════════╣');
+        vprint('║ Serial: $normSerialUpper');
+        vprint('║ Entry Key: $canonicalKey');
+        vprint('║ Dispensed By: ${data['dispensedBy']}');
+        vprint('╚════════════════════════════════════════════════════════════╝');
       }
     } else {
       // Lookup prescription and dispensary records to ensure entry is not created bare
@@ -1054,7 +1063,7 @@ Serial: ${data['serial'] ?? 'N/A'}
       };
       newEntry['lanPushSig'] = LocalStorageService.lanPushSignature(newEntry);
       await box.put(canonicalKey, newEntry);
-      if (kDebugMode) print('✅ Created dispensed entry for: $canonicalKey');
+      if (kDebugMode) vprint('✅ Created dispensed entry for: $canonicalKey');
     }
 
     // Keep LocalStorageService canonical entriesBox updated & deduplicated
@@ -1091,7 +1100,7 @@ Serial: ${data['serial'] ?? 'N/A'}
       final moves = StockSync.movesOfDispense(data, fullMessage);
       if (moves.isNotEmpty) await StockSync.applyIncoming(moves);
     } catch (e) {
-      if (kDebugMode) print('[Router] dispense stock movements failed: $e');
+      if (kDebugMode) vprint('[Router] dispense stock movements failed: $e');
     }
 
     // [P2] Enqueue serial status patch for direct Firestore upload.
@@ -1117,7 +1126,7 @@ Serial: ${data['serial'] ?? 'N/A'}
         },
       });
       if (kDebugMode) {
-        print('[P2] Enqueued update_serial_status (dispense) for direct upload: $serial');
+        vprint('[P2] Enqueued update_serial_status (dispense) for direct upload: $serial');
       }
     }
   }
@@ -1143,7 +1152,7 @@ Serial: ${data['serial'] ?? 'N/A'}
         phone:        (data['phone'] ?? data['contactNumber'] ?? full['phone'])?.toString(),
       );
       if (kDebugMode) {
-        print('💊 [Router] Multi-day restriction applied: $pId ($days days)');
+        vprint('💊 [Router] Multi-day restriction applied: $pId ($days days)');
       }
     }
   }
@@ -1198,7 +1207,7 @@ Serial: ${data['serial'] ?? 'N/A'}
     final pool = StockPool.fromKey(data['pool']?.toString()) ?? StockPool.ofLegacyRecord(data);
     if (pool == null) return;
     await StockLedger.markDeleted(pool.key, medicineId);
-    if (kDebugMode) print('✅ STOCK ITEM DELETED via LAN → ${pool.key}|$medicineId');
+    if (kDebugMode) vprint('✅ STOCK ITEM DELETED via LAN → ${pool.key}|$medicineId');
   }
 
   static Future<void> _handleProformaEvent(Map<String, dynamic> data) async {
@@ -1225,9 +1234,9 @@ Serial: ${data['serial'] ?? 'N/A'}
       }
       item['isProformaMaster'] = true;
       await box.put('proforma:$code', LocalStorageService.sanitize(item));
-      if (kDebugMode) print('✅ Master Proforma item saved via LAN → $code');
+      if (kDebugMode) vprint('✅ Master Proforma item saved via LAN → $code');
     } catch (e) {
-      if (kDebugMode) print('❌ Error handling proforma event via LAN: $e');
+      if (kDebugMode) vprint('❌ Error handling proforma event via LAN: $e');
     }
   }
 
@@ -1254,9 +1263,9 @@ Serial: ${data['serial'] ?? 'N/A'}
           }
         }
       }
-      if (kDebugMode) print('✅ Token reversal applied via LAN → $serial');
+      if (kDebugMode) vprint('✅ Token reversal applied via LAN → $serial');
     } catch (e) {
-      if (kDebugMode) print('❌ Error handling token reversal via LAN: $e');
+      if (kDebugMode) vprint('❌ Error handling token reversal via LAN: $e');
     }
   }
 
@@ -1282,7 +1291,7 @@ Serial: ${data['serial'] ?? 'N/A'}
         final reqMap = Map<String, dynamic>.from(data);
         reqMap['status'] ??= 'pending';
         await box.put(reqId, reqMap);
-        if (kDebugMode) print('✅ Local edit request stored via LAN → $reqId');
+        if (kDebugMode) vprint('✅ Local edit request stored via LAN → $reqId');
       } else if (type == RealtimeEvents.requestApproved || type == 'request_approved' || type == 'token_reversal_approved') {
         final existing = box.get(reqId);
         final map = existing is Map ? Map<String, dynamic>.from(existing) : Map<String, dynamic>.from(data);
@@ -1306,7 +1315,7 @@ Serial: ${data['serial'] ?? 'N/A'}
           }
         }
         if (Hive.isBoxOpen('app_settings')) await Hive.box('app_settings').delete('pending_exception_$reqId');
-        if (kDebugMode) print('✅ Local edit request marked approved via LAN → $reqId');
+        if (kDebugMode) vprint('✅ Local edit request marked approved via LAN → $reqId');
       } else if (type == RealtimeEvents.requestRejected || type == 'request_rejected' || type == 'token_reversal_rejected') {
         final existing = box.get(reqId);
         final map = existing is Map ? Map<String, dynamic>.from(existing) : Map<String, dynamic>.from(data);
@@ -1332,10 +1341,10 @@ Serial: ${data['serial'] ?? 'N/A'}
           }
         }
         if (Hive.isBoxOpen('app_settings')) await Hive.box('app_settings').delete('pending_exception_$reqId');
-        if (kDebugMode) print('✅ Local edit request marked rejected via LAN → $reqId');
+        if (kDebugMode) vprint('✅ Local edit request marked rejected via LAN → $reqId');
       }
     } catch (e) {
-      if (kDebugMode) print('❌ Error handling request event via LAN: $e');
+      if (kDebugMode) vprint('❌ Error handling request event via LAN: $e');
     }
   }
 
@@ -1356,7 +1365,7 @@ Serial: ${data['serial'] ?? 'N/A'}
             punchData['clock_drift_warning'] = true;
             punchData['drift_minutes'] = diff.inMinutes;
             if (kDebugMode) {
-              print('⚠️ Biometric punch clock drift detected: ${diff.inMinutes} mins for employee $empId');
+              vprint('⚠️ Biometric punch clock drift detected: ${diff.inMinutes} mins for employee $empId');
             }
           }
         }
@@ -1376,10 +1385,10 @@ Serial: ${data['serial'] ?? 'N/A'}
       await box.put(id, LocalStorageService.sanitize(punchData));
 
       if (kDebugMode) {
-        print('✅ ATTENDANCE / BIOMETRIC EVENT saved locally via LAN → $type ($id)');
+        vprint('✅ ATTENDANCE / BIOMETRIC EVENT saved locally via LAN → $type ($id)');
       }
     } catch (e) {
-      if (kDebugMode) print('❌ _handleAttendanceEvent error: $e');
+      if (kDebugMode) vprint('❌ _handleAttendanceEvent error: $e');
     }
   }
 
@@ -1412,7 +1421,7 @@ Serial: ${data['serial'] ?? 'N/A'}
             'syncStatus': 'synced',
             'pendingSync': false,
           });
-          if (kDebugMode) print('✅ MADRASSA STUDENT cached via LAN → $studentId');
+          if (kDebugMode) vprint('✅ MADRASSA STUDENT cached via LAN → $studentId');
           return;
         }
       }
@@ -1424,7 +1433,7 @@ Serial: ${data['serial'] ?? 'N/A'}
             : (data['data'] is Map ? Map<String, dynamic>.from(data['data']) : data);
         if (branchId.isNotEmpty) {
           await MadrassaLocalStorage.cacheDailyLog(branchId, dateKey, logData);
-          if (kDebugMode) print('✅ MADRASSA DAILY LOG cached via LAN → $dateKey');
+          if (kDebugMode) vprint('✅ MADRASSA DAILY LOG cached via LAN → $dateKey');
           return;
         }
       }
@@ -1443,7 +1452,7 @@ Serial: ${data['serial'] ?? 'N/A'}
             'year': year,
             'month': month,
           });
-          if (kDebugMode) print('✅ MADRASSA FEE PAYMENT cached via LAN → $studentId ($year-$month)');
+          if (kDebugMode) vprint('✅ MADRASSA FEE PAYMENT cached via LAN → $studentId ($year-$month)');
           return;
         }
       }
@@ -1463,7 +1472,7 @@ Serial: ${data['serial'] ?? 'N/A'}
             await box.delete(k);
           }
           await box.flush();
-          if (kDebugMode) print('✅ MADRASSA STUDENT permanently deleted via LAN → $studentId');
+          if (kDebugMode) vprint('✅ MADRASSA STUDENT permanently deleted via LAN → $studentId');
           return;
         }
       }
@@ -1481,7 +1490,7 @@ Serial: ${data['serial'] ?? 'N/A'}
             }
             await MadrassaLocalStorage.cacheStudent(branchId, studentId, studentCache);
           }
-          if (kDebugMode) print('✅ MADRASSA STUDENT offboarded via LAN → $studentId');
+          if (kDebugMode) vprint('✅ MADRASSA STUDENT offboarded via LAN → $studentId');
           return;
         }
       }
@@ -1489,9 +1498,9 @@ Serial: ${data['serial'] ?? 'N/A'}
       final box = await LocalStorageService.openBoxSafe(boxName);
       final id = data['id']?.toString() ?? data['receiptNo']?.toString() ?? data['admissionNo']?.toString() ?? 'mad_${DateTime.now().microsecondsSinceEpoch}';
       await box.put(id, LocalStorageService.sanitize(data));
-      if (kDebugMode) print('✅ MADRASSA EVENT saved via LAN → $type ($id)');
+      if (kDebugMode) vprint('✅ MADRASSA EVENT saved via LAN → $type ($id)');
     } catch (e) {
-      if (kDebugMode) print('❌ _handleMadrassaEvent error: $e');
+      if (kDebugMode) vprint('❌ _handleMadrassaEvent error: $e');
     }
   }
 
@@ -1507,13 +1516,13 @@ Serial: ${data['serial'] ?? 'N/A'}
       final id = data['id']?.toString() ?? 'fin_${DateTime.now().microsecondsSinceEpoch}';
       if (type == RealtimeEvents.deleteExpense || type == RealtimeEvents.deleteLoan) {
         await box.delete(id);
-        if (kDebugMode) print('✅ FINANCE ITEM DELETED via LAN → $type ($id)');
+        if (kDebugMode) vprint('✅ FINANCE ITEM DELETED via LAN → $type ($id)');
       } else {
         await box.put(id, LocalStorageService.sanitize(data));
-        if (kDebugMode) print('✅ FINANCE EVENT saved via LAN → $type ($id)');
+        if (kDebugMode) vprint('✅ FINANCE EVENT saved via LAN → $type ($id)');
       }
     } catch (e) {
-      if (kDebugMode) print('❌ _handleFinanceEvent error: $e');
+      if (kDebugMode) vprint('❌ _handleFinanceEvent error: $e');
     }
   }
 
@@ -1535,9 +1544,9 @@ Serial: ${data['serial'] ?? 'N/A'}
         'data': sanitized,
       });
       SyncService().triggerUpload(urgent: true);
-      if (kDebugMode) print('✅ DONATION EVENT saved via LAN → $type ($hiveKey)');
+      if (kDebugMode) vprint('✅ DONATION EVENT saved via LAN → $type ($hiveKey)');
     } catch (e) {
-      if (kDebugMode) print('❌ _handleDonationEvent error: $e');
+      if (kDebugMode) vprint('❌ _handleDonationEvent error: $e');
     }
   }
 
@@ -1557,7 +1566,7 @@ Serial: ${data['serial'] ?? 'N/A'}
           'data': box.toMap(),
         });
         SyncService().triggerUpload(urgent: true);
-        if (kDebugMode) print('✅ DONATION BOX saved via LAN → ${box.boxNumber}');
+        if (kDebugMode) vprint('✅ DONATION BOX saved via LAN → ${box.boxNumber}');
       } else if (type == RealtimeEvents.saveBoxOpening) {
         final openingKey = (data['id'] ?? data['firestoreId'])?.toString() ?? '';
         if (openingKey.isEmpty) return; // older senders sent no id; never store under ''
@@ -1573,10 +1582,10 @@ Serial: ${data['serial'] ?? 'N/A'}
           'data': opening.toMap(),
         });
         SyncService().triggerUpload(urgent: true);
-        if (kDebugMode) print('✅ BOX OPENING saved via LAN → ${opening.boxNumber} (${opening.amount})');
+        if (kDebugMode) vprint('✅ BOX OPENING saved via LAN → ${opening.boxNumber} (${opening.amount})');
       }
     } catch (e) {
-      if (kDebugMode) print('❌ _handleDonationBoxEvent error: $e');
+      if (kDebugMode) vprint('❌ _handleDonationBoxEvent error: $e');
     }
   }
 
@@ -1602,7 +1611,7 @@ Serial: ${data['serial'] ?? 'N/A'}
             'data': data,
           });
           SyncService().triggerUpload(urgent: true);
-          if (kDebugMode) print('✅ DASTERKHWAAN TOKENS REVERSED via LAN → ${tokenIds.length} tokens');
+          if (kDebugMode) vprint('✅ DASTERKHWAAN TOKENS REVERSED via LAN → ${tokenIds.length} tokens');
         } else {
           final tokensList = List<dynamic>.from(data['tokens'] as List? ?? []);
           final myDevice = await PreLoginSecurityService.getDeviceId();
@@ -1632,7 +1641,7 @@ Serial: ${data['serial'] ?? 'N/A'}
             'data': data,
           });
           SyncService().triggerUpload(urgent: true);
-          if (kDebugMode) print('✅ DASTERKHWAAN TOKENS SAVED via LAN → ${tokensList.length} tokens');
+          if (kDebugMode) vprint('✅ DASTERKHWAAN TOKENS SAVED via LAN → ${tokensList.length} tokens');
         }
         return;
       }
@@ -1656,16 +1665,16 @@ Serial: ${data['serial'] ?? 'N/A'}
           'data': data,
         });
         SyncService().triggerUpload(urgent: true);
-        if (kDebugMode) print('✅ DASTERKHWAAN KITCHEN SERVE LOG saved via LAN → $tokenId');
+        if (kDebugMode) vprint('✅ DASTERKHWAAN KITCHEN SERVE LOG saved via LAN → $tokenId');
         return;
       }
 
       final box = await LocalStorageService.openBoxSafe('dasterkhwaan_entries');
       final id = data['id']?.toString() ?? 'das_${DateTime.now().microsecondsSinceEpoch}';
       await box.put(id, LocalStorageService.sanitize(data));
-      if (kDebugMode) print('✅ DASTERKHWAAN EVENT saved via LAN → $type ($id)');
+      if (kDebugMode) vprint('✅ DASTERKHWAAN EVENT saved via LAN → $type ($id)');
     } catch (e) {
-      if (kDebugMode) print('❌ _handleDasterkhwanEvent error: $e');
+      if (kDebugMode) vprint('❌ _handleDasterkhwanEvent error: $e');
     }
   }
 
@@ -1674,9 +1683,9 @@ Serial: ${data['serial'] ?? 'N/A'}
       final box = await LocalStorageService.openBoxSafe('local_edit_requests');
       final id = data['requestId']?.toString() ?? data['id']?.toString() ?? 'sup_${DateTime.now().microsecondsSinceEpoch}';
       await box.put(id, LocalStorageService.sanitize(data));
-      if (kDebugMode) print('✅ SUPERVISOR EVENT saved via LAN → $type ($id)');
+      if (kDebugMode) vprint('✅ SUPERVISOR EVENT saved via LAN → $type ($id)');
     } catch (e) {
-      if (kDebugMode) print('❌ _handleSupervisorEvent error: $e');
+      if (kDebugMode) vprint('❌ _handleSupervisorEvent error: $e');
     }
   }
 
@@ -1695,7 +1704,7 @@ Serial: ${data['serial'] ?? 'N/A'}
       };
       await box.put(requestId, LocalStorageService.sanitize(merged));
     } catch (e) {
-      if (kDebugMode) print('❌ _handleWorkflowEvent error: $e');
+      if (kDebugMode) vprint('❌ _handleWorkflowEvent error: $e');
     }
   }
 
@@ -1705,13 +1714,13 @@ Serial: ${data['serial'] ?? 'N/A'}
       final id = data['id']?.toString() ?? data['bookId']?.toString() ?? 'lib_${DateTime.now().microsecondsSinceEpoch}';
       if (type == RealtimeEvents.deleteLibraryBook) {
         await box.delete(id);
-        if (kDebugMode) print('✅ LIBRARY BOOK DELETED via LAN → $id');
+        if (kDebugMode) vprint('✅ LIBRARY BOOK DELETED via LAN → $id');
       } else {
         await box.put(id, LocalStorageService.sanitize(data));
-        if (kDebugMode) print('✅ LIBRARY EVENT saved via LAN → $type ($id)');
+        if (kDebugMode) vprint('✅ LIBRARY EVENT saved via LAN → $type ($id)');
       }
     } catch (e) {
-      if (kDebugMode) print('❌ _handleLibraryEvent error: $e');
+      if (kDebugMode) vprint('❌ _handleLibraryEvent error: $e');
     }
   }
 
@@ -1720,9 +1729,9 @@ Serial: ${data['serial'] ?? 'N/A'}
       final box = await LocalStorageService.openBoxSafe(LocalStorageService.usersBox);
       final id = data['uid']?.toString() ?? data['id']?.toString() ?? 'usr_${DateTime.now().microsecondsSinceEpoch}';
       await box.put(id, LocalStorageService.sanitize(data));
-      if (kDebugMode) print('✅ STAFF/FACULTY PROFILE saved via LAN → $type ($id)');
+      if (kDebugMode) vprint('✅ STAFF/FACULTY PROFILE saved via LAN → $type ($id)');
     } catch (e) {
-      if (kDebugMode) print('❌ _handleStaffEvent error: $e');
+      if (kDebugMode) vprint('❌ _handleStaffEvent error: $e');
     }
   }
 
@@ -1759,7 +1768,7 @@ Serial: ${data['serial'] ?? 'N/A'}
         approvedBy: approvedBy,
         requestId: requestId,
       );
-      if (kDebugMode) print('✅ TOKEN EXCEPTION APPROVED & GRANTED → $branchId-$patientId ($reason)');
+      if (kDebugMode) vprint('✅ TOKEN EXCEPTION APPROVED & GRANTED → $branchId-$patientId ($reason)');
     }
     // The receptionist's own copy of the request (and the server's) must show the decision,
     // or it stays pending on screen and in their upload queue.
@@ -1794,7 +1803,7 @@ Serial: ${data['serial'] ?? 'N/A'}
       await Hive.box('app_settings').put(
           'pending_exception_$requestId',
           LocalStorageService.sanitize(localReq));
-      if (kDebugMode) print('✅ TOKEN EXCEPTION REQUEST STORED LOCALLY → $requestId');
+      if (kDebugMode) vprint('✅ TOKEN EXCEPTION REQUEST STORED LOCALLY → $requestId');
     }
   }
 
@@ -1839,9 +1848,9 @@ Serial: ${data['serial'] ?? 'N/A'}
           'active': record['isActive'] != false,
         });
       }
-      if (kDebugMode) print('✅ EMPLOYEE SYNCED OVER LAN: ${record["name"]} ($localId)');
+      if (kDebugMode) vprint('✅ EMPLOYEE SYNCED OVER LAN: ${record["name"]} ($localId)');
     } catch (e) {
-      if (kDebugMode) print('❌ Error saving employee over LAN: $e');
+      if (kDebugMode) vprint('❌ Error saving employee over LAN: $e');
     }
   }
 
@@ -1859,9 +1868,80 @@ Serial: ${data['serial'] ?? 'N/A'}
       if (Hive.isBoxOpen(LocalStorageService.biometricCredentialsBox)) {
         await Hive.box(LocalStorageService.biometricCredentialsBox).delete(localId);
       }
-      if (kDebugMode) print('✅ EMPLOYEE DELETED OVER LAN: $localId');
+      if (kDebugMode) vprint('✅ EMPLOYEE DELETED OVER LAN: $localId');
     } catch (e) {
-      if (kDebugMode) print('❌ Error deleting employee over LAN: $e');
+      if (kDebugMode) vprint('❌ Error deleting employee over LAN: $e');
     }
   }
 }
+
+// ── Entries-box keys of one token ───────────────────────────────────────────────
+//
+// A prescription must update EVERY stored copy of its token: the same token can sit under
+// more than one key (branch key, camp key, legacy key). The rule for "a copy of this token"
+// is unchanged from the original code:
+//     key == '<branch>-<serial>'  ||  key == '<serial>'  ||  key ends with '-<serial>'
+// (compared in lower case). Originally that test ran over every key of the whole token
+// history for each prescription message; a catch-up re-sends hundreds of them. Now the keys
+// are grouped once by their last "-" segment (the token number) and kept up to date from the
+// box's own change events, so the same test runs over a few hundred keys instead of all.
+
+Box? _serialIdxBox;
+Map<String, Set<dynamic>> _serialIdx = {};
+StreamSubscription<BoxEvent>? _serialIdxSub;
+
+String _lastKeySegment(String lowerKey) {
+  final i = lowerKey.lastIndexOf('-');
+  return i < 0 ? lowerKey : lowerKey.substring(i + 1);
+}
+
+void _ensureSerialIndex(Box box) {
+  if (identical(_serialIdxBox, box)) return;
+  _serialIdxSub?.cancel();
+  _serialIdxBox = box;
+  final idx = <String, Set<dynamic>>{};
+  for (final k in box.keys) {
+    idx.putIfAbsent(_lastKeySegment(k.toString().toLowerCase().trim()), () => <dynamic>{}).add(k);
+  }
+  _serialIdx = idx;
+  _serialIdxSub = box.watch().listen((e) {
+    final seg = _lastKeySegment(e.key.toString().toLowerCase().trim());
+    if (e.deleted) {
+      _serialIdx[seg]?.remove(e.key);
+    } else {
+      _serialIdx.putIfAbsent(seg, () => <dynamic>{}).add(e.key);
+    }
+  }, onError: (_) {});
+}
+
+/// Every entries-box key that holds the token [normSerial] (lower case), by the original rule.
+List<dynamic> _entryKeysForSerial(Box box, String normBranch, String normSerial) {
+  _ensureSerialIndex(box);
+  bool isCopy(dynamic k) {
+    final kStr = k.toString().toLowerCase().trim();
+    return kStr == '$normBranch-$normSerial' || kStr == normSerial || kStr.endsWith('-$normSerial');
+  }
+
+  final out = <dynamic>{
+    for (final k in _serialIdx[_lastKeySegment(normSerial)] ?? const <dynamic>{})
+      if (box.containsKey(k) && isCopy(k)) k,
+  };
+  // A key written a moment ago may not have reached the index yet (change events arrive on
+  // the next turn of the event loop): look the usual key shapes up directly as well.
+  final up = normSerial.toUpperCase();
+  for (final k in <String>{'$normBranch-$up', '$normBranch-$normSerial', '${normBranch.toUpperCase()}-$up', up, normSerial}) {
+    if (box.containsKey(k) && isCopy(k)) out.add(k);
+  }
+  return out.toList();
+}
+
+/// For the tests: the plain full scan the index replaces.
+@visibleForTesting
+List<dynamic> entryKeysForSerialByScan(Box box, String normBranch, String normSerial) => box.keys.where((k) {
+      final kStr = k.toString().toLowerCase().trim();
+      return kStr == '$normBranch-$normSerial' || kStr == normSerial || kStr.endsWith('-$normSerial');
+    }).toList();
+
+@visibleForTesting
+List<dynamic> entryKeysForSerialIndexed(Box box, String normBranch, String normSerial) =>
+    _entryKeysForSerial(box, normBranch, normSerial);

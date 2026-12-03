@@ -41,6 +41,7 @@ import 'package:gmwf/services/network_health_service.dart';
 import 'package:gmwf/services/auto_update_service.dart';
 import 'package:gmwf/services/stock/stock_ledger.dart';
 import 'package:gmwf/services/stock/stock_repair.dart';
+import 'package:gmwf/services/stock/proforma_relabel_fix.dart';
 import 'package:gmwf/services/patient_repair.dart';
 import 'package:gmwf/services/token_sync_repair.dart';
 import 'package:gmwf/services/stock/stock_sync.dart';
@@ -321,6 +322,8 @@ class SyncService {
         await StockLedger.ensureOpen();
         await StockRepair.runIfNeeded(branchId: branchId);
         await StockSync.start(branchId: branchId);
+        // Master-proforma renames (Panadol 500 mg, Antacid (Similone), no "Standard" dose).
+        await ProformaRelabelFix.apply();
         if (StockSync.isLanClient) StockSync.onLinkUp(branchId);
         await StockSync.weeklyCheckIfDue();
       } catch (e) {
@@ -2066,6 +2069,12 @@ class SyncService {
       }
       _currentBranchId ??= 'karachi';
     }
+
+    // Uploads are paused until the daily cloud reset: nothing can go up, so do nothing at
+    // all. The server PC started a pass for almost every LAN message (855 passes in 13
+    // minutes in its log of 2026-12-02), each of which only found the pause and stopped.
+    // A manual (forced) sync still goes ahead.
+    if (!force && QuotaService.isPausedForDailyReset) return;
 
     final bool hasPendingItems = Hive.isBoxOpen(LocalStorageService.syncBox) &&
         Hive.box(LocalStorageService.syncBox).isNotEmpty;
@@ -5671,6 +5680,11 @@ class SyncService {
   /// so the caller's item is retried instead of guessing (a wrong "no" counted twice).
   Future<bool> _dayDocListHas(CloudDoc dayDocRef, String field, String? id) async {
     if (id == null || id.isEmpty) return false;
+    // Over REST first, the same way the write goes up. The SDK read below fails for ever on
+    // a PC whose SDK is offline (LAN-linked dispensary desk) or whose server reads time out,
+    // and the food tokens of that PC then never uploaded.
+    final viaRest = await dayDocRef.restListHas(field, id);
+    if (viaRest != null) return viaRest;
     final snap = await dayDocRef
         .get(const GetOptions(source: Source.server))
         .timeout(const Duration(seconds: 10));

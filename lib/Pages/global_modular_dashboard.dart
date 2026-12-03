@@ -498,19 +498,17 @@ class _GlobalModularDashboardState extends State<GlobalModularDashboard>
   }
 
   Future<void> _confirmAndTriggerForceGlobalSync(BuildContext context) async {
+    // Toast colours are read before the first await.
+    final toastColors = context.comfort;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: Row(
-          children: const [
-            Icon(Icons.cloud_upload_rounded, color: SoftPalette.emerald350, size: 28),
-            SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                'Force Global Cloud Sync',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
-              ),
+          children: [
+            Icon(Icons.cloud_upload_rounded, color: ctx.comfort.brand, size: 24),
+            const SizedBox(width: 12),
+            const Expanded(
+              child: Text('Force Global Cloud Sync'),
             ),
           ],
         ),
@@ -523,12 +521,7 @@ class _GlobalModularDashboardState extends State<GlobalModularDashboard>
             onPressed: () => Navigator.pop(ctx, false),
             child: const Text('Cancel'),
           ),
-          ElevatedButton.icon(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: SoftPalette.emerald350,
-              foregroundColor: SoftPalette.gray50,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-            ),
+          FilledButton.icon(
             onPressed: () => Navigator.pop(ctx, true),
             icon: const Icon(Icons.bolt_rounded, size: 18),
             label: const Text('Broadcast & Sync Now'),
@@ -540,21 +533,21 @@ class _GlobalModularDashboardState extends State<GlobalModularDashboard>
     if (confirmed != true) return;
 
     if (!mounted) return;
-    AppToast.showSnackBar(context, 
-      const SnackBar(
-        content: Row(
+    AppToast.showSnackBar(context,
+      SnackBar(
+        content: const Row(
           children: [
             SizedBox(
               width: 18,
               height: 18,
-              child: CircularProgressIndicator(strokeWidth: 2, color: SoftPalette.gray50),
+              child: CircularProgressIndicator(strokeWidth: 2),
             ),
             SizedBox(width: 12),
             Text('📡 Broadcasting global sync to all devices & uploading local queue...'),
           ],
         ),
-        backgroundColor: SoftPalette.teal550,
-        duration: Duration(seconds: 4),
+        backgroundColor: toastColors.success,
+        duration: const Duration(seconds: 4),
       ),
     );
 
@@ -570,10 +563,10 @@ class _GlobalModularDashboardState extends State<GlobalModularDashboard>
 
       if (mounted) {
         AppToast.showSnackBar(context, 
-          const SnackBar(
-            content: Text('✅ Global Cloud Sync completed successfully! All nodes notified.'),
-            backgroundColor: SoftPalette.emerald350,
-            duration: Duration(seconds: 4),
+          SnackBar(
+            content: const Text('✅ Global Cloud Sync completed successfully! All nodes notified.'),
+            backgroundColor: toastColors.success,
+            duration: const Duration(seconds: 4),
           ),
         );
       }
@@ -583,7 +576,7 @@ class _GlobalModularDashboardState extends State<GlobalModularDashboard>
         AppToast.showSnackBar(context, 
           SnackBar(
             content: Text('⚠️ Sync completed with warning: $e'),
-            backgroundColor: SoftPalette.orange350,
+            backgroundColor: toastColors.warning,
           ),
         );
       }
@@ -1048,13 +1041,13 @@ class _SupervisorScaffoldState extends State<_SupervisorScaffold> {
                 ),
                 icon: Badge(
                   isLabelVisible: totalBadge > 0,
-                  backgroundColor: SoftPalette.orange400,
+                  backgroundColor: context.comfort.warning,
                   label: Text(
                     totalBadge > 99 ? '99+' : '$totalBadge',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 9.5,
                       fontWeight: FontWeight.w800,
-                      color: SoftPalette.gray50,
+                      color: context.comfort.onBrand,
                     ),
                   ),
                   child: Icon(
@@ -1073,7 +1066,7 @@ class _SupervisorScaffoldState extends State<_SupervisorScaffold> {
             tooltip: isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode',
             icon: Icon(
               isDark ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
-              color: isDark ? SoftPalette.brightGold : t.textSecondary,
+              color: context.comfort.textSecondary,
               size: 20,
             ),
             onPressed: () async {
@@ -1085,7 +1078,7 @@ class _SupervisorScaffoldState extends State<_SupervisorScaffold> {
             tooltip: 'Sign Out',
             icon: Icon(
               Icons.logout_rounded,
-              color: isDark ? SoftPalette.brightCoral : SoftPalette.roseCoral,
+              color: context.comfort.danger,
               size: 20,
             ),
             onPressed: widget.state._logout,
@@ -1124,7 +1117,7 @@ class _SupervisorScaffoldState extends State<_SupervisorScaffold> {
           color: t.bgCard,
           boxShadow: [
             BoxShadow(
-              color: SoftPalette.gray900.withValues(alpha: isDark ? 0.35 : 0.05),
+              color: context.comfort.textPrimary.withValues(alpha: 0.2),
               blurRadius: 14,
               offset: const Offset(0, -2),
             ),
@@ -1155,7 +1148,7 @@ class _SupervisorScaffoldState extends State<_SupervisorScaffold> {
                   icon: Icons.dashboard_rounded,
                   label: 'Summary',
                   isSelected: navIndex == 1,
-                  accentColor: isDark ? SoftPalette.brightCobalt : SoftPalette.cobaltBlue,
+                  accentColor: context.comfort.info,
                   isDark: isDark,
                   t: t,
                   onTap: () => widget.state.setSupervisorTab(1),
@@ -1164,7 +1157,7 @@ class _SupervisorScaffoldState extends State<_SupervisorScaffold> {
                   icon: Icons.inventory_2_rounded,
                   label: 'Inventory',
                   isSelected: navIndex == 2,
-                  accentColor: isDark ? SoftPalette.brightMint : SoftPalette.jadeEmerald,
+                  accentColor: context.comfort.success,
                   isDark: isDark,
                   t: t,
                   onTap: () => widget.state.setSupervisorTab(2),
@@ -1173,7 +1166,7 @@ class _SupervisorScaffoldState extends State<_SupervisorScaffold> {
                   icon: Icons.rule_rounded,
                   label: 'Requests',
                   isSelected: navIndex == 3,
-                  accentColor: isDark ? SoftPalette.brightGold : SoftPalette.warmMarigold,
+                  accentColor: context.comfort.warning,
                   isDark: isDark,
                   t: t,
                   onTap: () => widget.state.setSupervisorTab(3),
@@ -1182,7 +1175,7 @@ class _SupervisorScaffoldState extends State<_SupervisorScaffold> {
                   icon: Icons.receipt_long_rounded,
                   label: 'Report',
                   isSelected: navIndex == 4,
-                  accentColor: isDark ? SoftPalette.softLavender : SoftPalette.royalViolet,
+                  accentColor: context.comfort.info,
                   isDark: isDark,
                   t: t,
                   onTap: () => widget.state.setSupervisorTab(4),
@@ -1191,7 +1184,7 @@ class _SupervisorScaffoldState extends State<_SupervisorScaffold> {
                   icon: Icons.person_rounded,
                   label: 'Account',
                   isSelected: navIndex == 5,
-                  accentColor: isDark ? SoftPalette.brightCyan : SoftPalette.deepCyan,
+                  accentColor: context.comfort.info,
                   isDark: isDark,
                   t: t,
                   onTap: () => widget.state.setSupervisorTab(5),
@@ -1236,7 +1229,7 @@ class _SupervisorNavItem extends StatelessWidget {
             duration: const Duration(milliseconds: 200),
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
             decoration: BoxDecoration(
-              color: isSelected ? accentColor.withValues(alpha: isDark ? 0.18 : 0.12) : Colors.transparent,
+              color: isSelected ? accentColor.withValues(alpha: 0.15) : Colors.transparent,
               borderRadius: BorderRadius.circular(10),
             ),
             child: Column(
@@ -1313,7 +1306,7 @@ class _SupervisorHomeHub extends StatelessWidget {
                 if (_isTopBranch) ...[
                   Padding(
                     padding: EdgeInsets.symmetric(horizontal: hPad),
-                    child: _buildCongratulatoryBanner(branchName),
+                    child: _buildCongratulatoryBanner(context, branchName),
                   ),
                   const SizedBox(height: 18),
                 ],
@@ -1355,24 +1348,24 @@ class _SupervisorHomeHub extends StatelessWidget {
       );
   }
 
-  Widget _buildCongratulatoryBanner(String branch) {
+  Widget _buildCongratulatoryBanner(BuildContext context, String branch) {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
+        gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: [
-            SoftPalette.orange400,
-            SoftPalette.amber300,
-            SoftPalette.orange500,
+            context.comfort.warning,
+            context.comfort.warning,
+            context.comfort.warning,
           ],
         ),
         borderRadius: BorderRadius.circular(18),
         boxShadow: [
           BoxShadow(
-            color: SoftPalette.amber300.withValues(alpha: 0.35),
+            color: context.comfort.warning.withValues(alpha: 0.35),
             blurRadius: 14,
             offset: const Offset(0, 4),
           ),
@@ -1383,7 +1376,7 @@ class _SupervisorHomeHub extends StatelessWidget {
           Container(
             padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
-              color: SoftPalette.gray50.withValues(alpha: 0.22),
+              color: context.comfort.onBrand.withValues(alpha: 0.22),
               shape: BoxShape.circle,
             ),
             child: const Text('🏆', style: TextStyle(fontSize: 22)),
@@ -1393,12 +1386,12 @@ class _SupervisorHomeHub extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
+                Text(
                   'TOP PERFORMING BRANCH!',
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w900,
-                    color: SoftPalette.gray50,
+                    color: context.comfort.onBrand,
                     letterSpacing: 0.8,
                   ),
                 ),
@@ -1408,7 +1401,7 @@ class _SupervisorHomeHub extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w600,
-                    color: SoftPalette.gray50.withValues(alpha: 0.95),
+                    color: context.comfort.onBrand.withValues(alpha: 0.95),
                   ),
                 ),
               ],
@@ -1427,8 +1420,8 @@ class _SupervisorHomeHub extends StatelessWidget {
         subtitle: 'Live token queue, prescriptions status, and dispensary stats',
         icon: Icons.dashboard_rounded,
         gradient: [
-          isDark ? SoftPalette.brightCobalt : SoftPalette.cobaltBlue,
-          isDark ? SoftPalette.softIndigo : SoftPalette.luminousIndigo,
+          context.comfort.info,
+          context.comfort.brand,
         ],
         badgeText: 'Live Queue',
         isDark: isDark,
@@ -1442,8 +1435,8 @@ class _SupervisorHomeHub extends StatelessWidget {
         subtitle: 'Track clinical stock levels, batch updates & stock adjustments',
         icon: Icons.inventory_2_rounded,
         gradient: [
-          isDark ? SoftPalette.brightMint : SoftPalette.jadeEmerald,
-          isDark ? SoftPalette.emerald350 : SoftPalette.teal600,
+          context.comfort.success,
+          context.comfort.success,
         ],
         badgeText: 'Stock In/Out',
         isDark: isDark,
@@ -1457,8 +1450,8 @@ class _SupervisorHomeHub extends StatelessWidget {
         subtitle: 'Review and approve supervisor token exceptions and void requests',
         icon: Icons.rule_rounded,
         gradient: [
-          isDark ? SoftPalette.brightGold : SoftPalette.warmMarigold,
-          SoftPalette.orange400,
+          context.comfort.warning,
+          context.comfort.warning,
         ],
         badgeText: 'Approvals',
         isDark: isDark,
@@ -1472,8 +1465,8 @@ class _SupervisorHomeHub extends StatelessWidget {
         subtitle: 'Complete registers of medicine consumption & category records',
         icon: Icons.receipt_long_rounded,
         gradient: [
-          isDark ? SoftPalette.softLavender : SoftPalette.royalViolet,
-          isDark ? SoftPalette.brightOrchid : SoftPalette.plumOrchid,
+          context.comfort.info,
+          context.comfort.info,
         ],
         badgeText: 'Consumption',
         isDark: isDark,
@@ -1487,8 +1480,8 @@ class _SupervisorHomeHub extends StatelessWidget {
         subtitle: 'User profile, app preferences, dark mode & password',
         icon: Icons.person_rounded,
         gradient: [
-          isDark ? SoftPalette.brightCyan : SoftPalette.deepCyan,
-          isDark ? SoftPalette.brightCobalt : SoftPalette.cobaltBlue,
+          context.comfort.info,
+          context.comfort.info,
         ],
         badgeText: 'Account',
         isDark: isDark,
@@ -1557,23 +1550,21 @@ class _SupervisorModuleCardState extends State<_SupervisorModuleCard> {
                 end: Alignment.bottomRight,
                 colors: [
                   t.bgCard,
-                  Color.alphaBlend(primaryColor.withValues(alpha: isDark ? 0.08 : 0.03), t.bgCard),
+                  Color.alphaBlend(primaryColor.withValues(alpha: 0.055), t.bgCard),
                 ],
               ),
               borderRadius: BorderRadius.circular(18),
               border: Border.all(
                 color: _isHovered
-                    ? primaryColor.withValues(alpha: isDark ? 0.72 : 0.55)
+                    ? primaryColor.withValues(alpha: 0.635)
                     : t.bgRule,
                 width: _isHovered ? 1.5 : 1.0,
               ),
               boxShadow: [
                 BoxShadow(
                   color: _isHovered
-                      ? primaryColor.withValues(alpha: isDark ? 0.28 : 0.16)
-                      : (isDark
-                          ? SoftPalette.gray900.withValues(alpha: 0.25)
-                          : primaryColor.withValues(alpha: 0.06)),
+                      ? primaryColor.withValues(alpha: 0.22)
+                      : primaryColor.withValues(alpha: 0.06),
                   blurRadius: _isHovered ? 16 : 8,
                   offset: Offset(0, _isHovered ? 6 : 2),
                 ),
@@ -1605,15 +1596,15 @@ class _SupervisorModuleCardState extends State<_SupervisorModuleCard> {
                           ),
                         ],
                       ),
-                      child: Icon(widget.icon, color: SoftPalette.pureWhiteSoft, size: 20),
+                      child: Icon(widget.icon, color: context.comfort.surface, size: 20),
                     ),
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
                       decoration: BoxDecoration(
-                        color: primaryColor.withValues(alpha: isDark ? 0.22 : 0.12),
+                        color: primaryColor.withValues(alpha: 0.17),
                         borderRadius: BorderRadius.circular(12),
                         border: Border.all(
-                          color: primaryColor.withValues(alpha: isDark ? 0.42 : 0.28),
+                          color: primaryColor.withValues(alpha: 0.35),
                           width: 0.8,
                         ),
                       ),
@@ -1699,23 +1690,21 @@ class _SupervisorModuleCardState extends State<_SupervisorModuleCard> {
                 end: Alignment.bottomRight,
                 colors: [
                   t.bgCard,
-                  Color.alphaBlend(primaryColor.withValues(alpha: isDark ? 0.08 : 0.03), t.bgCard),
+                  Color.alphaBlend(primaryColor.withValues(alpha: 0.055), t.bgCard),
                 ],
               ),
               borderRadius: BorderRadius.circular(16),
               border: Border.all(
                 color: _isHovered
-                    ? primaryColor.withValues(alpha: isDark ? 0.72 : 0.55)
+                    ? primaryColor.withValues(alpha: 0.635)
                     : t.bgRule,
                 width: _isHovered ? 1.5 : 1.0,
               ),
               boxShadow: [
                 BoxShadow(
                   color: _isHovered
-                      ? primaryColor.withValues(alpha: isDark ? 0.25 : 0.14)
-                      : (isDark
-                          ? SoftPalette.gray900.withValues(alpha: 0.20)
-                          : primaryColor.withValues(alpha: 0.05)),
+                      ? primaryColor.withValues(alpha: 0.195)
+                      : primaryColor.withValues(alpha: 0.05),
                   blurRadius: _isHovered ? 12 : 6,
                   offset: Offset(0, _isHovered ? 4 : 2),
                 ),
@@ -1742,7 +1731,7 @@ class _SupervisorModuleCardState extends State<_SupervisorModuleCard> {
                       ),
                     ],
                   ),
-                  child: Icon(widget.icon, color: SoftPalette.pureWhiteSoft, size: 22),
+                  child: Icon(widget.icon, color: context.comfort.surface, size: 22),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -1768,10 +1757,10 @@ class _SupervisorModuleCardState extends State<_SupervisorModuleCard> {
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                             decoration: BoxDecoration(
-                              color: primaryColor.withValues(alpha: isDark ? 0.22 : 0.12),
+                              color: primaryColor.withValues(alpha: 0.17),
                               borderRadius: BorderRadius.circular(6),
                               border: Border.all(
-                                color: primaryColor.withValues(alpha: isDark ? 0.42 : 0.28),
+                                color: primaryColor.withValues(alpha: 0.35),
                                 width: 0.6,
                               ),
                             ),
@@ -1807,13 +1796,13 @@ class _SupervisorModuleCardState extends State<_SupervisorModuleCard> {
                   decoration: BoxDecoration(
                     color: _isHovered
                         ? primaryColor
-                        : primaryColor.withValues(alpha: isDark ? 0.16 : 0.10),
+                        : primaryColor.withValues(alpha: 0.13),
                     shape: BoxShape.circle,
                   ),
                   child: Center(
                     child: Icon(
                       Icons.arrow_forward_rounded,
-                      color: _isHovered ? SoftPalette.pureWhiteSoft : primaryColor,
+                      color: _isHovered ? context.comfort.surface : primaryColor,
                       size: 15,
                     ),
                   ),
@@ -1866,12 +1855,12 @@ class _Sidebar extends StatelessWidget {
               ),
               boxShadow: [
                 BoxShadow(
-                  color: t.accent.withValues(alpha: _dark ? 0.12 : 0.05),
+                  color: t.accent.withValues(alpha: 0.085),
                   blurRadius: 28,
                   offset: const Offset(6, 0),
                 ),
                 BoxShadow(
-                  color: SoftPalette.gray900.withValues(alpha: _dark ? 0.35 : 0.04),
+                  color: context.comfort.textPrimary.withValues(alpha: 0.195),
                   blurRadius: 10,
                   offset: const Offset(2, 0),
                 ),
@@ -1905,7 +1894,7 @@ class _Sidebar extends StatelessWidget {
                               shape: BoxShape.circle,
                               gradient: RadialGradient(
                                 colors: [
-                                  t.accent.withValues(alpha: _dark ? 0.24 : 0.12),
+                                  t.accent.withValues(alpha: 0.18),
                                   t.accent.withValues(alpha: 0.0),
                                 ],
                               ),
@@ -1926,7 +1915,7 @@ class _Sidebar extends StatelessWidget {
                               shape: BoxShape.circle,
                               gradient: RadialGradient(
                                 colors: [
-                                  t.chartBar2.withValues(alpha: _dark ? 0.16 : 0.08),
+                                  t.chartBar2.withValues(alpha: 0.12),
                                   t.chartBar2.withValues(alpha: 0.0),
                                 ],
                               ),
@@ -2075,14 +2064,12 @@ class _SidebarBrand extends StatelessWidget {
   Widget build(BuildContext context) {
     final isChairman = state._role == 'chairman';
     final isCeo = state._role == 'ceo';
-    final onlineColor = dark ? SoftPalette.brightMint : SoftPalette.jadeEmerald;
-    final accentInk = dark ? GColor.accentOnDark(t.accent) : t.accent;
+    final onlineColor = context.comfort.success;
+    final accentInk = t.sidebarActiveLine;
     final rolePillColor = (isChairman || isCeo)
-        ? (dark ? SoftPalette.brightGold : SoftPalette.warmMarigold)
+        ? (context.comfort.warning)
         : accentInk;
-    final cardSurface = dark
-        ? Color.alphaBlend(t.accent.withValues(alpha: 0.10), t.sidebarBgSecondary)
-        : t.bgCard;
+    final cardSurface = Color.alphaBlend(t.accent.withValues(alpha: 0.10), t.sidebarBgSecondary);
 
     return Container(
       margin: const EdgeInsets.fromLTRB(12, 14, 12, 6),
@@ -2091,12 +2078,12 @@ class _SidebarBrand extends StatelessWidget {
         color: cardSurface,
         borderRadius: BorderRadius.circular(18),
         border: Border.all(
-          color: dark ? t.sidebarBorder : t.bgRule,
+          color: t.sidebarBorder,
           width: 1.0,
         ),
         boxShadow: [
           BoxShadow(
-            color: SoftPalette.gray900.withValues(alpha: dark ? 0.25 : 0.04),
+            color: context.comfort.textPrimary.withValues(alpha: 0.145),
             blurRadius: 10,
             offset: const Offset(0, 3),
           ),
@@ -2117,7 +2104,7 @@ class _SidebarBrand extends StatelessWidget {
                     Text(
                       'GMWF',
                       style: TextStyle(
-                        color: dark ? t.sidebarTextActive : t.textPrimary,
+                        color: t.sidebarTextActive,
                         fontWeight: FontWeight.w900,
                         fontSize: 15,
                         letterSpacing: 1.0,
@@ -2137,7 +2124,7 @@ class _SidebarBrand extends StatelessWidget {
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
                           decoration: BoxDecoration(
-                            color: onlineColor.withValues(alpha: dark ? 0.20 : 0.12),
+                            color: onlineColor.withValues(alpha: 0.16),
                             borderRadius: BorderRadius.circular(12),
                             border: Border.all(color: onlineColor.withValues(alpha: 0.40), width: 0.8),
                           ),
@@ -2172,13 +2159,13 @@ class _SidebarBrand extends StatelessWidget {
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
                     colors: [
-                      rolePillColor.withValues(alpha: dark ? 0.28 : 0.16),
-                      rolePillColor.withValues(alpha: dark ? 0.14 : 0.08),
+                      rolePillColor.withValues(alpha: 0.22),
+                      rolePillColor.withValues(alpha: 0.11),
                     ],
                   ),
                   borderRadius: BorderRadius.circular(8),
                   border: Border.all(
-                    color: rolePillColor.withValues(alpha: dark ? 0.45 : 0.35),
+                    color: rolePillColor.withValues(alpha: 0.4),
                     width: 0.8,
                   ),
                 ),
@@ -2218,7 +2205,7 @@ class _SidebarBrand extends StatelessWidget {
           Text(
             state._userName,
             style: TextStyle(
-              color: dark ? t.sidebarTextActive : t.textPrimary,
+              color: t.sidebarTextActive,
               fontSize: 13,
               fontWeight: FontWeight.w800,
               height: 1.2,
@@ -2250,7 +2237,7 @@ class _SidebarActions extends StatelessWidget {
           _ActionTile(
             icon: Icons.preview_rounded,
             label: 'Role Simulator',
-            accentColor: dark ? SoftPalette.softLavender : SoftPalette.royalViolet,
+            accentColor: context.comfort.info,
             t: t,
             dark: dark,
             onTap: () => RoleSimulatorService.showRoleSelectorModal(context),
@@ -2262,7 +2249,7 @@ class _SidebarActions extends StatelessWidget {
           _ActionTile(
             icon: Icons.notifications_outlined,
             label: 'Notifications',
-            accentColor: dark ? SoftPalette.brightGold : SoftPalette.warmMarigold,
+            accentColor: context.comfort.warning,
             t: t,
             dark: dark,
             onTap: () => Navigator.push(
@@ -2280,7 +2267,7 @@ class _SidebarActions extends StatelessWidget {
           _ActionTile(
             icon: Icons.cloud_upload_rounded,
             label: 'Force Global Sync',
-            accentColor: dark ? SoftPalette.brightMint : SoftPalette.jadeEmerald,
+            accentColor: context.comfort.success,
             t: t,
             dark: dark,
             onTap: () => state._confirmAndTriggerForceGlobalSync(context),
@@ -2288,7 +2275,7 @@ class _SidebarActions extends StatelessWidget {
         _ActionTile(
           icon: Icons.settings_outlined,
           label: 'Settings',
-          accentColor: dark ? SoftPalette.brightCobalt : SoftPalette.cobaltBlue,
+          accentColor: context.comfort.info,
           t: t,
           dark: dark,
           onTap: () => Navigator.push(
@@ -2303,7 +2290,7 @@ class _SidebarActions extends StatelessWidget {
           _ActionTile(
             icon: Icons.cleaning_services_outlined,
             label: 'Data Integrity',
-            accentColor: dark ? SoftPalette.brightCyan : SoftPalette.deepCyan,
+            accentColor: context.comfort.info,
             t: t,
             dark: dark,
             onTap: () => Navigator.push(
@@ -2314,7 +2301,7 @@ class _SidebarActions extends StatelessWidget {
         _ActionTile(
           icon: Icons.help_outline_rounded,
           label: 'Support',
-          accentColor: dark ? SoftPalette.brightGold : SoftPalette.warmMarigold,
+          accentColor: context.comfort.warning,
           t: t,
           dark: dark,
           onTap: () => Navigator.push(context,
@@ -2402,15 +2389,15 @@ class _LogoPulse extends StatelessWidget {
       height: size,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(12),
-        gradient: const LinearGradient(
+        gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: [
-            SoftPalette.gray50,
-            SoftPalette.slate100,
+            context.comfort.onBrand,
+            context.comfort.surfaceSunken,
           ],
         ),
-        border: Border.all(color: SoftPalette.gray50.withValues(alpha: 0.9), width: 1.0),
+        border: Border.all(color: context.comfort.onBrand.withValues(alpha: 0.9), width: 1.0),
         boxShadow: [
           BoxShadow(
             color: accent.withValues(alpha: 0.35),
@@ -2431,20 +2418,20 @@ class _LogoPulse extends StatelessWidget {
 
 // ── Category colors map for vibrant distinct badges ──────────────────────────
 
-Color _getCatColor(DashboardCategoryFilter cat, {bool dark = false}) {
+Color _getCatColor(BuildContext context, DashboardCategoryFilter cat, {bool dark = false}) {
   switch (cat) {
     case DashboardCategoryFilter.overall:
-      return dark ? SoftPalette.brightCobalt : SoftPalette.cobaltBlue;
+      return context.comfort.info;
     case DashboardCategoryFilter.office:
-      return dark ? SoftPalette.softLavender : SoftPalette.royalViolet;
+      return context.comfort.info;
     case DashboardCategoryFilter.dispensary:
-      return dark ? SoftPalette.brightMint : SoftPalette.jadeEmerald;
+      return context.comfort.success;
     case DashboardCategoryFilter.dasterkhwaan:
-      return dark ? SoftPalette.brightGold : SoftPalette.warmMarigold;
+      return context.comfort.warning;
     case DashboardCategoryFilter.madrassa:
-      return dark ? SoftPalette.brightCoral : SoftPalette.roseCoral;
+      return context.comfort.danger;
     case DashboardCategoryFilter.school:
-      return dark ? SoftPalette.brightCyan : SoftPalette.deepCyan;
+      return context.comfort.info;
   }
 }
 
@@ -2486,8 +2473,8 @@ class _SidebarCatItemState extends State<_SidebarCatItem> {
     final dark = widget.dark;
     final t = widget.t;
     final catColor = widget.cat == DashboardCategoryFilter.overall
-        ? (dark ? GColor.accentOnDark(t.accent) : t.accent)
-        : _getCatColor(widget.cat, dark: dark);
+        ? (t.sidebarActiveLine)
+        : _getCatColor(context, widget.cat, dark: dark);
     final activeBarColor = widget.cat == DashboardCategoryFilter.overall
         ? t.sidebarActiveLine
         : catColor;
@@ -2510,25 +2497,25 @@ class _SidebarCatItemState extends State<_SidebarCatItem> {
                 ? (widget.cat == DashboardCategoryFilter.overall
                     ? t.sidebarActiveBg
                     : Color.alphaBlend(
-                        catColor.withValues(alpha: dark ? 0.22 : 0.14),
+                        catColor.withValues(alpha: 0.18),
                         t.sidebarBg,
                       ))
                 : (_hov
-                    ? (dark ? t.sidebarTextActive.withValues(alpha: 0.08) : catColor.withValues(alpha: 0.08))
+                    ? t.sidebarTextActive.withValues(alpha: 0.08)
                     : Colors.transparent),
             borderRadius: BorderRadius.circular(14),
             border: Border.all(
               color: sel
-                  ? catColor.withValues(alpha: dark ? 0.52 : 0.42)
+                  ? catColor.withValues(alpha: 0.47)
                   : (_hov
-                      ? (dark ? t.sidebarTextActive.withValues(alpha: 0.14) : catColor.withValues(alpha: 0.22))
+                      ? t.sidebarTextActive.withValues(alpha: 0.14)
                       : Colors.transparent),
               width: 1.0,
             ),
             boxShadow: sel
                 ? [
                     BoxShadow(
-                      color: catColor.withValues(alpha: dark ? 0.22 : 0.14),
+                      color: catColor.withValues(alpha: 0.18),
                       blurRadius: 10,
                       offset: const Offset(0, 3),
                     ),
@@ -2567,15 +2554,13 @@ class _SidebarCatItemState extends State<_SidebarCatItem> {
                       )
                     : null,
                 color: !sel
-                    ? (dark
-                        ? t.sidebarBgSecondary
-                        : catColor.withValues(alpha: 0.11))
+                    ? t.sidebarBgSecondary
                     : null,
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(
                   color: sel
-                      ? SoftPalette.pureWhiteSoft.withValues(alpha: 0.35)
-                      : (dark ? t.sidebarBorder : catColor.withValues(alpha: 0.22)),
+                      ? context.comfort.surface.withValues(alpha: 0.35)
+                      : t.sidebarBorder,
                   width: 0.8,
                 ),
                 boxShadow: sel
@@ -2591,7 +2576,7 @@ class _SidebarCatItemState extends State<_SidebarCatItem> {
               child: Icon(
                 _icons[widget.cat] ?? Icons.circle_outlined,
                 color: sel
-                    ? SoftPalette.pureWhiteSoft
+                    ? context.comfort.surface
                     : catColor,
                 size: 15,
               ),
@@ -2602,9 +2587,9 @@ class _SidebarCatItemState extends State<_SidebarCatItem> {
                 label,
                 style: TextStyle(
                   color: sel
-                      ? (dark ? t.sidebarTextActive : catColor)
+                      ? t.sidebarTextActive
                       : (_hov
-                          ? (dark ? t.sidebarTextActive : t.textPrimary)
+                          ? (t.sidebarTextActive)
                           : t.sidebarText),
                   fontWeight: sel ? FontWeight.w900 : FontWeight.w600,
                   fontSize: 13,
@@ -2672,12 +2657,12 @@ class _SidebarModuleTileState extends State<_SidebarModuleTile> {
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
           decoration: BoxDecoration(
             color: _hov
-                ? t.accent.withValues(alpha: dark ? 0.18 : 0.08)
+                ? t.accent.withValues(alpha: 0.13)
                 : Colors.transparent,
             borderRadius: BorderRadius.circular(14),
             border: Border.all(
               color: _hov
-                  ? t.accent.withValues(alpha: dark ? 0.40 : 0.25)
+                  ? t.accent.withValues(alpha: 0.325)
                   : Colors.transparent,
               width: 1.0,
             ),
@@ -2690,11 +2675,11 @@ class _SidebarModuleTileState extends State<_SidebarModuleTile> {
               decoration: BoxDecoration(
                 gradient: _hov ? t.accentGradient : null,
                 color: !_hov
-                    ? (dark ? t.sidebarBgSecondary : t.accent.withValues(alpha: 0.08))
+                    ? t.sidebarActiveBg
                     : null,
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(
-                  color: _hov ? SoftPalette.pureWhiteSoft.withValues(alpha: 0.3) : Colors.transparent,
+                  color: _hov ? context.comfort.surface.withValues(alpha: 0.3) : Colors.transparent,
                   width: 0.8,
                 ),
                 boxShadow: _hov
@@ -2710,7 +2695,7 @@ class _SidebarModuleTileState extends State<_SidebarModuleTile> {
               child: Icon(
                 widget.module.icon,
                 color: _hov
-                    ? SoftPalette.pureWhiteSoft
+                    ? context.comfort.surface
                     : t.sidebarText,
                 size: 15,
               ),
@@ -2721,7 +2706,7 @@ class _SidebarModuleTileState extends State<_SidebarModuleTile> {
                 widget.module.title,
                 style: TextStyle(
                   color: _hov
-                      ? (dark ? t.sidebarTextActive : t.textPrimary)
+                      ? (t.sidebarTextActive)
                       : t.sidebarText,
                   fontWeight: _hov ? FontWeight.w800 : FontWeight.w600,
                   fontSize: 13,
@@ -2782,11 +2767,11 @@ class _ActionTileState extends State<_ActionTile> {
   @override
   Widget build(BuildContext context) {
     final effectiveAccent = widget.danger
-        ? (widget.dark ? SoftPalette.brightCoral : SoftPalette.roseCoral)
+        ? context.comfort.danger
         : (widget.accentColor ?? widget.t.accent);
 
     final col = widget.danger
-        ? (widget.dark ? SoftPalette.brightCoral : SoftPalette.roseCoral)
+        ? context.comfort.danger
         : widget.t.sidebarText;
 
     return MouseRegion(
@@ -2801,12 +2786,12 @@ class _ActionTileState extends State<_ActionTile> {
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7.5),
           decoration: BoxDecoration(
             color: _hov
-                ? effectiveAccent.withValues(alpha: widget.dark ? 0.18 : 0.09)
+                ? effectiveAccent.withValues(alpha: 0.135)
                 : Colors.transparent,
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
               color: _hov
-                  ? effectiveAccent.withValues(alpha: widget.dark ? 0.38 : 0.25)
+                  ? effectiveAccent.withValues(alpha: 0.315)
                   : Colors.transparent,
               width: 1.0,
             ),
@@ -2820,7 +2805,7 @@ class _ActionTileState extends State<_ActionTile> {
                 color: _hov
                     ? (widget.danger
                         ? effectiveAccent
-                        : (widget.dark ? widget.t.sidebarTextActive : widget.t.textPrimary))
+                        : widget.t.sidebarTextActive)
                     : col,
                 fontSize: 13,
                 fontWeight: widget.danger || _hov ? FontWeight.w700 : FontWeight.w500,
@@ -2857,7 +2842,7 @@ class _MobileLayout extends StatelessWidget {
     final isChairman = state._role == 'chairman';
     final isCeo = state._role == 'ceo';
     final roleBadgeColor = (isChairman || isCeo)
-        ? (_dark ? SoftPalette.brightGold : SoftPalette.warmMarigold)
+        ? (context.comfort.warning)
         : t.accent;
 
     return AppBar(
@@ -2930,8 +2915,8 @@ class _MobileLayout extends StatelessWidget {
           decoration: BoxDecoration(
             gradient: LinearGradient(
               colors: [
-                roleBadgeColor.withValues(alpha: _dark ? 0.25 : 0.16),
-                roleBadgeColor.withValues(alpha: _dark ? 0.12 : 0.06),
+                roleBadgeColor.withValues(alpha: 0.205),
+                roleBadgeColor.withValues(alpha: 0.09),
               ],
             ),
             borderRadius: BorderRadius.circular(8),
@@ -2966,7 +2951,7 @@ class _MobileLayout extends StatelessWidget {
             tooltip: 'Live Role Simulator',
             icon: Icon(
               Icons.preview_rounded,
-              color: _dark ? SoftPalette.softLavender : SoftPalette.royalViolet,
+              color: context.comfort.info,
               size: 20,
             ),
             onPressed: () => RoleSimulatorService.showRoleSelectorModal(context),
@@ -2976,7 +2961,7 @@ class _MobileLayout extends StatelessWidget {
             tooltip: 'Force Global Cloud Sync',
             icon: Icon(
               Icons.cloud_upload_rounded,
-              color: _dark ? SoftPalette.brightMint : SoftPalette.jadeEmerald,
+              color: context.comfort.success,
               size: 21,
             ),
             onPressed: () => state._confirmAndTriggerForceGlobalSync(context),
@@ -3156,7 +3141,7 @@ class _SectionLabel extends StatelessWidget {
             child: Text('$count available',
                 key: ValueKey(count),
                 style: TextStyle(
-                    color: _dark ? t.textSecondary : t.textTertiary,
+                    color: t.textSecondary,
                     fontSize: 12,
                     fontWeight: FontWeight.w500)),
           ),
@@ -3213,6 +3198,7 @@ class _DarkHero extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return _buildProfileHeroCard(
+      context: context,
       state: state,
       t: t,
       isDesktop: isDesktop,
@@ -3232,6 +3218,7 @@ class _LightHero extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return _buildProfileHeroCard(
+      context: context,
       state: state,
       t: t,
       isDesktop: isDesktop,
@@ -3242,6 +3229,7 @@ class _LightHero extends StatelessWidget {
 }
 
 Widget _buildProfileHeroCard({
+  required BuildContext context,
   required _GlobalModularDashboardState state,
   required RoleThemeData t,
   required bool isDesktop,
@@ -3269,14 +3257,14 @@ Widget _buildProfileHeroCard({
   final primaryThemeColor = t.accent;
   final secondaryThemeColor = t.chartBar2;
   final pillRoleColor = (isChairman || isCeo)
-      ? (isDark ? SoftPalette.brightGold : SoftPalette.warmMarigold)
+      ? (context.comfort.warning)
       : primaryThemeColor;
   final pillModulesColor =
-      isDark ? SoftPalette.softLavender : SoftPalette.royalViolet;
+      context.comfort.info;
   final pillScopeColor =
-      isDark ? SoftPalette.brightCobalt : SoftPalette.cobaltBlue;
+      context.comfort.info;
   final pillLiveColor =
-      isDark ? SoftPalette.brightMint : SoftPalette.jadeEmerald;
+      context.comfort.success;
 
   return Container(
     margin: EdgeInsets.fromLTRB(hPad, isDesktop ? 16 : 14, hPad, 0),
@@ -3288,18 +3276,18 @@ Widget _buildProfileHeroCard({
         end: Alignment.bottomRight,
         colors: [
           Color.alphaBlend(
-            primaryThemeColor.withValues(alpha: isDark ? 0.16 : 0.085),
+            primaryThemeColor.withValues(alpha: 0.122),
             t.bgCard,
           ),
           t.bgCard,
           Color.alphaBlend(
-            secondaryThemeColor.withValues(alpha: isDark ? 0.10 : 0.045),
+            secondaryThemeColor.withValues(alpha: 0.073),
             t.bgCard,
           ),
         ],
       ),
       border: Border.all(
-        color: primaryThemeColor.withValues(alpha: isDark ? 0.28 : 0.18),
+        color: primaryThemeColor.withValues(alpha: 0.23),
         width: 1.0,
       ),
       boxShadow: GShadow.s2(isDark),
@@ -3320,7 +3308,7 @@ Widget _buildProfileHeroCard({
                   shape: BoxShape.circle,
                   gradient: RadialGradient(
                     colors: [
-                      primaryThemeColor.withValues(alpha: isDark ? 0.22 : 0.12),
+                      primaryThemeColor.withValues(alpha: 0.17),
                       primaryThemeColor.withValues(alpha: 0.0),
                     ],
                   ),
@@ -3341,7 +3329,7 @@ Widget _buildProfileHeroCard({
                   shape: BoxShape.circle,
                   gradient: RadialGradient(
                     colors: [
-                      secondaryThemeColor.withValues(alpha: isDark ? 0.16 : 0.09),
+                      secondaryThemeColor.withValues(alpha: 0.125),
                       secondaryThemeColor.withValues(alpha: 0.0),
                     ],
                   ),
@@ -3364,7 +3352,7 @@ Widget _buildProfileHeroCard({
                       center: Alignment.centerRight,
                       radius: 0.85,
                       colors: [
-                        SoftPalette.gray900.withValues(alpha: isDark ? 0.30 : 0.14),
+                        context.comfort.textPrimary.withValues(alpha: 0.22),
                         Colors.transparent,
                       ],
                       stops: const [0.2, 1.0],
@@ -3372,10 +3360,10 @@ Widget _buildProfileHeroCard({
                   },
                   blendMode: BlendMode.dstIn,
                   child: Opacity(
-                    opacity: isDark ? 0.25 : 0.12,
+                    opacity: 0.18,
                     child: GDecorativeImage.asset(
                       'assets/images/1.webp',
-                      color: isDark ? t.textPrimary : primaryThemeColor,
+                      color: primaryThemeColor,
                       colorBlendMode: BlendMode.srcIn,
                       fit: BoxFit.contain,
                       alignment: Alignment.centerRight,
@@ -3404,10 +3392,10 @@ Widget _buildProfileHeroCard({
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 4),
                         decoration: BoxDecoration(
-                          color: primaryThemeColor.withValues(alpha: isDark ? 0.18 : 0.10),
+                          color: primaryThemeColor.withValues(alpha: 0.14),
                           borderRadius: BorderRadius.circular(Gr.rFull),
                           border: Border.all(
-                            color: primaryThemeColor.withValues(alpha: isDark ? 0.42 : 0.28),
+                            color: primaryThemeColor.withValues(alpha: 0.35),
                             width: 1.0,
                           ),
                         ),
@@ -3601,7 +3589,7 @@ Widget _buildProfileHeroCard({
                                 gradient: RadialGradient(
                                   colors: [
                                     primaryThemeColor
-                                        .withValues(alpha: isDark ? 0.16 : 0.09),
+                                        .withValues(alpha: 0.125),
                                     Colors.transparent,
                                   ],
                                   radius: 0.72,
@@ -3681,14 +3669,9 @@ class _ExecutiveGlassPillState extends State<_ExecutiveGlassPill> {
 
   @override
   Widget build(BuildContext context) {
-    final baseFill = widget.isDark
-        ? Color.alphaBlend(
-            widget.accentColor.withValues(alpha: 0.09),
-            widget.t.bgCardAlt,
-          )
-        : widget.t.bgCard;
+    final baseFill = widget.t.bgCard;
     final hoverFill = Color.alphaBlend(
-      widget.accentColor.withValues(alpha: widget.isDark ? 0.24 : 0.13),
+      widget.accentColor.withValues(alpha: 0.185),
       widget.t.bgCard,
     );
 
@@ -3707,21 +3690,21 @@ class _ExecutiveGlassPillState extends State<_ExecutiveGlassPill> {
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
             color: _isHovered
-                ? widget.accentColor.withValues(alpha: widget.isDark ? 0.65 : 0.50)
+                ? widget.accentColor.withValues(alpha: 0.575)
                 : widget.t.bgRule,
             width: 0.9,
           ),
           boxShadow: _isHovered
               ? [
                   BoxShadow(
-                    color: widget.accentColor.withValues(alpha: widget.isDark ? 0.30 : 0.18),
+                    color: widget.accentColor.withValues(alpha: 0.24),
                     blurRadius: 8,
                     offset: const Offset(0, 3),
                   ),
                 ]
               : [
                   BoxShadow(
-                    color: widget.accentColor.withValues(alpha: widget.isDark ? 0.14 : 0.05),
+                    color: widget.accentColor.withValues(alpha: 0.095),
                     blurRadius: 5,
                     offset: const Offset(0, 1.5),
                   ),
@@ -3734,7 +3717,7 @@ class _ExecutiveGlassPillState extends State<_ExecutiveGlassPill> {
             Container(
               padding: EdgeInsets.all(widget.isCompact ? 3 : 4),
               decoration: BoxDecoration(
-                color: widget.accentColor.withValues(alpha: widget.isDark ? 0.22 : 0.13),
+                color: widget.accentColor.withValues(alpha: 0.175),
                 borderRadius: BorderRadius.circular(6),
               ),
               child: Icon(widget.icon, size: widget.isCompact ? 11 : 13, color: widget.accentColor),
@@ -3786,25 +3769,18 @@ Future<void> _showEnlargedAvatarDialog(
 
   await showDialog(
     context: context,
-    barrierColor: Colors.black.withValues(alpha: 0.65),
     builder: (dialogCtx) => StatefulBuilder(
       builder: (context, setDialogState) {
         final currentPhoto = state._userPhotoUrl;
         final hasPhoto = currentPhoto.trim().isNotEmpty;
         final userData = state.widget.userData;
 
-        // Adaptive Dark/Light Mode Detection
-        final isDark = UserThemeService.isDarkMode() ||
-            Theme.of(context).brightness == Brightness.dark ||
-            t.isDarkCanvas;
-
-        // Solid executive palette tokens (zero translucency / zero glassmorphic slop)
-        final cardBgColor = isDark ? const Color(0xFF18181B) : Colors.white;
-        final cardBorderColor = isDark ? const Color(0xFF27272A) : const Color(0xFFE2E8F0);
-        final textPrimaryColor = isDark ? Colors.white : const Color(0xFF0F172A);
-        final textSecondaryColor = isDark ? const Color(0xFFA1A1AA) : const Color(0xFF64748B);
-        final innerSpacerColor = isDark ? const Color(0xFF18181B) : Colors.white;
-        final surfaceCardColor = isDark ? const Color(0xFF27272A) : const Color(0xFFF8FAFC);
+        // Colours come from the app theme (GMWF / Nexus / Twilight, light or dark).
+        final c = context.comfort;
+        final cardBorderColor = c.border;
+        final textPrimaryColor = c.textPrimary;
+        final textSecondaryColor = c.textSecondary;
+        final surfaceCardColor = c.surfaceSunken;
 
 
         // Dynamic audit information
@@ -3881,9 +3857,9 @@ Future<void> _showEnlargedAvatarDialog(
           if (dialogCtx.mounted) {
             AppToast.showSnackBar(
               context,
-              const SnackBar(
-                content: Text('✅ Profile photo updated successfully!'),
-                backgroundColor: SoftPalette.green400,
+              SnackBar(
+                content: const Text('✅ Profile photo updated successfully!'),
+                backgroundColor: c.success,
               ),
             );
           }
@@ -3892,58 +3868,32 @@ Future<void> _showEnlargedAvatarDialog(
         Future<void> handleRemovePhoto() async {
           final confirm = await showDialog<bool>(
             context: context,
-            builder: (confirmCtx) => AlertDialog(
-              backgroundColor: cardBgColor,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-                side: BorderSide(color: cardBorderColor),
-              ),
-              icon: Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: isDark ? const Color(0xFF271318) : const Color(0xFFFFF1F2),
-                  shape: BoxShape.circle,
-                  border: Border.all(color: SoftPalette.red400.withValues(alpha: 0.3)),
+            builder: (confirmCtx) {
+              final cc = confirmCtx.comfort;
+              return AlertDialog(
+                icon: Icon(Icons.delete_forever_rounded, color: cc.danger, size: 26),
+                title: const Text('Remove Profile Photo?', textAlign: TextAlign.center),
+                content: Text(
+                  'Are you sure you want to remove your custom profile photo? Monogram initials will be displayed instead.',
+                  style: TextStyle(color: cc.textSecondary, fontSize: 13, height: 1.4),
+                  textAlign: TextAlign.center,
                 ),
-                child: const Icon(Icons.delete_forever_rounded, color: SoftPalette.red400, size: 26),
-              ),
-              title: Text(
-                'Remove Profile Photo?',
-                style: TextStyle(color: textPrimaryColor, fontWeight: FontWeight.w700, fontSize: 18),
-                textAlign: TextAlign.center,
-              ),
-              content: Text(
-                'Are you sure you want to remove your custom profile photo? Monogram initials will be displayed instead.',
-                style: TextStyle(color: textSecondaryColor, fontSize: 13, height: 1.4),
-                textAlign: TextAlign.center,
-              ),
-              actionsAlignment: MainAxisAlignment.center,
-              actionsPadding: const EdgeInsets.only(bottom: 20, left: 20, right: 20),
-              actions: [
-                OutlinedButton(
-                  onPressed: () => Navigator.pop(confirmCtx, false),
-                  style: OutlinedButton.styleFrom(
-                    side: BorderSide(color: cardBorderColor),
-                    foregroundColor: textSecondaryColor,
-                    padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(confirmCtx, false),
+                    child: const Text('Cancel'),
                   ),
-                  child: const Text('Cancel'),
-                ),
-                const SizedBox(width: 10),
-                ElevatedButton(
-                  onPressed: () => Navigator.pop(confirmCtx, true),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: SoftPalette.red400,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                    elevation: 0,
+                  FilledButton(
+                    onPressed: () => Navigator.pop(confirmCtx, true),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: cc.danger,
+                      foregroundColor: cc.onBrand,
+                    ),
+                    child: const Text('Remove Photo'),
                   ),
-                  child: const Text('Remove Photo', style: TextStyle(fontWeight: FontWeight.w700)),
-                ),
-              ],
-            ),
+                ],
+              );
+            },
           );
 
           if (confirm != true) return;
@@ -3958,99 +3908,74 @@ Future<void> _showEnlargedAvatarDialog(
           if (dialogCtx.mounted) {
             AppToast.showSnackBar(
               context,
-              const SnackBar(
-                content: Text('🗑️ Profile photo removed.'),
-                backgroundColor: SoftPalette.amber300,
+              SnackBar(
+                content: const Text('🗑️ Profile photo removed.'),
+                backgroundColor: c.warning,
               ),
             );
           }
         }
 
         return Dialog(
-          backgroundColor: Colors.transparent,
-          insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-          child: Container(
+          insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+          clipBehavior: Clip.antiAlias,
+          child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 440),
-            padding: const EdgeInsets.fromLTRB(22, 18, 22, 22),
-            decoration: BoxDecoration(
-              color: cardBgColor,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(
-                color: cardBorderColor,
-                width: 1.0,
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: isDark ? const Color(0x66000000) : const Color(0x14000000),
-                  blurRadius: 24,
-                  offset: const Offset(0, 8),
-                ),
-              ],
-            ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                // Top Header Bar
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(7.5),
-                          decoration: BoxDecoration(
-                            color: surfaceCardColor,
-                            shape: BoxShape.circle,
-                            border: Border.all(color: cardBorderColor),
-                          ),
-                          child: Icon(Icons.shield_outlined, color: textPrimaryColor, size: 18),
+                // Header
+                Container(
+                  padding: const EdgeInsets.fromLTRB(20, 16, 12, 14),
+                  decoration: BoxDecoration(
+                    border: Border(bottom: BorderSide(color: cardBorderColor)),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        width: 32,
+                        height: 32,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: c.brand.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(8),
                         ),
-                        const SizedBox(width: 10),
-                        Column(
+                        child: Icon(Icons.shield_outlined, color: c.brand, size: 18),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
                               'Profile Photo',
-                              style: TextStyle(
-                                color: textPrimaryColor,
-                                fontSize: 16.5,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: -0.2,
-                              ),
+                              style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: textPrimaryColor),
                             ),
+                            const SizedBox(height: 2),
                             Text(
                               'Executive Identity & Avatar',
-                              style: TextStyle(
-                                color: textSecondaryColor,
-                                fontSize: 11,
-                                fontWeight: FontWeight.w500,
-                              ),
+                              style: TextStyle(color: textSecondaryColor, fontSize: 12),
                             ),
                           ],
                         ),
-                      ],
-                    ),
-                    Material(
-                      color: Colors.transparent,
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(20),
-                        onTap: () => Navigator.pop(dialogCtx),
-                        child: Container(
-                          padding: const EdgeInsets.all(6),
-                          decoration: BoxDecoration(
-                            color: surfaceCardColor,
-                            shape: BoxShape.circle,
-                            border: Border.all(color: cardBorderColor),
-                          ),
-                          child: Icon(Icons.close_rounded, size: 18, color: textSecondaryColor),
-                        ),
                       ),
-                    ),
-                  ],
+                      IconButton(
+                        onPressed: () => Navigator.pop(dialogCtx),
+                        icon: Icon(Icons.close_rounded, color: textSecondaryColor),
+                      ),
+                    ],
+                  ),
                 ),
-                const SizedBox(height: 22),
 
-                // Solid Tactile Avatar Showcase (zero glow halos / zero sweep gradients)
+                // Body
+                Flexible(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                // Avatar
                 Stack(
                   alignment: Alignment.center,
                   clipBehavior: Clip.none,
@@ -4059,19 +3984,12 @@ Future<void> _showEnlargedAvatarDialog(
                       width: 220,
                       height: 220,
                       decoration: BoxDecoration(
-                        color: innerSpacerColor,
+                        color: c.surface,
                         shape: BoxShape.circle,
                         border: Border.all(
-                          color: isDark ? const Color(0xFF3F3F46) : const Color(0xFFCBD5E1),
+                          color: c.borderStrong,
                           width: 3.0,
                         ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: isDark ? const Color(0x40000000) : const Color(0x10000000),
-                            blurRadius: 16,
-                            offset: const Offset(0, 4),
-                          ),
-                        ],
                       ),
                       padding: const EdgeInsets.all(4.0),
                       child: ClipOval(
@@ -4080,17 +3998,16 @@ Future<void> _showEnlargedAvatarDialog(
                           userName: userName,
                           t: t,
                           size: 206,
-                          isDark: isDark,
                         ),
                       ),
                     ),
 
-                    // Solid Floating Camera Action Button
+                    // Floating Camera Action Button
                     Positioned(
                       right: 6,
                       bottom: 6,
                       child: Material(
-                        color: Colors.transparent,
+                        type: MaterialType.transparency,
                         child: Tooltip(
                           message: 'Change profile picture',
                           child: InkWell(
@@ -4100,19 +4017,12 @@ Future<void> _showEnlargedAvatarDialog(
                               width: 44,
                               height: 44,
                               decoration: BoxDecoration(
-                                color: isDark ? const Color(0xFF27272A) : Colors.white,
+                                color: c.surfaceRaised,
                                 shape: BoxShape.circle,
                                 border: Border.all(
-                                  color: isDark ? const Color(0xFF3F3F46) : const Color(0xFFCBD5E1),
+                                  color: c.borderStrong,
                                   width: 2.0,
                                 ),
-                                boxShadow: const [
-                                  BoxShadow(
-                                    color: Color(0x20000000),
-                                    blurRadius: 6,
-                                    offset: Offset(0, 2),
-                                  ),
-                                ],
                               ),
                               child: Center(
                                 child: Icon(
@@ -4135,9 +4045,8 @@ Future<void> _showEnlargedAvatarDialog(
                   userName,
                   style: TextStyle(
                     color: textPrimaryColor,
-                    fontSize: 21.5,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -0.4,
+                    fontSize: 20,
+                    fontWeight: FontWeight.w700,
                   ),
                   textAlign: TextAlign.center,
                 ),
@@ -4161,15 +4070,14 @@ Future<void> _showEnlargedAvatarDialog(
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(Icons.shield_outlined, size: 13, color: textPrimaryColor),
+                          Icon(Icons.shield_outlined, size: 13, color: textSecondaryColor),
                           const SizedBox(width: 5),
                           Text(
                             userRole,
                             style: TextStyle(
-                              color: textPrimaryColor,
+                              color: textSecondaryColor,
                               fontSize: 11,
                               fontWeight: FontWeight.w700,
-                              letterSpacing: 0.6,
                             ),
                           ),
                         ],
@@ -4180,11 +4088,8 @@ Future<void> _showEnlargedAvatarDialog(
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4.5),
                       decoration: BoxDecoration(
-                        color: isDark ? const Color(0xFF064E3B) : const Color(0xFFDCFCE7),
+                        color: c.success.withValues(alpha: 0.12),
                         borderRadius: BorderRadius.circular(6),
-                        border: Border.all(
-                          color: isDark ? const Color(0xFF047857) : const Color(0xFF86EFAC),
-                        ),
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
@@ -4192,8 +4097,8 @@ Future<void> _showEnlargedAvatarDialog(
                           Container(
                             width: 6.5,
                             height: 6.5,
-                            decoration: const BoxDecoration(
-                              color: Color(0xFF22C55E),
+                            decoration: BoxDecoration(
+                              color: c.success,
                               shape: BoxShape.circle,
                             ),
                           ),
@@ -4201,7 +4106,7 @@ Future<void> _showEnlargedAvatarDialog(
                           Text(
                             'Active',
                             style: TextStyle(
-                              color: isDark ? const Color(0xFF6EE7B7) : const Color(0xFF166534),
+                              color: c.success,
                               fontSize: 11,
                               fontWeight: FontWeight.w700,
                             ),
@@ -4263,7 +4168,7 @@ Future<void> _showEnlargedAvatarDialog(
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                     decoration: BoxDecoration(
                       color: surfaceCardColor,
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(10),
                       border: Border.all(
                         color: cardBorderColor,
                         width: 1.0,
@@ -4272,15 +4177,7 @@ Future<void> _showEnlargedAvatarDialog(
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
-                        Container(
-                          padding: const EdgeInsets.all(9),
-                          decoration: BoxDecoration(
-                            color: isDark ? const Color(0xFF18181B) : Colors.white,
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: cardBorderColor),
-                          ),
-                          child: Icon(Icons.verified_user_outlined, size: 20, color: textPrimaryColor),
-                        ),
+                        Icon(Icons.verified_user_outlined, size: 18, color: textSecondaryColor),
                         const SizedBox(width: 12),
                         Expanded(
                           child: Column(
@@ -4289,12 +4186,11 @@ Future<void> _showEnlargedAvatarDialog(
                               Row(
                                 children: [
                                   Text(
-                                    'CREDENTIAL AUDIT',
+                                    'Credential audit',
                                     style: TextStyle(
                                       color: textSecondaryColor,
-                                      fontSize: 9.5,
-                                      fontWeight: FontWeight.w800,
-                                      letterSpacing: 0.8,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
                                     ),
                                   ),
                                   if (relativeTime.isNotEmpty) ...[
@@ -4302,15 +4198,14 @@ Future<void> _showEnlargedAvatarDialog(
                                     Container(
                                       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
                                       decoration: BoxDecoration(
-                                        color: isDark ? const Color(0xFF18181B) : Colors.white,
+                                        color: c.textMuted.withValues(alpha: 0.12),
                                         borderRadius: BorderRadius.circular(4),
-                                        border: Border.all(color: cardBorderColor),
                                       ),
                                       child: Text(
                                         relativeTime,
                                         style: TextStyle(
                                           color: textSecondaryColor,
-                                          fontSize: 9.5,
+                                          fontSize: 10,
                                           fontWeight: FontWeight.w700,
                                         ),
                                       ),
@@ -4347,7 +4242,7 @@ Future<void> _showEnlargedAvatarDialog(
                                 Text(
                                   formattedDate,
                                   style: TextStyle(
-                                    color: textSecondaryColor.withValues(alpha: 0.8),
+                                    color: c.textMuted,
                                     fontSize: 11,
                                     fontWeight: FontWeight.w500,
                                   ),
@@ -4360,93 +4255,40 @@ Future<void> _showEnlargedAvatarDialog(
                     ),
                   ),
                 ],
-
-                const SizedBox(height: 22),
-
-                // Action Buttons Row: Solid Tactile Buttons
-                Row(
-                  children: [
-                    // Primary: Change Photo
-                    Expanded(
-                      child: Material(
-                        color: Colors.transparent,
-                        child: InkWell(
-                          onTap: handlePickPhoto,
-                          borderRadius: BorderRadius.circular(10),
-                          child: Ink(
-                            padding: const EdgeInsets.symmetric(vertical: 13),
-                            decoration: BoxDecoration(
-                              color: isDark ? Colors.white : const Color(0xFF0F172A),
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(
-                                color: isDark ? Colors.white : const Color(0xFF0F172A),
-                                width: 1.0,
-                              ),
-                            ),
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Icon(
-                                  Icons.photo_camera_outlined,
-                                  size: 18,
-                                  color: isDark ? const Color(0xFF0F172A) : Colors.white,
-                                ),
-                                const SizedBox(width: 8),
-                                Text(
-                                  'Change Photo',
-                                  style: TextStyle(
-                                    color: isDark ? const Color(0xFF0F172A) : Colors.white,
-                                    fontSize: 13.5,
-                                    fontWeight: FontWeight.w700,
-                                    letterSpacing: 0.2,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
+                      ],
                     ),
+                  ),
+                ),
 
-                    // Secondary: Remove Photo (only if has photo)
-                    if (hasPhoto) ...[
-                      const SizedBox(width: 12),
-                      Material(
-                        color: Colors.transparent,
-                        child: InkWell(
-                          onTap: handleRemovePhoto,
-                          borderRadius: BorderRadius.circular(10),
-                          child: Ink(
-                            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
-                            decoration: BoxDecoration(
-                              color: isDark ? const Color(0xFF271318) : const Color(0xFFFFF1F2),
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(
-                                color: SoftPalette.red400.withValues(alpha: isDark ? 0.40 : 0.45),
-                                width: 1.0,
-                              ),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: const [
-                                Icon(Icons.delete_outline_rounded, size: 18, color: SoftPalette.red400),
-                                SizedBox(width: 6),
-                                Text(
-                                  'Remove',
-                                  style: TextStyle(
-                                    color: SoftPalette.red400,
-                                    fontSize: 13.5,
-                                    fontWeight: FontWeight.w700,
-                                    letterSpacing: 0.2,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
+                // Footer
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                  decoration: BoxDecoration(
+                    border: Border(top: BorderSide(color: cardBorderColor)),
+                  ),
+                  child: Wrap(
+                    alignment: WrapAlignment.end,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 12,
+                    runSpacing: 8,
+                    children: [
+                      // Secondary: Remove Photo (only if has photo)
+                      if (hasPhoto)
+                        OutlinedButton.icon(
+                          onPressed: handleRemovePhoto,
+                          icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                          label: const Text('Remove'),
+                          style: OutlinedButton.styleFrom(foregroundColor: c.danger),
                         ),
+                      // Primary: Change Photo
+                      FilledButton.icon(
+                        onPressed: handlePickPhoto,
+                        icon: const Icon(Icons.photo_camera_outlined, size: 18),
+                        label: const Text('Change Photo'),
                       ),
                     ],
-                  ],
+                  ),
                 ),
               ],
             ),
@@ -4542,24 +4384,30 @@ Widget _buildDialogFallbackAvatar(
           .join()
       : 'U';
 
-  return Container(
-    width: size,
-    height: size,
-    decoration: BoxDecoration(
-      color: isDark ? const Color(0xFF27272A) : const Color(0xFFE2E8F0),
-      shape: BoxShape.circle,
-    ),
-    child: Center(
-      child: Text(
-        initials,
-        style: TextStyle(
-          color: isDark ? Colors.white : const Color(0xFF0F172A),
-          fontSize: size * 0.36,
-          fontWeight: FontWeight.w800,
-          letterSpacing: 2,
+  // Colours come from the dialog's theme, not from [isDark].
+  return Builder(
+    builder: (context) {
+      final c = context.comfort;
+      return Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          color: c.surfaceSunken,
+          shape: BoxShape.circle,
         ),
-      ),
-    ),
+        child: Center(
+          child: Text(
+            initials,
+            style: TextStyle(
+              color: c.textPrimary,
+              fontSize: size * 0.36,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 2,
+            ),
+          ),
+        ),
+      );
+    },
   );
 }
 
@@ -4749,7 +4597,7 @@ Widget _buildUserHeroAvatar(String photoUrl, String userName, RoleThemeData t, {
       border: Border.all(color: t.bgCard.withValues(alpha: 0.96), width: 3.0),
       boxShadow: [
         BoxShadow(
-          color: SoftPalette.gray900.withValues(alpha: 0.25),
+          color: t.textPrimary.withValues(alpha: 0.25),
           blurRadius: 16,
           offset: const Offset(0, 6),
         ),
@@ -4767,7 +4615,7 @@ Widget _buildUserAvatarFallback(String userName, RoleThemeData t, double size) {
     child: Text(
       initial,
       style: TextStyle(
-        color: SoftPalette.pureWhiteSoft,
+        color: t.bgCard,
         fontWeight: FontWeight.w900,
         fontSize: size * 0.42,
       ),
@@ -4812,7 +4660,7 @@ class _SearchBar extends StatelessWidget {
                 width: 1.5),
             boxShadow: [
               BoxShadow(
-                  color: SoftPalette.gray900.withValues(alpha: _dark ? 0.22 : 0.06),
+                  color: context.comfort.textPrimary.withValues(alpha: 0.14),
                   blurRadius: 16,
                   offset: const Offset(0, 4)),
             ],
@@ -4886,10 +4734,10 @@ class _CategoryChips extends StatelessWidget {
                 selected: sel,
                 onSelected: (v) { if (v) state._changeCategory(cat); },
                 selectedColor:
-                    _dark ? t.accent.withValues(alpha: 0.22) : t.accent,
+                    t.accent,
                 labelStyle: TextStyle(
                     color: sel
-                        ? (_dark ? t.accent : SoftPalette.pureWhiteSoft)
+                        ? context.comfort.onBrand
                         : t.textSecondary,
                     fontWeight: sel ? FontWeight.w700 : FontWeight.w500,
                     fontSize: 12),
@@ -4941,7 +4789,7 @@ class _EmptySearch extends StatelessWidget {
               border: Border.all(color: t.bgRule),
               boxShadow: [
                 BoxShadow(
-                  color: SoftPalette.gray900.withValues(alpha: _dark ? 0.22 : 0.04),
+                  color: context.comfort.textPrimary.withValues(alpha: 0.13),
                   blurRadius: 16,
                   offset: const Offset(0, 4),
                 ),
@@ -5124,7 +4972,7 @@ class _ModuleGrid extends StatelessWidget {
                 Container(
                   padding: const EdgeInsets.all(6),
                   decoration: BoxDecoration(
-                    color: color.withValues(alpha: dark ? 0.20 : 0.12),
+                    color: color.withValues(alpha: 0.16),
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Icon(icon, size: 15, color: color),
@@ -5143,7 +4991,7 @@ class _ModuleGrid extends StatelessWidget {
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                   decoration: BoxDecoration(
-                    color: color.withValues(alpha: dark ? 0.22 : 0.14),
+                    color: color.withValues(alpha: 0.18),
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: Text(
@@ -5188,15 +5036,15 @@ class _ModuleGrid extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (featured.isNotEmpty)
-          buildCategorySection('Core & Executive Operations', Icons.star_rounded, dark ? SoftPalette.brightGold : SoftPalette.warmMarigold, featured),
+          buildCategorySection('Core & Executive Operations', Icons.star_rounded, context.comfort.warning, featured),
         if (officeMods.isNotEmpty)
-          buildCategorySection('Office & Financial ERP', Icons.business_center_rounded, dark ? SoftPalette.brightCobalt : SoftPalette.cobaltBlue, officeMods),
+          buildCategorySection('Office & Financial ERP', Icons.business_center_rounded, context.comfort.info, officeMods),
         if (medicalMods.isNotEmpty)
-          buildCategorySection('Medical & Dispensary Services', Icons.local_hospital_rounded, dark ? SoftPalette.brightCyan : SoftPalette.deepCyan, medicalMods),
+          buildCategorySection('Medical & Dispensary Services', Icons.local_hospital_rounded, context.comfort.info, medicalMods),
         if (welfareMods.isNotEmpty)
-          buildCategorySection('Welfare & Relief Services', Icons.volunteer_activism_rounded, dark ? SoftPalette.brightCoral : SoftPalette.roseCoral, welfareMods),
+          buildCategorySection('Welfare & Relief Services', Icons.volunteer_activism_rounded, context.comfort.danger, welfareMods),
         if (eduMods.isNotEmpty)
-          buildCategorySection('Madrassa & School Education', Icons.school_rounded, dark ? SoftPalette.softLavender : SoftPalette.royalViolet, eduMods),
+          buildCategorySection('Madrassa & School Education', Icons.school_rounded, context.comfort.info, eduMods),
         if (restMods.isNotEmpty)
           buildCategorySection('System & Maintenance', Icons.settings_rounded, t.textSecondary, restMods),
       ],
@@ -5262,28 +5110,28 @@ class _ModuleCardState extends State<_ModuleCard>
     switch (widget.module.category) {
       case ModuleCategory.office:
         categoryColor = widget.module.id == 'finance'
-            ? (dark ? SoftPalette.softLavender : SoftPalette.royalViolet)
-            : (dark ? SoftPalette.brightCobalt : SoftPalette.cobaltBlue);
+            ? (context.comfort.info)
+            : (context.comfort.info);
         ambientGlowColor = categoryColor;
         categoryLabel = widget.module.id == 'finance' ? 'HR / FINANCE' : 'OFFICE';
         break;
       case ModuleCategory.dispensary:
-        categoryColor = dark ? SoftPalette.brightCyan : SoftPalette.deepCyan;
+        categoryColor = context.comfort.info;
         ambientGlowColor = categoryColor;
         categoryLabel = 'MEDICAL';
         break;
       case ModuleCategory.dasterkhwaan:
-        categoryColor = dark ? SoftPalette.brightGold : SoftPalette.warmMarigold;
+        categoryColor = context.comfort.warning;
         ambientGlowColor = categoryColor;
         categoryLabel = 'WELFARE';
         break;
       case ModuleCategory.madrassa:
-        categoryColor = dark ? SoftPalette.brightCoral : SoftPalette.roseCoral;
+        categoryColor = context.comfort.danger;
         ambientGlowColor = categoryColor;
         categoryLabel = 'MADRASSA';
         break;
       case ModuleCategory.school:
-        categoryColor = dark ? SoftPalette.brightMint : SoftPalette.jadeEmerald;
+        categoryColor = context.comfort.success;
         ambientGlowColor = categoryColor;
         categoryLabel = 'SCHOOL';
         break;
@@ -5310,13 +5158,13 @@ class _ModuleCardState extends State<_ModuleCard>
               // Ambient outer radial glow shadow
               boxShadow: [
                 BoxShadow(
-                  color: ambientGlowColor.withValues(alpha: _hov ? (dark ? 0.30 : 0.16) : (dark ? 0.12 : 0.05)),
+                  color: ambientGlowColor.withValues(alpha: _hov ? 0.23 : 0.085),
                   blurRadius: _hov ? 24 : 12,
                   spreadRadius: _hov ? 1 : 0,
                   offset: Offset(0, _hov ? 8 : 3),
                 ),
                 BoxShadow(
-                  color: SoftPalette.gray900.withValues(alpha: dark ? 0.35 : 0.04),
+                  color: context.comfort.textPrimary.withValues(alpha: 0.195),
                   blurRadius: 8,
                   offset: const Offset(0, 2),
                 ),
@@ -5331,19 +5179,11 @@ class _ModuleCardState extends State<_ModuleCard>
                   gradient: LinearGradient(
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
-                    colors: dark
-                        ? [
-                            t.bgCard,
-                            Color.alphaBlend(categoryColor.withValues(alpha: 0.05), t.bgCardAlt),
-                          ]
-                        : [
-                            t.bgCard,
-                            Color.alphaBlend(categoryColor.withValues(alpha: 0.03), t.bgCard),
-                          ],
+                    colors: [t.bgCard, Color.alphaBlend(categoryColor.withValues(alpha: 0.04), t.bgCard)],
                   ),
                   border: Border.all(
                     color: _hov
-                        ? categoryColor.withValues(alpha: dark ? 0.72 : 0.62)
+                        ? categoryColor.withValues(alpha: 0.67)
                         : t.bgRule,
                     width: _hov ? 1.6 : 1.2,
                   ),
@@ -5363,7 +5203,7 @@ class _ModuleCardState extends State<_ModuleCard>
                               shape: BoxShape.circle,
                               gradient: RadialGradient(
                                 colors: [
-                                  ambientGlowColor.withValues(alpha: _hov ? (dark ? 0.35 : 0.24) : (dark ? 0.18 : 0.11)),
+                                  ambientGlowColor.withValues(alpha: _hov ? 0.295 : 0.145),
                                   ambientGlowColor.withValues(alpha: 0.0),
                                 ],
                               ),
@@ -5378,7 +5218,7 @@ class _ModuleCardState extends State<_ModuleCard>
                         bottom: -14,
                         child: IgnorePointer(
                           child: AnimatedOpacity(
-                            opacity: dark ? (_hov ? 0.14 : 0.06) : (_hov ? 0.12 : 0.05),
+                            opacity: _hov ? 0.12 : 0.05,
                             duration: const Duration(milliseconds: 250),
                             child: Icon(
                               widget.module.icon,
@@ -5423,7 +5263,7 @@ class _ModuleCardState extends State<_ModuleCard>
                                         ],
                                       ),
                                       border: Border.all(
-                                        color: SoftPalette.pureWhiteSoft.withValues(alpha: 0.35),
+                                        color: context.comfort.surface.withValues(alpha: 0.35),
                                         width: 1.0,
                                       ),
                                       boxShadow: [
@@ -5433,7 +5273,7 @@ class _ModuleCardState extends State<_ModuleCard>
                                           offset: const Offset(0, 4),
                                         ),
                                         BoxShadow(
-                                          color: SoftPalette.pureWhiteSoft.withValues(alpha: 0.25),
+                                          color: context.comfort.surface.withValues(alpha: 0.25),
                                           blurRadius: 1,
                                           offset: const Offset(-1, -1),
                                         ),
@@ -5441,7 +5281,7 @@ class _ModuleCardState extends State<_ModuleCard>
                                     ),
                                     child: Icon(
                                       widget.module.icon,
-                                      color: SoftPalette.pureWhiteSoft,
+                                      color: context.comfort.surface,
                                       size: tiny ? 19 : 22,
                                     ),
                                   ),
@@ -5459,10 +5299,10 @@ class _ModuleCardState extends State<_ModuleCard>
                                       Container(
                                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
                                         decoration: BoxDecoration(
-                                          color: categoryColor.withValues(alpha: dark ? (_hov ? 0.30 : 0.18) : (_hov ? 0.20 : 0.10)),
+                                          color: categoryColor.withValues(alpha: _hov ? 0.25 : 0.14),
                                           borderRadius: BorderRadius.circular(20),
                                           border: Border.all(
-                                            color: categoryColor.withValues(alpha: dark ? 0.35 : 0.25),
+                                            color: categoryColor.withValues(alpha: 0.3),
                                             width: 0.8,
                                           ),
                                         ),
@@ -5503,15 +5343,11 @@ class _ModuleCardState extends State<_ModuleCard>
                                     shape: BoxShape.circle,
                                     color: _hov
                                         ? categoryColor
-                                        : (dark
-                                            ? t.textPrimary.withValues(alpha: 0.08)
-                                            : categoryColor.withValues(alpha: 0.10)),
+                                        : categoryColor.withValues(alpha: 0.10),
                                     border: Border.all(
                                       color: _hov
                                           ? Colors.transparent
-                                          : (dark
-                                              ? t.textPrimary.withValues(alpha: 0.20)
-                                              : categoryColor.withValues(alpha: 0.22)),
+                                          : categoryColor.withValues(alpha: 0.22),
                                       width: 1.0,
                                     ),
                                     boxShadow: _hov
@@ -5530,7 +5366,7 @@ class _ModuleCardState extends State<_ModuleCard>
                                       offset: Offset(_hov ? 0.1 : 0.0, 0.0),
                                       child: Icon(
                                         Icons.arrow_forward_rounded,
-                                        color: _hov ? SoftPalette.pureWhiteSoft : categoryColor,
+                                        color: _hov ? context.comfort.surface : categoryColor,
                                         size: 14,
                                       ),
                                     ),
@@ -5604,7 +5440,7 @@ class _HqCollapsibleRail extends StatelessWidget {
         ),
         boxShadow: [
           BoxShadow(
-            color: t.accent.withValues(alpha: dark ? 0.10 : 0.05),
+            color: t.accent.withValues(alpha: 0.075),
             blurRadius: 20,
             offset: const Offset(4, 0),
           ),
@@ -5628,7 +5464,7 @@ class _HqCollapsibleRail extends StatelessWidget {
                         height: 36,
                         padding: const EdgeInsets.all(3),
                         decoration: BoxDecoration(
-                          color: SoftPalette.gray50,
+                          color: context.comfort.onBrand,
                           borderRadius: BorderRadius.circular(10),
                           border: Border.all(
                             color: t.accent.withValues(alpha: 0.25),
@@ -5658,7 +5494,7 @@ class _HqCollapsibleRail extends StatelessWidget {
                             width: 32,
                             height: 32,
                             decoration: BoxDecoration(
-                              color: t.accent.withValues(alpha: dark ? 0.18 : 0.10),
+                              color: t.accent.withValues(alpha: 0.14),
                               borderRadius: BorderRadius.circular(10),
                               border: Border.all(
                                 color: t.accent.withValues(alpha: 0.22),
@@ -5685,7 +5521,7 @@ class _HqCollapsibleRail extends StatelessWidget {
                           height: 36,
                           padding: const EdgeInsets.all(3),
                           decoration: BoxDecoration(
-                            color: SoftPalette.gray50,
+                            color: context.comfort.onBrand,
                             borderRadius: BorderRadius.circular(10),
                             border: Border.all(
                               color: t.accent.withValues(alpha: 0.25),
@@ -5744,7 +5580,7 @@ class _HqCollapsibleRail extends StatelessWidget {
                       width: 32,
                       height: 32,
                       decoration: BoxDecoration(
-                        color: t.accent.withValues(alpha: dark ? 0.18 : 0.10),
+                        color: t.accent.withValues(alpha: 0.14),
                         borderRadius: BorderRadius.circular(10),
                         border: Border.all(
                           color: t.accent.withValues(alpha: 0.22),
@@ -5792,7 +5628,7 @@ class _HqCollapsibleRail extends StatelessWidget {
                       : cat.name[0].toUpperCase() + cat.name.substring(1);
                   final catColor = cat == DashboardCategoryFilter.overall
                       ? t.accent
-                      : _getCatColor(cat, dark: dark);
+                      : _getCatColor(context, cat, dark: dark);
 
                   final item = Padding(
                     padding: EdgeInsets.symmetric(
@@ -5810,7 +5646,7 @@ class _HqCollapsibleRail extends StatelessWidget {
                         ),
                         decoration: BoxDecoration(
                           color: sel
-                              ? catColor.withValues(alpha: dark ? 0.22 : 0.13)
+                              ? catColor.withValues(alpha: 0.175)
                               : Colors.transparent,
                           borderRadius: BorderRadius.circular(12),
                           border: Border.all(
@@ -5871,7 +5707,7 @@ class _HqCollapsibleRail extends StatelessWidget {
                 _HqRailAction(
                   icon: Icons.cloud_upload_rounded,
                   label: 'Force Global Sync',
-                  color: dark ? SoftPalette.brightMint : SoftPalette.jadeEmerald,
+                  color: context.comfort.success,
                   collapsed: collapsed,
                   t: t,
                   onTap: () => state._confirmAndTriggerForceGlobalSync(context),
@@ -5879,7 +5715,7 @@ class _HqCollapsibleRail extends StatelessWidget {
                 _HqRailAction(
                   icon: Icons.notifications_outlined,
                   label: 'Notifications',
-                  color: dark ? SoftPalette.brightGold : SoftPalette.warmMarigold,
+                  color: context.comfort.warning,
                   collapsed: collapsed,
                   selected: state._hqUtilityView == _HqUtilityView.notifications,
                   t: t,
@@ -5888,7 +5724,7 @@ class _HqCollapsibleRail extends StatelessWidget {
                 _HqRailAction(
                   icon: Icons.settings_outlined,
                   label: 'Settings',
-                  color: dark ? SoftPalette.brightCobalt : SoftPalette.cobaltBlue,
+                  color: context.comfort.info,
                   collapsed: collapsed,
                   selected: state._hqUtilityView == _HqUtilityView.settings,
                   t: t,
@@ -5897,7 +5733,7 @@ class _HqCollapsibleRail extends StatelessWidget {
                 _HqRailAction(
                   icon: Icons.logout_rounded,
                   label: 'Sign Out',
-                  color: dark ? SoftPalette.brightCoral : SoftPalette.roseCoral,
+                  color: context.comfort.danger,
                   collapsed: collapsed,
                   t: t,
                   onTap: state._logout,
@@ -6010,19 +5846,19 @@ class _HqSlimTopBar extends StatelessWidget {
           end: Alignment.bottomRight,
           colors: [
             Color.alphaBlend(
-              t.accent.withValues(alpha: dark ? 0.16 : 0.07),
+              t.accent.withValues(alpha: 0.115),
               t.bgCard,
             ),
             t.bgCard,
             Color.alphaBlend(
-              t.chartBar2.withValues(alpha: dark ? 0.08 : 0.03),
+              t.chartBar2.withValues(alpha: 0.055),
               t.bgCard,
             ),
           ],
         ),
         borderRadius: BorderRadius.circular(18),
         border: Border.all(
-          color: t.accent.withValues(alpha: dark ? 0.28 : 0.18),
+          color: t.accent.withValues(alpha: 0.23),
           width: 1.1,
         ),
         boxShadow: GShadow.s2(dark),
@@ -6059,7 +5895,7 @@ class _HqSlimTopBar extends StatelessWidget {
                         padding: const EdgeInsets.symmetric(
                             horizontal: 8, vertical: 2),
                         decoration: BoxDecoration(
-                          color: t.accent.withValues(alpha: dark ? 0.20 : 0.10),
+                          color: t.accent.withValues(alpha: 0.15),
                           borderRadius: BorderRadius.circular(999),
                           border: Border.all(
                             color: t.accent.withValues(alpha: 0.28),
@@ -6073,9 +5909,7 @@ class _HqSlimTopBar extends StatelessWidget {
                               height: 6,
                               decoration: BoxDecoration(
                                 shape: BoxShape.circle,
-                                color: dark
-                                    ? SoftPalette.brightMint
-                                    : SoftPalette.jadeEmerald,
+                                color: context.comfort.success,
                               ),
                             ),
                             const SizedBox(width: 5),

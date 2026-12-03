@@ -10,14 +10,13 @@
 
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:gmwf/design/tokens/soft_palette.dart';
+import 'package:gmwf_ui/gmwf_ui.dart' show GIcons;
 import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:gmwf/design/components/app_toast.dart';
 import 'package:flutter/services.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:intl/intl.dart';
 
-import '../../../constants/colors.dart';
 import '../../../models/donation_models.dart';
 import '../../../services/donations_local_storage.dart';
 import '../donations_shared.dart';
@@ -235,12 +234,12 @@ class _EditDonationDialogState extends State<EditDonationDialog> {
         Navigator.pop(context, true); // true = refresh needed
         AppToast.showSnackBar(context, 
           SnackBar(
-            content: Row(children: const [
-              Icon(Icons.check_circle_rounded, color: SoftPalette.gray50, size: 16),
-              SizedBox(width: 8),
-              Text('Donation updated successfully'),
+            content: Row(children: [
+              Icon(Icons.check_circle_rounded, color: context.comfort.onBrand, size: 16),
+              const SizedBox(width: 8),
+              const Text('Donation updated successfully'),
             ]),
-            backgroundColor: AppColors.primary,
+            backgroundColor: context.comfort.brand,
             behavior: SnackBarBehavior.floating,
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
           ),
@@ -313,16 +312,16 @@ class _EditDonationDialogState extends State<EditDonationDialog> {
     final c = context.comfort;
 
     return Dialog(
-      insetPadding: const EdgeInsets.all(16),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
       clipBehavior: Clip.antiAlias,
-      child: SizedBox(
-        width: 500,
-        height: 680,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 560, maxHeight: 760),
         child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
             // ── Header ──────────────────────────────────────────────────────
             Container(
-              padding: const EdgeInsets.fromLTRB(20, 16, 12, 14),
+              padding: const EdgeInsetsDirectional.fromSTEB(20, 16, 12, 14),
               decoration: BoxDecoration(
                 border: Border(bottom: BorderSide(color: c.border)),
               ),
@@ -359,7 +358,7 @@ class _EditDonationDialogState extends State<EditDonationDialog> {
             ),
 
             // ── Scrollable body ──────────────────────────────────────────────
-            Expanded(
+            Flexible(
               child: SingleChildScrollView(
                 padding: const EdgeInsets.all(20),
                 child: Form(
@@ -508,22 +507,22 @@ class _EditDonationDialogState extends State<EditDonationDialog> {
                                 margin: const EdgeInsets.symmetric(horizontal: 4),
                                 padding: const EdgeInsets.symmetric(vertical: 8),
                                 decoration: BoxDecoration(
-                                  color: sel ? cat.color.withValues(alpha: 0.10) : c.surface,
+                                  color: sel ? c.brandSoft : c.surface,
                                   borderRadius: BorderRadius.circular(8),
                                   border: Border.all(
-                                      color: sel ? cat.color : c.border,
+                                      color: sel ? c.brand : c.border,
                                       width: sel ? 2 : 1),
                                 ),
                                 child: Column(children: [
                                   Icon(cat.icon,
-                                      color: sel ? cat.color : c.textMuted, size: 20),
+                                      color: sel ? c.brand : c.textMuted, size: 20),
                                   const SizedBox(height: 4),
                                   Text(cat.label,
                                       textAlign: TextAlign.center,
                                       style: TextStyle(
                                           fontSize: 11,
                                           fontWeight: FontWeight.w700,
-                                          color: sel ? cat.color : c.textSecondary)),
+                                          color: sel ? c.brand : c.textSecondary)),
                                 ]),
                               ),
                             ),
@@ -547,9 +546,9 @@ class _EditDonationDialogState extends State<EditDonationDialog> {
                                 _selectedGmwfSub = v ? sub : null;
                                 _selectedSubtype = null;
                               }),
-                              selectedColor: sub.color.withValues(alpha: 0.15),
+                              selectedColor: c.brandSoft,
                               labelStyle: TextStyle(
-                                  color: sel ? sub.color : c.textSecondary,
+                                  color: sel ? c.brand : c.textSecondary,
                                   fontWeight: sel ? FontWeight.w700 : null,
                                   fontSize: 12),
                             );
@@ -583,9 +582,9 @@ class _EditDonationDialogState extends State<EditDonationDialog> {
                                 selected: sel,
                                 onSelected: (v) =>
                                     setState(() => _selectedSubtype = v ? st : null),
-                                selectedColor: st.color.withValues(alpha: 0.15),
+                                selectedColor: c.brandSoft,
                                 labelStyle: TextStyle(
-                                    color: sel ? st.color : c.textSecondary,
+                                    color: sel ? c.brand : c.textSecondary,
                                     fontWeight: sel ? FontWeight.w700 : null,
                                     fontSize: 12),
                               );
@@ -721,10 +720,11 @@ class _EditDonationDialogState extends State<EditDonationDialog> {
 
             // ── Bottom actions ───────────────────────────────────────────────
             Container(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
               decoration: BoxDecoration(
                   border: Border(top: BorderSide(color: c.border))),
-              child: Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+              child: Wrap(alignment: WrapAlignment.end, crossAxisAlignment: WrapCrossAlignment.center, runSpacing: 8, children: [
                 TextButton(
                   onPressed: _saving ? null : () => Navigator.pop(context),
                   child: const Text('Cancel'),
@@ -775,22 +775,23 @@ class EditedBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.comfort;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
       decoration: BoxDecoration(
-        color: SoftPalette.amber100m,
+        color: c.warning.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(4),
-        border: Border.all(color: SoftPalette.amber200),
+        border: Border.all(color: c.warning.withValues(alpha: 0.35)),
       ),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
-        Icon(Icons.edit_rounded, size: 8, color: SoftPalette.orange350),
+        Icon(Icons.edit_rounded, size: 8, color: c.warning),
         const SizedBox(width: 3),
         Text(
           'EDITED',
           style: TextStyle(
               fontSize: 8,
               fontWeight: FontWeight.w800,
-              color: SoftPalette.orange400,
+              color: c.warning,
               letterSpacing: 0.5),
         ),
       ]),
@@ -980,7 +981,7 @@ class EditHistoryViewer extends StatelessWidget {
                             ),
                             Padding(
                               padding: const EdgeInsets.symmetric(horizontal: 4),
-                              child: Icon(Icons.arrow_forward_rounded,
+                              child: Icon(GIcons.forward,
                                   size: 12, color: tk.textMuted),
                             ),
                             Container(

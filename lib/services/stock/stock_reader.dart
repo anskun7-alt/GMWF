@@ -15,6 +15,7 @@ import '../camp_session_service.dart';
 import '../local_storage_service.dart';
 import '../master_proforma_service.dart';
 import 'expiry_rules.dart';
+import 'nebulization_kit.dart';
 import 'stock_ledger.dart';
 import 'stock_pool.dart';
 
@@ -33,6 +34,41 @@ class StockMath {
     final t = (type ?? '').toLowerCase().trim();
     if (t.contains('syringe') || t.contains('nebulization')) return true;
     return PatientFormHelper.isInjectablePrescription(t, name ?? '');
+  }
+
+  /// An infusion / drip (IV fluid bag), as opposed to an injection (user, 2026-12-02: they
+  /// are separate at dispense — an injection takes a syringe, an infusion a drip set and a
+  /// cannula). Drip sets, cannulas and nebulization materials are not infusions.
+  static bool isInfusion(String? type, String? name) {
+    final t = (type ?? '').toLowerCase().trim();
+    final n = (name ?? '').toLowerCase().trim();
+    if (t.contains('set') || t.contains('cannula') || t.contains('nebul') || t.contains('syringe') || t.contains('needle')) {
+      return false;
+    }
+    if (t.contains('infusion') || t.contains('drip') || t == 'inf' || t == 'inf.') return true;
+    if (t.isNotEmpty) return false; // Injection, Tablet, … : the type decides
+    if (n.contains('drip set') || n.contains('cannula')) return false;
+    return n.contains('infusion') || RegExp(r'(^|[^a-z])drip([^a-z]|$)').hasMatch(n) ||
+        PatientFormHelper.infusionNamePattern.hasMatch(n);
+  }
+
+  /// An injection that needs a syringe: injectable, but not an infusion.
+  static bool isInjectionNotInfusion(String? type, String? name) =>
+      isInjectable(type, name) &&
+      !isInfusion(type, name) &&
+      !(type ?? '').toLowerCase().contains('nebul') &&
+      !(type ?? '').toLowerCase().contains('syringe');
+
+  static bool isDripSetItem(Map b) {
+    final t = (b['type'] ?? b['dosageForm'] ?? '').toString().toLowerCase();
+    final n = (b['name'] ?? b['formula'] ?? '').toString().toLowerCase();
+    return t.contains('drip set') || RegExp(r'(drip\s*set|i\.?v\.?\s*set|infusion\s*set|giving\s*set)').hasMatch(n);
+  }
+
+  static bool isCannulaItem(Map b) {
+    final t = (b['type'] ?? b['dosageForm'] ?? '').toString().toLowerCase();
+    final n = (b['name'] ?? b['formula'] ?? '').toString().toLowerCase();
+    return t.contains('cannula') || n.contains('cannula') || n.contains('branula') || n.contains('venflon');
   }
 
   /// One-time quantity items: injections, drips, consumables ("Others" such as alcohol
@@ -117,7 +153,11 @@ class StockReader {
       .replaceAll(RegExp(r'\s+'), ' ')
       .trim();
 
-  static String _cleanDose(Object? v) => (v ?? '').toString().toLowerCase().replaceAll(RegExp(r'\s+'), '');
+  // "Standard" is not a dose (removed 2026-12-02): it groups with no dose.
+  static String _cleanDose(Object? v) {
+    final d = (v ?? '').toString().toLowerCase().replaceAll(RegExp(r'\s+'), '');
+    return d == 'standard' ? '' : d;
+  }
 
   static String _type(Map b) => (b['type'] ?? b['dosageForm'] ?? b['form'] ?? '').toString().toLowerCase().trim();
 
@@ -135,8 +175,28 @@ class StockReader {
   }
 
   /// Batches of one pool (named, not deleted).
-  static List<Map<String, dynamic>> batches(StockPool pool) =>
-      StockLedger.items(pool: pool.key).where(hasUsableName).toList();
+  ///
+  /// A batch that carries a Master Proforma CODE is read with that catalogue entry's name,
+  /// form, dose and barcode. Before, only the Inventory screen corrected batches: one saved
+  /// with the wrong form (e.g. the 2 cc paracetamol injection, code MED-PARA-INJ, saved as
+  /// "Infusion 100 ml") showed as an Injection in Inventory and as an Infusion on the doctor's
+  /// panel, and the two spellings were two separate medicines there, so a dispense lowered one
+  /// and the other kept showing the old quantity. Matching is by code only, never by name.
+  static List<Map<String, dynamic>> batches(StockPool pool) {
+    final out = <Map<String, dynamic>>[];
+    for (final b in StockLedger.items(pool: pool.key)) {
+      if (!hasUsableName(b)) continue;
+      if (b['isCustomized'] != true && b['userEdited'] != true) {
+        try {
+          MasterProformaService.alignStockItemByCode(b);
+        } catch (_) {
+          // Shown as stored.
+        }
+      }
+      out.add(b);
+    }
+    return out;
+  }
 
   /// FEFO order: earliest expiry first, expired batches last, id as tie-breaker.
   static void sortFefo(List<Map<String, dynamic>> list, {DateTime? now}) {
@@ -156,7 +216,21 @@ class StockReader {
   /// All medicines of a pool, batches added together, with reservations applied.
   /// [excludeSerial] leaves that token's own prescription out of "reserved" (the doctor
   /// writing it, or the dispensar dispensing it).
-  static List<StockGroup> groups(StockPool pool, {String? excludeSerial, bool withReserved = true}) {
+  ///
+  /// [forPrescribing] (doctor screens): the nebulization materials are replaced by one
+  /// "Nebulization" item (NebulizationKit). Inventory screens leave it false and see the
+  /// real bottles.
+  static List<StockGroup> groups(StockPool pool,
+      {String? excludeSerial, bool withReserved = true, bool forPrescribing = false}) {
+    if (forPrescribing) {
+      final out = groups(pool, excludeSerial: excludeSerial, withReserved: withReserved)
+          // Every product of type Nebulization sits inside the one item (user, 2026-12-02).
+          .where((g) => !g.batches.any(NebulizationKit.isMaterial))
+          .toList();
+      final kit = NebulizationKit.group(pool, excludeSerial: excludeSerial, withReserved: withReserved);
+      if (kit != null) out.add(kit);
+      return out;
+    }
     final byKey = <String, List<Map<String, dynamic>>>{};
     for (final b in batches(pool)) {
       byKey.putIfAbsent(groupKey(b), () => []).add(b);
@@ -186,6 +260,13 @@ class StockReader {
 
   /// The group a prescription line belongs to: by batch id first, then by name/form/strength.
   static StockGroup? groupForLine(StockPool pool, Map line, {String? excludeSerial, List<StockGroup>? within}) {
+    // Nebulization is a kit of materials (Ventolin + saline), not one batch.
+    if (NebulizationKit.isKitLine(line)) {
+      for (final g in within ?? const <StockGroup>[]) {
+        if (g.key == 'kit|nebulization') return g;
+      }
+      return NebulizationKit.group(pool, excludeSerial: excludeSerial);
+    }
     final all = within ?? groups(pool, excludeSerial: excludeSerial);
     final id = (line['inventoryId'] ?? line['medicineId'] ?? '').toString().trim();
     if (id.isNotEmpty) {
@@ -227,6 +308,28 @@ class StockReader {
   /// Units held back per batch id by today's saved, not yet dispensed prescriptions in this
   /// pool. A reservation ends when the token is dispensed, completed or cancelled, and at
   /// the end of the day.
+  // [PERF] Result cache. The answer only changes when a token, a prescription or a stock
+  // movement changes, but it was recomputed (two whole-history scans) on every stock tick
+  // of every desk — the doctor screen froze each time someone dispensed.
+  static int _resVersion = 0;
+  static final Map<String, ({int version, int moves, Map<String, double> out})> _resCache = {};
+  static final Map<String, Box> _resWatched = {};
+
+  static void _watchForReserved(Box box) {
+    if (identical(_resWatched[box.name], box)) return;
+    _resWatched[box.name] = box;
+    _resVersion++;
+    box.watch().listen((_) => _resVersion++, onError: (_) {});
+  }
+
+  /// True when [serialRaw] carries a date and it is not [today] (so the record cannot matter
+  /// for today's reservations). Serials without a date are kept (checked by createdAt later).
+  static bool _otherDay(String serialRaw, String today) {
+    if (today.isEmpty || serialRaw.contains(today)) return false;
+    // Any other non-empty serial resolves to a different day (see _isToday).
+    return serialRaw.trim().isNotEmpty;
+  }
+
   static Map<String, double> reservedByMedicine(StockPool pool, {String? excludeSerial}) {
     final out = <String, double>{};
     if (!Hive.isBoxOpen(LocalStorageService.prescriptionsBox)) return out;
@@ -235,12 +338,24 @@ class StockReader {
     final today = CampSessionService.resolveShiftAndDateKey(null, pool.branch).dateKey;
     final skip = _canonSerial(excludeSerial, pool.branch);
 
+    _watchForReserved(prescBox);
+    if (entries != null) _watchForReserved(entries);
+    final movesLen = Hive.isBoxOpen(StockLedger.movesBoxName) ? Hive.box(StockLedger.movesBoxName).length : -1;
+    final cacheKey = '${pool.key}|$today|$skip|${entries == null}';
+    final hit = _resCache[cacheKey];
+    if (hit != null && hit.version == _resVersion && hit.moves == movesLen) {
+      return Map<String, double>.of(hit.out);
+    }
+    if (_resCache.length > 40) _resCache.clear();
+
     final finished = <String>{};
     final tokenBySerial = <String, Map>{};
     if (entries != null) {
       for (final v in entries.values) {
         if (v is! Map) continue;
-        final s = _canonSerial((v['serial'] ?? v['id'])?.toString(), pool.branch);
+        final sRaw = (v['serial'] ?? v['id'])?.toString() ?? '';
+        if (_otherDay(sRaw, today)) continue; // only today's tokens can hold stock back
+        final s = _canonSerial(sRaw, pool.branch);
         if (s.isEmpty) continue;
         if (_isFinished(v)) finished.add(s);
         // The receptionist's token, to check a prescription really is this token's.
@@ -259,7 +374,9 @@ class StockReader {
     }
     for (final raw in prescBox.values) {
       if (raw is! Map) continue;
-      final serial = _canonSerial((raw['serial'] ?? raw['id'])?.toString(), pool.branch);
+      final sRaw = (raw['serial'] ?? raw['id'])?.toString() ?? '';
+      if (_otherDay(sRaw, today)) continue;
+      final serial = _canonSerial(sRaw, pool.branch);
       if (serial.isEmpty || serial == skip) continue;
       final cur = newestBySerial[serial];
       if (cur == null || stamp(raw) > stamp(cur)) newestBySerial[serial] = raw;
@@ -297,6 +414,7 @@ class StockReader {
         out[id] = (out[id] ?? 0) + StockMath.lineUnits(m, days);
       }
     }
+    _resCache[cacheKey] = (version: _resVersion, moves: movesLen, out: Map<String, double>.of(out));
     return out;
   }
 

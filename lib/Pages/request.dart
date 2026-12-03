@@ -3,8 +3,10 @@ import 'package:gmwf/services/cloud/cloud_db.dart';
 import 'package:gmwf/services/cloud/lan_firestore_gate.dart';
 import 'package:gmwf/services/network_health_service.dart';
 import 'dart:async';
-import 'package:gmwf/design/tokens/soft_palette.dart';
 import 'package:flutter/material.dart';
+import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
+import 'package:gmwf/design/components/app_toast.dart';
+import 'package:gmwf/widgets/erp/office_erp.dart';
 import 'package:flutter/services.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -25,8 +27,8 @@ import '../realtime/realtime_manager.dart';
 import '../realtime/realtime_events.dart';
 import '../utils/formatters.dart';
 import '../widgets/global_module_wrapper.dart';
-import '../design/design_system.dart';
 import '../utils/branch_labels.dart';
+import 'home/home_module_host.dart';
 
 class RequestUtils {
   /// HQ Manager, admins (incl. global/super), chairman and CEO: approve or deny anything.
@@ -67,29 +69,26 @@ class RequestUtils {
     };
   }
 
-  static Color getBadgeColor(String type, {bool isDark = false}) => switch (type) {
-        'dispense'            => isDark ? SoftPalette.teal550.withValues(alpha: 0.35) : SoftPalette.teal200,
-        'add_stock'           => isDark ? SoftPalette.teal550.withValues(alpha: 0.35) : SoftPalette.teal200,
-        'change_prescription' => isDark ? SoftPalette.teal550.withValues(alpha: 0.35) : SoftPalette.teal200,
-        'token_reversal'      => isDark ? SoftPalette.red600.withValues(alpha: 0.35) : SoftPalette.red200,
-        'edit_medicine'       => isDark ? SoftPalette.teal550.withValues(alpha: 0.35) : SoftPalette.teal200,
-        'delete_medicine'     => isDark ? SoftPalette.red600.withValues(alpha: 0.35) : SoftPalette.red200,
-        'patient_edit'        => isDark ? SoftPalette.orange600.withValues(alpha: 0.35) : SoftPalette.yellow100,
-        'token_exception'     => isDark ? SoftPalette.red600.withValues(alpha: 0.35) : SoftPalette.amber150,
-        _                     => isDark ? SoftPalette.slate700 : SoftPalette.gray150,
+  /// Tone of a request type from a set of theme colours: danger for reversals and
+  /// deletions, warning for patient edits and token exceptions, brand for stock work.
+  static Color _tone(String type, GComfortColors c) => switch (type) {
+        'token_reversal' || 'delete_medicine' => c.danger,
+        'patient_edit' || 'token_exception' => c.warning,
+        'dispense' || 'add_stock' || 'change_prescription' || 'edit_medicine' => c.brand,
+        _ => c.textSecondary,
       };
 
-  static Color getTextColor(String type, {bool isDark = false}) => switch (type) {
-        'dispense'            => isDark ? SoftPalette.teal200 : SoftPalette.teal600,
-        'add_stock'           => isDark ? SoftPalette.teal200 : SoftPalette.teal600,
-        'change_prescription' => isDark ? SoftPalette.teal200 : SoftPalette.teal600,
-        'token_reversal'      => isDark ? SoftPalette.red300 : SoftPalette.red550,
-        'edit_medicine'       => isDark ? SoftPalette.teal200 : SoftPalette.teal600,
-        'delete_medicine'     => isDark ? SoftPalette.red300 : SoftPalette.red550,
-        'patient_edit'        => isDark ? SoftPalette.yellow150 : SoftPalette.orange350,
-        'token_exception'     => isDark ? SoftPalette.amber200 : SoftPalette.orange400,
-        _                     => isDark ? SoftPalette.gray150 : SoftPalette.gray700,
-      };
+  /// The tone of a request type in the user's current theme (GMWF / Nexus / Twilight).
+  static Color toneFor(String type, BuildContext context) => _tone(type, GComfortColors.of(context));
+
+  /// Kept for callers without a [BuildContext] (e.g. the bell popover): the default
+  /// theme's colours at this brightness. Prefer [toneFor].
+  static Color getBadgeColor(String type, {bool isDark = false}) =>
+      _tone(type, GComfortColors.forFamily(GThemeFamily.gmwf, isDark ? Brightness.dark : Brightness.light))
+          .withValues(alpha: 0.16);
+
+  static Color getTextColor(String type, {bool isDark = false}) =>
+      _tone(type, GComfortColors.forFamily(GThemeFamily.gmwf, isDark ? Brightness.dark : Brightness.light));
 
   static String resolveRequestCampName(Map<String, dynamic> data, [String defaultBranch = 'karachi']) {
     // 1. Check direct fields
@@ -185,6 +184,118 @@ List<Map<String, dynamic>> _safeItemList(dynamic raw) {
   if (raw == null) return [];
   if (raw is! List) return [];
   return raw.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+}
+
+/// One request as a table row (display data worked out once per rebuild).
+class _ReqRow {
+  _ReqRow({
+    required this.doc,
+    required this.data,
+    required this.type,
+    required this.when,
+    required this.name,
+    required this.place,
+    required this.canDecide,
+    required this.doctorOnly,
+    required this.focused,
+  });
+  final LocalRequestDoc doc;
+  final Map<String, dynamic> data;
+  final String type;
+  final DateTime? when;
+  final String name;
+  final String place;
+
+  /// Pending and this user may approve / reject it.
+  final bool canDecide;
+
+  /// Pending token exception a supervisor sees but a doctor must decide.
+  final bool doctorOnly;
+
+  /// Opened from a notification.
+  final bool focused;
+
+  String get id => doc.id;
+}
+
+/// Dialog shell of office/offboard_dialog.dart: header (tone icon, title, close),
+/// scrolling body, footer actions.
+Widget _erpDialog(
+  BuildContext ctx, {
+  required IconData icon,
+  required Color tone,
+  required String title,
+  String? subtitle,
+  required Widget body,
+  required List<Widget> actions,
+  double maxWidth = 520,
+  VoidCallback? onClose,
+}) {
+  final c = ctx.comfort;
+  return Dialog(
+    insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+    clipBehavior: Clip.antiAlias,
+    child: ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: maxWidth, maxHeight: 860),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            padding: const EdgeInsets.fromLTRB(20, 16, 12, 14),
+            decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border))),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 32,
+                  height: 32,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(color: tone.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(8)),
+                  child: Icon(icon, color: tone, size: 18),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(title, style: GText.h3(c.textPrimary)),
+                      if (subtitle != null) ...[
+                        const SizedBox(height: 2),
+                        Text(subtitle, style: GText.caption(c.textSecondary)),
+                      ],
+                    ],
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Close',
+                  onPressed: onClose ?? () => Navigator.pop(ctx),
+                  icon: Icon(Icons.close_rounded, color: c.textSecondary),
+                ),
+              ],
+            ),
+          ),
+          Flexible(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(20),
+              child: body,
+            ),
+          ),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+            decoration: BoxDecoration(border: Border(top: BorderSide(color: c.border))),
+            child: Wrap(
+              alignment: WrapAlignment.end,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 12,
+              runSpacing: 8,
+              children: actions,
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 int _safeInt(dynamic v) {
@@ -341,193 +452,67 @@ class _RequestPageState extends State<RequestPage>
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final isWrapped = GlobalModuleWrapper.isWrapped(context);
     final c = context.comfort;
+    final hosted = isWrapped || HomeModuleHost.isModuleRoot(context);
 
-    PreferredSizeWidget buildTabsBar() {
-      return PreferredSize(
-        preferredSize: const Size.fromHeight(48),
-        child: Container(
-          decoration: BoxDecoration(
-            color: c.surface,
-            border: Border(
-              bottom: BorderSide(color: c.border, width: 1),
-            ),
+    // Underlined page tabs (ERP kit); the TabBarView below keeps each tab alive.
+    final tabs = AnimatedBuilder(
+      animation: _tabCtrl,
+      builder: (context, _) => OfficeErpTabs(
+        labels: const ['Pending', 'Approved', 'Rejected'],
+        icons: const [Icons.pending_actions_rounded, Icons.check_circle_outline_rounded, Icons.cancel_outlined],
+        selected: _tabCtrl.index,
+        onChanged: (i) => _tabCtrl.animateTo(i),
+      ),
+    );
+
+    final page = OfficeErpPage(
+      title: 'Requests & Approvals',
+      subtitle: 'Review pending medicine, token reversal, and patient edit requests',
+      icon: Icons.rule_rounded,
+      actions: [
+        if (!hosted && Navigator.of(context).canPop())
+          OutlinedButton.icon(
+            onPressed: () => Navigator.of(context).maybePop(),
+            icon: const Icon(GIcons.back, size: 16),
+            label: const Text('Back'),
           ),
-          child: TabBar(
-            controller: _tabCtrl,
-            indicatorColor: c.brand,
-            indicatorWeight: 3,
-            indicatorSize: TabBarIndicatorSize.label,
-            labelColor: c.brand,
-            unselectedLabelColor: c.textSecondary,
-            dividerColor: Colors.transparent,
-            labelStyle: const TextStyle(
-              fontSize: 13.5,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 0.1,
-            ),
-            unselectedLabelStyle: const TextStyle(
-              fontSize: 13.5,
-              fontWeight: FontWeight.w600,
-            ),
-            tabs: const [
-              Tab(
-                height: 46,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.pending_actions_rounded, size: 18),
-                    SizedBox(width: 8),
-                    Text('Pending'),
-                  ],
-                ),
-              ),
-              Tab(
-                height: 46,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.check_circle_outline_rounded, size: 18),
-                    SizedBox(width: 8),
-                    Text('Approved'),
-                  ],
-                ),
-              ),
-              Tab(
-                height: 46,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.cancel_outlined, size: 18),
-                    SizedBox(width: 8),
-                    Text('Rejected'),
-                  ],
-                ),
-              ),
-            ],
+      ],
+      tabs: tabs,
+      child: TabBarView(
+        controller: _tabCtrl,
+        children: [
+          _StableRequestTab(
+            branchId: widget.branchId,
+            status: 'pending',
+            isSupervisor: widget.isSupervisor,
+            currentUserRole: _currentUserRole,
+            username: _username,
           ),
-        ),
-      );
-    }
+          _StableRequestTab(
+            branchId: widget.branchId,
+            status: 'approved',
+            isSupervisor: widget.isSupervisor,
+            currentUserRole: _currentUserRole,
+            username: _username,
+          ),
+          _StableRequestTab(
+            branchId: widget.branchId,
+            status: 'rejected',
+            isSupervisor: widget.isSupervisor,
+            currentUserRole: _currentUserRole,
+            username: _username,
+          ),
+        ],
+      ),
+    );
 
     return Scaffold(
       backgroundColor: c.background,
-      appBar: isWrapped
-          ? buildTabsBar()
-          : AppBar(
-              automaticallyImplyLeading: false,
-              toolbarHeight: 58,
-              backgroundColor: c.surface,
-              foregroundColor: c.textPrimary,
-              surfaceTintColor: Colors.transparent,
-              elevation: 0,
-              titleSpacing: 12,
-              leadingWidth: 52,
-              leading: Padding(
-                padding: const EdgeInsets.only(left: 10),
-                child: Center(
-                  child: Tooltip(
-                    message: 'Back',
-                    child: Material(
-                      color: c.surfaceSunken,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        side: BorderSide(color: c.border),
-                      ),
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(10),
-                        onTap: () => Navigator.of(context).maybePop(),
-                        child: SizedBox(
-                          width: 36,
-                          height: 36,
-                          child: Icon(
-                            Icons.arrow_back_rounded,
-                            size: 19,
-                            color: c.textPrimary,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              title: Row(
-                children: [
-                  Container(
-                    width: 34,
-                    height: 34,
-                    decoration: BoxDecoration(
-                      color: c.brandSoft,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: c.brand.withValues(alpha: 0.25)),
-                    ),
-                    child: Icon(
-                      Icons.rule_rounded,
-                      size: 18,
-                      color: c.brand,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          'Requests & Approvals',
-                          style: TextStyle(
-                            fontSize: 16.5,
-                            fontWeight: FontWeight.w800,
-                            color: c.textPrimary,
-                            letterSpacing: -0.2,
-                          ),
-                        ),
-                        Text(
-                          'Review pending medicine, token reversal, and patient edit requests',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w500,
-                            color: isDark ? SoftPalette.slate400 : c.textMuted,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              bottom: buildTabsBar(),
-            ),
       body: SafeArea(
-        child: TabBarView(
-          controller: _tabCtrl,
-          children: [
-            _StableRequestTab(
-              branchId: widget.branchId, 
-              status: 'pending', 
-              isSupervisor: widget.isSupervisor,
-              currentUserRole: _currentUserRole,
-              username: _username,
-            ),
-            _StableRequestTab(
-              branchId: widget.branchId, 
-              status: 'approved', 
-              isSupervisor: widget.isSupervisor,
-              currentUserRole: _currentUserRole,
-              username: _username,
-            ),
-            _StableRequestTab(
-              branchId: widget.branchId, 
-              status: 'rejected', 
-              isSupervisor: widget.isSupervisor,
-              currentUserRole: _currentUserRole,
-              username: _username,
-            ),
-          ],
-        ),
+        // Inside a module wrapper the outer screen already has the title: one header.
+        child: isWrapped ? OfficeErpOuterHeader(child: page) : page,
       ),
     );
   }
@@ -634,6 +619,7 @@ class _StableRequestTabState extends State<_StableRequestTab>
   @override
   void dispose() {
     _cancelSubscriptions();
+    _searchCtrl.dispose();
     super.dispose();
   }
 
@@ -881,13 +867,116 @@ class _StableRequestTabState extends State<_StableRequestTab>
     return list.whereType<Map>().map((e) => _deepConvertMap(e)).toList();
   }
 
+  // ── Show / hide filters (user, 2026-12-02). Shared by the three tabs and remembered on
+  // this PC. View only: they never change which requests exist or what Approve All does.
+  static Set<String>? _hiddenTypesShared;
+  static Set<String>? _hiddenDecisionShared;
+  Set<String> get _hiddenTypes => _hiddenTypesShared ??= OfficeErpPickFilter.loadHidden('requests_type');
+  Set<String> get _hiddenDecision => _hiddenDecisionShared ??= OfficeErpPickFilter.loadHidden('requests_decision');
+  final TextEditingController _searchCtrl = TextEditingController();
+  String _search = '';
+  String? _selectedId;
+
+  static const Map<String, String> _decisionOptions = {
+    'mine': 'Needs your decision',
+    'doctor': 'Doctor review',
+    'others': 'Other roles',
+  };
+
+  static String _typeLabel(String requestType) => requestType
+      .split('_')
+      .where((w) => w.isNotEmpty)
+      .map((w) => '${w[0].toUpperCase()}${w.substring(1)}')
+      .join(' ');
+
+  static DateTime? _whenOf(Map<String, dynamic> data) {
+    final rawTs = data['requestedAt'] ?? data['createdAt'];
+    if (rawTs is Timestamp) return rawTs.toDate();
+    if (rawTs is DateTime) return rawTs;
+    if (rawTs is String) return DateTime.tryParse(rawTs);
+    return null;
+  }
+
+  static String _ago(DateTime? when) {
+    if (when == null) return '';
+    final d = DateTime.now().difference(when);
+    if (d.inMinutes < 1) return 'just now';
+    if (d.inMinutes < 60) return '${d.inMinutes} min ago';
+    if (d.inHours < 24) return '${d.inHours} h ago';
+    if (d.inDays < 31) return '${d.inDays} day${d.inDays == 1 ? '' : 's'} ago';
+    return DateFormat('dd MMM yyyy').format(when);
+  }
+
+  /// One table row: the request plus what the card used to work out per request.
+  _ReqRow _rowFor(
+    LocalRequestDoc doc, {
+    required bool isSupervisorRole,
+    required bool isDoctor,
+    required bool isHigherAuthority,
+    required String? focusedId,
+  }) {
+    final data = doc.data();
+    final requestType = data['requestType']?.toString() ?? data['type']?.toString() ?? 'unknown';
+    // Same rules as the old card (HQ Manager, admins, chairman, CEO decide everything).
+    final canApproveAsSupervisor = isSupervisorRole && (requestType != 'token_exception' || isHigherAuthority);
+    final canApproveAsDoctor = isDoctor &&
+        (requestType == 'token_exception' || requestType == 'patient_edit' || requestType == 'token_reversal');
+    final canDecide = widget.status == 'pending' && (canApproveAsSupervisor || canApproveAsDoctor);
+    final doctorOnly = !canDecide && widget.status == 'pending' && isSupervisorRole && requestType == 'token_exception';
+    final focused = widget.status == 'pending' &&
+        focusedId != null &&
+        focusedId.isNotEmpty &&
+        (doc.id == focusedId || data['requestId']?.toString() == focusedId || data['id']?.toString() == focusedId);
+    final campLabel = RequestUtils.resolveRequestCampName(data, widget.branchId);
+    final branchLabel = (data['branchId'] ?? widget.branchId).toString();
+    final place = branchLabel.isEmpty || campLabel.toLowerCase() == branchLabel.toLowerCase()
+        ? campLabel
+        : '$campLabel · ${branchLabel[0].toUpperCase()}${branchLabel.substring(1)}';
+    return _ReqRow(
+      doc: doc,
+      data: data,
+      type: requestType,
+      when: _whenOf(data),
+      name: _resolveRequesterName(doc.id, data),
+      place: place,
+      canDecide: canDecide,
+      doctorOnly: doctorOnly,
+      focused: focused,
+    );
+  }
+
+  String _decisionKey(_ReqRow r) => r.canDecide ? 'mine' : (r.doctorOnly ? 'doctor' : 'others');
+
+  Widget _decisionChip(_ReqRow r) {
+    final c = context.comfort;
+    final by = (r.data['reviewedByName'] ?? r.data['approvedByName'])?.toString();
+    if (widget.status == 'approved') {
+      return OfficeErpChip(by == null ? 'Approved' : 'Approved · $by', color: c.success, icon: Icons.check_circle_rounded);
+    }
+    if (widget.status == 'rejected') {
+      return OfficeErpChip(by == null ? 'Rejected' : 'Rejected · $by', color: c.danger, icon: Icons.cancel_rounded);
+    }
+    if (r.canDecide) return OfficeErpChip('Needs your decision', color: c.warning, icon: Icons.hourglass_top_rounded);
+    if (r.doctorOnly) return OfficeErpChip('Doctor review', color: c.info, icon: Icons.medical_services_outlined);
+    return const OfficeErpChip('Other role', icon: Icons.hourglass_top_rounded);
+  }
+
+  Widget _typeChip(String requestType) =>
+      OfficeErpChip(_typeLabel(requestType), color: RequestUtils.toneFor(requestType, context), icon: RequestUtils.iconFor(requestType));
+
+  Future<void> _refresh() async {
+    _nameCache.clear();
+    _toastShownForPending = false;
+    await _syncFromFirestore();
+    if (mounted) setState(() {});
+  }
+
   @override
   Widget build(BuildContext context) {
     super.build(context);
 
     if (!Hive.isBoxOpen('local_edit_requests')) {
-      return const Center(
-          child: CircularProgressIndicator(color: SoftPalette.teal500));
+      return Center(child: CircularProgressIndicator(color: context.comfort.brand));
     }
 
     final editBox = Hive.box('local_edit_requests');
@@ -1010,19 +1099,19 @@ class _StableRequestTabState extends State<_StableRequestTab>
           _toastShownForPending = true;
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (mounted) {
-              AppToast.showSnackBar(context, 
+              AppToast.showSnackBar(context,
                 SnackBar(
                   behavior: SnackBarBehavior.floating,
-                  backgroundColor: SoftPalette.teal550,
+                  backgroundColor: context.comfort.success,
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                   content: Row(
                     children: [
-                      const Icon(Icons.notifications_active_rounded, color: SoftPalette.teal300, size: 20),
+                      Icon(Icons.notifications_active_rounded, color: context.comfort.onBrand, size: 20),
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
                           'You have ${eligibleDocs.length} pending request${eligibleDocs.length > 1 ? "s" : ""} awaiting your approval',
-                          style: const TextStyle(color: SoftPalette.gray50, fontWeight: FontWeight.bold, fontSize: 13),
+                          style: TextStyle(color: context.comfort.onBrand, fontWeight: FontWeight.bold, fontSize: 13),
                         ),
                       ),
                     ],
@@ -1034,166 +1123,263 @@ class _StableRequestTabState extends State<_StableRequestTab>
           });
         }
 
+        final c = context.comfort;
+        final wide = OfficeErp.wide(context);
+
         if (allDocs.isEmpty) {
-          return Center(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  GEmptyIllustration(
-                    GEmptyIllustrationKind.requests,
-                    size: 164,
-                    fallbackIcon: widget.status == 'pending'
-                        ? Icons.pending_actions_outlined
-                        : widget.status == 'approved'
-                            ? Icons.check_circle_outline
-                            : Icons.cancel_outlined,
-                  ),
-                  const SizedBox(height: 16),
-                  Text(
-                    widget.status == 'pending'
-                        ? 'No Pending Requests'
-                        : widget.status == 'approved'
-                            ? 'No Approved Requests'
-                            : 'No Rejected Requests',
-                    style: const TextStyle(
-                        color: SoftPalette.teal500,
-                        fontSize: 20,
-                        fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    widget.status == 'pending'
-                        ? 'All caught up — new requests awaiting review will appear here.'
-                        : widget.status == 'approved'
-                            ? 'Approved requests will be listed here.'
-                            : 'Rejected requests will be archived here.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: context.comfort.textSecondary,
-                      fontSize: 13.5,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
+          return OfficeErpCard(child: _emptyState());
         }
 
-        return RefreshIndicator(
-          onRefresh: () async {
-            _nameCache.clear();
-            _toastShownForPending = false;
-            await _syncFromFirestore();
-            if (mounted) setState(() {});
+        // ── Table rows (display only) ──────────────────────────────────────
+        final rows = [
+          for (final d in allDocs)
+            _rowFor(d,
+                isSupervisorRole: isSupervisorRole,
+                isDoctor: isDoctor,
+                isHigherAuthority: isHigherAuthority,
+                focusedId: focusedId),
+        ];
+        final typeCounts = <String, int>{};
+        final decisionCounts = <String, int>{};
+        for (final r in rows) {
+          typeCounts[r.type] = (typeCounts[r.type] ?? 0) + 1;
+          final k = _decisionKey(r);
+          decisionCounts[k] = (decisionCounts[k] ?? 0) + 1;
+        }
+        final typeOptions = {for (final t in typeCounts.keys) t: _typeLabel(t)};
+        final q = _search;
+        final shown = [
+          for (final r in rows)
+            if (!_hiddenTypes.contains(r.type) &&
+                (widget.status != 'pending' || !_hiddenDecision.contains(_decisionKey(r))) &&
+                (q.isEmpty ||
+                    RequestUtils.getTitle(r.type, r.data['patientName']?.toString() ?? '—').toLowerCase().contains(q) ||
+                    r.name.toLowerCase().contains(q) ||
+                    r.place.toLowerCase().contains(q) ||
+                    (r.data['patientName'] ?? '').toString().toLowerCase().contains(q) ||
+                    (r.data['tokenSerial'] ?? '').toString().toLowerCase().contains(q) ||
+                    _typeLabel(r.type).toLowerCase().contains(q)))
+              r,
+        ];
+
+        // The selected row; a request opened from a notification is selected first.
+        _ReqRow? selected;
+        for (final r in shown) {
+          if ((_selectedId != null && r.id == _selectedId) || (_selectedId == null && r.focused)) {
+            selected = r;
+            break;
+          }
+        }
+
+        final hasEligible = eligibleDocs.isNotEmpty;
+        final showBanner = widget.status == 'pending' && canApproveAny;
+
+        final table = OfficeErpTable<_ReqRow>(
+          rows: shown,
+          rowKey: (r) => r.id,
+          selectedKey: selected?.id,
+          minWidth: 760,
+          pageSizes: const [50, 100, 200],
+          rowColor: (r) => r.focused ? c.brand.withValues(alpha: 0.08) : null,
+          empty: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(Gsp.sp5),
+              child: Text('No requests match the filters.', style: GText.body2(c.textSecondary)),
+            ),
+          ),
+          onRowTap: (r) {
+            if (wide) {
+              setState(() => _selectedId = r.id);
+            } else {
+              OfficeErp.showDetail(
+                context,
+                (sheetCtx) => _requestPanel(r, onClose: () => Navigator.pop(sheetCtx), sheetContext: sheetCtx),
+              );
+            }
           },
-          color: SoftPalette.teal500,
-          child: Column(
-            children: [
-              if (widget.status == 'pending' && canApproveAny) ...[
-                Builder(builder: (context) {
-                  final isDark = Theme.of(context).brightness == Brightness.dark;
-                  final hasEligible = eligibleDocs.isNotEmpty;
-                  return Container(
-                    margin: const EdgeInsets.fromLTRB(12, 12, 12, 4),
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                    decoration: BoxDecoration(
-                      color: isDark ? SoftPalette.teal700.withValues(alpha: 0.4) : SoftPalette.teal100m,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: isDark ? SoftPalette.teal500 : SoftPalette.teal300,
-                        width: 1,
-                      ),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(Icons.pending_actions_rounded,
-                            color: isDark ? SoftPalette.teal300 : SoftPalette.teal600, size: 20),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            hasEligible
-                                ? '${eligibleDocs.length} Pending Request${eligibleDocs.length > 1 ? 's' : ''} to Approve'
-                                : '${allDocs.length} Pending Request${allDocs.length > 1 ? 's' : ''} (Other Roles)',
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.bold,
-                              color: isDark ? SoftPalette.gray50 : SoftPalette.teal700,
-                            ),
-                          ),
-                        ),
-                        if (hasEligible)
-                          ElevatedButton.icon(
-                            icon: _isApprovingAll
-                                ? const SizedBox(
-                                    width: 14,
-                                    height: 14,
-                                    child: CircularProgressIndicator(strokeWidth: 2, color: SoftPalette.gray50),
-                                  )
-                                : const Icon(Icons.done_all_rounded, size: 16),
-                            label: Text(
-                              _isApprovingAll ? 'Approving…' : 'Approve All (${eligibleDocs.length})',
-                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5),
-                            ),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: isDark ? SoftPalette.teal550 : SoftPalette.teal550,
-                              foregroundColor: SoftPalette.gray50,
-                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                              elevation: 2,
-                            ),
-                            onPressed: _isApprovingAll ? null : () => _confirmApproveAll(context, allDocs),
-                          ),
-                      ],
-                    ),
-                  );
-                }),
-              ],
-              Expanded(
-                child: ListView.separated(
-                  padding: const EdgeInsets.all(12),
-                  itemCount: allDocs.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 12),
-                  itemBuilder: (context, i) =>
-                      _buildRequestCard(context, allDocs[i]),
+          columns: [
+            OfficeErpColumn(
+              label: 'Type',
+              width: 190,
+              sortValue: (r) => _typeLabel(r.type),
+              cell: (r) => _typeChip(r.type),
+            ),
+            OfficeErpColumn(
+              label: 'Request',
+              flex: 4,
+              sortValue: (r) => RequestUtils.getTitle(r.type, r.data['patientName']?.toString() ?? '—').toLowerCase(),
+              cell: (r) => OfficeErpCell.primary(
+                context,
+                RequestUtils.getTitle(r.type, r.data['patientName']?.toString() ?? '—'),
+                sub: (r.data['reason'] ?? '').toString(),
+              ),
+            ),
+            OfficeErpColumn(
+              label: 'Requested by',
+              flex: 2,
+              sortValue: (r) => r.name.toLowerCase(),
+              cell: (r) => OfficeErpCell.text(context, r.name),
+            ),
+            OfficeErpColumn(
+              label: 'Camp / branch',
+              flex: 2,
+              hideBelow: 900,
+              sortValue: (r) => r.place.toLowerCase(),
+              cell: (r) => OfficeErpCell.text(context, r.place, muted: true),
+            ),
+            OfficeErpColumn(
+              label: 'Requested',
+              width: 110,
+              sortValue: (r) => r.when?.millisecondsSinceEpoch ?? 0,
+              cell: (r) => Tooltip(
+                message: r.when == null ? '' : DateFormat('dd MMM yyyy, hh:mm a').format(r.when!),
+                child: OfficeErpCell.mono(context, _ago(r.when), color: c.textSecondary),
+              ),
+            ),
+            OfficeErpColumn(
+              label: widget.status == 'pending' ? 'Decision' : 'Decided',
+              flex: 3,
+              sortValue: (r) => _decisionKey(r),
+              cell: _decisionChip,
+            ),
+          ],
+        );
+
+        final card = OfficeErpCard(
+          title: showBanner
+              ? (hasEligible
+                  ? '${eligibleDocs.length} Pending Request${eligibleDocs.length > 1 ? 's' : ''} to Approve'
+                  : '${allDocs.length} Pending Request${allDocs.length > 1 ? 's' : ''} (Other Roles)')
+              : null,
+          actions: [
+            if (showBanner && hasEligible)
+              FilledButton.icon(
+                icon: _isApprovingAll
+                    ? SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: c.onBrand),
+                      )
+                    : const Icon(Icons.done_all_rounded, size: 16),
+                label: Text(_isApprovingAll ? 'Approving…' : 'Approve All (${eligibleDocs.length})'),
+                onPressed: _isApprovingAll ? null : () => _confirmApproveAll(context, allDocs),
+              ),
+          ],
+          toolbar: OfficeErpToolbar(
+            search: _searchCtrl,
+            searchHint: 'Search requests',
+            onSearch: (v) => setState(() => _search = v.trim().toLowerCase()),
+            filters: [
+              OfficeErpPickFilter(
+                label: 'Request type',
+                options: typeOptions,
+                counts: typeCounts,
+                hidden: _hiddenTypes,
+                storageKey: 'requests_type',
+                width: 200,
+                onChanged: (h) => setState(() => _hiddenTypesShared = h),
+              ),
+              if (widget.status == 'pending')
+                OfficeErpPickFilter(
+                  label: 'Decision',
+                  options: _decisionOptions,
+                  counts: decisionCounts,
+                  hidden: _hiddenDecision,
+                  storageKey: 'requests_decision',
+                  width: 200,
+                  onChanged: (h) => setState(() => _hiddenDecisionShared = h),
                 ),
+            ],
+            trailing: [
+              IconButton(
+                tooltip: 'Refresh',
+                visualDensity: VisualDensity.compact,
+                onPressed: _refresh,
+                icon: Icon(Icons.refresh_rounded, size: 20, color: c.textSecondary),
               ),
             ],
           ),
+          child: RefreshIndicator(
+            onRefresh: _refresh,
+            color: c.brand,
+            child: table,
+          ),
+        );
+
+        return OfficeErpMasterDetail(
+          master: card,
+          detail: (wide && selected != null)
+              ? _requestPanel(selected, onClose: () => setState(() {
+                    _selectedId = null;
+                    if (selected!.focused) RequestPage.focusRequest(null);
+                  }))
+              : null,
         );
       },
     );
   }
 
-  Widget _buildRequestCard(
-      BuildContext context, dynamic doc) {
+  Widget _emptyState() {
+    final c = context.comfort;
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            GEmptyIllustration(
+              GEmptyIllustrationKind.requests,
+              size: 152,
+              fallbackIcon: widget.status == 'pending'
+                  ? Icons.pending_actions_outlined
+                  : widget.status == 'approved'
+                      ? Icons.check_circle_outline
+                      : Icons.cancel_outlined,
+            ),
+            const SizedBox(height: Gsp.sp4),
+            Text(
+              widget.status == 'pending'
+                  ? 'No Pending Requests'
+                  : widget.status == 'approved'
+                      ? 'No Approved Requests'
+                      : 'No Rejected Requests',
+              style: GText.body1Bold(c.textPrimary),
+            ),
+            const SizedBox(height: Gsp.sp2),
+            Text(
+              widget.status == 'pending'
+                  ? 'All caught up — new requests awaiting review will appear here.'
+                  : widget.status == 'approved'
+                      ? 'Approved requests will be listed here.'
+                      : 'Rejected requests will be archived here.',
+              textAlign: TextAlign.center,
+              style: GText.body2(c.textSecondary),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// The record panel: everything the old request card showed, plus Approve / Reject.
+  /// [sheetContext] is set when it is shown as a bottom sheet (narrow screens): the
+  /// sheet closes before the decision runs on the page.
+  Widget _requestPanel(_ReqRow r, {VoidCallback? onClose, BuildContext? sheetContext}) {
+    final doc = r.doc;
     try {
-      final isDark      = Theme.of(context).brightness == Brightness.dark;
-      final rawData     = doc is LocalRequestDoc ? doc.data() : (doc.data() is Map ? doc.data() : <String, dynamic>{});
-      final data        = _deepConvertMap(rawData);
-      final requestType = data['requestType']?.toString() ??
-          data['type']?.toString() ??
-          'unknown';
-      final collection  = doc.reference.parent.id;
+      final c = context.comfort;
+      final data = _deepConvertMap(doc.data());
+      final requestType = r.type;
+      final collection = doc.reference.parent.id;
       final patientName = data['patientName']?.toString() ?? '—';
-      final rawTs       = data['requestedAt'] ?? data['createdAt'];
-      final ts          = rawTs is Timestamp 
-          ? rawTs 
-          : (rawTs is DateTime 
-              ? Timestamp.fromDate(rawTs) 
-              : (rawTs is String && DateTime.tryParse(rawTs) != null 
-                  ? Timestamp.fromDate(DateTime.parse(rawTs)) 
-                  : null));
-      final reason      = data['reason']?.toString() ?? '';
-      final name        = _resolveRequesterName(doc.id, data);
+      final reason = data['reason']?.toString() ?? '';
       final approverName = data['reviewedByName'] ?? data['approvedByName'];
-      final docReason   = data['doctorReason']?.toString() ?? '';
+      final docReason = data['doctorReason']?.toString() ?? '';
+      final tone = RequestUtils.toneFor(requestType, context);
 
       String amountText = '';
       if (requestType == 'token_reversal') {
-        final queueType =
-            (data['queueType'] as String?)?.toLowerCase() ?? 'zakat';
+        final queueType = (data['queueType'] as String?)?.toLowerCase() ?? 'zakat';
         if (queueType.contains('non')) {
           amountText = 'Rs. 100';
         } else if (queueType.contains('gmwf')) {
@@ -1203,373 +1389,227 @@ class _StableRequestTabState extends State<_StableRequestTab>
         }
       }
 
-      final role = (widget.currentUserRole ?? '').toLowerCase().trim();
-      final isBranchManager = role.contains('branch manager') || role.contains('branch_manager') || role == 'bm' || role.contains('manager');
-      final isSupervisorRole = widget.isSupervisor || role.contains('supervisor') || isBranchManager || role.contains('admin') || role.contains('chairman') || role.contains('ceo');
-      final isDoctor = role.contains('doctor');
-      // HQ Manager, admins, chairman, CEO: may approve or deny EVERY request, token
-      // exceptions included (those used to be doctor-only, so HQ only saw "Pending approval").
-      final isHigherAuthority = RequestUtils.isHigherAuthorityRole(role);
-
-      final canApproveAsSupervisor =
-          isSupervisorRole && (requestType != 'token_exception' || isHigherAuthority);
-      final canApproveAsDoctor = isDoctor &&
-          (requestType == 'token_exception' ||
-              requestType == 'patient_edit' ||
-              requestType == 'token_reversal');
-
-      final campLabel = RequestUtils.resolveRequestCampName(data, widget.branchId);
-      final activeFocusId = RequestPage.focusedRequestIdNotifier.value;
-      final isFocusedCard = widget.status == 'pending' &&
-          activeFocusId != null &&
-          activeFocusId.isNotEmpty &&
-          (doc.id == activeFocusId ||
-              data['requestId']?.toString() == activeFocusId ||
-              data['id']?.toString() == activeFocusId);
-
-      // ── Redesigned request card (2026-11-21): accent stripe by type, one clear title
-      // line, one compact info line, the details, then large Approve / Reject buttons.
-      final c = context.comfort;
-      final accent = RequestUtils.getTextColor(requestType, isDark: isDark);
-      final typeLabel = requestType
-          .split('_')
-          .where((w) => w.isNotEmpty)
-          .map((w) => '${w[0].toUpperCase()}${w.substring(1)}')
-          .join(' ');
-      final branchLabel = (data['branchId'] ?? widget.branchId).toString();
-      final when = ts?.toDate();
-      String ago() {
-        if (when == null) return '';
-        final d = DateTime.now().difference(when);
-        if (d.inMinutes < 1) return 'just now';
-        if (d.inMinutes < 60) return '${d.inMinutes} min ago';
-        if (d.inHours < 24) return '${d.inHours} h ago';
-        if (d.inDays < 31) return '${d.inDays} day${d.inDays == 1 ? '' : 's'} ago';
-        return DateFormat('dd MMM yyyy').format(when);
+      void decide(String newStatus) {
+        if (sheetContext != null) Navigator.pop(sheetContext);
+        _updateStatus(context, doc.id, newStatus, requestType, collection);
       }
 
-      Widget metaItem(IconData icon, String text, {bool strong = false}) => Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 15, color: c.textMuted),
-              const SizedBox(width: 5),
-              Flexible(
-                child: Text(
-                  text,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: strong ? FontWeight.w700 : FontWeight.w500,
-                    color: strong ? c.textPrimary : c.textSecondary,
-                  ),
-                ),
+      return OfficeErpDetailPanel(
+        title: RequestUtils.getTitle(requestType, patientName),
+        subtitle: _typeLabel(requestType),
+        onClose: onClose,
+        leading: Container(
+          width: 36,
+          height: 36,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(color: tone.withValues(alpha: 0.12), borderRadius: OfficeErp.radius),
+          child: Icon(RequestUtils.iconFor(requestType), size: 18, color: tone),
+        ),
+        chips: [
+          _decisionChip(r),
+          if (r.focused)
+            InkWell(
+              onTap: () => RequestPage.focusRequest(null),
+              child: OfficeErpChip('Opened from notifications', color: c.brandStrong, icon: Icons.notifications_active_rounded),
+            ),
+        ],
+        actions: [
+          if (r.canDecide) ...[
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: c.danger,
+                side: BorderSide(color: c.danger.withValues(alpha: 0.6)),
               ),
-            ],
-          );
-
-      return Container(
-        decoration: BoxDecoration(
-          color: isFocusedCard ? Color.alphaBlend(c.brand.withValues(alpha: 0.06), c.surface) : c.surface,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: isFocusedCard ? c.brand : c.border,
-            width: isFocusedCard ? 2 : 1,
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: isDark ? 0.25 : 0.05),
-              blurRadius: 10,
-              offset: const Offset(0, 3),
+              onPressed: () => decide('rejected'),
+              icon: const Icon(Icons.close_rounded, size: 18),
+              label: const Text('Reject'),
+            ),
+            FilledButton.icon(
+              onPressed: () => decide('approved'),
+              icon: const Icon(Icons.check_rounded, size: 18),
+              label: const Text('Approve'),
             ),
           ],
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: IntrinsicHeight(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Container(width: 5, color: accent),
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (isFocusedCard) ...[
-                        Container(
-                          margin: const EdgeInsets.only(bottom: 10),
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: c.brand.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(Icons.notifications_active_rounded, size: 14, color: c.brandStrong),
-                              const SizedBox(width: 6),
-                              Text(
-                                'Opened from notifications',
-                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: c.brandStrong),
-                              ),
-                              const SizedBox(width: 6),
-                              InkWell(
-                                onTap: () => RequestPage.focusRequest(null),
-                                child: Icon(Icons.close_rounded, size: 15, color: c.brandStrong),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                      // Title row: type icon, title + type, time.
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Container(
-                            width: 40,
-                            height: 40,
-                            decoration: BoxDecoration(
-                              color: accent.withValues(alpha: 0.14),
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Icon(RequestUtils.iconFor(requestType), size: 22, color: accent),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  RequestUtils.getTitle(requestType, patientName),
-                                  style: TextStyle(
-                                    fontSize: 17,
-                                    fontWeight: FontWeight.w800,
-                                    color: c.textPrimary,
-                                    height: 1.2,
-                                  ),
-                                ),
-                                const SizedBox(height: 3),
-                                Text(
-                                  typeLabel,
-                                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: accent),
-                                ),
-                              ],
-                            ),
-                          ),
-                          if (when != null)
-                            Tooltip(
-                              message: DateFormat('dd MMM yyyy, hh:mm a').format(when),
-                              child: Padding(
-                                padding: const EdgeInsets.only(left: 8, top: 2),
-                                child: Text(
-                                  ago(),
-                                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: c.textMuted),
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      // One compact info line.
-                      Wrap(
-                        spacing: 18,
-                        runSpacing: 6,
-                        children: [
-                          metaItem(Icons.person_outline_rounded, name, strong: true),
-                          metaItem(Icons.location_on_outlined,
-                              '$campLabel${campLabel.toLowerCase() == branchLabel.toLowerCase() ? '' : ' · ${branchLabel[0].toUpperCase()}${branchLabel.substring(1)}'}'),
-                          if (when != null)
-                            metaItem(Icons.schedule_rounded, DateFormat('dd MMM, hh:mm a').format(when)),
-                          if (amountText.isNotEmpty) metaItem(Icons.payments_outlined, amountText, strong: true),
-                          if (widget.status == 'approved')
-                            metaItem(Icons.verified_rounded, 'Approved by ${approverName ?? '—'}', strong: true),
-                          if (widget.status == 'rejected')
-                            metaItem(Icons.block_rounded, 'Rejected by ${approverName ?? '—'}', strong: true),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-              if (requestType == 'patient_edit')
-                _buildPatientChanges(data, doc.id, collection)
-              else if (requestType == 'edit_medicine')
-                _buildMedicineEditChanges(data)
-              else if (requestType == 'token_reversal')
-                _buildTokenReversalView(data)
-              else if (requestType == 'token_exception')
-                _buildTokenExceptionView(data)
-              else if (data['items'] != null || data['draftItems'] != null)
-                _buildItemsView(data, doc.id, requestType),
-
-              if (reason.isNotEmpty) ...[
-                const SizedBox(height: 10),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: isDark ? SoftPalette.slate900 : SoftPalette.gray50,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: isDark ? SoftPalette.slate700 : SoftPalette.slate150),
+        ],
+        children: [
+          if (r.canDecide)
+            Padding(
+              padding: const EdgeInsets.only(top: Gsp.sp3),
+              child: Text('Your decision is needed', style: GText.caption(c.textSecondary)),
+            ),
+          OfficeErpFacts(title: 'Request', facts: [
+            ('Type', _typeLabel(requestType)),
+            ('Requested by', r.name),
+            ('Camp / branch', r.place),
+            ('Requested', r.when == null ? '' : DateFormat('dd MMM yyyy, hh:mm a').format(r.when!)),
+            if (amountText.isNotEmpty) ('Amount', amountText),
+            if (widget.status == 'approved') ('Approved by', '${approverName ?? '—'}'),
+            if (widget.status == 'rejected') ('Rejected by', '${approverName ?? '—'}'),
+          ]),
+          if (requestType == 'patient_edit')
+            _buildPatientChanges(data, doc.id, collection)
+          else if (requestType == 'edit_medicine')
+            _buildMedicineEditChanges(data)
+          else if (requestType == 'token_reversal')
+            _buildTokenReversalView(data)
+          else if (requestType == 'token_exception')
+            _buildTokenExceptionView(data)
+          else if (data['items'] != null || data['draftItems'] != null)
+            _buildItemsView(data, doc.id, requestType),
+          if (reason.isNotEmpty) _noteBlock('Requester Reason:', reason, c.textMuted),
+          if (docReason.isNotEmpty) _noteBlock('Approval Reason:', docReason, c.brand),
+          const SizedBox(height: Gsp.sp4),
+          if (!r.canDecide)
+            if (r.doctorOnly)
+              _buildDoctorOnlyNotice()
+            else
+              Row(
+                children: [
+                  Icon(
+                    widget.status == 'approved'
+                        ? Icons.check_circle_rounded
+                        : (widget.status == 'rejected' ? Icons.cancel_rounded : Icons.hourglass_top_rounded),
+                    size: 18,
+                    color: widget.status == 'approved'
+                        ? c.success
+                        : (widget.status == 'rejected' ? c.danger : c.warning),
                   ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Requester Reason:',
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.bold,
-                          color: isDark ? SoftPalette.gray50A60 : SoftPalette.gray900A54,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        reason,
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: isDark ? SoftPalette.gray50 : SoftPalette.gray900A87,
-                        ),
-                      ),
-                    ],
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      widget.status == 'approved'
+                          ? 'Approved'
+                          : (widget.status == 'rejected' ? 'Rejected' : 'Waiting for another role to decide'),
+                      style: GText.body2Bold(widget.status == 'approved'
+                          ? c.success
+                          : (widget.status == 'rejected' ? c.danger : c.warning)),
+                    ),
                   ),
-                ),
-              ],
-              if (docReason.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: isDark ? SoftPalette.teal700.withValues(alpha: 0.3) : SoftPalette.teal100m,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: isDark ? SoftPalette.teal500 : SoftPalette.teal300),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Approval Reason:',
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.bold,
-                          color: isDark ? SoftPalette.teal200 : SoftPalette.teal700,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        docReason,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: isDark ? SoftPalette.gray50 : SoftPalette.teal600,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-                      const SizedBox(height: 14),
-                      Divider(height: 1, color: c.border),
-                      const SizedBox(height: 12),
-                      if (widget.status == 'pending' && (canApproveAsSupervisor || canApproveAsDoctor))
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                'Your decision is needed',
-                                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: c.textSecondary),
-                              ),
-                            ),
-                            OutlinedButton.icon(
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: c.danger,
-                                side: BorderSide(color: c.danger.withValues(alpha: 0.6)),
-                                minimumSize: const Size(110, 44),
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                              ),
-                              onPressed: () => _updateStatus(context, doc.id, 'rejected', requestType, collection),
-                              icon: const Icon(Icons.close_rounded, size: 18),
-                              label: const Text('Reject', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
-                            ),
-                            const SizedBox(width: 10),
-                            ElevatedButton.icon(
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: c.brand,
-                                foregroundColor: c.onBrand,
-                                elevation: 0,
-                                minimumSize: const Size(130, 44),
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                              ),
-                              onPressed: () => _updateStatus(context, doc.id, 'approved', requestType, collection),
-                              icon: const Icon(Icons.check_rounded, size: 18),
-                              label: const Text('Approve', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
-                            ),
-                          ],
-                        )
-                      else if (widget.status == 'pending' && isSupervisorRole && requestType == 'token_exception')
-                        _buildDoctorOnlyNotice()
-                      else
-                        Row(
-                          children: [
-                            Icon(
-                              widget.status == 'approved'
-                                  ? Icons.check_circle_rounded
-                                  : (widget.status == 'rejected' ? Icons.cancel_rounded : Icons.hourglass_top_rounded),
-                              size: 18,
-                              color: widget.status == 'approved'
-                                  ? c.brand
-                                  : (widget.status == 'rejected' ? c.danger : c.warning),
-                            ),
-                            const SizedBox(width: 6),
-                            Text(
-                              widget.status == 'approved'
-                                  ? 'Approved'
-                                  : (widget.status == 'rejected' ? 'Rejected' : 'Waiting for another role to decide'),
-                              style: TextStyle(
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w700,
-                                color: widget.status == 'approved'
-                                    ? c.brandStrong
-                                    : (widget.status == 'rejected' ? c.danger : c.warning),
-                              ),
-                            ),
-                          ],
-                        ),
-                    ],
-                  ),
-                ),
+                ],
               ),
-            ],
-          ),
-        ),
+        ],
       );
     } catch (e, stack) {
       debugPrint('[RequestCard Error] ${doc.id}: $e\n$stack');
-      return Card(
-        color: context.adapt(SoftPalette.pink100m),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-          side: BorderSide(color: SoftPalette.red300),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Row(
-            children: [
-              const Icon(Icons.error_outline_rounded, color: SoftPalette.red400, size: 24),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Could not display request (${doc.id})', style: const TextStyle(fontWeight: FontWeight.bold, color: SoftPalette.red400, fontSize: 13)),
-                    const SizedBox(height: 2),
-                    Text('$e', style: TextStyle(fontSize: 11, color: context.adapt(SoftPalette.red550))),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
+      final c = context.comfort;
+      return OfficeErpDetailPanel(
+        title: 'Could not display request (${doc.id})',
+        onClose: onClose,
+        children: [
+          _notice(c.danger, Icons.error_outline_rounded, Text('$e', style: GText.caption(c.danger))),
+        ],
       );
     }
+  }
+
+  // ── Detail blocks (dense, bordered; theme colours only) ────────────────────
+
+  /// Overline title + bordered box, the same look as [OfficeErpFacts].
+  Widget _section(String title, Widget child, {Widget? trailing}) {
+    final c = context.comfort;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Padding(
+        padding: const EdgeInsets.only(top: Gsp.sp4, bottom: Gsp.sp2),
+        child: Row(children: [
+          Expanded(child: Text(title.toUpperCase(), style: GText.overline(c.textMuted))),
+          ?trailing,
+        ]),
+      ),
+      Container(
+        decoration: BoxDecoration(borderRadius: OfficeErp.radius, border: Border.all(color: c.border)),
+        clipBehavior: Clip.antiAlias,
+        child: child,
+      ),
+    ]);
+  }
+
+  /// A slim tone notice (tone at 8 % with a tone border).
+  Widget _notice(Color tone, IconData icon, Widget child) => Container(
+        width: double.infinity,
+        margin: const EdgeInsets.only(top: Gsp.sp3),
+        padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: Gsp.sp2),
+        decoration: BoxDecoration(
+          color: tone.withValues(alpha: 0.08),
+          borderRadius: OfficeErp.radius,
+          border: Border.all(color: tone.withValues(alpha: 0.35)),
+        ),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Padding(padding: const EdgeInsets.only(top: 1), child: Icon(icon, size: 16, color: tone)),
+          const SizedBox(width: Gsp.sp2),
+          Expanded(child: child),
+        ]),
+      );
+
+  Widget _noteBlock(String label, String text, Color tone) {
+    final c = context.comfort;
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(top: Gsp.sp3),
+      padding: const EdgeInsets.all(Gsp.sp3),
+      decoration: BoxDecoration(
+        color: c.surfaceSunken,
+        borderRadius: OfficeErp.radius,
+        border: Border.all(color: c.border),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(label, style: GText.caption(tone).copyWith(fontWeight: FontWeight.w700)),
+        const SizedBox(height: 2),
+        Text(text, style: GText.body2(c.textPrimary)),
+      ]),
+    );
+  }
+
+  /// Label | original → proposed rows (changed values: old struck through, new bold).
+  Widget _compareRows(List<(String, String, String)> rows, {bool onlyChanged = false}) {
+    final c = context.comfort;
+    final visible = [
+      for (final r in rows)
+        if (!onlyChanged || (r.$2 != r.$3 && r.$3 != '—')) r,
+    ];
+    return Column(children: [
+      Container(
+        color: c.surfaceSunken,
+        padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: 6),
+        child: Row(children: [
+          SizedBox(width: 110, child: Text('FIELD', style: GText.overline(c.textMuted))),
+          Expanded(child: Text('ORIGINAL', style: GText.overline(c.textMuted))),
+          const SizedBox(width: 18),
+          Expanded(child: Text('PROPOSED', style: GText.overline(c.textMuted))),
+        ]),
+      ),
+      for (final r in visible)
+        Builder(builder: (context) {
+          final isChanged = r.$2 != r.$3 && r.$3 != '—';
+          return Container(
+            decoration: BoxDecoration(border: Border(top: BorderSide(color: c.border))),
+            padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: 6),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              SizedBox(width: 110, child: Text(r.$1, style: GText.caption(c.textSecondary).copyWith(fontWeight: FontWeight.w600))),
+              Expanded(
+                child: Text(
+                  r.$2,
+                  style: GText.caption(isChanged ? c.textMuted : c.textPrimary).copyWith(
+                    decoration: isChanged ? TextDecoration.lineThrough : null,
+                    decorationColor: c.danger,
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 2),
+                child: Icon(GIcons.forward, size: 14, color: isChanged ? c.info : c.border),
+              ),
+              Expanded(
+                child: Text(
+                  r.$3,
+                  style: isChanged
+                      ? GText.caption(c.info).copyWith(fontWeight: FontWeight.w700)
+                      : GText.caption(c.textPrimary),
+                ),
+              ),
+            ]),
+          );
+        }),
+    ]);
   }
 
   Widget _buildItemsView(
@@ -1579,68 +1619,12 @@ class _StableRequestTabState extends State<_StableRequestTab>
             ? _safeItemList(data['draftItems'])
             : _safeItemList(data['items']))
         : _safeItemList(data['items']);
-
-    final isWide = !GBreakpoint.isMobile(context);
-    return isWide
-        ? _buildTable(items, requestId, requestType)
-        : _buildCompactItems(items, requestId, requestType);
-  }
-
-  Widget _buildTable(List<Map<String, dynamic>> items, String requestId,
-      String requestType) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final canEdit = widget.status == 'pending';
-    return Container(
-      decoration: BoxDecoration(
-        color: isDark ? SoftPalette.slate900 : SoftPalette.gray50,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: isDark ? SoftPalette.slate700 : SoftPalette.slate150),
-      ),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: DataTable(
-          headingRowColor: WidgetStateProperty.all(isDark ? SoftPalette.slate800 : SoftPalette.teal100m),
-          columns: const [
-            DataColumn(label: Text('Formula', style: TextStyle(fontWeight: FontWeight.bold))),
-            DataColumn(label: Text('Type', style: TextStyle(fontWeight: FontWeight.bold))),
-            DataColumn(label: Text('Dose', style: TextStyle(fontWeight: FontWeight.bold))),
-            DataColumn(label: Text('Qty', style: TextStyle(fontWeight: FontWeight.bold))),
-            DataColumn(label: Text('Price', style: TextStyle(fontWeight: FontWeight.bold))),
-            DataColumn(label: Text('Expiry', style: TextStyle(fontWeight: FontWeight.bold))),
-            DataColumn(label: Text('Edit', style: TextStyle(fontWeight: FontWeight.bold))),
-          ],
-          rows: List<DataRow>.generate(items.length, (index) {
-            final m = items[index];
-            return DataRow(cells: [
-              DataCell(Text(m['name']?.toString() ?? '', style: TextStyle(color: isDark ? SoftPalette.gray50 : SoftPalette.gray900A87))),
-              DataCell(Row(children: [
-                _typeIcon(m['type']),
-                const SizedBox(width: 6),
-                Text(m['type']?.toString() ?? '', style: TextStyle(color: isDark ? SoftPalette.gray50A70 : SoftPalette.gray900A87))
-              ])),
-              DataCell(Text(m['dose']?.toString() ?? '', style: TextStyle(color: isDark ? SoftPalette.gray50A70 : SoftPalette.gray900A87))),
-              DataCell(Text('${m['quantity'] ?? 0}', style: TextStyle(color: isDark ? SoftPalette.gray50A70 : SoftPalette.gray900A87))),
-              DataCell(Text('PKR ${m['price'] ?? 0}', style: TextStyle(color: isDark ? SoftPalette.gray50A70 : SoftPalette.gray900A87))),
-              DataCell(Text(_formatDate(m['expiryDate']), style: TextStyle(color: isDark ? SoftPalette.gray50A70 : SoftPalette.gray900A87))),
-              DataCell(
-                canEdit
-                    ? IconButton(
-                        icon: Icon(Icons.edit_outlined, size: 18, color: isDark ? SoftPalette.teal300 : SoftPalette.teal600),
-                        onPressed: () =>
-                            _showEditItemDialog(requestId, index, m),
-                      )
-                    : const SizedBox.shrink(),
-              ),
-            ]);
-          }),
-        ),
-      ),
-    );
+    return _section('Items (${items.length})', _buildCompactItems(items, requestId, requestType));
   }
 
   Widget _buildCompactItems(List<Map<String, dynamic>> items,
       String requestId, String requestType) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final c = context.comfort;
     final canEdit = widget.status == 'pending';
     return Column(
       children: List<Widget>.generate(items.length, (index) {
@@ -1658,37 +1642,22 @@ class _StableRequestTabState extends State<_StableRequestTab>
               ? () => _showEditItemDialog(requestId, index, m)
               : null,
           child: Container(
-            margin: const EdgeInsets.symmetric(vertical: 3),
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: isDark ? SoftPalette.slate900 : SoftPalette.gray50,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: isDark ? SoftPalette.slate700 : SoftPalette.slate150),
-            ),
+            decoration: BoxDecoration(border: index == 0 ? null : Border(top: BorderSide(color: c.border))),
+            padding: const EdgeInsets.fromLTRB(Gsp.sp3, 6, Gsp.sp1, 6),
             child: Row(children: [
               _typeIcon(type),
-              const SizedBox(width: 8),
+              const SizedBox(width: Gsp.sp3),
               Expanded(
-                child: RichText(
-                  text: TextSpan(
-                    style: TextStyle(color: isDark ? SoftPalette.gray50 : SoftPalette.gray900A87),
-                    children: [
-                      TextSpan(
-                          text: '$name ($type$dose) × $qty',
-                          style: const TextStyle(
-                              fontWeight: FontWeight.w600)),
-                      TextSpan(
-                          text: '\nPKR $price | $expiry',
-                          style: TextStyle(
-                              fontSize: 12, color: isDark ? SoftPalette.gray50A54 : SoftPalette.gray900A54)),
-                    ],
-                  ),
-                ),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('$name ($type$dose) × $qty', style: GText.body2Bold(c.textPrimary)),
+                  Text('PKR $price | $expiry', style: GText.caption(c.textMuted)),
+                ]),
               ),
               canEdit
                   ? IconButton(
-                      icon: Icon(Icons.edit_outlined,
-                          size: 18, color: isDark ? SoftPalette.teal300 : SoftPalette.teal600),
+                      tooltip: 'Edit',
+                      visualDensity: VisualDensity.compact,
+                      icon: Icon(Icons.edit_outlined, size: 18, color: c.brand),
                       onPressed: () =>
                           _showEditItemDialog(requestId, index, m),
                     )
@@ -1701,7 +1670,6 @@ class _StableRequestTabState extends State<_StableRequestTab>
   }
 
   Widget _typeIcon(dynamic rawType) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final t    = rawType?.toString() ?? 'Others';
     final icon = switch (t) {
       'Tablet'      => FontAwesomeIcons.tablets,
@@ -1712,12 +1680,12 @@ class _StableRequestTabState extends State<_StableRequestTab>
       'Nebulization' => FontAwesomeIcons.cloud,
       _             => FontAwesomeIcons.pills,
     };
-    return Icon(icon, size: 16, color: isDark ? SoftPalette.teal300 : SoftPalette.teal600);
+    return Icon(icon, size: 16, color: context.comfort.textSecondary);
   }
 
   Widget _buildPatientChanges(
       Map<String, dynamic> data, String requestId, String collection) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final c = context.comfort;
     final originalData = data['originalData'] is Map ? _deepConvertMap(data['originalData']) : <String, dynamic>{};
     final proposedRaw  = widget.status == 'pending'
         ? (data['draftData'] ?? data['proposedData'])
@@ -1815,227 +1783,35 @@ class _StableRequestTabState extends State<_StableRequestTab>
       return result[0].toUpperCase() + result.substring(1).trim();
     }
 
-    final isWide = !GBreakpoint.isMobile(context);
-
-    return Container(
-      decoration: BoxDecoration(
-        color: isDark ? SoftPalette.slate900 : SoftPalette.gray50,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: isDark ? SoftPalette.slate700 : SoftPalette.slate150,
-          width: 1,
-        ),
-      ),
-      padding: const EdgeInsets.all(10),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(Icons.compare_arrows_rounded,
-                  size: 18, color: isDark ? SoftPalette.teal300 : SoftPalette.teal600),
-              const SizedBox(width: 6),
-              Text(
-                'Patient Data Comparison',
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 13.5,
-                  color: isDark ? SoftPalette.teal200 : SoftPalette.teal700,
-                ),
+    return _section(
+      'Patient Data Comparison',
+      _compareRows([
+        for (final f in fields) (getLabel(f), getValue(originalData, f), getValue(proposedData, f)),
+      ]),
+      trailing: widget.status == 'pending'
+          ? TextButton.icon(
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                foregroundColor: c.brand,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
               ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          if (isWide)
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: DataTable(
-                headingRowHeight: 36,
-                dataRowMinHeight: 32,
-                dataRowMaxHeight: 48,
-                headingRowColor: WidgetStateProperty.all(
-                  isDark ? SoftPalette.slate800 : SoftPalette.teal100m,
-                ),
-                columns: [
-                  DataColumn(
-                    label: Text(
-                      'Field',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 12.5,
-                        color: isDark ? SoftPalette.gray50 : SoftPalette.teal700,
-                      ),
-                    ),
-                  ),
-                  DataColumn(
-                    label: Text(
-                      'Original',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 12.5,
-                        color: isDark ? SoftPalette.gray50 : SoftPalette.teal700,
-                      ),
-                    ),
-                  ),
-                  DataColumn(
-                    label: Text(
-                      'Proposed',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 12.5,
-                        color: isDark ? SoftPalette.gray50 : SoftPalette.teal700,
-                      ),
-                    ),
-                  ),
-                ],
-                rows: fields.map((f) {
-                  final oldVal = getValue(originalData, f);
-                  final newVal = getValue(proposedData, f);
-                  final isChanged = oldVal != newVal && newVal != '—';
-
-                  return DataRow(
-                    cells: [
-                      DataCell(Text(
-                        getLabel(f),
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
-                          color: isDark ? SoftPalette.gray50A70 : SoftPalette.gray900A87,
-                        ),
-                      )),
-                      DataCell(Text(
-                        oldVal,
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          color: isDark ? SoftPalette.gray50A60 : SoftPalette.gray900A87,
-                          decoration: isChanged ? TextDecoration.lineThrough : null,
-                          decorationColor: SoftPalette.red400,
-                        ),
-                      )),
-                      DataCell(
-                        isChanged
-                            ? Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                decoration: BoxDecoration(
-                                  color: isDark ? SoftPalette.sky550.withValues(alpha: 0.3) : SoftPalette.slate100,
-                                  borderRadius: BorderRadius.circular(6),
-                                  border: Border.all(
-                                    color: isDark ? SoftPalette.sky350 : SoftPalette.sky350,
-                                    width: 1,
-                                  ),
-                                ),
-                                child: Text(
-                                  newVal,
-                                  style: TextStyle(
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.bold,
-                                    color: isDark ? SoftPalette.sky300 : SoftPalette.blue600,
-                                  ),
-                                ),
-                              )
-                            : Text(
-                                newVal,
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  color: isDark ? SoftPalette.gray50A60 : SoftPalette.gray900A87,
-                                ),
-                              ),
-                      ),
-                    ],
-                  );
-                }).toList(),
-              ),
+              onPressed: () => _showEditPatientDialog(
+                  requestId, proposedData, originalData),
+              icon: const Icon(Icons.edit_note_rounded, size: 16),
+              label: const Text('Edit Proposed'),
             )
-          else
-            Column(
-              children: fields.map((f) {
-                final oldVal = getValue(originalData, f);
-                final newVal = getValue(proposedData, f);
-                final isChanged = oldVal != newVal && newVal != '—';
-
-                return Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        flex: 3,
-                        child: Text(
-                          '${getLabel(f)}:',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: isDark ? SoftPalette.gray50A70 : SoftPalette.gray900A87,
-                          ),
-                        ),
-                      ),
-                      Expanded(
-                        flex: 3,
-                        child: Text(
-                          oldVal,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: isChanged ? SoftPalette.red400 : (isDark ? SoftPalette.gray50A60 : SoftPalette.gray900A87),
-                            decoration: isChanged ? TextDecoration.lineThrough : null,
-                          ),
-                        ),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 4),
-                        child: Icon(Icons.arrow_forward_rounded,
-                            size: 14, color: isDark ? SoftPalette.teal300 : SoftPalette.teal500),
-                      ),
-                      Expanded(
-                        flex: 4,
-                        child: Text(
-                          newVal,
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: isChanged ? FontWeight.bold : FontWeight.normal,
-                            color: isChanged
-                                ? (isDark ? SoftPalette.sky300 : SoftPalette.blue600)
-                                : (isDark ? SoftPalette.gray50A70 : SoftPalette.gray900A87),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              }).toList(),
-            ),
-          if (widget.status == 'pending') ...[
-            const SizedBox(height: 12),
-            Align(
-              alignment: Alignment.centerRight,
-              child: ElevatedButton.icon(
-                onPressed: () => _showEditPatientDialog(
-                    requestId, proposedData, originalData),
-                icon: const Icon(Icons.edit_note_rounded, size: 16, color: SoftPalette.gray50),
-                label: const Text('Edit Proposed', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: isDark ? SoftPalette.teal550 : SoftPalette.teal550,
-                  foregroundColor: SoftPalette.gray50,
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                  elevation: 1,
-                ),
-              ),
-            ),
-          ],
-        ],
-      ),
+          : null,
     );
   }
 
   Widget _buildMedicineEditChanges(Map<String, dynamic> data) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final originalData = data['originalData'] is Map ? _deepConvertMap(data['originalData']) : <String, dynamic>{};
     final items = widget.status == 'pending'
         ? (_safeItemList(data['draftItems']).isNotEmpty
             ? _safeItemList(data['draftItems'])
             : _safeItemList(data['items']))
         : _safeItemList(data['items']);
-    
+
     if (items.isEmpty) return const SizedBox.shrink();
     final proposedData = items[0];
 
@@ -2059,176 +1835,62 @@ class _StableRequestTabState extends State<_StableRequestTab>
       return v?.toString() ?? '—';
     }
 
-    final isWide = !GBreakpoint.isMobile(context);
-
-    return Container(
-      decoration: BoxDecoration(
-        color: isDark ? SoftPalette.slate900 : SoftPalette.gray50,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: isDark ? SoftPalette.slate700 : SoftPalette.slate150),
-      ),
-      padding: const EdgeInsets.all(10),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('Medicine Comparison', 
-            style: TextStyle(
-              fontWeight: FontWeight.bold, 
-              fontSize: 13.5, 
-              color: isDark ? SoftPalette.teal200 : SoftPalette.teal700,
-            )),
-          const SizedBox(height: 8),
-          if (isWide)
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: DataTable(
-                headingRowHeight: 36,
-                dataRowMinHeight: 32,
-                dataRowMaxHeight: 48,
-                headingRowColor: WidgetStateProperty.all(isDark ? SoftPalette.slate800 : SoftPalette.teal100m),
-                columns: const [
-                  DataColumn(label: Text('Field', style: TextStyle(fontWeight: FontWeight.bold))),
-                  DataColumn(label: Text('Original', style: TextStyle(fontWeight: FontWeight.bold))),
-                  DataColumn(label: Text('Proposed', style: TextStyle(fontWeight: FontWeight.bold))),
-                ],
-                rows: fields.map((f) {
-                  final key = f['key']!;
-                  final label = f['label']!;
-                  final oldVal = getValue(originalData, key);
-                  final newVal = getValue(proposedData, key);
-                  final isChanged = oldVal != newVal && newVal != '—';
-                  
-                  return DataRow(cells: [
-                    DataCell(Text(label, style: TextStyle(fontSize: 12.5, color: isDark ? SoftPalette.gray50A70 : SoftPalette.gray900A87))),
-                    DataCell(Text(oldVal, style: TextStyle(
-                      fontSize: 12.5,
-                      color: isDark ? SoftPalette.gray50A60 : SoftPalette.gray900A87,
-                      decoration: isChanged ? TextDecoration.lineThrough : null,
-                      decorationColor: SoftPalette.red400,
-                    ))),
-                    DataCell(Text(newVal, style: TextStyle(
-                      fontSize: 12.5,
-                      color: isChanged ? (isDark ? SoftPalette.sky300 : SoftPalette.blue600) : (isDark ? SoftPalette.gray50A70 : SoftPalette.gray900A87),
-                      fontWeight: isChanged ? FontWeight.bold : FontWeight.normal,
-                    ))),
-                  ]);
-                }).toList(),
-              ),
-            )
-          else
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: fields.map((f) {
-                final key = f['key']!;
-                final label = f['label']!;
-                final oldVal = getValue(originalData, key);
-                final newVal = getValue(proposedData, key);
-                if (oldVal == newVal || newVal == '—') return const SizedBox.shrink();
-
-                return Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: Row(
-                    children: [
-                      Expanded(flex: 3, child: Text('$label:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: isDark ? SoftPalette.gray50A70 : SoftPalette.gray900A87))),
-                      Expanded(flex: 3, child: Text(oldVal, style: const TextStyle(decoration: TextDecoration.lineThrough, color: SoftPalette.red400, fontSize: 12))),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 4),
-                        child: Icon(Icons.arrow_forward_rounded, size: 12, color: isDark ? SoftPalette.teal300 : SoftPalette.teal500),
-                      ),
-                      Expanded(flex: 4, child: Text(newVal, style: TextStyle(fontWeight: FontWeight.bold, color: isDark ? SoftPalette.sky300 : SoftPalette.blue600, fontSize: 12))),
-                    ],
-                  ),
-                );
-              }).toList(),
-            ),
-        ],
-      ),
+    return _section(
+      'Medicine Comparison',
+      _compareRows([
+        for (final f in fields) (f['label']!, getValue(originalData, f['key']!), getValue(proposedData, f['key']!)),
+      ]),
     );
   }
 
   Widget _buildTokenReversalView(Map<String, dynamic> data) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final tokenSerial = data['tokenSerial']?.toString() ??
         data['tokenId']?.toString() ??
         '—';
     final patientId = data['patientId']?.toString() ?? '—';
     final queueType = data['queueType']?.toString() ?? 'unknown';
-    return Container(
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: isDark ? SoftPalette.slate900 : SoftPalette.gray50,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: isDark ? SoftPalette.slate700 : SoftPalette.slate150),
-      ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text("Token Details:",
-            style: TextStyle(
-                fontWeight: FontWeight.bold, color: isDark ? SoftPalette.teal200 : SoftPalette.teal600)),
-        const SizedBox(height: 6),
-        Text("Token Serial: $tokenSerial", style: TextStyle(color: isDark ? SoftPalette.gray50A70 : SoftPalette.gray900A87)),
-        Text("Patient ID: $patientId", style: TextStyle(color: isDark ? SoftPalette.gray50A70 : SoftPalette.gray900A87)),
-        Text("Queue: ${BranchLabels.text(queueType, data['branchId']?.toString() ?? widget.branchId)}", style: TextStyle(color: isDark ? SoftPalette.gray50A70 : SoftPalette.gray900A87)),
-      ]),
-    );
+    return OfficeErpFacts(title: 'Token Details', facts: [
+      ('Token Serial', tokenSerial),
+      ('Patient ID', patientId),
+      ('Queue', BranchLabels.text(queueType, data['branchId']?.toString() ?? widget.branchId)),
+    ]);
   }
 
   Widget _buildTokenExceptionView(Map<String, dynamic> data) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final c = context.comfort;
     final restriction = data['restriction'] is Map ? _deepConvertMap(data['restriction']) : null;
     final patientId  = data['patientId']?.toString() ?? '—';
     final remDays    = restriction?['remainingDays'] ?? '—';
     final isLastDay  = restriction?['isLastDay'] == true;
 
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: isDark ? SoftPalette.orange700.withValues(alpha: 0.3) : SoftPalette.amber100m,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: isDark ? SoftPalette.orange500 : SoftPalette.amber200),
-      ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Icon(Icons.warning_amber_rounded, color: isDark ? SoftPalette.amber200 : SoftPalette.orange400, size: 20),
-          const SizedBox(width: 8),
-          Text("Restriction Details:", style: TextStyle(fontWeight: FontWeight.bold, color: isDark ? SoftPalette.amber150 : SoftPalette.orange400)),
-        ]),
-        const SizedBox(height: 8),
-        // Plain wording: the patient still has medicine from an earlier visit, so a new token
-        // needs approval. 0 days left means the earlier course ends today.
-        Text("Patient ID: $patientId", style: TextStyle(color: isDark ? SoftPalette.gray50A70 : SoftPalette.gray900A87)),
+    // Plain wording: the patient still has medicine from an earlier visit, so a new token
+    // needs approval. 0 days left means the earlier course ends today.
+    return _notice(
+      c.warning,
+      Icons.warning_amber_rounded,
+      Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text("Restriction Details:", style: GText.body2Bold(c.textPrimary)),
+        const SizedBox(height: 4),
+        Text("Patient ID: $patientId", style: GText.caption(c.textSecondary)),
         const SizedBox(height: 2),
         Text(
           (isLastDay || remDays.toString() == '0')
               ? "Earlier medicine ends today — patient is asking for a new token before it runs out"
               : "Earlier medicine still lasts $remDays more day${remDays.toString() == '1' ? '' : 's'} — patient is asking for a new token early",
-          style: TextStyle(fontWeight: FontWeight.w600, color: isDark ? SoftPalette.amber200 : SoftPalette.orange400)),
+          style: GText.caption(c.textPrimary).copyWith(fontWeight: FontWeight.w600)),
       ]),
     );
   }
 
   Widget _buildDoctorOnlyNotice() {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: isDark ? SoftPalette.blue700.withValues(alpha: 0.3) : SoftPalette.slate100,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: isDark ? SoftPalette.blue500 : SoftPalette.sky300),
+    final c = context.comfort;
+    return _notice(
+      c.info,
+      Icons.info_outline,
+      Text(
+        "This request must be reviewed by a Doctor.",
+        style: GText.caption(c.info).copyWith(fontWeight: FontWeight.w700),
       ),
-      child: Row(children: [
-        Icon(Icons.info_outline, size: 16, color: isDark ? SoftPalette.blue300 : SoftPalette.blue550),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Text(
-            "This request must be reviewed by a Doctor.",
-            style: TextStyle(
-              fontSize: 12, 
-              color: isDark ? SoftPalette.blue300 : SoftPalette.blue550, 
-              fontWeight: FontWeight.bold
-            ),
-          ),
-        ),
-      ]),
     );
   }
 
@@ -2273,7 +1935,6 @@ class _StableRequestTabState extends State<_StableRequestTab>
 
   Future<void> _showEditPatientDialog(String requestId,
       Map<String, dynamic> proposed, Map<String, dynamic> original) async {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     bool isChild = original['isAdult'] == false;
     final cnicCtrl = TextEditingController(
       text: isChild
@@ -2314,358 +1975,251 @@ class _StableRequestTabState extends State<_StableRequestTab>
       }
     }
 
-    final dialogBg = isDark ? SoftPalette.slate800 : SoftPalette.gray50;
-    final fieldBg  = isDark ? SoftPalette.slate900 : SoftPalette.gray50;
-    final borderSide = isDark ? const BorderSide(color: SoftPalette.slate700) : BorderSide(color: SoftPalette.teal300);
 
     await showDialog(
       context: context,
       builder: (_) => StatefulBuilder(
-        builder: (ctx, setState) => AlertDialog(
-          backgroundColor: dialogBg,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-            side: isDark ? const BorderSide(color: SoftPalette.slate700) : BorderSide.none,
-          ),
-          title: Row(children: [
-            Icon(Icons.edit_note_rounded, color: isDark ? SoftPalette.teal300 : SoftPalette.teal600),
-            const SizedBox(width: 8),
-            Text("Edit Proposed Changes",
-                style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    color: isDark ? SoftPalette.teal200 : SoftPalette.teal700)),
-          ]),
-          content: SingleChildScrollView(
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: fieldBg,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: isDark ? SoftPalette.slate700 : SoftPalette.teal200),
+        builder: (ctx, setState) {
+          final c = ctx.comfort;
+          Widget groupLabel(String text) => Padding(
+                padding: const EdgeInsets.only(top: Gsp.sp3, bottom: 2),
+                child: Text(text, style: GText.caption(c.textSecondary).copyWith(fontWeight: FontWeight.w600)),
+              );
+          Widget radio<T>(String label, T value, T group, ValueChanged<T?> onChanged) => Expanded(
+                child: RadioListTile<T>(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  visualDensity: VisualDensity.compact,
+                  title: Text(label, style: GText.body2(c.textPrimary)),
+                  value: value,
+                  groupValue: group,
+                  activeColor: c.brand,
+                  onChanged: onChanged,
                 ),
-                child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text("Patient Type",
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            color: isDark ? SoftPalette.gray50 : SoftPalette.gray900A87,
-                          )),
-                      Row(children: [
-                        Expanded(
-                            child: RadioListTile<bool>(
-                                title: Text("Adult", style: TextStyle(color: isDark ? SoftPalette.gray50 : SoftPalette.gray900A87)),
-                                value: false,
-                                groupValue: isChild,
-                                activeColor: isDark ? SoftPalette.teal300 : SoftPalette.teal550,
-                                onChanged: (v) =>
-                                    setState(() => isChild = v!))),
-                        Expanded(
-                            child: RadioListTile<bool>(
-                                title: Text("Child", style: TextStyle(color: isDark ? SoftPalette.gray50 : SoftPalette.gray900A87)),
-                                value: true,
-                                groupValue: isChild,
-                                activeColor: isDark ? SoftPalette.teal300 : SoftPalette.teal550,
-                                onChanged: (v) =>
-                                    setState(() => isChild = v!))),
-                      ]),
-                    ]),
-              ),
-              const SizedBox(height: 14),
-              TextField(
-                controller: cnicCtrl,
-                readOnly: true,
-                style: TextStyle(color: isDark ? SoftPalette.gray50 : SoftPalette.gray900A87),
-                decoration: InputDecoration(
-                  labelText: isChild ? "Guardian CNIC" : "CNIC",
-                  labelStyle: TextStyle(color: isDark ? SoftPalette.gray50A70 : SoftPalette.gray900A87),
-                  prefixIcon:
-                      Icon(Icons.badge, color: isDark ? SoftPalette.teal300 : SoftPalette.teal600),
-                  filled: true,
-                  fillColor: fieldBg,
-                  enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: borderSide),
-                  focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: isDark ? SoftPalette.teal300 : SoftPalette.teal500)),
+              );
+          return _erpDialog(
+            ctx,
+            icon: Icons.edit_note_rounded,
+            tone: c.brand,
+            title: "Edit Proposed Changes",
+            body: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                groupLabel("Patient Type"),
+                Row(children: [
+                  radio<bool>("Adult", false, isChild, (v) => setState(() => isChild = v!)),
+                  radio<bool>("Child", true, isChild, (v) => setState(() => isChild = v!)),
+                ]),
+                const SizedBox(height: Gsp.sp2),
+                TextField(
+                  controller: cnicCtrl,
+                  readOnly: true,
+                  style: GText.body2(c.textPrimary),
+                  decoration: InputDecoration(
+                    labelText: isChild ? "Guardian CNIC" : "CNIC",
+                    prefixIcon: Icon(Icons.badge, size: 18, color: c.textMuted),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: nameCtrl,
-                style: TextStyle(color: isDark ? SoftPalette.gray50 : SoftPalette.gray900A87),
-                decoration: InputDecoration(
-                  labelText: "Full Name",
-                  labelStyle: TextStyle(color: isDark ? SoftPalette.gray50A70 : SoftPalette.gray900A87),
-                  prefixIcon:
-                      Icon(Icons.person, color: isDark ? SoftPalette.teal300 : SoftPalette.teal600),
-                  filled: true,
-                  fillColor: fieldBg,
-                  enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: borderSide),
-                  focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: isDark ? SoftPalette.teal300 : SoftPalette.teal500)),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: nameCtrl,
+                  style: GText.body2(c.textPrimary),
+                  decoration: InputDecoration(
+                    labelText: "Full Name",
+                    prefixIcon: Icon(Icons.person, size: 18, color: c.textMuted),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: phoneCtrl,
-                keyboardType: TextInputType.phone,
-                inputFormatters: [
-                  FilteringTextInputFormatter.digitsOnly,
-                  LengthLimitingTextInputFormatter(11),
-                ],
-                style: TextStyle(color: isDark ? SoftPalette.gray50 : SoftPalette.gray900A87),
-                decoration: InputDecoration(
-                  labelText: "Phone (optional)",
-                  labelStyle: TextStyle(color: isDark ? SoftPalette.gray50A70 : SoftPalette.gray900A87),
-                  prefixIcon:
-                      Icon(Icons.phone, color: isDark ? SoftPalette.teal300 : SoftPalette.teal600),
-                  filled: true,
-                  fillColor: fieldBg,
-                  enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: borderSide),
-                  focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: isDark ? SoftPalette.teal300 : SoftPalette.teal500)),
+                const SizedBox(height: 12),
+                Row(children: [
+                  Expanded(
+                    child: TextField(
+                      controller: phoneCtrl,
+                      keyboardType: TextInputType.phone,
+                      inputFormatters: [
+                        FilteringTextInputFormatter.digitsOnly,
+                        LengthLimitingTextInputFormatter(11),
+                      ],
+                      style: GText.body2(c.textPrimary),
+                      decoration: InputDecoration(
+                        labelText: "Phone (optional)",
+                        prefixIcon: Icon(Icons.phone, size: 18, color: c.textMuted),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: TextField(
+                      controller: dobCtrl,
+                      keyboardType: TextInputType.datetime,
+                      inputFormatters: [
+                        FilteringTextInputFormatter.allow(RegExp(r'[0-9-]')),
+                        LengthLimitingTextInputFormatter(10),
+                        DobInputFormatter(),
+                      ],
+                      style: GText.body2(c.textPrimary),
+                      decoration: InputDecoration(
+                        labelText: "Date of Birth (dd-MM-yyyy)",
+                        prefixIcon: Icon(Icons.cake, size: 18, color: c.textMuted),
+                      ),
+                    ),
+                  ),
+                ]),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  initialValue: validBloodGroups.contains(selectedBloodGroup) ? selectedBloodGroup : 'N/A',
+                  isExpanded: true,
+                  style: GText.body2(c.textPrimary),
+                  decoration: InputDecoration(
+                    labelText: "Blood Group",
+                    prefixIcon: Icon(Icons.bloodtype_outlined, size: 18, color: c.textMuted),
+                  ),
+                  items: validBloodGroups
+                      .map((bg) => DropdownMenuItem<String>(
+                            value: bg,
+                            child: Text(bg),
+                          ))
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) setState(() => selectedBloodGroup = v);
+                  },
                 ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: dobCtrl,
-                keyboardType: TextInputType.datetime,
-                inputFormatters: [
-                  FilteringTextInputFormatter.allow(RegExp(r'[0-9-]')),
-                  LengthLimitingTextInputFormatter(10),
-                  DobInputFormatter(),
-                ],
-                style: TextStyle(color: isDark ? SoftPalette.gray50 : SoftPalette.gray900A87),
-                decoration: InputDecoration(
-                  labelText: "Date of Birth (dd-MM-yyyy)",
-                  labelStyle: TextStyle(color: isDark ? SoftPalette.gray50A70 : SoftPalette.gray900A87),
-                  prefixIcon:
-                      Icon(Icons.cake, color: isDark ? SoftPalette.teal300 : SoftPalette.teal600),
-                  filled: true,
-                  fillColor: fieldBg,
-                  enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: borderSide),
-                  focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: isDark ? SoftPalette.teal300 : SoftPalette.teal500)),
-                ),
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                initialValue: validBloodGroups.contains(selectedBloodGroup) ? selectedBloodGroup : 'N/A',
-                isExpanded: true,
-                dropdownColor: dialogBg,
-                style: TextStyle(color: isDark ? SoftPalette.gray50 : SoftPalette.gray900A87),
-                decoration: InputDecoration(
-                  labelText: "Blood Group",
-                  labelStyle: TextStyle(color: isDark ? SoftPalette.gray50A70 : SoftPalette.gray900A87),
-                  prefixIcon: Icon(Icons.bloodtype_outlined,
-                      color: isDark ? SoftPalette.teal300 : SoftPalette.teal600),
-                  filled: true,
-                  fillColor: fieldBg,
-                  enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: borderSide),
-                  focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: isDark ? SoftPalette.teal300 : SoftPalette.teal500)),
-                ),
-                items: validBloodGroups
-                    .map((bg) => DropdownMenuItem<String>(
-                          value: bg,
-                          child: Text(bg, style: TextStyle(color: isDark ? SoftPalette.gray50 : SoftPalette.gray900A87)),
-                        ))
-                    .toList(),
-                onChanged: (v) {
-                  if (v != null) setState(() => selectedBloodGroup = v);
-                },
-              ),
-              const SizedBox(height: 16),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: Text("Status",
-                    style: TextStyle(fontWeight: FontWeight.bold, color: isDark ? SoftPalette.gray50 : SoftPalette.gray900A87)),
-              ),
-              Row(children: [
-                Expanded(child: RadioListTile<String>(
-                    title: Text(BranchLabels.zakat(widget.branchId), style: TextStyle(color: isDark ? SoftPalette.gray50 : SoftPalette.gray900A87, fontSize: 12)),
-                    value: "Zakat",
-                    groupValue: selectedStatus,
-                    activeColor: isDark ? SoftPalette.teal300 : SoftPalette.teal550,
-                    onChanged: (v) =>
-                        setState(() => selectedStatus = v!))),
-                Expanded(child: RadioListTile<String>(
-                    title: Text(BranchLabels.nonZakat(widget.branchId), style: TextStyle(color: isDark ? SoftPalette.gray50 : SoftPalette.gray900A87, fontSize: 12)),
-                    value: "Non-Zakat",
-                    groupValue: selectedStatus,
-                    activeColor: isDark ? SoftPalette.teal300 : SoftPalette.teal550,
-                    onChanged: (v) =>
-                        setState(() => selectedStatus = v!))),
-                Expanded(child: RadioListTile<String>(
-                    title: Text("GMWF", style: TextStyle(color: isDark ? SoftPalette.gray50 : SoftPalette.gray900A87, fontSize: 12)),
-                    value: "GMWF",
-                    groupValue: selectedStatus,
-                    activeColor: isDark ? SoftPalette.teal300 : SoftPalette.teal550,
-                    onChanged: (v) =>
-                        setState(() => selectedStatus = v!))),
-              ]),
-              const SizedBox(height: 14),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: Text("Gender",
-                    style: TextStyle(fontWeight: FontWeight.bold, color: isDark ? SoftPalette.gray50 : SoftPalette.gray900A87)),
-              ),
-              Row(children: [
-                Expanded(child: RadioListTile<String>(
-                    title: Text("Male", style: TextStyle(color: isDark ? SoftPalette.gray50 : SoftPalette.gray900A87, fontSize: 12)),
-                    value: "Male",
-                    groupValue: selectedGender,
-                    activeColor: isDark ? SoftPalette.teal300 : SoftPalette.teal550,
-                    onChanged: (v) =>
-                        setState(() => selectedGender = v!))),
-                Expanded(child: RadioListTile<String>(
-                    title: Text("Female", style: TextStyle(color: isDark ? SoftPalette.gray50 : SoftPalette.gray900A87, fontSize: 12)),
-                    value: "Female",
-                    groupValue: selectedGender,
-                    activeColor: isDark ? SoftPalette.teal300 : SoftPalette.teal550,
-                    onChanged: (v) =>
-                        setState(() => selectedGender = v!))),
-                Expanded(child: RadioListTile<String>(
-                    title: Text("Other", style: TextStyle(color: isDark ? SoftPalette.gray50 : SoftPalette.gray900A87, fontSize: 12)),
-                    value: "Other",
-                    groupValue: selectedGender,
-                    activeColor: isDark ? SoftPalette.teal300 : SoftPalette.teal550,
-                    onChanged: (v) =>
-                        setState(() => selectedGender = v!))),
-              ]),
-            ]),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: Text("Cancel",
-                  style: TextStyle(color: isDark ? SoftPalette.gray50A70 : SoftPalette.teal600)),
+                groupLabel("Status"),
+                Row(children: [
+                  radio<String>(BranchLabels.zakat(widget.branchId), "Zakat", selectedStatus, (v) => setState(() => selectedStatus = v!)),
+                  radio<String>(BranchLabels.nonZakat(widget.branchId), "Non-Zakat", selectedStatus, (v) => setState(() => selectedStatus = v!)),
+                  radio<String>("GMWF", "GMWF", selectedStatus, (v) => setState(() => selectedStatus = v!)),
+                ]),
+                groupLabel("Gender"),
+                Row(children: [
+                  radio<String>("Male", "Male", selectedGender, (v) => setState(() => selectedGender = v!)),
+                  radio<String>("Female", "Female", selectedGender, (v) => setState(() => selectedGender = v!)),
+                  radio<String>("Other", "Other", selectedGender, (v) => setState(() => selectedGender = v!)),
+                ]),
+              ],
             ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: isDark ? SoftPalette.teal550 : SoftPalette.teal550,
-                foregroundColor: SoftPalette.gray50,
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text("Cancel"),
               ),
-              onPressed: () async {
-                DateTime? dob;
-                if (dobCtrl.text.trim().isNotEmpty) {
-                  dob = LocalStorageService.tryParseDob(dobCtrl.text.trim()) ??
-                      parseDobDateTime(dobCtrl.text.trim());
-                }
-                final trimmedName = nameCtrl.text.trim();
-                final isoDob = dob?.toIso8601String();
-                final calcAge = isoDob != null ? LocalStorageService.calculateAgeFromDob(isoDob) : null;
-                final newProposed = <String, dynamic>{
-                  'name': trimmedName,
-                  'patientName': trimmedName,
-                  'fullName': trimmedName,
-                  'phone': phoneCtrl.text.trim().isNotEmpty
-                      ? phoneCtrl.text.trim()
-                      : null,
-                  'status': selectedStatus,
-                  'bloodGroup': selectedBloodGroup.isNotEmpty
-                      ? selectedBloodGroup
-                      : 'N/A',
-                  'gender': selectedGender,
-                  'patientGender': selectedGender,
-                  'isAdult': !isChild,
-                  if (isoDob != null) 'dob': isoDob,
-                  if (isoDob != null) 'dateOfBirth': isoDob,
-                  if (calcAge != null && calcAge >= 0) 'age': calcAge,
-                  if (calcAge != null && calcAge >= 0) 'patientAge': calcAge,
-                  if (isChild)  'guardianCnic': cnicCtrl.text.trim(),
-                  if (!isChild) 'cnic': cnicCtrl.text.trim(),
-                  if (!isChild) 'patientCnic': cnicCtrl.text.trim(),
-                };
-                try {
-                  if (Hive.isBoxOpen('local_edit_requests')) {
-                    final box = Hive.box('local_edit_requests');
-                    final existingReq = box.get(requestId);
-                    if (existingReq is Map) {
-                      final updReq = Map<String, dynamic>.from(existingReq);
-                      updReq['draftData'] = newProposed;
-                      await box.put(requestId, updReq);
-                    }
+              FilledButton(
+                onPressed: () async {
+                  DateTime? dob;
+                  if (dobCtrl.text.trim().isNotEmpty) {
+                    dob = LocalStorageService.tryParseDob(dobCtrl.text.trim()) ??
+                        parseDobDateTime(dobCtrl.text.trim());
                   }
-                } catch (_) {}
-                if (!LanFirestoreGate.isLanDesk) {
+                  final trimmedName = nameCtrl.text.trim();
+                  final isoDob = dob?.toIso8601String();
+                  final calcAge = isoDob != null ? LocalStorageService.calculateAgeFromDob(isoDob) : null;
+                  final newProposed = <String, dynamic>{
+                    'name': trimmedName,
+                    'patientName': trimmedName,
+                    'fullName': trimmedName,
+                    'phone': phoneCtrl.text.trim().isNotEmpty
+                        ? phoneCtrl.text.trim()
+                        : null,
+                    'status': selectedStatus,
+                    'bloodGroup': selectedBloodGroup.isNotEmpty
+                        ? selectedBloodGroup
+                        : 'N/A',
+                    'gender': selectedGender,
+                    'patientGender': selectedGender,
+                    'isAdult': !isChild,
+                    if (isoDob != null) 'dob': isoDob,
+                    if (isoDob != null) 'dateOfBirth': isoDob,
+                    if (calcAge != null && calcAge >= 0) 'age': calcAge,
+                    if (calcAge != null && calcAge >= 0) 'patientAge': calcAge,
+                    if (isChild)  'guardianCnic': cnicCtrl.text.trim(),
+                    if (!isChild) 'cnic': cnicCtrl.text.trim(),
+                    if (!isChild) 'patientCnic': cnicCtrl.text.trim(),
+                  };
                   try {
-                    await FirebaseFirestore.instance
-                        .collection('branches')
-                        .doc(widget.branchId)
-                        .collection('edit_requests')
-                        .doc(requestId)
-                        .update({'draftData': newProposed});
+                    if (Hive.isBoxOpen('local_edit_requests')) {
+                      final box = Hive.box('local_edit_requests');
+                      final existingReq = box.get(requestId);
+                      if (existingReq is Map) {
+                        final updReq = Map<String, dynamic>.from(existingReq);
+                        updReq['draftData'] = newProposed;
+                        await box.put(requestId, updReq);
+                      }
+                    }
                   } catch (_) {}
-                }
-                Navigator.pop(ctx);
-                AppToast.showSnackBar(context, 
-                    const SnackBar(content: Text('Draft updated')));
-              },
-              child: const Text("Save Draft"),
-            ),
-          ],
-        ),
+                  if (!LanFirestoreGate.isLanDesk) {
+                    try {
+                      await FirebaseFirestore.instance
+                          .collection('branches')
+                          .doc(widget.branchId)
+                          .collection('edit_requests')
+                          .doc(requestId)
+                          .update({'draftData': newProposed});
+                    } catch (_) {}
+                  }
+                  Navigator.pop(ctx);
+                  AppToast.showSnackBar(context,
+                      const SnackBar(content: Text('Draft updated')));
+                },
+                child: const Text("Save Draft"),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
 
   Future<String?> _showReasonPrompt(BuildContext context, String action) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final ctrl = TextEditingController();
     return showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: isDark ? SoftPalette.slate800 : SoftPalette.gray50,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: isDark ? const BorderSide(color: SoftPalette.slate700) : BorderSide.none,
-        ),
-        title: Text(
-          '${action == 'approved' ? 'Approval' : 'Rejection'} Reason',
-          style: TextStyle(color: isDark ? SoftPalette.gray50 : SoftPalette.gray900A87),
-        ),
-        content: TextField(
-          controller: ctrl,
-          style: TextStyle(color: isDark ? SoftPalette.gray50 : SoftPalette.gray900A87),
-          decoration: InputDecoration(
-            hintText: 'Enter reason for $action...',
-            hintStyle: TextStyle(color: isDark ? SoftPalette.gray50A54 : SoftPalette.gray350),
-            filled: true,
-            fillColor: isDark ? SoftPalette.slate900 : SoftPalette.gray50,
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(10),
-              borderSide: BorderSide(color: isDark ? SoftPalette.slate700 : SoftPalette.gray150),
+      builder: (ctx) {
+        final c = ctx.comfort;
+        final approve = action == 'approved';
+        return _erpDialog(
+          ctx,
+          icon: approve ? Icons.check_rounded : Icons.close_rounded,
+          tone: approve ? c.brand : c.danger,
+          title: '${approve ? 'Approval' : 'Rejection'} Reason',
+          maxWidth: 460,
+          body: TextField(
+            controller: ctrl,
+            autofocus: true,
+            style: GText.body2(c.textPrimary),
+            decoration: InputDecoration(
+              hintText: 'Enter reason for $action...',
             ),
+            maxLines: 3,
           ),
-          maxLines: 3,
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text('Cancel', style: TextStyle(color: isDark ? SoftPalette.gray50A70 : SoftPalette.gray350)),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: action == 'approved'
-                  ? (isDark ? SoftPalette.teal550 : SoftPalette.teal500)
-                  : SoftPalette.red400,
-              foregroundColor: SoftPalette.gray50,
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
             ),
-            onPressed: () {
-              if (ctrl.text.trim().isEmpty) {
-                AppToast.showSnackBar(context, 
-                  const SnackBar(content: Text('Reason is required'))
-                );
-                return;
-              }
-              Navigator.pop(ctx, ctrl.text.trim());
-            },
-            child: Text(action.toUpperCase()),
-          ),
-        ],
-      ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: approve ? c.brand : c.danger,
+                foregroundColor: c.onBrand,
+              ),
+              onPressed: () {
+                if (ctrl.text.trim().isEmpty) {
+                  AppToast.showSnackBar(context,
+                    const SnackBar(content: Text('Reason is required'))
+                  );
+                  return;
+                }
+                Navigator.pop(ctx, ctrl.text.trim());
+              },
+              child: Text(action.toUpperCase()),
+            ),
+          ],
+        );
+      },
     );
   }
 
   Future<void> _confirmApproveAll(
       BuildContext context, List<dynamic> allDocs) async {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final role = (widget.currentUserRole ?? '').toLowerCase().trim();
     final isBranchManager = role.contains('branch manager') ||
         role.contains('branch_manager') ||
@@ -2693,9 +2247,9 @@ class _StableRequestTabState extends State<_StableRequestTab>
 
     if (eligibleDocs.isEmpty) {
       AppToast.showSnackBar(context, 
-        const SnackBar(
+        SnackBar(
           content: Text('No requests eligible for your role to approve.'),
-          backgroundColor: SoftPalette.amber300,
+          backgroundColor: context.comfort.warning,
         ),
       );
       return;
@@ -2703,38 +2257,24 @@ class _StableRequestTabState extends State<_StableRequestTab>
 
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: isDark ? SoftPalette.slate800 : SoftPalette.gray50,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: isDark ? const BorderSide(color: SoftPalette.slate700) : BorderSide.none,
-        ),
-        title: Row(
-          children: [
-            Icon(Icons.done_all_rounded, color: isDark ? SoftPalette.teal300 : SoftPalette.teal550, size: 26),
-            const SizedBox(width: 10),
-            Text(
-              'Approve All Requests?',
-              style: TextStyle(color: isDark ? SoftPalette.gray50 : SoftPalette.gray900A87),
-            ),
-          ],
-        ),
-        content: Text(
+      builder: (ctx) => _erpDialog(
+        ctx,
+        icon: Icons.done_all_rounded,
+        tone: ctx.comfort.brand,
+        title: 'Approve All Requests?',
+        maxWidth: 460,
+        onClose: () => Navigator.pop(ctx, false),
+        body: Text(
           'Are you sure you want to approve all ${eligibleDocs.length} pending request${eligibleDocs.length > 1 ? 's' : ''}?\n\n'
           'This will execute and update inventory, tokens, and records for all pending items at once.',
-          style: TextStyle(color: isDark ? SoftPalette.gray50A70 : SoftPalette.gray900A87),
+          style: GText.body2(ctx.comfort.textPrimary),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: Text('Cancel', style: TextStyle(color: isDark ? SoftPalette.gray50A60 : SoftPalette.gray350)),
+            child: const Text('Cancel'),
           ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: isDark ? SoftPalette.teal550 : SoftPalette.teal550,
-              foregroundColor: SoftPalette.gray50,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-            ),
+          FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
             child: Text('Approve All (${eligibleDocs.length})'),
           ),
@@ -2817,7 +2357,9 @@ class _StableRequestTabState extends State<_StableRequestTab>
                 ? '✅ Successfully approved all $approvedCount requests!'
                 : '✅ Approved $approvedCount requests ($errorCount failed).',
           ),
-          backgroundColor: errorCount == 0 ? SoftPalette.teal550 : SoftPalette.amber300,
+          backgroundColor: !context.mounted
+              ? null
+              : (errorCount == 0 ? context.comfort.success : context.comfort.warning),
           duration: const Duration(seconds: 4),
         ),
       );
@@ -3455,15 +2997,15 @@ class _StableRequestTabState extends State<_StableRequestTab>
 
       AppToast.showSnackBar(context, SnackBar(
         content: Text("Request ${newStatus.toUpperCase()}"),
-        backgroundColor: newStatus == 'approved'
-            ? SoftPalette.teal550
-            : SoftPalette.red400,
+        backgroundColor: !context.mounted
+            ? null
+            : (newStatus == 'approved' ? context.comfort.success : context.comfort.danger),
       ));
     } catch (e, stack) {
       debugPrint('❌ _updateStatus error: $e');
       debugPrint(stack.toString());
       AppToast.showSnackBar(context, 
-          SnackBar(content: Text("Error: $e"), backgroundColor: SoftPalette.red400));
+          SnackBar(content: Text("Error: $e"), backgroundColor: context.mounted ? context.comfort.danger : null));
     }
   }
 
@@ -3806,9 +3348,9 @@ class _StableRequestTabState extends State<_StableRequestTab>
     final reqSnap = await reqRef.get();
     final status  = reqSnap.data()?['status']?.toString() ?? '';
     if (status != 'pending') {
-      AppToast.showSnackBar(context, const SnackBar(
+      AppToast.showSnackBar(context, SnackBar(
           content: Text('Cannot edit — request is not pending'),
-          backgroundColor: SoftPalette.amber300));
+          backgroundColor: mounted ? context.comfort.warning : null));
       return;
     }
 
@@ -3822,11 +3364,6 @@ class _StableRequestTabState extends State<_StableRequestTab>
     String expiryStr = pickedDate != null
         ? DateFormat('dd-MM-yyyy').format(pickedDate)
         : (item['expiryDate']?.toString() ?? '');
-
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final dialogBg = isDark ? SoftPalette.slate800 : SoftPalette.gray50;
-    final fieldBg  = isDark ? SoftPalette.slate900 : SoftPalette.gray50;
-    final borderSide = isDark ? const BorderSide(color: SoftPalette.slate700) : BorderSide(color: SoftPalette.teal300);
 
     await showDialog(
       context: context,
@@ -3847,67 +3384,48 @@ class _StableRequestTabState extends State<_StableRequestTab>
           }
         }
 
-        return AlertDialog(
-          backgroundColor: dialogBg,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-            side: isDark ? const BorderSide(color: SoftPalette.slate700) : BorderSide.none,
-          ),
-          title: Text(
-            'Edit Item',
-            style: TextStyle(
-              fontWeight: FontWeight.bold,
-              color: isDark ? SoftPalette.teal200 : SoftPalette.teal700,
-            ),
-          ),
-          content: SingleChildScrollView(
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
+        final c = context.comfort;
+        return _erpDialog(
+          context,
+          icon: Icons.medication,
+          tone: c.brand,
+          title: 'Edit Item',
+          maxWidth: 460,
+          body: Column(mainAxisSize: MainAxisSize.min, children: [
               TextField(
                 controller: nameCtrl,
-                style: TextStyle(color: isDark ? SoftPalette.gray50 : SoftPalette.gray900A87),
+                style: GText.body2(c.textPrimary),
                 decoration: InputDecoration(
                   labelText: 'Name',
-                  labelStyle: TextStyle(color: isDark ? SoftPalette.gray50A70 : SoftPalette.gray900A87),
-                  prefixIcon:
-                      Icon(Icons.medication, color: isDark ? SoftPalette.teal300 : SoftPalette.teal600),
-                  filled: true,
-                  fillColor: fieldBg,
-                  enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: borderSide),
-                  focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: isDark ? SoftPalette.teal300 : SoftPalette.teal500)),
+                  prefixIcon: Icon(Icons.medication, size: 18, color: c.textMuted),
                 ),
               ),
               const SizedBox(height: 12),
-              TextField(
-                controller: qtyCtrl,
-                keyboardType: TextInputType.number,
-                style: TextStyle(color: isDark ? SoftPalette.gray50 : SoftPalette.gray900A87),
-                decoration: InputDecoration(
-                  labelText: 'Quantity',
-                  labelStyle: TextStyle(color: isDark ? SoftPalette.gray50A70 : SoftPalette.gray900A87),
-                  prefixIcon:
-                      Icon(Icons.inventory, color: isDark ? SoftPalette.teal300 : SoftPalette.teal600),
-                  filled: true,
-                  fillColor: fieldBg,
-                  enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: borderSide),
-                  focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: isDark ? SoftPalette.teal300 : SoftPalette.teal500)),
+              Row(children: [
+                Expanded(
+                  child: TextField(
+                    controller: qtyCtrl,
+                    keyboardType: TextInputType.number,
+                    style: GText.body2(c.textPrimary),
+                    decoration: InputDecoration(
+                      labelText: 'Quantity',
+                      prefixIcon: Icon(Icons.inventory, size: 18, color: c.textMuted),
+                    ),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: priceCtrl,
-                keyboardType: TextInputType.number,
-                style: TextStyle(color: isDark ? SoftPalette.gray50 : SoftPalette.gray900A87),
-                decoration: InputDecoration(
-                  labelText: 'Price (PKR)',
-                  labelStyle: TextStyle(color: isDark ? SoftPalette.gray50A70 : SoftPalette.gray900A87),
-                  prefixIcon: Icon(Icons.attach_money,
-                      color: isDark ? SoftPalette.teal300 : SoftPalette.teal600),
-                  filled: true,
-                  fillColor: fieldBg,
-                  enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: borderSide),
-                  focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: isDark ? SoftPalette.teal300 : SoftPalette.teal500)),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: TextField(
+                    controller: priceCtrl,
+                    keyboardType: TextInputType.number,
+                    style: GText.body2(c.textPrimary),
+                    decoration: InputDecoration(
+                      labelText: 'Price (PKR)',
+                      prefixIcon: Icon(Icons.attach_money, size: 18, color: c.textMuted),
+                    ),
+                  ),
                 ),
-              ),
+              ]),
               const SizedBox(height: 12),
               Row(children: [
                 Expanded(
@@ -3915,34 +3433,24 @@ class _StableRequestTabState extends State<_StableRequestTab>
                     readOnly: true,
                     controller:
                         TextEditingController(text: expiryStr),
-                    style: TextStyle(color: isDark ? SoftPalette.gray50 : SoftPalette.gray900A87),
+                    style: GText.body2(c.textPrimary),
                     decoration: InputDecoration(
                       labelText: 'Expiry',
-                      labelStyle: TextStyle(color: isDark ? SoftPalette.gray50A70 : SoftPalette.gray900A87),
-                      prefixIcon: Icon(Icons.calendar_month,
-                          color: isDark ? SoftPalette.teal300 : SoftPalette.teal600),
-                      filled: true,
-                      fillColor: fieldBg,
-                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: borderSide),
-                      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: isDark ? SoftPalette.teal300 : SoftPalette.teal500)),
+                      prefixIcon: Icon(Icons.calendar_month, size: 18, color: c.textMuted),
                     ),
                   ),
                 ),
                 IconButton(
+                    tooltip: 'Pick date',
                     onPressed: pickDate,
-                    icon: Icon(Icons.calendar_today,
-                        color: isDark ? SoftPalette.teal300 : SoftPalette.teal600)),
+                    icon: Icon(Icons.calendar_today, size: 18, color: c.brand)),
               ]),
             ]),
-          ),
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(context),
-                child: Text("Cancel",
-                    style: TextStyle(color: isDark ? SoftPalette.gray50A70 : SoftPalette.teal600))),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                  backgroundColor: isDark ? SoftPalette.teal550 : SoftPalette.teal550),
+                child: const Text("Cancel")),
+            FilledButton(
               onPressed: () async {
                 final newName  = nameCtrl.text.trim();
                 final newQty   = int.tryParse(qtyCtrl.text.trim()) ?? 0;
@@ -3968,8 +3476,8 @@ class _StableRequestTabState extends State<_StableRequestTab>
                     const SnackBar(
                         content: Text('Item updated in draft')));
               },
-              child: const Text("Save",
-                  style: TextStyle(color: SoftPalette.gray50)),
+              child: Text("Save",
+                  style: TextStyle(color: context.comfort.onBrand)),
             ),
           ],
         );

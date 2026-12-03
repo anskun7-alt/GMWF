@@ -1,6 +1,5 @@
 // lib/pages/home_router.dart
 import '../utils/ui_stall_monitor.dart';
-import 'package:gmwf/design/tokens/soft_palette.dart';
 import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -1547,21 +1546,21 @@ class _HomeRouterState extends State<HomeRouter> {
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    const Icon(Icons.error_outline_rounded, size: 64, color: SoftPalette.amber300),
+                    Icon(Icons.error_outline_rounded, size: 64, color: context.comfort.warning),
                     const SizedBox(height: 20),
                     Text(
                       "Profile Retrieval Failed",
                       style: TextStyle(
-                        fontSize: 20, 
+                        fontSize: 20,
                         fontWeight: FontWeight.bold,
-                        color: context.adapt(SoftPalette.slate900),
+                        color: context.comfort.textPrimary,
                       ),
                     ),
                     const SizedBox(height: 8),
-                    const Text(
+                    Text(
                       "We couldn't retrieve your user profile role or branch details.\nThis could be due to a missing collectionGroup database index or lack of local cache.",
                       textAlign: TextAlign.center,
-                      style: TextStyle(color: SoftPalette.gray350, fontSize: 14),
+                      style: TextStyle(color: context.comfort.textSecondary, fontSize: 14),
                     ),
                     const SizedBox(height: 28),
                     Row(
@@ -1574,8 +1573,8 @@ class _HomeRouterState extends State<HomeRouter> {
                           icon: const Icon(Icons.refresh_rounded),
                           label: const Text("Retry"),
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: SoftPalette.teal600,
-                            foregroundColor: SoftPalette.gray50,
+                            backgroundColor: context.comfort.brand,
+                            foregroundColor: context.comfort.onBrand,
                             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                           ),
@@ -1599,8 +1598,8 @@ class _HomeRouterState extends State<HomeRouter> {
                           icon: const Icon(Icons.logout_rounded),
                           label: const Text("Log Out"),
                           style: OutlinedButton.styleFrom(
-                            foregroundColor: SoftPalette.red400,
-                            side: const BorderSide(color: SoftPalette.red400),
+                            foregroundColor: context.comfort.danger,
+                            side: BorderSide(color: context.comfort.danger),
                             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                           ),
@@ -1836,19 +1835,22 @@ class _HomeRouterState extends State<HomeRouter> {
               child: Column(
                 children: [
                   Material(
-                    color: SoftPalette.slate900,
+                    color: context.comfort.warningBg,
                     elevation: 4,
                     child: SafeArea(
                       bottom: false,
                       child: Container(
                         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                        decoration: BoxDecoration(
+                          border: Border(bottom: BorderSide(color: context.comfort.border)),
+                        ),
                         child: Row(
                           children: [
-                            const Icon(Icons.preview_rounded, color: SoftPalette.yellow200, size: 18),
+                            Icon(Icons.preview_rounded, color: context.comfort.warning, size: 18),
                             const SizedBox(width: 8),
-                            const Text(
+                            Text(
                               'SIMULATOR MODE:',
-                              style: TextStyle(color: SoftPalette.yellow200, fontWeight: FontWeight.bold, fontSize: 11, letterSpacing: 0.5),
+                              style: TextStyle(color: context.comfort.warning, fontWeight: FontWeight.bold, fontSize: 11, letterSpacing: 0.5),
                             ),
                             const SizedBox(width: 8),
                             Expanded(
@@ -1885,9 +1887,9 @@ class _HomeRouterState extends State<HomeRouter> {
 
                                     return DropdownButton<String>(
                                       value: activeRole,
-                                      dropdownColor: SoftPalette.slate800,
+                                      dropdownColor: context.comfort.surfaceRaised,
                                       isDense: true,
-                                      style: const TextStyle(color: SoftPalette.gray50, fontSize: 12, fontWeight: FontWeight.bold),
+                                      style: TextStyle(color: context.comfort.textPrimary, fontSize: 12, fontWeight: FontWeight.bold),
                                       items: menuItems,
                                       onChanged: (val) {
                                         if (val != null) RoleSimulatorService.simulate(val);
@@ -1899,8 +1901,8 @@ class _HomeRouterState extends State<HomeRouter> {
                             ),
                             ElevatedButton.icon(
                               style: ElevatedButton.styleFrom(
-                                backgroundColor: SoftPalette.red400,
-                                foregroundColor: SoftPalette.gray50,
+                                backgroundColor: context.comfort.danger,
+                                foregroundColor: context.comfort.onBrand,
                                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                                 minimumSize: Size.zero,
                                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -2060,19 +2062,20 @@ class _UnassignedRoleRecoveryScreenState extends State<_UnassignedRoleRecoverySc
 
   @override
   Widget build(BuildContext context) {
+    final c = context.comfort;
     return Scaffold(
-      backgroundColor: SoftPalette.slate900,
+      backgroundColor: c.background,
       body: Center(
         child: SingleChildScrollView(
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 620),
             child: Card(
-              color: SoftPalette.slate800,
+              color: c.surface,
               elevation: 8,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(20),
-                side: const BorderSide(color: SoftPalette.slate700, width: 1.2),
+                side: BorderSide(color: c.border, width: 1.2),
               ),
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 32),
@@ -2085,29 +2088,29 @@ class _UnassignedRoleRecoveryScreenState extends State<_UnassignedRoleRecoverySc
                         Container(
                           padding: const EdgeInsets.all(12),
                           decoration: BoxDecoration(
-                            color: SoftPalette.teal550.withValues(alpha: 0.25),
+                            color: c.brandSoft,
                             shape: BoxShape.circle,
-                            border: Border.all(color: SoftPalette.emerald350.withValues(alpha: 0.5)),
+                            border: Border.all(color: c.brand.withValues(alpha: 0.5)),
                           ),
-                          child: const Icon(Icons.shield_outlined, size: 30, color: SoftPalette.emerald300),
+                          child: Icon(Icons.shield_outlined, size: 30, color: c.brand),
                         ),
                         const SizedBox(width: 16),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Text(
+                              Text(
                                 'Role Assignment & Verification',
                                 style: TextStyle(
                                   fontSize: 20,
                                   fontWeight: FontWeight.bold,
-                                  color: SoftPalette.gray50,
+                                  color: c.textPrimary,
                                 ),
                               ),
                               const SizedBox(height: 3),
                               Text(
                                 'Logged in as @${widget.userName} — Select your designated role:',
-                                style: const TextStyle(color: SoftPalette.slate350, fontSize: 13),
+                                style: TextStyle(color: c.textSecondary, fontSize: 13),
                               ),
                             ],
                           ),
@@ -2115,7 +2118,7 @@ class _UnassignedRoleRecoveryScreenState extends State<_UnassignedRoleRecoverySc
                       ],
                     ),
                     const SizedBox(height: 20),
-                    const Divider(color: SoftPalette.slate700, height: 1),
+                    Divider(color: c.border, height: 1),
                     const SizedBox(height: 16),
 
                     ConstrainedBox(
@@ -2133,12 +2136,10 @@ class _UnassignedRoleRecoveryScreenState extends State<_UnassignedRoleRecoverySc
                             child: Container(
                               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
                               decoration: BoxDecoration(
-                                color: isSelected
-                                    ? SoftPalette.teal550.withValues(alpha: 0.35)
-                                    : SoftPalette.slate900.withValues(alpha: 0.6),
+                                color: isSelected ? c.brandSoft : c.surfaceSunken,
                                 borderRadius: BorderRadius.circular(12),
                                 border: Border.all(
-                                  color: isSelected ? SoftPalette.emerald350 : SoftPalette.slate700,
+                                  color: isSelected ? c.brand : c.border,
                                   width: isSelected ? 1.5 : 1.0,
                                 ),
                               ),
@@ -2147,7 +2148,7 @@ class _UnassignedRoleRecoveryScreenState extends State<_UnassignedRoleRecoverySc
                                   Icon(
                                     item['icon'] as IconData,
                                     size: 22,
-                                    color: isSelected ? SoftPalette.emerald300 : SoftPalette.slate350,
+                                    color: isSelected ? c.brand : c.textSecondary,
                                   ),
                                   const SizedBox(width: 12),
                                   Expanded(
@@ -2157,20 +2158,20 @@ class _UnassignedRoleRecoveryScreenState extends State<_UnassignedRoleRecoverySc
                                         Text(
                                           item['label'] as String,
                                           style: TextStyle(
-                                            color: isSelected ? SoftPalette.gray50 : SoftPalette.slate150,
+                                            color: c.textPrimary,
                                             fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
                                             fontSize: 14,
                                           ),
                                         ),
                                         Text(
                                           item['desc'] as String,
-                                          style: const TextStyle(color: SoftPalette.slate350, fontSize: 11.5),
+                                          style: TextStyle(color: c.textSecondary, fontSize: 11.5),
                                         ),
                                       ],
                                     ),
                                   ),
                                   if (isSelected)
-                                    const Icon(Icons.check_circle_rounded, color: SoftPalette.emerald350, size: 20),
+                                    Icon(Icons.check_circle_rounded, color: c.brand, size: 20),
                                 ],
                               ),
                             ),
@@ -2182,10 +2183,10 @@ class _UnassignedRoleRecoveryScreenState extends State<_UnassignedRoleRecoverySc
                     const SizedBox(height: 24),
 
                     if (_isSaving)
-                      const Center(
+                      Center(
                         child: Padding(
-                          padding: EdgeInsets.all(12),
-                          child: CircularProgressIndicator(color: SoftPalette.emerald350),
+                          padding: const EdgeInsets.all(12),
+                          child: CircularProgressIndicator(color: c.brand),
                         ),
                       )
                     else ...[
@@ -2195,8 +2196,8 @@ class _UnassignedRoleRecoveryScreenState extends State<_UnassignedRoleRecoverySc
                         label: Text('Confirm Role & Open App (${_selectedRole.toUpperCase()})',
                             style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: SoftPalette.emerald500,
-                          foregroundColor: SoftPalette.gray50,
+                          backgroundColor: c.brand,
+                          foregroundColor: c.onBrand,
                           padding: const EdgeInsets.symmetric(vertical: 14),
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                         ),
@@ -2207,10 +2208,10 @@ class _UnassignedRoleRecoveryScreenState extends State<_UnassignedRoleRecoverySc
                           Expanded(
                             child: OutlinedButton.icon(
                               onPressed: () => _applyRoleAndLaunch('hq manager'),
-                              icon: const Icon(Icons.bolt_rounded, color: SoftPalette.amber200, size: 18),
-                              label: const Text('Quick HQ Launch', style: TextStyle(color: SoftPalette.amber200, fontSize: 12.5)),
+                              icon: Icon(Icons.bolt_rounded, color: c.warning, size: 18),
+                              label: Text('Quick HQ Launch', style: TextStyle(color: c.warning, fontSize: 12.5)),
                               style: OutlinedButton.styleFrom(
-                                side: const BorderSide(color: SoftPalette.amber200, width: 0.8),
+                                side: BorderSide(color: c.warning, width: 0.8),
                                 padding: const EdgeInsets.symmetric(vertical: 11),
                                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                               ),
@@ -2229,10 +2230,10 @@ class _UnassignedRoleRecoveryScreenState extends State<_UnassignedRoleRecoverySc
                                   );
                                 }
                               },
-                              icon: const Icon(Icons.logout_rounded, color: SoftPalette.red400, size: 18),
-                              label: const Text('Log Out', style: TextStyle(color: SoftPalette.red400, fontSize: 12.5)),
+                              icon: Icon(Icons.logout_rounded, color: c.danger, size: 18),
+                              label: Text('Log Out', style: TextStyle(color: c.danger, fontSize: 12.5)),
                               style: OutlinedButton.styleFrom(
-                                side: const BorderSide(color: SoftPalette.red400, width: 0.8),
+                                side: BorderSide(color: c.danger, width: 0.8),
                                 padding: const EdgeInsets.symmetric(vertical: 11),
                                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                               ),

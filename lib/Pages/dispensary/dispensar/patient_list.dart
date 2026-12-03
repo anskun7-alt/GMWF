@@ -1,7 +1,7 @@
 // lib/pages/dispensary/dispensar/patient_list.dart
 
 import 'dart:async';
-import 'package:gmwf/design/tokens/soft_palette.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:hive_flutter/hive_flutter.dart';
@@ -42,7 +42,7 @@ class PatientList extends StatefulWidget {
 class _PatientListState extends State<PatientList> {
   Color get _teal => context.comfort.brand;
   Color get _emerald => context.comfort.brand;
-  static const Color _indigo  = SoftPalette.indigo600;
+  // (Non-Zakat colour now comes from the theme: comfort.info)
 
   bool get _isDark {
     try {
@@ -924,7 +924,7 @@ class _PatientListState extends State<PatientList> {
     String displayType;
     if (_isKarachi) {
       if (queueTypeRaw == 'gmwf') {
-        badgeColor = SoftPalette.orange400;
+        badgeColor = context.comfort.warning;
         displayType = 'GMWF';
       } else {
         badgeColor = context.comfort.brand;
@@ -937,11 +937,11 @@ class _PatientListState extends State<PatientList> {
           displayType = 'Zakat';
           break;
         case 'non-zakat':
-          badgeColor = SoftPalette.indigo600;
+          badgeColor = context.comfort.info;
           displayType = 'Non-Zakat';
           break;
         case 'gmwf':
-          badgeColor = SoftPalette.orange400;
+          badgeColor = context.comfort.warning;
           displayType = 'GMWF';
           break;
         default:
@@ -1062,13 +1062,13 @@ class _PatientListState extends State<PatientList> {
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
                             decoration: BoxDecoration(
-                              color: SoftPalette.red400,
+                              color: c.danger,
                               borderRadius: BorderRadius.circular(6),
                             ),
                             child: Text(
                               '${days}d',
-                              style: const TextStyle(
-                                color: SoftPalette.gray50,
+                              style: TextStyle(
+                                color: c.onBrand,
                                 fontSize: 10,
                                 fontWeight: FontWeight.bold,
                               ),
@@ -1124,14 +1124,14 @@ class _PatientListState extends State<PatientList> {
                             padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
                             decoration: BoxDecoration(
                               color: campTag.contains('HAJI')
-                                  ? SoftPalette.indigo500
+                                  ? c.info
                                   : c.brand,
                               borderRadius: BorderRadius.circular(4),
                             ),
                             child: Text(
                               '📍 $campTag',
-                              style: const TextStyle(
-                                color: SoftPalette.gray50,
+                              style: TextStyle(
+                                color: c.onBrand,
                                 fontSize: 9,
                                 fontWeight: FontWeight.bold,
                               ),
@@ -1284,10 +1284,10 @@ class _PatientListState extends State<PatientList> {
       height: 30,
       padding: const EdgeInsets.symmetric(horizontal: 8),
       decoration: BoxDecoration(
-        color: isDark ? SoftPalette.slate700 : SoftPalette.gray100,
+        color: context.comfort.surfaceSunken,
         borderRadius: BorderRadius.circular(8),
         border: Border.all(
-          color: isDark ? SoftPalette.slate600 : SoftPalette.gray150,
+          color: context.comfort.border,
         ),
       ),
       child: DropdownButtonHideUnderline(
@@ -1296,11 +1296,11 @@ class _PatientListState extends State<PatientList> {
           isDense: true,
           icon: Icon(Icons.arrow_drop_down,
               size: 16, color: _teal),
-          dropdownColor: isDark ? SoftPalette.slate800 : SoftPalette.gray50,
+          dropdownColor: context.comfort.surfaceRaised,
           style: TextStyle(
             fontSize: 11,
             fontWeight: FontWeight.w600,
-            color: isDark ? SoftPalette.gray50 : SoftPalette.gray900A87,
+            color: context.comfort.textPrimary,
           ),
           items: items.map((i) {
             return DropdownMenuItem<String>(
@@ -1310,7 +1310,7 @@ class _PatientListState extends State<PatientList> {
                 style: TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.w600,
-                  color: isDark ? SoftPalette.gray50 : SoftPalette.gray900A87,
+                  color: context.comfort.textPrimary,
                 ),
               ),
             );

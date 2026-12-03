@@ -12,7 +12,6 @@
 
 import 'package:gmwf/services/cloud/cloud_db.dart';
 import 'package:flutter/material.dart';
-import 'package:gmwf/design/tokens/soft_palette.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
 import 'package:gmwf/design/components/app_toast.dart';
 import 'package:gmwf/widgets/erp/office_erp.dart';
@@ -31,12 +30,12 @@ import '../theme/app_theme.dart';
 import '../services/local_storage_service.dart';
 import '../services/offline_auth_service.dart';
 import '../services/auth_service.dart';
-import '../services/user_theme_service.dart';
 import '../services/image_upload_service.dart';
 import '../widgets/global_module_wrapper.dart';
-import '../widgets/app_back_button.dart';
 import '../widgets/device_badge_widget.dart';
 import '../utils/formatters.dart';
+import 'package:intl/intl.dart' show DateFormat;
+import '../services/cloud/sync_log.dart';
 import '../utils/debounced_box_listenable.dart';
 import '../utils/branch_labels.dart';
 import '../services/user_module_access_service.dart';
@@ -69,41 +68,22 @@ class _UsersScreenState extends State<UsersScreen>
   List<Map<String, dynamic>> _branches = [];
   TabController? _tabController;
 
-  String? _filterStatus;
+  /// Patient view: patient categories (Zakat / Non-Zakat / GMWF …) the user chose not to see.
+  Set<String>? _hiddenPatientStatuses;
+  String? _selectedPatientKey;
   String _searchQuery = '';
   final TextEditingController _searchCtrl = TextEditingController();
-  String? _roleFilter;
+
+  /// Staff view: roles / departments the user chose not to see (OfficeErpPickFilter).
+  Set<String>? _hiddenStaffRoles;
+  Set<String>? _hiddenStaffDepts;
   String? _genderFilter;
   String? _ageFilter;
   bool _familyView = false;
   String _selectedCategoryFilter = 'all';
   Box? _localBox;
-  bool _filtersExpanded = false;
   final Set<String> _syncedBranches = {};
-  final Set<String> _collapsedCategories = {};
   static DateTime? _lastBranchesFetch;
-
-  void _toggleCategory(String key) {
-    setState(() {
-      if (_collapsedCategories.contains(key)) {
-        _collapsedCategories.remove(key);
-      } else {
-        _collapsedCategories.add(key);
-      }
-    });
-  }
-
-  void _collapseAll(List<String> keys) {
-    setState(() {
-      _collapsedCategories.addAll(keys);
-    });
-  }
-
-  void _expandAll() {
-    setState(() {
-      _collapsedCategories.clear();
-    });
-  }
 
   @override
   void initState() {
@@ -251,147 +231,22 @@ class _UsersScreenState extends State<UsersScreen>
     final t = RoleThemeScope.dataOf(context);
 
     if (_branches.isEmpty || _tabController == null) {
-      return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
-        CircularProgressIndicator(color: t.accent),
-        const SizedBox(height: 16),
-        Text('Loading branches…', style: TextStyle(color: t.textSecondary, fontSize: 14)),
-      ]));
+      final c = context.comfort;
+      return ColoredBox(
+        color: c.background,
+        child: Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+          CircularProgressIndicator(color: c.brand),
+          const SizedBox(height: Gsp.sp4),
+          Text('Loading branches…', style: GText.body2(c.textSecondary)),
+        ])),
+      );
     }
 
-    // Staff users: Office ERP frame. Patients and guardians keep the list below.
-    if (!widget.isPatientMode && !widget.isGuardianMode) {
-      return _buildStaffErp(context, t);
-    }
-
-    final isWrapped = GlobalModuleWrapper.isWrapped(context);
-
-    return Scaffold(
-      backgroundColor: t.bg,
-      appBar: isWrapped
-          ? null
-          : AppBar(
-              backgroundColor: t.bgCard,
-              elevation: 0,
-              surfaceTintColor: Colors.transparent,
-              leading: AppBackButton(color: t.textPrimary),
-              title: Text(
-                widget.isPatientMode
-                    ? 'Patients'
-                    : (widget.isGuardianMode ? 'Guardians' : 'User Management'),
-                style: TextStyle(
-                  color: t.textPrimary,
-                  fontSize: 18,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: -0.5,
-                ),
-              ),
-              actions: [
-                if (!widget.isPatientMode && !widget.isGuardianMode) ...[
-                  Padding(
-                    padding: const EdgeInsets.only(right: 12),
-                    child: ElevatedButton.icon(
-                      icon: const Icon(Icons.person_add_alt_1_rounded, size: 16),
-                      label: const Text('Register User', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: t.accent,
-                        foregroundColor: SoftPalette.gray50,
-                        elevation: 0,
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                      ),
-                      onPressed: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(builder: (_) => const Register()),
-                      ),
-                    ),
-                  ),
-                ],
-              ],
-              bottom: PreferredSize(
-                preferredSize: const Size.fromHeight(1),
-                child: Divider(height: 1, color: t.bgRule),
-              ),
-            ),
-      body: Column(children: [
-        // Without its own app bar (executive shell), keep "Register User".
-        if (isWrapped && !widget.isPatientMode && !widget.isGuardianMode)
-          Container(
-            color: t.bgCard,
-            padding: const EdgeInsets.fromLTRB(10, 8, 12, 2),
-            alignment: AlignmentDirectional.centerEnd,
-            child: ElevatedButton.icon(
-              icon: const Icon(Icons.person_add_alt_1_rounded, size: 16),
-              label: const Text('Register User', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: t.accent,
-                foregroundColor: SoftPalette.gray50,
-                elevation: 0,
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-              ),
-              onPressed: () => Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const Register()),
-              ),
-            ),
-          ),
-        // ── Tab bar ──
-        if (_branches.length > 1)
-          Container(
-            color: t.bgCard,
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            child: TabBar(
-              key: ValueKey(_tabController),
-              controller: _tabController!,
-              isScrollable: true,
-              tabAlignment: TabAlignment.start,
-              indicatorSize: TabBarIndicatorSize.tab,
-              indicator: BoxDecoration(
-                color: t.accent,
-                borderRadius: BorderRadius.circular(12),
-                boxShadow: [
-                  BoxShadow(
-                    color: t.accent.withValues(alpha: 0.28),
-                    blurRadius: 8,
-                    offset: const Offset(0, 2),
-                  ),
-                ],
-              ),
-              labelColor: SoftPalette.gray50,
-              unselectedLabelColor: t.textSecondary,
-              labelStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5),
-              unselectedLabelStyle: const TextStyle(fontWeight: FontWeight.w500, fontSize: 12.5),
-              padding: EdgeInsets.zero,
-              tabs: _branches.map((b) => Tab(
-                height: 36,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.apartment_rounded, size: 14),
-                      const SizedBox(width: 6),
-                      Text(b['name'] as String),
-                    ],
-                  ),
-                ),
-              )).toList(),
-            ),
-          ),
-
-        // ── Filter bar ──
-        _buildFilterBar(t),
-
-        // ── Content ──
-        Expanded(
-          child: TabBarView(
-            key: ValueKey(_tabController),
-            controller: _tabController!,
-            children: _branches.map((b) => _buildList(b['id'] as String, t)).toList(),
-          ),
-        ),
-      ]),
-    );
+    // All three modes are on the Office ERP frame: staff and guardians share
+    // _buildStaffErp (guardians: guardian / parent / student roles only),
+    // patients use _buildPatientErp.
+    if (widget.isPatientMode) return _buildPatientErp(context, t);
+    return _buildStaffErp(context, t);
   }
 
   Future<void> _refreshData([String? branchId]) async {
@@ -428,17 +283,17 @@ class _UsersScreenState extends State<UsersScreen>
             content: Text(
               'Accounts Repaired: ${res["canonicalUsers"]} verified, ${res["rolesRepaired"]} roles fixed, $pushed synced to Firestore.',
             ),
-            backgroundColor: SoftPalette.emerald350,
+            backgroundColor: context.comfort.success,
             duration: const Duration(seconds: 4),
           ),
         );
       }
     } catch (e) {
       if (mounted) {
-        AppToast.showSnackBar(context, 
+        AppToast.showSnackBar(context,
           SnackBar(
             content: Text('Repair error: $e'),
-            backgroundColor: SoftPalette.red400,
+            backgroundColor: context.comfort.danger,
           ),
         );
       }
@@ -460,7 +315,7 @@ class _UsersScreenState extends State<UsersScreen>
             content: Text(ok
                 ? '✅ Kashif account healed & fully activated! (rec+dis · Karachi · Pin: 1122)'
                 : 'Failed to heal Kashif account'),
-            backgroundColor: ok ? SoftPalette.emerald350 : SoftPalette.red400,
+            backgroundColor: ok ? context.comfort.success : context.comfort.danger,
             duration: const Duration(seconds: 4),
           ),
         );
@@ -468,7 +323,7 @@ class _UsersScreenState extends State<UsersScreen>
     } catch (e) {
       if (mounted) {
         AppToast.showSnackBar(context, 
-          SnackBar(content: Text('Heal Kashif error: $e'), backgroundColor: SoftPalette.red400),
+          SnackBar(content: Text('Heal Kashif error: $e'), backgroundColor: context.comfort.danger),
         );
       }
     }
@@ -486,7 +341,7 @@ class _UsersScreenState extends State<UsersScreen>
         AppToast.showSnackBar(context, 
           SnackBar(
             content: Text('✅ $pushed local users successfully restored to Firestore!'),
-            backgroundColor: SoftPalette.emerald350,
+            backgroundColor: context.comfort.success,
             duration: const Duration(seconds: 4),
           ),
         );
@@ -494,7 +349,7 @@ class _UsersScreenState extends State<UsersScreen>
     } catch (e) {
       if (mounted) {
         AppToast.showSnackBar(context, 
-          SnackBar(content: Text('Upload failed: $e'), backgroundColor: SoftPalette.red400),
+          SnackBar(content: Text('Upload failed: $e'), backgroundColor: context.comfort.danger),
         );
       }
     }
@@ -580,21 +435,233 @@ class _UsersScreenState extends State<UsersScreen>
                   ? '✅ Account active and confirmed in Cloud Firestore!'
                   : '✅ Account healed locally & enqueued for Cloud sync!',
             ),
-            backgroundColor: SoftPalette.emerald350,
+            backgroundColor: context.comfort.success,
             duration: const Duration(seconds: 3),
           ),
         );
       }
     } catch (e) {
       if (mounted) {
-        AppToast.showSnackBar(context, 
+        AppToast.showSnackBar(context,
           SnackBar(
             content: Text('Failed to heal account: $e'),
-            backgroundColor: SoftPalette.red400,
+            backgroundColor: context.comfort.danger,
           ),
         );
       }
     }
+  }
+
+  // ── Restore a deleted user ───────────────────────────────────────────────────
+  //
+  // "Delete user" removes the account from this PC and marks its cloud record deleted
+  // (isDeleted / status 'deleted'); the profile itself stays in the cloud. This lists those
+  // records and brings one back: active again here at once, and in the cloud as soon as
+  // uploads run. Nothing else is changed.
+
+  /// A delete also writes its "deleted" marks under the username and the e-mail as document
+  /// ids. Where no such account document existed, that leaves a record holding ONLY the marks.
+  static bool _isDeleteMarkerOnly(Map<String, dynamic> d) =>
+      (d['email'] ?? '').toString().trim().isEmpty &&
+      (d['role'] ?? '').toString().trim().isEmpty &&
+      (d['name'] ?? d['username'] ?? '').toString().trim().isEmpty;
+
+  Future<List<Map<String, dynamic>>> _loadDeletedUsers() async {
+    final byId = <String, Map<String, dynamic>>{};
+    for (final q in [
+      FirebaseFirestore.instance.collection('users').where('isDeleted', isEqualTo: true),
+      FirebaseFirestore.instance.collection('users').where('status', isEqualTo: 'deleted'),
+    ]) {
+      final snap = await q.get().timeout(const Duration(seconds: 12));
+      for (final doc in snap.docs) {
+        final d = Map<String, dynamic>.from(doc.data());
+        if (_isDeleteMarkerOnly(d)) continue;
+        d['uid'] = (d['uid'] ?? '').toString().trim().isNotEmpty ? d['uid'] : doc.id;
+        d['_docId'] = doc.id;
+        byId[doc.id] = d;
+      }
+    }
+    DateTime? at(Map<String, dynamic> d) {
+      final v = d['deletedAt'];
+      if (v is Timestamp) return v.toDate();
+      return DateTime.tryParse(v?.toString() ?? '');
+    }
+
+    return byId.values.toList()
+      ..sort((a, b) => (at(b) ?? DateTime(2000)).compareTo(at(a) ?? DateTime(2000)));
+  }
+
+  Future<void> _restoreDeletedUser(Map<String, dynamic> cloud) async {
+    final docId = (cloud['_docId'] ?? cloud['uid']).toString();
+    final branch = (cloud['branchId'] ?? cloud['branch'] ?? '').toString().trim().toLowerCase();
+    final data = Map<String, dynamic>.from(cloud)
+      ..remove('_docId')
+      ..remove('deletedAt');
+
+    // Active again on this PC, queued for the cloud, and written directly when the cloud answers.
+    await _healSingleAccount(data);
+
+    // Best effort: take the old "deleted at" stamp off the cloud records, and remove the
+    // marker-only records the delete left under the username / e-mail.
+    try {
+      final fs = FirebaseFirestore.instance;
+      final clear = {'deletedAt': FieldValue.delete()};
+      await fs.collection('users').doc(docId).set(clear, SetOptions(merge: true)).timeout(const Duration(seconds: 6));
+      if (branch.isNotEmpty && branch != 'all' && branch != 'global') {
+        await fs
+            .collection('branches')
+            .doc(branch)
+            .collection('users')
+            .doc(docId)
+            .set(clear, SetOptions(merge: true))
+            .timeout(const Duration(seconds: 6));
+      }
+      final twins = <String>{
+        (cloud['usernameLower'] ?? cloud['username'] ?? '').toString().trim().toLowerCase(),
+        (cloud['name'] ?? '').toString().trim().toLowerCase(),
+        (cloud['email'] ?? '').toString().trim().toLowerCase(),
+      }..removeWhere((id) => id.isEmpty || id == docId || id.contains('/'));
+      for (final id in twins) {
+        final refs = [
+          fs.collection('users').doc(id),
+          if (branch.isNotEmpty && branch != 'all' && branch != 'global')
+            fs.collection('branches').doc(branch).collection('users').doc(id),
+        ];
+        for (final ref in refs) {
+          final snap = await ref.get().timeout(const Duration(seconds: 6));
+          if (snap.exists && _isDeleteMarkerOnly(Map<String, dynamic>.from(snap.data() ?? {}))) {
+            await ref.delete().timeout(const Duration(seconds: 6));
+          }
+        }
+      }
+    } catch (e) {
+      // Not fatal: the account itself is restored; the upload queue carries the active status.
+      debugPrint('[Users] restore clean-up skipped: $e');
+    }
+    SyncLog.write('Deleted user restored: ${cloud['email'] ?? cloud['username'] ?? docId} '
+        '(${cloud['role'] ?? ''}, ${branch.isEmpty ? 'no branch' : branch})');
+  }
+
+  Future<void> _openRestoreDeletedUsers() async {
+    final future = _loadDeletedUsers();
+    final restored = <String>{};
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setLocal) {
+        final c = ctx.comfort;
+        return Dialog(
+          insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+          clipBehavior: Clip.antiAlias,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 640, maxHeight: 620),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Container(
+                padding: const EdgeInsets.fromLTRB(20, 16, 12, 14),
+                decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border))),
+                child: Row(children: [
+                  Container(
+                    width: 32,
+                    height: 32,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(color: c.brandSoft, borderRadius: BorderRadius.circular(8)),
+                    child: Icon(Icons.restore_rounded, color: c.brand, size: 18),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text('Restore a deleted user',
+                          style: Theme.of(ctx).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: c.textPrimary)),
+                      const SizedBox(height: 2),
+                      Text('Accounts that were deleted. Restoring makes the account active again with its old details.',
+                          style: TextStyle(fontSize: 12, color: c.textSecondary)),
+                    ]),
+                  ),
+                  IconButton(onPressed: () => Navigator.pop(ctx), icon: Icon(GIcons.close, color: c.textSecondary)),
+                ]),
+              ),
+              Flexible(
+                child: FutureBuilder<List<Map<String, dynamic>>>(
+                  future: future,
+                  builder: (ctx, snap) {
+                    if (snap.connectionState != ConnectionState.done) {
+                      return const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator()));
+                    }
+                    if (snap.hasError) {
+                      return Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Text(
+                          'The deleted accounts are kept in the cloud and it could not be reached just now. '
+                          'Check the internet and try again.\n\n${snap.error}',
+                          style: TextStyle(fontSize: 13, color: c.textSecondary, height: 1.4),
+                        ),
+                      );
+                    }
+                    final list = snap.data ?? const [];
+                    if (list.isEmpty) {
+                      return Padding(
+                        padding: const EdgeInsets.all(32),
+                        child: Center(child: Text('No deleted accounts found.', style: TextStyle(color: c.textSecondary))),
+                      );
+                    }
+                    return ListView.builder(
+                      shrinkWrap: true,
+                      itemCount: list.length,
+                      itemBuilder: (ctx, i) {
+                        final u = list[i];
+                        final id = (u['_docId'] ?? u['uid']).toString();
+                        final done = restored.contains(id);
+                        final name = resolveUserDisplayName(u, fallback: (u['email'] ?? id).toString());
+                        final v = u['deletedAt'];
+                        final at = v is Timestamp ? v.toDate() : DateTime.tryParse(v?.toString() ?? '');
+                        final sub = [
+                          if ((u['email'] ?? '').toString().isNotEmpty) u['email'].toString(),
+                          if ((u['role'] ?? '').toString().isNotEmpty) _titleCase(u['role'].toString()),
+                          if ((u['branchId'] ?? '').toString().isNotEmpty) _titleCase(u['branchId'].toString()),
+                          if (at != null) 'deleted ${DateFormat('d MMM yyyy, h:mm a').format(at.toLocal())}',
+                        ].join(' · ');
+                        return Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 9),
+                          decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border))),
+                          child: Row(children: [
+                            Expanded(
+                              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                Text(name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: c.textPrimary)),
+                                Text(sub,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(fontSize: 12, color: c.textSecondary)),
+                              ]),
+                            ),
+                            const SizedBox(width: 12),
+                            done
+                                ? Row(mainAxisSize: MainAxisSize.min, children: [
+                                    Icon(Icons.check_circle_rounded, size: 16, color: c.success),
+                                    const SizedBox(width: 6),
+                                    Text('Restored', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: c.success)),
+                                  ])
+                                : FilledButton(
+                                    onPressed: () async {
+                                      await _restoreDeletedUser(u);
+                                      if (ctx.mounted) setLocal(() => restored.add(id));
+                                    },
+                                    child: const Text('Restore'),
+                                  ),
+                          ]),
+                        );
+                      },
+                    );
+                  },
+                ),
+              ),
+            ]),
+          ),
+        );
+      }),
+    );
+    if (restored.isNotEmpty && mounted) setState(() {});
   }
 
   Future<void> _syncUsersForBranch(String branchId) async {
@@ -653,252 +720,6 @@ class _UsersScreenState extends State<UsersScreen>
     }
   }
 
-  Widget _buildFilterBar(RoleThemeData t) {
-    return Container(
-      color: t.bgCard,
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
-      child: Column(children: [
-        Row(children: [
-          Expanded(
-            child: Container(
-              height: 44,
-              decoration: BoxDecoration(
-                color: t.bg,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: t.bgRule),
-                boxShadow: [
-                  BoxShadow(
-                    color: SoftPalette.gray900.withValues(alpha: 0.03),
-                    blurRadius: 6,
-                    offset: const Offset(0, 2),
-                  ),
-                ],
-              ),
-              child: TextField(
-                controller: _searchCtrl,
-                onChanged: (v) => setState(() => _searchQuery = v.trim().toLowerCase()),
-                style: TextStyle(fontSize: 13.5, color: t.textPrimary),
-                decoration: InputDecoration(
-                  hintText: widget.isPatientMode
-                      ? 'Search patient name, phone, CNIC…'
-                      : (widget.isGuardianMode ? 'Search guardian name, email, student…' : 'Search by name, username, email…'),
-                  hintStyle: TextStyle(color: t.textTertiary, fontSize: 12.5),
-                  prefixIcon: Icon(Icons.search_rounded, color: t.accent, size: 20),
-                  suffixIcon: _searchQuery.isNotEmpty
-                      ? IconButton(
-                          icon: Icon(Icons.clear_rounded, size: 16, color: t.textTertiary),
-                          onPressed: () {
-                            _searchCtrl.clear();
-                            setState(() => _searchQuery = '');
-                          },
-                        )
-                      : null,
-                  border: InputBorder.none,
-                  contentPadding: const EdgeInsets.symmetric(vertical: 11),
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Tooltip(
-            message: 'Refresh Records',
-            child: InkWell(
-              borderRadius: BorderRadius.circular(12),
-              onTap: () => _refreshData(),
-              child: Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  color: t.bg,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: t.bgRule),
-                ),
-                alignment: Alignment.center,
-                child: Icon(Icons.refresh_rounded, color: t.accent, size: 20),
-              ),
-            ),
-          ),
-          if (widget.isPatientMode) ...[
-            const SizedBox(width: 8),
-            GestureDetector(
-              onTap: () => setState(() => _filtersExpanded = !_filtersExpanded),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
-                height: 44,
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                decoration: BoxDecoration(
-                  color: _filtersExpanded ? t.accent : t.bg,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: _filtersExpanded ? t.accent : t.bgRule),
-                  boxShadow: _filtersExpanded
-                      ? [
-                          BoxShadow(
-                            color: t.accent.withValues(alpha: 0.25),
-                            blurRadius: 8,
-                            offset: const Offset(0, 2),
-                          ),
-                        ]
-                      : null,
-                ),
-                child: Row(children: [
-                  Icon(Icons.tune_rounded, color: _filtersExpanded ? SoftPalette.gray50 : t.textSecondary, size: 18),
-                  const SizedBox(width: 6),
-                  Text('Filters', style: TextStyle(
-                      color: _filtersExpanded ? SoftPalette.gray50 : t.textSecondary,
-                      fontSize: 12.5, fontWeight: FontWeight.w700)),
-                ]),
-              ),
-            ),
-          ],
-          if (!widget.isGuardianMode && !widget.isPatientMode && _isChairmanActor()) ...[
-            const SizedBox(width: 8),
-            ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: SoftPalette.emerald700,
-                foregroundColor: SoftPalette.gray50,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                elevation: 0,
-              ),
-              icon: const Icon(Icons.admin_panel_settings_rounded, size: 18),
-              label: const Text('Access Matrix', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-              onPressed: () => _openAccessControlMatrixSheet(context, t),
-            ),
-          ],
-          if (!widget.isGuardianMode && !widget.isPatientMode) ...[
-            const SizedBox(width: 8),
-            ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: SoftPalette.sky500,
-                foregroundColor: SoftPalette.gray50,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                elevation: 0,
-              ),
-              icon: const Icon(Icons.cloud_upload_rounded, size: 18),
-              label: const Text('Restore Cloud', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-              onPressed: () => _pushUsersToCloud(),
-            ),
-            const SizedBox(width: 8),
-            ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: SoftPalette.slate800,
-                foregroundColor: SoftPalette.gray50,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                elevation: 0,
-              ),
-              icon: const Icon(Icons.auto_fix_high_rounded, size: 18, color: SoftPalette.sky350),
-              label: const Text('Repair Accounts', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-              onPressed: () => _repairLocalAccounts(),
-            ),
-            const SizedBox(width: 8),
-            ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: SoftPalette.emerald600,
-                foregroundColor: SoftPalette.gray50,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                elevation: 0,
-              ),
-              icon: const Icon(Icons.healing_rounded, size: 18, color: SoftPalette.emerald300),
-              label: const Text('Heal Kashif', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-              onPressed: () => _triggerHealKashif(),
-            ),
-          ],
-        ]),
-        if (widget.isPatientMode)
-          AnimatedCrossFade(
-            duration: const Duration(milliseconds: 250),
-            crossFadeState: _filtersExpanded ? CrossFadeState.showSecond : CrossFadeState.showFirst,
-            firstChild: const SizedBox.shrink(),
-            secondChild: Padding(
-              padding: const EdgeInsets.only(top: 10),
-              child: _buildPatientFilters(t),
-            ),
-          ),
-      ]),
-    );
-  }
-
-  Widget _buildPatientFilters(RoleThemeData t) {
-    final tabBranchId = (_tabController != null && _branches.isNotEmpty && _tabController!.index < _branches.length)
-        ? _branches[_tabController!.index]['id']?.toString()
-        : widget.branchId;
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      // Status chips
-      SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(children: [
-          _chip(t, 'All Status', _filterStatus == null, () => setState(() => _filterStatus = null)),
-          const SizedBox(width: 6),
-          _chip(t, BranchLabels.zakat(tabBranchId), _filterStatus == 'Zakat', () => setState(() => _filterStatus = _filterStatus == 'Zakat' ? null : 'Zakat')),
-          const SizedBox(width: 6),
-          _chip(t, BranchLabels.nonZakat(tabBranchId), _filterStatus == 'Non-Zakat', () => setState(() => _filterStatus = _filterStatus == 'Non-Zakat' ? null : 'Non-Zakat')),
-          const SizedBox(width: 6),
-          _chip(t, 'GMWF', _filterStatus == 'GMWF', () => setState(() => _filterStatus = _filterStatus == 'GMWF' ? null : 'GMWF')),
-        ]),
-      ),
-      const SizedBox(height: 8),
-      // Gender + Age + Family in one scrollable row
-      SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(children: [
-          _chip(t, 'All Gender', _genderFilter == null, () => setState(() => _genderFilter = null)),
-          const SizedBox(width: 6),
-          _chip(t, 'Male', _genderFilter == 'Male', () => setState(() => _genderFilter = _genderFilter == 'Male' ? null : 'Male')),
-          const SizedBox(width: 6),
-          _chip(t, 'Female', _genderFilter == 'Female', () => setState(() => _genderFilter = _genderFilter == 'Female' ? null : 'Female')),
-          const SizedBox(width: 12),
-          _chip(t, '0–18', _ageFilter == 'child', () => setState(() => _ageFilter = _ageFilter == 'child' ? null : 'child')),
-          const SizedBox(width: 6),
-          _chip(t, '19–60', _ageFilter == 'adult', () => setState(() => _ageFilter = _ageFilter == 'adult' ? null : 'adult')),
-          const SizedBox(width: 6),
-          _chip(t, '61+', _ageFilter == 'senior', () => setState(() => _ageFilter = _ageFilter == 'senior' ? null : 'senior')),
-          const SizedBox(width: 12),
-          GestureDetector(
-            onTap: () => setState(() => _familyView = !_familyView),
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 180),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-              decoration: BoxDecoration(
-                color: _familyView ? t.accent : t.bg,
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: _familyView ? t.accent : t.bgRule),
-              ),
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                Icon(Icons.family_restroom_rounded, color: _familyView ? SoftPalette.gray50 : t.textSecondary, size: 14),
-                const SizedBox(width: 5),
-                Text('Family', style: TextStyle(color: _familyView ? SoftPalette.gray50 : t.textSecondary,
-                    fontSize: 12, fontWeight: FontWeight.w600)),
-              ]),
-            ),
-          ),
-        ]),
-      ),
-    ]);
-  }
-
-  Widget _chip(RoleThemeData t, String label, bool active, VoidCallback onTap) {
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-        decoration: BoxDecoration(
-          color: active ? t.accent : t.bg,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: active ? t.accent : t.bgRule),
-        ),
-        child: Text(label, style: TextStyle(
-            color: active ? SoftPalette.gray50 : t.textSecondary,
-            fontSize: 12, fontWeight: FontWeight.w600)),
-      ),
-    );
-  }
-
-  // ── List ──
-
   Future<void> _syncPatientsForBranch(String branchId) async {
     try {
       final localCount = LocalStorageService.getAllLocalPatients(branchId: branchId).length;
@@ -943,1325 +764,8 @@ class _UsersScreenState extends State<UsersScreen>
     }
   }
 
-  Widget _buildList(String branchId, RoleThemeData t) {
-    if (widget.isPatientMode) {
-      // Sync in background only once per branch per screen lifecycle
-      if (!_syncedBranches.contains(branchId)) {
-        _syncedBranches.add(branchId);
-        _syncPatientsForBranch(branchId);
-      }
-      return ValueListenableBuilder<Box>(
-        valueListenable: DebouncedBoxListenable.shared(Hive.box(LocalStorageService.patientsBox)), // batched: a sync writes hundreds of patients
-        builder: (context, box, _) {
-          final allLocal = LocalStorageService.getAllLocalPatients(branchId: branchId);
-          var filtered = allLocal.where((p) {
-            if (_filterStatus != null && p['status']?.toString().toLowerCase() != _filterStatus!.toLowerCase()) {
-              return false;
-            }
-            if (_genderFilter != null && p['gender']?.toString().toLowerCase() != _genderFilter!.toLowerCase()) {
-              return false;
-            }
-            if (_ageFilter != null) {
-              final age = (p['age'] as num?)?.toInt() ?? 0;
-              if (_ageFilter == 'child' && age > 18) return false;
-              if (_ageFilter == 'adult' && (age < 19 || age > 60)) return false;
-              if (_ageFilter == 'senior' && age < 61) return false;
-            }
-            if (_searchQuery.isNotEmpty) {
-              final resolvedName = LocalStorageService.resolveCanonicalPatientName(p).toLowerCase();
-              final name = (p['name'] as String?)?.toLowerCase() ?? '';
-              final phone = (p['phone'] as String?)?.toLowerCase() ?? '';
-              final cnic = (p['cnic'] as String?)?.toLowerCase() ?? '';
-              final gcnic = (p['guardianCnic'] as String?)?.toLowerCase() ?? '';
-              final uid = (p['patientId'] as String?)?.toLowerCase() ?? '';
-              return resolvedName.contains(_searchQuery) || name.contains(_searchQuery) || phone.contains(_searchQuery) ||
-                  cnic.contains(_searchQuery) || gcnic.contains(_searchQuery) || uid.contains(_searchQuery);
-            }
-            return true;
-          }).toList();
-
-          filtered.sort((a, b) => LocalStorageService.resolveCanonicalPatientName(a)
-              .toLowerCase()
-              .compareTo(LocalStorageService.resolveCanonicalPatientName(b).toLowerCase()));
-
-          if (filtered.isEmpty) {
-            return _emptyState(t, Icons.person_search_rounded, 'No patients found', 'Try adjusting your search or filters');
-          }
-
-          return Column(children: [
-            Container(
-              color: t.accentMuted.withValues(alpha: 0.3),
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              child: Row(children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(color: t.accent.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(20)),
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    Icon(Icons.people_rounded, color: t.accent, size: 14),
-                    const SizedBox(width: 5),
-                    Text('${filtered.length} Patients', style: TextStyle(color: t.accent, fontWeight: FontWeight.w700, fontSize: 12)),
-                  ]),
-                ),
-              ]),
-            ),
-            Expanded(
-              child: RefreshIndicator(
-                onRefresh: () => _refreshData(branchId),
-                child: _familyView
-                    ? _buildFamilyView(filtered, branchId, t)
-                    : ListView.builder(
-                        physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
-                        padding: const EdgeInsets.fromLTRB(10, 8, 10, 24),
-                        itemCount: filtered.length,
-                        itemBuilder: (ctx, i) => _buildCard(filtered[i], branchId, t),
-                      ),
-              ),
-            ),
-          ]);
-        },
-      );
-    }
-
-    // Staff path (Local-first + Hive reactive updates)
-    return ValueListenableBuilder<Box>(
-      valueListenable: DebouncedBoxListenable.shared(Hive.box('local_users')), // batched: one rebuild per sync burst
-      builder: (context, box, _) {
-        if (!_syncedBranches.contains('users_$branchId')) {
-          _syncedBranches.add('users_$branchId');
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted) _syncUsersForBranch(branchId);
-          });
-        }
-
-        var list = _canonicalUsers(box);
-
-        if (branchId != 'all' && branchId != 'global') {
-          list = list.where((item) => _userInBranch(item, branchId)).toList();
-        }
-
-        if (_searchQuery.isNotEmpty) {
-          list = list.where((item) {
-            final username = (item['username'] as String?)?.toLowerCase() ?? '';
-            final name = (item['name'] as String?)?.toLowerCase() ?? '';
-            final email = (item['email'] as String?)?.toLowerCase() ?? '';
-            return username.contains(_searchQuery) || name.contains(_searchQuery) || email.contains(_searchQuery);
-          }).toList();
-        }
-
-        bool isGuardianOrParentRole(Map<String, dynamic> item) {
-          final r = (item['role'] as String? ?? '').toLowerCase().trim();
-          return r == 'madrassa parent' ||
-              r == 'madrassa guardian' ||
-              r == 'school parent' ||
-              r == 'school guardian' ||
-              r.contains('guardian') ||
-              r.contains('student');
-        }
-
-        if (widget.isGuardianMode) {
-          list = list.where((item) => isGuardianOrParentRole(item)).toList();
-        }
-
-        if (!widget.isGuardianMode && _roleFilter != null) {
-          final target = _roleFilter!.toLowerCase();
-          list = list.where((item) {
-            final role = (item['role'] as String? ?? '').toLowerCase();
-            if (target == 'dispenser') {
-              return role.contains('dis') || role.contains('dispens');
-            } else if (target == 'doctor') {
-              return role.contains('doc');
-            } else if (target == 'receptionist') {
-              return role.contains('rec');
-            } else if (target == 'supervisor') {
-              return role.contains('sup') || role.contains('manag');
-            }
-            return role == target;
-          }).toList();
-        }
-
-        list.sort((a, b) {
-          final roleA = (a['role'] as String? ?? '').toLowerCase().trim();
-          final roleB = (b['role'] as String? ?? '').toLowerCase().trim();
-          final isChairmanA = roleA == 'chairman';
-          final isChairmanB = roleB == 'chairman';
-
-          if (isChairmanA && !isChairmanB) return -1;
-          if (!isChairmanA && isChairmanB) return 1;
-
-          final nameA = (a['name'] ?? a['username'] ?? '').toString().toLowerCase();
-          final nameB = (b['name'] ?? b['username'] ?? '').toString().toLowerCase();
-          return nameA.compareTo(nameB);
-        });
-
-        bool isUserOnline(Map<String, dynamic> data) =>
-            DeviceInfoService.isUserOnline(data, thresholdMinutes: 5);
-
-        String getDepartment(Map<String, dynamic> u) => _departmentOf(u);
-
-        final onlineList = <Map<String, dynamic>>[];
-        final officeList = <Map<String, dynamic>>[];
-        final kitchenList = <Map<String, dynamic>>[];
-        final dispensaryList = <Map<String, dynamic>>[];
-        final madrassaFacultyList = <Map<String, dynamic>>[];
-        final madrassaGuardianList = <Map<String, dynamic>>[];
-        final schoolFacultyList = <Map<String, dynamic>>[];
-        final schoolGuardianList = <Map<String, dynamic>>[];
-        final revokedList = <Map<String, dynamic>>[];
-
-        for (final item in list) {
-          final isOffboardedOrArchived = _isOffboardedOrArchived(item);
-
-          if (isOffboardedOrArchived) {
-            revokedList.add(item);
-          } else if (isUserOnline(item)) {
-            onlineList.add(item);
-          } else {
-            final dept = getDepartment(item);
-            if (dept == 'school_faculty') {
-              schoolFacultyList.add(item);
-            } else if (dept == 'school_guardian') {
-              schoolGuardianList.add(item);
-            } else if (dept == 'madrassa_faculty') {
-              madrassaFacultyList.add(item);
-            } else if (dept == 'madrassa_guardian') {
-              madrassaGuardianList.add(item);
-            } else if (dept == 'dispensary') {
-              dispensaryList.add(item);
-            } else if (dept == 'kitchen') {
-              kitchenList.add(item);
-            } else {
-              officeList.add(item);
-            }
-          }
-        }
-
-        // Also include offboarded HR employees from local_employees box so HQ Manager sees both in User Management
-        if (!widget.isGuardianMode) {
-          revokedList.addAll(_offboardedEmployeeRecords(branchId, revokedList));
-        }
-
-        if (list.isEmpty && revokedList.isEmpty) {
-          return _emptyState(t, widget.isGuardianMode ? Icons.people_outline : Icons.manage_accounts_rounded, widget.isGuardianMode ? 'No guardians found' : 'No users found', 'Try adjusting your search query');
-        }
-
-        final sectionItems = <_UserScreenSectionItem>[];
-
-        // Check for pending restore requests
-        final pendingRestoreList = revokedList.where((u) {
-          final s = (u['restoreRequestStatus'] ?? '').toString().toLowerCase().trim();
-          return s == 'pending' || u['restoreRequested'] == true;
-        }).toList();
-
-        if (pendingRestoreList.isNotEmpty) {
-          sectionItems.add(_UserScreenSectionItem.banner(pendingRestoreList));
-        }
-
-        void addCategorySection(String key, String title, int count, IconData icon, Color color, List<Map<String, dynamic>> items) {
-          if (items.isEmpty) return;
-          final isCollapsed = _searchQuery.isEmpty && _collapsedCategories.contains(key);
-          sectionItems.add(_UserScreenSectionItem.header(key, title, count, icon, color, isCollapsed: isCollapsed));
-          if (!isCollapsed) {
-            for (final item in items) {
-              sectionItems.add(_UserScreenSectionItem.card(item));
-            }
-          }
-        }
-
-        if (_selectedCategoryFilter == 'online') {
-          addCategorySection('online', 'Currently Online', onlineList.length, Icons.fiber_manual_record, SoftPalette.green400, onlineList);
-        } else if (_selectedCategoryFilter == 'office') {
-          addCategorySection('office', 'Office & Administration', officeList.length, Icons.business_center_rounded, SoftPalette.indigo600, officeList);
-        } else if (_selectedCategoryFilter == 'kitchen') {
-          addCategorySection('kitchen', 'Dasterkhawaan & Kitchen', kitchenList.length, Icons.soup_kitchen_rounded, SoftPalette.orange350, kitchenList);
-        } else if (_selectedCategoryFilter == 'dispensary') {
-          addCategorySection('dispensary', 'Dispensary Department', dispensaryList.length, Icons.local_hospital_rounded, SoftPalette.blue400, dispensaryList);
-        } else if (_selectedCategoryFilter == 'madrassa_faculty') {
-          addCategorySection('madrassa_faculty', 'Madrassa Faculty', madrassaFacultyList.length, Icons.school_rounded, SoftPalette.teal500, madrassaFacultyList);
-        } else if (_selectedCategoryFilter == 'madrassa_guardian') {
-          addCategorySection('madrassa_guardian', 'Madrassa Guardians', madrassaGuardianList.length, Icons.family_restroom_rounded, SoftPalette.amber300, madrassaGuardianList);
-        } else if (_selectedCategoryFilter == 'school_faculty') {
-          addCategorySection('school_faculty', 'School Faculty', schoolFacultyList.length, Icons.account_balance_rounded, SoftPalette.violet600, schoolFacultyList);
-        } else if (_selectedCategoryFilter == 'school_guardian') {
-          addCategorySection('school_guardian', 'School Guardians', schoolGuardianList.length, Icons.family_restroom_rounded, SoftPalette.purple400, schoolGuardianList);
-        } else if (_selectedCategoryFilter == 'revoked') {
-          addCategorySection('revoked', 'Revoked Users & Offboarded Employees', revokedList.length, Icons.no_accounts_rounded, SoftPalette.red400, revokedList);
-        } else {
-          addCategorySection('online', 'Currently Online', onlineList.length, Icons.fiber_manual_record, SoftPalette.green400, onlineList);
-          addCategorySection('office', 'Office & Administration', officeList.length, Icons.business_center_rounded, SoftPalette.indigo600, officeList);
-          addCategorySection('kitchen', 'Dasterkhawaan & Kitchen', kitchenList.length, Icons.soup_kitchen_rounded, SoftPalette.orange350, kitchenList);
-          addCategorySection('dispensary', 'Dispensary Department', dispensaryList.length, Icons.local_hospital_rounded, SoftPalette.blue400, dispensaryList);
-          if (madrassaFacultyList.isNotEmpty) addCategorySection('madrassa_faculty', 'Madrassa Faculty', madrassaFacultyList.length, Icons.school_rounded, SoftPalette.teal500, madrassaFacultyList);
-          if (madrassaGuardianList.isNotEmpty) addCategorySection('madrassa_guardian', 'Madrassa Guardians', madrassaGuardianList.length, Icons.family_restroom_rounded, SoftPalette.amber300, madrassaGuardianList);
-          if (schoolFacultyList.isNotEmpty) addCategorySection('school_faculty', 'School Faculty', schoolFacultyList.length, Icons.account_balance_rounded, SoftPalette.violet600, schoolFacultyList);
-          if (schoolGuardianList.isNotEmpty) addCategorySection('school_guardian', 'School Guardians', schoolGuardianList.length, Icons.family_restroom_rounded, SoftPalette.purple400, schoolGuardianList);
-          addCategorySection('revoked', 'Revoked Users & Offboarded Employees', revokedList.length, Icons.no_accounts_rounded, SoftPalette.red400, revokedList);
-        }
-
-        final activeCategoryKeys = <String>[
-          if (onlineList.isNotEmpty) 'online',
-          if (officeList.isNotEmpty) 'office',
-          if (kitchenList.isNotEmpty) 'kitchen',
-          if (dispensaryList.isNotEmpty) 'dispensary',
-          if (madrassaFacultyList.isNotEmpty) 'madrassa_faculty',
-          if (madrassaGuardianList.isNotEmpty) 'madrassa_guardian',
-          if (schoolFacultyList.isNotEmpty) 'school_faculty',
-          if (schoolGuardianList.isNotEmpty) 'school_guardian',
-          if (revokedList.isNotEmpty) 'revoked',
-        ];
-        final allCategoriesCollapsed = activeCategoryKeys.isNotEmpty && activeCategoryKeys.every((k) => _collapsedCategories.contains(k));
-
-        return Column(children: [
-          Container(
-            color: t.bgCard,
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-            child: Row(
-              children: [
-                Expanded(
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    physics: const BouncingScrollPhysics(),
-                    child: Row(
-                      children: [
-                        _categoryChip(t, 'All (${list.length})', 'all', Icons.grid_view_rounded, t.accent),
-                        const SizedBox(width: 6),
-                        _categoryChip(t, 'Online (${onlineList.length})', 'online', Icons.fiber_manual_record, SoftPalette.green400),
-                        const SizedBox(width: 6),
-                        _categoryChip(t, 'Office (${officeList.length})', 'office', Icons.business_center_rounded, SoftPalette.indigo600),
-                        const SizedBox(width: 6),
-                        _categoryChip(t, 'Dasterkhawaan (${kitchenList.length})', 'kitchen', Icons.soup_kitchen_rounded, SoftPalette.orange350),
-                        const SizedBox(width: 6),
-                        _categoryChip(t, 'Dispensary (${dispensaryList.length})', 'dispensary', Icons.local_hospital_rounded, SoftPalette.blue400),
-                        const SizedBox(width: 6),
-                        if (madrassaFacultyList.isNotEmpty) ...[
-                          _categoryChip(t, 'Madrassa Faculty (${madrassaFacultyList.length})', 'madrassa_faculty', Icons.school_rounded, SoftPalette.teal500),
-                          const SizedBox(width: 6),
-                        ],
-                        if (madrassaGuardianList.isNotEmpty) ...[
-                          _categoryChip(t, 'Madrassa Guardians (${madrassaGuardianList.length})', 'madrassa_guardian', Icons.family_restroom_rounded, SoftPalette.amber300),
-                          const SizedBox(width: 6),
-                        ],
-                        if (schoolFacultyList.isNotEmpty) ...[
-                          _categoryChip(t, 'School Faculty (${schoolFacultyList.length})', 'school_faculty', Icons.account_balance_rounded, SoftPalette.violet600),
-                          const SizedBox(width: 6),
-                        ],
-                        if (schoolGuardianList.isNotEmpty) ...[
-                          _categoryChip(t, 'School Guardians (${schoolGuardianList.length})', 'school_guardian', Icons.family_restroom_rounded, SoftPalette.purple400),
-                          const SizedBox(width: 6),
-                        ],
-                        _categoryChip(t, 'Revoked & Offboarded (${revokedList.length})', 'revoked', Icons.no_accounts_rounded, SoftPalette.red400),
-                      ],
-                    ),
-                  ),
-                ),
-                if (activeCategoryKeys.length > 1) ...[
-                  const SizedBox(width: 10),
-                  Tooltip(
-                    message: allCategoriesCollapsed ? 'Expand all categories' : 'Collapse all categories',
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(10),
-                      onTap: () {
-                        if (allCategoriesCollapsed) {
-                          _expandAll();
-                        } else {
-                          _collapseAll(activeCategoryKeys);
-                        }
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6.5),
-                        decoration: BoxDecoration(
-                          color: t.bg,
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: t.bgRule, width: 0.8),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              allCategoriesCollapsed ? Icons.unfold_more_rounded : Icons.unfold_less_rounded,
-                              size: 14,
-                              color: t.accent,
-                            ),
-                            const SizedBox(width: 5),
-                            Text(
-                              allCategoriesCollapsed ? 'Expand All' : 'Collapse All',
-                              style: TextStyle(
-                                color: t.textPrimary,
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-          Expanded(
-            child: RefreshIndicator(
-              onRefresh: () => _refreshData(branchId),
-              child: Align(
-                alignment: Alignment.topCenter,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 1440),
-                  child: ListView.builder(
-                    physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
-                    padding: const EdgeInsets.fromLTRB(14, 8, 14, 32),
-                    itemCount: sectionItems.length,
-                    itemBuilder: (ctx, i) {
-                      final it = sectionItems[i];
-                      if (it.isBanner) {
-                        return _buildPendingRequestsBanner(it.bannerList!, branchId, t);
-                      }
-                      if (it.isHeader) {
-                        return _buildCategoryHeader(t, it.categoryKey!, it.title!, it.count!, it.icon!, it.color!, it.isCollapsed);
-                      }
-                      return _buildCard(it.userData!, branchId, t);
-                    },
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ]);
-      },
-    );
-  }
-
-  Color _getStatusColor(String rawStatus) {
-    final s = rawStatus.toLowerCase().trim();
-    if (s == 'hifz_completed' || s == 'hifz completed') return SoftPalette.indigo550;
-    if (s == 'left') return SoftPalette.red400;
-    if (s == 'dropped' || s == 'dropped out' || s == 'dropped_out') return SoftPalette.red400;
-    if (s == 'archived') return SoftPalette.amber300;
-    if (s == 'active') return SoftPalette.green400;
-    return SoftPalette.red400;
-  }
-
   bool _isUserOnline(Map<String, dynamic> data) =>
       DeviceInfoService.isUserOnline(data, thresholdMinutes: 5);
-
-  Widget _categoryChip(RoleThemeData t, String label, String catKey, IconData icon, Color color) {
-    final active = _selectedCategoryFilter == catKey;
-    return GestureDetector(
-      onTap: () => setState(() => _selectedCategoryFilter = catKey),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-        decoration: BoxDecoration(
-          color: active ? color : color.withValues(alpha: 0.08),
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-            color: active ? color : color.withValues(alpha: 0.25),
-            width: active ? 1.2 : 0.8,
-          ),
-          boxShadow: active
-              ? [
-                  BoxShadow(
-                    color: color.withValues(alpha: 0.3),
-                    blurRadius: 8,
-                    offset: const Offset(0, 2),
-                  ),
-                ]
-              : null,
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, color: active ? SoftPalette.gray50 : color, size: 13),
-            const SizedBox(width: 6),
-            Text(
-              label,
-              style: TextStyle(
-                color: active ? SoftPalette.gray50 : color,
-                fontSize: 11.5,
-                fontWeight: active ? FontWeight.w800 : FontWeight.w600,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildCategoryHeader(RoleThemeData t, String key, String title, int count, IconData icon, Color color, bool isCollapsed) {
-    return Padding(
-      padding: const EdgeInsets.only(top: 14, bottom: 8),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(14),
-          onTap: () => _toggleCategory(key),
-          hoverColor: color.withValues(alpha: 0.06),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 200),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [
-                  color.withValues(alpha: isCollapsed ? 0.08 : 0.14),
-                  color.withValues(alpha: isCollapsed ? 0.03 : 0.06),
-                  t.bgCard,
-                ],
-                begin: Alignment.centerLeft,
-                end: Alignment.centerRight,
-              ),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                color: isCollapsed ? color.withValues(alpha: 0.28) : color.withValues(alpha: 0.45),
-                width: 1.2,
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: isCollapsed ? Colors.transparent : color.withValues(alpha: 0.08),
-                  blurRadius: 8,
-                  offset: const Offset(0, 2),
-                ),
-              ],
-            ),
-            child: Row(
-              children: [
-                // Category Icon Badge
-                Container(
-                  width: 32,
-                  height: 32,
-                  decoration: BoxDecoration(
-                    color: color.withValues(alpha: 0.18),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: color.withValues(alpha: 0.35), width: 0.8),
-                  ),
-                  alignment: Alignment.center,
-                  child: Icon(icon, color: color, size: 17),
-                ),
-                const SizedBox(width: 10),
-                // Title and Subtitle hint
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        title,
-                        style: TextStyle(
-                          fontWeight: FontWeight.w800,
-                          fontSize: 13.5,
-                          color: color,
-                          letterSpacing: -0.2,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      if (isCollapsed)
-                        Text(
-                          'Collapsed · Tap to view $count accounts',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w500,
-                            color: t.textTertiary,
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 8),
-                // Count Badge
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3.5),
-                  decoration: BoxDecoration(
-                    color: isCollapsed ? color.withValues(alpha: 0.18) : color,
-                    borderRadius: BorderRadius.circular(12),
-                    border: isCollapsed ? Border.all(color: color.withValues(alpha: 0.4), width: 0.8) : null,
-                  ),
-                  child: Text(
-                    '$count',
-                    style: TextStyle(
-                      color: isCollapsed ? color : SoftPalette.gray50,
-                      fontWeight: FontWeight.w900,
-                      fontSize: 11.5,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                // Smooth Animated Chevron
-                AnimatedRotation(
-                  turns: isCollapsed ? -0.25 : 0.0,
-                  duration: const Duration(milliseconds: 200),
-                  child: Container(
-                    width: 28,
-                    height: 28,
-                    decoration: BoxDecoration(
-                      color: color.withValues(alpha: 0.12),
-                      shape: BoxShape.circle,
-                    ),
-                    alignment: Alignment.center,
-                    child: Icon(
-                      Icons.keyboard_arrow_down_rounded,
-                      size: 20,
-                      color: color,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildCard(Map<String, dynamic> data, String branchId, RoleThemeData t) {
-    final itemId = (data['uid'] ?? data['id'] ?? data['docId'] ?? data['patientId'] ?? '').toString();
-    final profilePicUrl = data['profilePictureUrl'] as String?;
-    final resolvedPatientName = widget.isPatientMode
-        ? LocalStorageService.resolveCanonicalPatientName(data)
-        : '';
-    final name = widget.isPatientMode
-        ? (resolvedPatientName.isNotEmpty ? resolvedPatientName : (data['name'] ?? data['patientName'] ?? 'Unknown').toString())
-        : resolveUserDisplayName(data, fallback: 'Unknown');
-    final bgStr = widget.isPatientMode ? (data['bloodGroup'] ?? '').toString().trim().toUpperCase() : '';
-    final hasValidBg = bgStr.isNotEmpty && bgStr != 'N/A' && bgStr != 'NULL';
-    final subtitle = widget.isPatientMode
-        ? '${data['gender'] ?? 'N/A'} · ${data['age']?.toString() ?? '?'} yrs${hasValidBg ? ' · $bgStr' : ''} · ${BranchLabels.text((data['status'] ?? '').toString(), branchId)}'
-        : ((data['role'] as String? ?? 'N/A').toLowerCase() == 'madrassa parent' ? 'GUARDIAN' : (data['role'] as String? ?? 'N/A').toUpperCase());
-
-    final initials = name.trim().isEmpty ? '?' :
-        name.trim().split(' ').map((w) => w[0]).take(2).join().toUpperCase();
-
-    final gender = (data['gender'] ?? data['patientGender'] ?? '').toString().toLowerCase();
-    final isFemale = gender == 'female';
-    final isMale = gender == 'male';
-
-    final rawRole = (data['role'] as String? ?? '').toLowerCase();
-    final isGuardianRole = rawRole == 'madrassa parent' || rawRole == 'madrassa guardian';
-    final isOnline = _isUserOnline(data);
-    final status = (data['status'] ?? data['accountStatus'] ?? 'active').toString().toLowerCase().trim();
-    final isPendingRestore = (data['restoreRequestStatus'] ?? '').toString().toLowerCase().trim() == 'pending' ||
-        data['restoreRequested'] == true;
-    final isRevoked = status == 'inactive' ||
-        status == 'suspended' ||
-        status == 'terminated' ||
-        status == 'resigned' ||
-        status == 'retired' ||
-        status == 'offboarded' ||
-        status == 'revoked' ||
-        data['isActive'] == false ||
-        data['isRevoked'] == true ||
-        data['accessRevoked'] == true ||
-        isPendingRestore;
-
-    final Map<String, dynamic>? devInfo = (data['lastDeviceInfo'] is Map)
-        ? Map<String, dynamic>.from(data['lastDeviceInfo'] as Map)
-        : ((data['deviceInfo'] is Map) ? Map<String, dynamic>.from(data['deviceInfo'] as Map) : null);
-
-    final effectiveDevInfo = devInfo ?? (isOnline ? {
-      'platform': 'Active Device',
-      'browser': 'App/Web',
-      'os': 'Online Session',
-      'iconType': 'unknown',
-      'isOnline': true,
-    } : null);
-
-    final isChairmanCard = rawRole == 'chairman';
-    final isServerDesk = rawRole == 'server' ||
-        name.toLowerCase().contains('dispensary') ||
-        name.toLowerCase().contains('haji camp') ||
-        name.toLowerCase().contains('kapaya') ||
-        name.toLowerCase().contains('saddar');
-    final username = (data['username'] ?? '').toString().trim();
-    final phone = (data['phone'] ?? '').toString().trim();
-    final branchDisplay = (data['branchName'] ?? data['branchId'] ?? data['branch'] ?? branchId).toString().trim();
-    final zkPin = (data['zkPin'] ?? data['biometricId'] ?? data['pin'] ?? '').toString().trim();
-    final isKashif = (data['uid'] == 'e5I5hQJQNpe08MuKmOc937dcMR43' ||
-        (data['email']?.toString().toLowerCase().trim() == 'kashif@khi.com') ||
-        (data['username']?.toString().toLowerCase().trim() == 'kashif'));
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 9),
-      decoration: BoxDecoration(
-        gradient: isChairmanCard
-            ? const LinearGradient(
-                colors: [SoftPalette.purple900, SoftPalette.orange900, SoftPalette.violet900, SoftPalette.slate900],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              )
-            : null,
-        color: isChairmanCard
-            ? null
-            : (isPendingRestore
-                ? SoftPalette.amber300.withValues(alpha: 0.08)
-                : (isRevoked ? SoftPalette.red400.withValues(alpha: 0.04) : t.bgCard)),
-        borderRadius: BorderRadius.circular(15),
-        border: Border.all(
-          color: isChairmanCard
-              ? SoftPalette.amber200
-              : (isPendingRestore
-                  ? SoftPalette.amber300.withValues(alpha: 0.6)
-                  : (isRevoked
-                      ? SoftPalette.red400.withValues(alpha: 0.35)
-                      : (isServerDesk ? SoftPalette.sky500.withValues(alpha: 0.35) : t.bgRule))),
-          width: isChairmanCard ? 2.0 : (isPendingRestore ? 1.4 : 0.9),
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: isChairmanCard
-                ? SoftPalette.amber300.withValues(alpha: 0.30)
-                : (isServerDesk ? SoftPalette.sky500.withValues(alpha: 0.05) : SoftPalette.gray900.withValues(alpha: 0.03)),
-            blurRadius: isChairmanCard ? 16 : 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: BorderRadius.circular(15),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(15),
-          hoverColor: isChairmanCard
-              ? SoftPalette.amber200.withValues(alpha: 0.06)
-              : t.accent.withValues(alpha: 0.04),
-          onTap: () => _openDetail(itemId, branchId),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                // Avatar with online badge and tap to enlarge photo
-                GestureDetector(
-                  onTap: () => _showEnlargedPhotoDialog(context, name, profilePicUrl, (data['role'] ?? 'USER').toString(), t),
-                  child: MouseRegion(
-                    cursor: SystemMouseCursors.click,
-                    child: Tooltip(
-                      message: 'Tap to enlarge profile photo',
-                      child: Stack(
-                        clipBehavior: Clip.none,
-                        children: [
-                          Container(
-                            width: 48,
-                            height: 48,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: isChairmanCard
-                                  ? SoftPalette.amber800
-                                  : (isServerDesk
-                                      ? context.comfort.surfaceSunken
-                                      : (isFemale ? context.comfort.dangerBg : (isMale ? context.comfort.surfaceSunken : t.accentMuted))),
-                              border: Border.all(
-                                color: isChairmanCard
-                                    ? SoftPalette.amber200
-                                    : (isOnline
-                                        ? SoftPalette.green350
-                                        : (isServerDesk ? SoftPalette.sky500.withValues(alpha: 0.6) : t.bgRule)),
-                                width: isChairmanCard ? 2.2 : (isOnline ? 1.8 : 1.0),
-                              ),
-                              image: profilePicUrl != null && profilePicUrl.trim().isNotEmpty
-                                  ? (() {
-                                      final b64Bytes = ImageUploadService.decodeBase64ToBytes(profilePicUrl);
-                                      // Decode at the 48 px avatar size, not the photo's full resolution.
-                                      final avatarPx = (48 * MediaQuery.devicePixelRatioOf(context)).round();
-                                      if (b64Bytes != null) {
-                                        return DecorationImage(image: ResizeImage(MemoryImage(b64Bytes), width: avatarPx), fit: BoxFit.cover);
-                                      }
-                                      if (profilePicUrl.startsWith('http://') || profilePicUrl.startsWith('https://')) {
-                                        return DecorationImage(image: ResizeImage(NetworkImage(profilePicUrl), width: avatarPx), fit: BoxFit.cover);
-                                      }
-                                      return null;
-                                    })()
-                                  : null,
-                              boxShadow: [
-                                BoxShadow(
-                                  color: isChairmanCard
-                                      ? SoftPalette.amber300.withValues(alpha: 0.35)
-                                      : (isOnline ? SoftPalette.green350.withValues(alpha: 0.2) : t.accent.withValues(alpha: 0.08)),
-                                  blurRadius: 8,
-                                  offset: const Offset(0, 2),
-                                ),
-                              ],
-                            ),
-                            alignment: Alignment.center,
-                            child: (profilePicUrl == null || profilePicUrl.trim().isEmpty)
-                                ? (isChairmanCard
-                                    ? const Text('👑', style: TextStyle(fontSize: 22))
-                                    : (isServerDesk
-                                        ? const Icon(Icons.dns_rounded, size: 24, color: SoftPalette.sky500)
-                                        : (isFemale
-                                            ? const Icon(Icons.face_3_rounded, size: 26, color: SoftPalette.pink500)
-                                            : (isMale
-                                                ? const Icon(Icons.face_6_rounded, size: 26, color: SoftPalette.sky500)
-                                                : Text(initials, style: TextStyle(color: t.accent, fontWeight: FontWeight.w900, fontSize: 16))))))
-                                : null,
-                          ),
-                          if (isOnline)
-                            Positioned(
-                              right: 0,
-                              bottom: 0,
-                              child: Container(
-                                width: 14,
-                                height: 14,
-                                decoration: BoxDecoration(
-                                  color: SoftPalette.green350,
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: isChairmanCard ? SoftPalette.purple900 : t.bgCard,
-                                    width: 2.2,
-                                  ),
-                                  boxShadow: const [
-                                    BoxShadow(
-                                      color: SoftPalette.green350A40,
-                                      blurRadius: 4,
-                                      spreadRadius: 1,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 14),
-                // Center Info
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // Name row + status badges
-                      Wrap(
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        spacing: 6,
-                        runSpacing: 4,
-                        children: [
-                          Text(
-                            name,
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w800,
-                              color: isChairmanCard ? SoftPalette.yellow50m : (isRevoked ? SoftPalette.red550 : t.textPrimary),
-                              decoration: isRevoked ? TextDecoration.lineThrough : null,
-                              height: 1.2,
-                              letterSpacing: isChairmanCard ? 0.3 : 0,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          if (isChairmanCard)
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                              decoration: BoxDecoration(
-                                gradient: const LinearGradient(
-                                  colors: [SoftPalette.orange600, SoftPalette.orange800],
-                                ),
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(color: SoftPalette.yellow200, width: 0.8),
-                              ),
-                              child: const Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text('👑 ', style: TextStyle(fontSize: 9)),
-                                  Text('CHAIRMAN', style: TextStyle(color: SoftPalette.yellow150, fontSize: 9.5, fontWeight: FontWeight.w900)),
-                                ],
-                              ),
-                            )
-                          else if (isServerDesk && rawRole == 'server')
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: SoftPalette.sky500.withValues(alpha: 0.14),
-                                borderRadius: BorderRadius.circular(8),
-                                border: Border.all(color: SoftPalette.sky500.withValues(alpha: 0.4), width: 0.6),
-                              ),
-                              child: const Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(Icons.dns_rounded, size: 10, color: SoftPalette.sky500),
-                                  SizedBox(width: 4),
-                                  Text('SERVER DESK', style: TextStyle(color: SoftPalette.sky500, fontSize: 9.5, fontWeight: FontWeight.w900)),
-                                ],
-                              ),
-                            ),
-                          if (isOnline)
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: SoftPalette.green350.withValues(alpha: 0.16),
-                                borderRadius: BorderRadius.circular(8),
-                                border: Border.all(color: SoftPalette.green350.withValues(alpha: 0.4), width: 0.6),
-                              ),
-                              child: const Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(Icons.circle, size: 6, color: SoftPalette.green350),
-                                  SizedBox(width: 4),
-                                  Text('ONLINE', style: TextStyle(color: SoftPalette.green400, fontSize: 9, fontWeight: FontWeight.w800)),
-                                ],
-                              ),
-                            ),
-                          if (widget.isPatientMode) ...[
-                            Builder(builder: (_) {
-                              final staffInfo = StaffPatientLinkService.getStaffInfoForPatient(
-                                cnic: data['cnic']?.toString() ?? data['guardianCnic']?.toString(),
-                                name: name,
-                              );
-                              if (staffInfo != null) {
-                                return StaffPatientLinkService.buildStaffBadge(
-                                  staffInfo,
-                                  isDark: Theme.of(context).brightness == Brightness.dark,
-                                );
-                              }
-                              return const SizedBox.shrink();
-                            }),
-                          ],
-                          if (isPendingRestore)
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: SoftPalette.amber300.withValues(alpha: 0.2),
-                                borderRadius: BorderRadius.circular(8),
-                                border: Border.all(color: SoftPalette.amber300, width: 0.8),
-                              ),
-                              child: const Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(Icons.mark_email_unread_rounded, size: 10, color: SoftPalette.amber200),
-                                  SizedBox(width: 4),
-                                  Text(
-                                    'RESTORE REQUESTED',
-                                    style: TextStyle(color: SoftPalette.amber200, fontSize: 9, fontWeight: FontWeight.w900),
-                                  ),
-                                ],
-                              ),
-                            )
-                          else if (data['isEmployeeRecord'] == true)
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: SoftPalette.purple550.withValues(alpha: 0.15),
-                                borderRadius: BorderRadius.circular(8),
-                                border: Border.all(color: SoftPalette.purple550.withValues(alpha: 0.4), width: 0.6),
-                              ),
-                              child: const Text(
-                                'OFFBOARDED EMPLOYEE',
-                                style: TextStyle(color: SoftPalette.purple400, fontSize: 9, fontWeight: FontWeight.bold),
-                              ),
-                            )
-                          else if (isRevoked)
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: SoftPalette.red400.withValues(alpha: 0.15),
-                                borderRadius: BorderRadius.circular(8),
-                                border: Border.all(color: SoftPalette.red400.withValues(alpha: 0.4), width: 0.6),
-                              ),
-                              child: const Text(
-                                'REVOKED USER',
-                                style: TextStyle(color: SoftPalette.red400, fontSize: 9, fontWeight: FontWeight.bold),
-                              ),
-                            )
-                          else if (status == 'corrupted' || data['isCorruptedOrOrphanAuth'] == true)
-                            InkWell(
-                              borderRadius: BorderRadius.circular(8),
-                              onTap: () => _healSingleAccount(data),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color: SoftPalette.red400.withValues(alpha: 0.15),
-                                  borderRadius: BorderRadius.circular(8),
-                                  border: Border.all(color: SoftPalette.red400, width: 0.8),
-                                ),
-                                child: const Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(Icons.auto_fix_high_rounded, size: 10, color: SoftPalette.red400),
-                                    SizedBox(width: 4),
-                                    Text(
-                                      'CORRUPTED · HEAL',
-                                      style: TextStyle(color: SoftPalette.red400, fontSize: 9, fontWeight: FontWeight.bold),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            )
-                          else if (status != 'active' && status.isNotEmpty)
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: _getStatusColor(status).withValues(alpha: 0.12),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Text(
-                                status.replaceAll('_', ' ').toUpperCase(),
-                                style: TextStyle(color: _getStatusColor(status), fontSize: 9, fontWeight: FontWeight.bold),
-                              ),
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-                      // Subtitle row: Role + Username
-                      Row(
-                        children: [
-                          if (!widget.isPatientMode && username.isNotEmpty) ...[
-                            Text(
-                              '@$username',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: isChairmanCard ? SoftPalette.yellow150.withValues(alpha: 0.8) : t.textSecondary,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Text('•', style: TextStyle(color: t.textTertiary, fontSize: 12)),
-                            const SizedBox(width: 8),
-                          ],
-                          Flexible(
-                            child: Text(
-                              subtitle,
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: isChairmanCard ? SoftPalette.amber200 : t.accent,
-                                fontWeight: FontWeight.w600,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                      // Metadata chips row (Branch, Phone, PIN, Device)
-                      const SizedBox(height: 6),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 4,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          if (branchDisplay.isNotEmpty && branchDisplay != 'all' && branchDisplay != 'global')
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: t.bgCardAlt,
-                                borderRadius: BorderRadius.circular(6),
-                                border: Border.all(color: t.bgRule, width: 0.5),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(Icons.location_on_outlined, size: 10, color: t.textSecondary),
-                                  const SizedBox(width: 3),
-                                  Text(
-                                    branchDisplay.toUpperCase(),
-                                    style: TextStyle(color: t.textSecondary, fontSize: 9.5, fontWeight: FontWeight.w600),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          if (phone.isNotEmpty && phone != 'N/A')
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: t.bgCardAlt,
-                                borderRadius: BorderRadius.circular(6),
-                                border: Border.all(color: t.bgRule, width: 0.5),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(Icons.phone_outlined, size: 10, color: t.textSecondary),
-                                  const SizedBox(width: 3),
-                                  Text(
-                                    phone,
-                                    style: TextStyle(color: t.textSecondary, fontSize: 9.5, fontWeight: FontWeight.w600),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          if (zkPin.isNotEmpty)
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: SoftPalette.sky500.withValues(alpha: 0.1),
-                                borderRadius: BorderRadius.circular(6),
-                                border: Border.all(color: SoftPalette.sky500.withValues(alpha: 0.3), width: 0.5),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const Icon(Icons.pin_outlined, size: 10, color: SoftPalette.sky500),
-                                  const SizedBox(width: 3),
-                                  Text(
-                                    'PIN: $zkPin',
-                                    style: const TextStyle(color: SoftPalette.sky500, fontSize: 9.5, fontWeight: FontWeight.w700),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          if (effectiveDevInfo != null)
-                            DeviceBadgeWidget(
-                              deviceInfo: effectiveDevInfo,
-                              compact: true,
-                            ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 10),
-                // Action Hub Toolbar
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: isChairmanCard ? SoftPalette.gray50.withValues(alpha: 0.08) : t.bg.withValues(alpha: 0.7),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: isChairmanCard ? SoftPalette.gray50.withValues(alpha: 0.16) : t.bgRule,
-                      width: 0.8,
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (!widget.isPatientMode && _canManageUserAccess(data)) ...[
-                        if (isKashif || status == 'corrupted' || data['isCorruptedOrOrphanAuth'] == true) ...[
-                          Tooltip(
-                            message: isKashif ? 'Heal & Fully Activate Kashif Account' : 'Heal & Upload Account to Cloud',
-                            child: InkWell(
-                              borderRadius: BorderRadius.circular(9),
-                              onTap: () async {
-                                if (isKashif) {
-                                  await _triggerHealKashif();
-                                } else {
-                                  await _healSingleAccount(data);
-                                }
-                              },
-                              child: Container(
-                                width: 34,
-                                height: 34,
-                                decoration: BoxDecoration(
-                                  color: SoftPalette.emerald350.withValues(alpha: 0.18),
-                                  borderRadius: BorderRadius.circular(9),
-                                  border: Border.all(color: SoftPalette.emerald350, width: 1.0),
-                                ),
-                                alignment: Alignment.center,
-                                child: const Icon(Icons.auto_fix_high_rounded, size: 16, color: SoftPalette.emerald350),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 4),
-                        ],
-                        // Quick Lock/Unlock toggle
-                        if (!isGuardianRole)
-                          Tooltip(
-                            message: isPendingRestore
-                                ? 'Allow Access (Restore Requested)'
-                                : (isRevoked ? 'Allow / Restore App Access' : 'Revoke App Access'),
-                            child: InkWell(
-                              borderRadius: BorderRadius.circular(9),
-                              onTap: () => _showQuickRevokeDialog(data, branchId, t),
-                              child: Container(
-                                width: 34,
-                                height: 34,
-                                decoration: BoxDecoration(
-                                  color: isPendingRestore
-                                      ? SoftPalette.emerald350.withValues(alpha: 0.18)
-                                      : (isRevoked ? SoftPalette.green400.withValues(alpha: 0.14) : SoftPalette.red400.withValues(alpha: 0.12)),
-                                  borderRadius: BorderRadius.circular(9),
-                                  border: Border.all(
-                                    color: isPendingRestore
-                                        ? SoftPalette.emerald350
-                                        : (isRevoked ? SoftPalette.green400 : SoftPalette.red400),
-                                    width: 0.8,
-                                  ),
-                                ),
-                                alignment: Alignment.center,
-                                child: Icon(
-                                  isPendingRestore
-                                      ? Icons.check_circle_rounded
-                                      : (isRevoked ? Icons.lock_open_rounded : Icons.lock_person_rounded),
-                                  size: 16,
-                                  color: isPendingRestore
-                                      ? SoftPalette.emerald350
-                                      : (isRevoked ? SoftPalette.green400 : SoftPalette.red400),
-                                ),
-                              ),
-                            ),
-                          )
-                        else
-                          Tooltip(
-                            message: 'Update Student / Guardian Status',
-                            child: InkWell(
-                              borderRadius: BorderRadius.circular(9),
-                              onTap: () => _showGuardianStatusDialog(data, branchId, t),
-                              child: Container(
-                                width: 34,
-                                height: 34,
-                                decoration: BoxDecoration(
-                                  color: SoftPalette.teal500.withValues(alpha: 0.14),
-                                  borderRadius: BorderRadius.circular(9),
-                                  border: Border.all(color: SoftPalette.teal500.withValues(alpha: 0.5), width: 0.8),
-                                ),
-                                alignment: Alignment.center,
-                                child: const Icon(Icons.school_rounded, size: 16, color: SoftPalette.teal500),
-                              ),
-                            ),
-                          ),
-                        const SizedBox(width: 4),
-                        // Primary Edit Button
-                        Tooltip(
-                          message: 'Edit Profile & Credentials',
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(9),
-                            onTap: () => _openDetail(itemId, branchId),
-                            child: Container(
-                              width: 34,
-                              height: 34,
-                              decoration: BoxDecoration(
-                                color: isChairmanCard ? SoftPalette.amber200.withValues(alpha: 0.18) : t.accent.withValues(alpha: 0.14),
-                                borderRadius: BorderRadius.circular(9),
-                                border: Border.all(
-                                  color: isChairmanCard ? SoftPalette.amber200.withValues(alpha: 0.6) : t.accent.withValues(alpha: 0.5),
-                                  width: 0.8,
-                                ),
-                              ),
-                              alignment: Alignment.center,
-                              child: Icon(Icons.edit_rounded, size: 16, color: isChairmanCard ? SoftPalette.amber200 : t.accent),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 2),
-                        // Overflow Popup Menu for Medical History & Delete
-                        PopupMenuButton<String>(
-                          icon: Container(
-                            width: 30,
-                            height: 34,
-                            alignment: Alignment.center,
-                            child: Icon(Icons.more_vert_rounded, size: 18, color: isChairmanCard ? SoftPalette.gray50A70 : t.textSecondary),
-                          ),
-                          tooltip: 'More actions',
-                          color: t.bgCard,
-                          surfaceTintColor: Colors.transparent,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
-                            side: BorderSide(color: t.bgRule),
-                          ),
-                          onSelected: (val) {
-                            if (val == 'detail') {
-                              _openDetail(itemId, branchId);
-                            } else if (val == 'sync_cloud') {
-                              _healSingleAccount(data);
-                            } else if (val == 'heal_kashif') {
-                              _triggerHealKashif();
-                            } else if (val == 'medical') {
-                              StaffPatientLinkService.openStaffMedicalHistory(
-                                context,
-                                name: name,
-                                cnic: data['cnic']?.toString(),
-                                branchId: branchId,
-                                role: data['role']?.toString(),
-                              );
-                            } else if (val == 'delete') {
-                              _showQuickDeleteUserDialog(data, branchId, t);
-                            } else if (val == 'guardian_status') {
-                              _showGuardianStatusDialog(data, branchId, t);
-                            }
-                          },
-                          itemBuilder: (ctx) => [
-                            PopupMenuItem(
-                              value: 'detail',
-                              child: Row(
-                                children: [
-                                  Icon(Icons.person_pin_rounded, size: 17, color: t.accent),
-                                  const SizedBox(width: 10),
-                                  Text('View Profile', style: TextStyle(color: t.textPrimary, fontSize: 13, fontWeight: FontWeight.w600)),
-                                ],
-                              ),
-                            ),
-                            PopupMenuItem(
-                              value: 'sync_cloud',
-                              child: Row(
-                                children: [
-                                  Icon(Icons.cloud_upload_rounded, size: 17, color: SoftPalette.emerald350),
-                                  const SizedBox(width: 10),
-                                  Text('Sync to Cloud', style: TextStyle(color: t.textPrimary, fontSize: 13, fontWeight: FontWeight.w600)),
-                                ],
-                              ),
-                            ),
-                            if (isKashif)
-                              const PopupMenuItem(
-                                value: 'heal_kashif',
-                                child: Row(
-                                  children: [
-                                    Icon(Icons.healing_rounded, size: 17, color: SoftPalette.emerald350),
-                                    SizedBox(width: 10),
-                                    Text('Heal Kashif Account', style: TextStyle(color: SoftPalette.emerald350, fontSize: 13, fontWeight: FontWeight.bold)),
-                                  ],
-                                ),
-                              ),
-                            if (isGuardianRole)
-                              PopupMenuItem(
-                                value: 'guardian_status',
-                                child: const Row(
-                                  children: [
-                                    Icon(Icons.school_rounded, size: 17, color: SoftPalette.teal500),
-                                    SizedBox(width: 10),
-                                    Text('Update Status', style: TextStyle(color: SoftPalette.teal500, fontSize: 13, fontWeight: FontWeight.w600)),
-                                  ],
-                                ),
-                              )
-                            else
-                              PopupMenuItem(
-                                value: 'medical',
-                                child: const Row(
-                                  children: [
-                                    Icon(Icons.medical_services_outlined, size: 17, color: SoftPalette.teal500),
-                                    SizedBox(width: 10),
-                                    Text('Medical History', style: TextStyle(color: SoftPalette.teal500, fontSize: 13, fontWeight: FontWeight.w600)),
-                                  ],
-                                ),
-                              ),
-                            const PopupMenuDivider(),
-                            const PopupMenuItem(
-                              value: 'delete',
-                              child: Row(
-                                children: [
-                                  Icon(Icons.delete_forever_rounded, size: 17, color: SoftPalette.red400),
-                                  SizedBox(width: 10),
-                                  Text('Delete Account', style: TextStyle(color: SoftPalette.red400, fontSize: 13, fontWeight: FontWeight.w700)),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ] else
-                        InkWell(
-                          borderRadius: BorderRadius.circular(10),
-                          onTap: () => _openDetail(itemId, branchId),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                            decoration: BoxDecoration(
-                              color: t.accent.withValues(alpha: 0.1),
-                              borderRadius: BorderRadius.circular(9),
-                              border: Border.all(color: t.accent.withValues(alpha: 0.3), width: 0.8),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text('View', style: TextStyle(color: t.accent, fontSize: 12, fontWeight: FontWeight.bold)),
-                                const SizedBox(width: 2),
-                                Icon(Icons.chevron_right_rounded, color: t.accent, size: 16),
-                              ],
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 
   Future<void> _showGuardianStatusDialog(Map<String, dynamic> data, String branchId, RoleThemeData t) async {
     final itemId = (data['uid'] ?? data['id'] ?? data['docId'] ?? '').toString();
@@ -2271,126 +775,151 @@ class _UsersScreenState extends State<UsersScreen>
     final reasonCtrl = TextEditingController();
 
     final statusOptions = [
-      {'key': 'active', 'label': 'Active Student / Guardian', 'color': SoftPalette.green400, 'icon': Icons.check_circle_rounded},
-      {'key': 'hifz_completed', 'label': 'Hifz Completed', 'color': SoftPalette.indigo550, 'icon': Icons.workspace_premium_rounded},
-      {'key': 'left', 'label': 'Left Madrassa', 'color': SoftPalette.red400, 'icon': Icons.exit_to_app_rounded},
-      {'key': 'dropped', 'label': 'Dropped Out', 'color': SoftPalette.red400, 'icon': Icons.person_off_rounded},
-      {'key': 'archived', 'label': 'Archived', 'color': SoftPalette.amber300, 'icon': Icons.archive_rounded},
+      {'key': 'active', 'label': 'Active Student / Guardian', 'icon': Icons.check_circle_rounded},
+      {'key': 'hifz_completed', 'label': 'Hifz Completed', 'icon': Icons.workspace_premium_rounded},
+      {'key': 'left', 'label': 'Left Madrassa', 'icon': Icons.exit_to_app_rounded},
+      {'key': 'dropped', 'label': 'Dropped Out', 'icon': Icons.person_off_rounded},
+      {'key': 'archived', 'label': 'Archived', 'icon': Icons.archive_rounded},
     ];
 
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setS) {
+          final c = ctx.comfort;
+          Color toneOf(Object? key) => switch (key) {
+                'active' => c.success,
+                'hifz_completed' => c.info,
+                'archived' => c.warning,
+                _ => c.danger,
+              };
           final currentOpt = statusOptions.firstWhere((o) => o['key'] == selectedStatus, orElse: () => statusOptions[0]);
+          final currentTone = toneOf(currentOpt['key']);
           return Dialog(
-            backgroundColor: t.bgCard,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-            child: Padding(
-              padding: const EdgeInsets.all(24),
+            insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+            clipBehavior: Clip.antiAlias,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 480),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: (currentOpt['color'] as Color).withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(12),
+                  // Header
+                  Container(
+                    padding: const EdgeInsets.fromLTRB(20, 16, 12, 14),
+                    decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border))),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Container(
+                          width: 32,
+                          height: 32,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: currentTone.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Icon(currentOpt['icon'] as IconData, color: currentTone, size: 18),
                         ),
-                        child: Icon(currentOpt['icon'] as IconData, color: currentOpt['color'] as Color, size: 24),
-                      ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Madrassa Guardian Status',
-                              style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: t.textPrimary),
-                            ),
-                            Text(
-                              'Update enrolment status for @${data['username'] ?? 'Guardian'}',
-                              style: TextStyle(fontSize: 12, color: t.textTertiary),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 18),
-                  Text('Select Student / Guardian Status', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: t.textSecondary)),
-                  const SizedBox(height: 8),
-                  ...statusOptions.map((opt) {
-                    final isSelected = selectedStatus == opt['key'];
-                    final optColor = opt['color'] as Color;
-                    return Container(
-                      margin: const EdgeInsets.only(bottom: 6),
-                      decoration: BoxDecoration(
-                        color: isSelected ? optColor.withValues(alpha: 0.1) : t.bg,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: isSelected ? optColor : t.bgRule,
-                          width: isSelected ? 1.5 : 0.8,
-                        ),
-                      ),
-                      child: ListTile(
-                        dense: true,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                        leading: Icon(opt['icon'] as IconData, color: optColor, size: 20),
-                        title: Text(
-                          opt['label'] as String,
-                          style: TextStyle(
-                            fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
-                            color: isSelected ? optColor : t.textPrimary,
-                            fontSize: 13.5,
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Madrassa Guardian Status',
+                                style: Theme.of(ctx).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: c.textPrimary),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                'Update enrolment status for @${data['username'] ?? 'Guardian'}',
+                                style: TextStyle(fontSize: 12, color: c.textSecondary),
+                              ),
+                            ],
                           ),
                         ),
-                        trailing: isSelected ? Icon(Icons.check_circle_rounded, color: optColor, size: 18) : null,
-                        onTap: () => setS(() => selectedStatus = opt['key'] as String),
-                      ),
-                    );
-                  }),
-                  const SizedBox(height: 12),
-                  Text('Remarks / Reason (Optional)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: t.textSecondary)),
-                  const SizedBox(height: 6),
-                  TextField(
-                    controller: reasonCtrl,
-                    style: TextStyle(fontSize: 13, color: t.textPrimary),
-                    decoration: InputDecoration(
-                      hintText: 'e.g. Completed Hifz exam / Relocated to another city',
-                      hintStyle: TextStyle(color: t.textTertiary, fontSize: 12),
-                      filled: true,
-                      fillColor: t.bg,
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: t.bgRule)),
-                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: t.bgRule)),
+                        IconButton(
+                          onPressed: () => Navigator.pop(ctx, false),
+                          icon: Icon(GIcons.close, color: c.textSecondary),
+                        ),
+                      ],
                     ),
                   ),
-                  const SizedBox(height: 20),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextButton(
-                          onPressed: () => Navigator.pop(ctx, false),
-                          child: Text('Cancel', style: TextStyle(color: t.textSecondary)),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: ElevatedButton(
-                          onPressed: () => Navigator.pop(ctx, true),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: currentOpt['color'] as Color,
-                            foregroundColor: SoftPalette.gray50,
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  // Body
+                  Flexible(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.all(20),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('Select Student / Guardian Status', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c.textSecondary)),
+                          const SizedBox(height: 8),
+                          Container(
+                            clipBehavior: Clip.antiAlias,
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: c.border),
+                            ),
+                            child: Column(
+                              children: [
+                                for (var i = 0; i < statusOptions.length; i++) ...[
+                                  if (i > 0) Divider(height: 1, thickness: 1, color: c.border),
+                                  ListTile(
+                                    dense: true,
+                                    selected: selectedStatus == statusOptions[i]['key'],
+                                    selectedTileColor: c.surfaceSunken,
+                                    leading: Icon(statusOptions[i]['icon'] as IconData, color: toneOf(statusOptions[i]['key']), size: 20),
+                                    title: Text(
+                                      statusOptions[i]['label'] as String,
+                                      style: TextStyle(
+                                        fontWeight: selectedStatus == statusOptions[i]['key'] ? FontWeight.w700 : FontWeight.w500,
+                                        color: c.textPrimary,
+                                        fontSize: 13.5,
+                                      ),
+                                    ),
+                                    trailing: selectedStatus == statusOptions[i]['key']
+                                        ? Icon(Icons.check_circle_rounded, color: c.brand, size: 18)
+                                        : null,
+                                    onTap: () => setS(() => selectedStatus = statusOptions[i]['key'] as String),
+                                  ),
+                                ],
+                              ],
+                            ),
                           ),
-                          child: const Text('Update Status', style: TextStyle(fontWeight: FontWeight.bold)),
-                        ),
+                          const SizedBox(height: 16),
+                          Text('Remarks / Reason (Optional)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c.textSecondary)),
+                          const SizedBox(height: 6),
+                          TextField(
+                            controller: reasonCtrl,
+                            style: TextStyle(fontSize: 13, color: c.textPrimary),
+                            decoration: const InputDecoration(
+                              hintText: 'e.g. Completed Hifz exam / Relocated to another city',
+                            ),
+                          ),
+                        ],
                       ),
-                    ],
+                    ),
+                  ),
+                  // Footer
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                    decoration: BoxDecoration(border: Border(top: BorderSide(color: c.border))),
+                    child: Wrap(
+                      alignment: WrapAlignment.end,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 12,
+                      runSpacing: 8,
+                      children: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(ctx, false),
+                          child: const Text('Cancel'),
+                        ),
+                        FilledButton(
+                          onPressed: () => Navigator.pop(ctx, true),
+                          child: const Text('Update Status'),
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ),
@@ -2430,14 +959,14 @@ class _UsersScreenState extends State<UsersScreen>
         AppToast.showSnackBar(context, 
           SnackBar(
             content: Text('Guardian status updated to ${selectedStatus.replaceAll('_', ' ').toUpperCase()}'),
-            backgroundColor: SoftPalette.green500,
+            backgroundColor: context.comfort.success,
           ),
         );
       }
     } catch (e) {
       if (mounted) {
         AppToast.showSnackBar(context, 
-          SnackBar(content: Text('Failed to update status: $e'), backgroundColor: SoftPalette.red400),
+          SnackBar(content: Text('Failed to update status: $e'), backgroundColor: context.comfort.danger),
         );
       }
     }
@@ -2501,7 +1030,7 @@ class _UsersScreenState extends State<UsersScreen>
       AppToast.showSnackBar(context, 
         SnackBar(
           content: const Text("Access Denied: Only the Chairman is allowed to access the Chairman's account."),
-          backgroundColor: SoftPalette.red550,
+          backgroundColor: context.comfort.danger,
           behavior: SnackBarBehavior.floating,
         ),
       );
@@ -2526,6 +1055,80 @@ class _UsersScreenState extends State<UsersScreen>
         setState(() {});
       }
     }
+  }
+
+  /// Dialog shell of lib/pages/office/offboard_dialog.dart: tinted icon tile +
+  /// title + close in the header, scrolling body, actions in a bordered footer.
+  /// [onClose] must do what Cancel does.
+  Widget _dialogShell(
+    BuildContext ctx, {
+    required IconData icon,
+    required Color tone,
+    required String title,
+    String? subtitle,
+    required Widget body,
+    required List<Widget> actions,
+    required VoidCallback onClose,
+    double maxWidth = 480,
+  }) {
+    final c = ctx.comfort;
+    return Dialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      clipBehavior: Clip.antiAlias,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: maxWidth),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Container(
+            padding: const EdgeInsetsDirectional.fromSTEB(20, 16, 12, 14),
+            decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border))),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Container(
+                width: 32,
+                height: 32,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(color: tone.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(8)),
+                child: Icon(icon, color: tone, size: 18),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(title, style: Theme.of(ctx).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: c.textPrimary)),
+                  if (subtitle != null) ...[
+                    const SizedBox(height: 2),
+                    Text(subtitle, style: GText.caption(c.textSecondary)),
+                  ],
+                ]),
+              ),
+              IconButton(tooltip: 'Close', onPressed: onClose, icon: Icon(GIcons.close, color: c.textSecondary)),
+            ]),
+          ),
+          Flexible(child: SingleChildScrollView(padding: const EdgeInsets.all(20), child: body)),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+            decoration: BoxDecoration(border: Border(top: BorderSide(color: c.border))),
+            child: Wrap(
+              alignment: WrapAlignment.end,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 12,
+              runSpacing: 8,
+              children: actions,
+            ),
+          ),
+        ]),
+      ),
+    );
+  }
+
+  /// Quoted note from the user, shown inside access dialogs.
+  Widget _dialogNote(BuildContext ctx, String text) {
+    final c = ctx.comfort;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(color: c.surfaceSunken, borderRadius: BorderRadius.circular(8), border: Border.all(color: c.border)),
+      child: Text(text, style: GText.caption(c.textMuted).copyWith(fontStyle: FontStyle.italic)),
+    );
   }
 
   bool _isChairmanActor() {
@@ -2638,7 +1241,7 @@ class _UsersScreenState extends State<UsersScreen>
           content: Text((data['role']?.toString().toLowerCase().trim() == 'chairman')
               ? 'Access Denied: The Chairman account can NEVER be deleted or removed.'
               : 'Access Denied: You do not have permission to delete $roleName accounts.'),
-          backgroundColor: SoftPalette.red550,
+          backgroundColor: context.comfort.danger,
         ),
       );
       return;
@@ -2651,33 +1254,28 @@ class _UsersScreenState extends State<UsersScreen>
 
     final confirm = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: t.bgCard,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: Row(
-          children: [
-            const Icon(Icons.delete_forever_rounded, color: SoftPalette.red400, size: 28),
-            const SizedBox(width: 10),
-            Text('Delete Account', style: TextStyle(color: t.textPrimary, fontWeight: FontWeight.bold, fontSize: 18)),
-          ],
-        ),
-        content: Text(
+      builder: (ctx) => _dialogShell(
+        ctx,
+        icon: GIcons.delete,
+        tone: ctx.comfort.danger,
+        title: 'Delete Account',
+        onClose: () => Navigator.pop(ctx, false),
+        body: Text(
           'Are you sure you want to PERMANENTLY delete the account for "$userName"? This will remove their credentials and access completely.',
-          style: TextStyle(color: t.textSecondary, fontSize: 13.5),
+          style: GText.body2(ctx.comfort.textSecondary),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: Text('Cancel', style: TextStyle(color: t.textSecondary)),
+            child: const Text('Cancel'),
           ),
-          ElevatedButton.icon(
+          FilledButton.icon(
             onPressed: () => Navigator.pop(ctx, true),
             icon: const Icon(Icons.delete_forever_rounded, size: 18),
             label: const Text('Delete Permanently'),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: SoftPalette.red400,
-              foregroundColor: SoftPalette.gray50,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            style: FilledButton.styleFrom(
+              backgroundColor: ctx.comfort.danger,
+              foregroundColor: ctx.comfort.onBrand,
             ),
           ),
         ],
@@ -2886,7 +1484,7 @@ class _UsersScreenState extends State<UsersScreen>
         AppToast.showSnackBar(context, 
           SnackBar(
             content: Text(deleteMessage),
-            backgroundColor: SoftPalette.red550,
+            backgroundColor: context.comfort.danger,
           ),
         );
         setState(() {});
@@ -2896,145 +1494,11 @@ class _UsersScreenState extends State<UsersScreen>
         AppToast.showSnackBar(context, 
           SnackBar(
             content: Text('Error deleting account: $e'),
-            backgroundColor: SoftPalette.red550,
+            backgroundColor: context.comfort.danger,
           ),
         );
       }
     }
-  }
-
-  Widget _buildPendingRequestsBanner(List<Map<String, dynamic>> pendingList, String branchId, RoleThemeData t) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: SoftPalette.amber300.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: SoftPalette.amber300.withValues(alpha: 0.45), width: 1.2),
-        boxShadow: [
-          BoxShadow(color: SoftPalette.amber300.withValues(alpha: 0.1), blurRadius: 10, offset: const Offset(0, 3)),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(
-                  color: SoftPalette.amber300.withValues(alpha: 0.25),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: const Icon(Icons.notifications_active_rounded, color: SoftPalette.amber200, size: 18),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  'Access Restore Requests (${pendingList.length})',
-                  style: const TextStyle(
-                    color: SoftPalette.amber200,
-                    fontSize: 14,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                decoration: BoxDecoration(
-                  color: SoftPalette.amber300,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: const Text(
-                  'REQUIRES HQ APPROVAL',
-                  style: TextStyle(color: SoftPalette.gray900, fontSize: 9, fontWeight: FontWeight.w900),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          ...pendingList.map((user) {
-            final uName = (user['name'] ?? user['username'] ?? 'User').toString();
-            final uBranch = (user['branchId'] ?? branchId).toString();
-            final uReason = (user['restoreRequestReason'] ?? 'No remarks provided').toString();
-            final uRole = (user['role'] ?? 'User').toString();
-
-            return Container(
-              margin: const EdgeInsets.only(top: 8),
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: t.bgCard,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: SoftPalette.amber300.withValues(alpha: 0.25)),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Flexible(
-                              child: Text(
-                                uName,
-                                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: t.textPrimary),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                              decoration: BoxDecoration(
-                                color: t.accentMuted,
-                                borderRadius: BorderRadius.circular(4),
-                              ),
-                              child: Text(uRole, style: TextStyle(fontSize: 9, color: t.accent, fontWeight: FontWeight.bold)),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          'Branch: $uBranch · "$uReason"',
-                          style: TextStyle(fontSize: 11, color: t.textSecondary, fontStyle: FontStyle.italic),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  OutlinedButton.icon(
-                    onPressed: () => _rejectUserAccess(user, branchId, t),
-                    icon: const Icon(Icons.cancel_outlined, size: 14),
-                    label: const Text('Reject'),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: SoftPalette.red400,
-                      side: BorderSide(color: SoftPalette.red400.withValues(alpha: 0.6)),
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  ElevatedButton.icon(
-                    onPressed: () => _allowUserAccess(user, branchId, t),
-                    icon: const Icon(Icons.check_circle_rounded, size: 14),
-                    label: const Text('Allow'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: SoftPalette.emerald350,
-                      foregroundColor: SoftPalette.gray50,
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                      elevation: 0,
-                    ),
-                  ),
-                ],
-              ),
-            );
-          }),
-        ],
-      ),
-    );
   }
 
   Future<void> _showQuickRevokeDialog(Map<String, dynamic> data, String branchId, RoleThemeData t) async {
@@ -3043,7 +1507,7 @@ class _UsersScreenState extends State<UsersScreen>
       AppToast.showSnackBar(context, 
         SnackBar(
           content: Text('Access Denied: You do not have permission to alter access for $roleName accounts.'),
-          backgroundColor: SoftPalette.red550,
+          backgroundColor: context.comfort.danger,
         ),
       );
       return;
@@ -3073,59 +1537,38 @@ class _UsersScreenState extends State<UsersScreen>
     if (isPendingRestore) {
       final choice = await showDialog<String>(
         context: context,
-        builder: (ctx) => AlertDialog(
-          backgroundColor: t.bgCard,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          title: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: SoftPalette.amber300.withValues(alpha: 0.2),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: const Icon(Icons.notifications_active_rounded, color: SoftPalette.amber200, size: 22),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  'Access Restore Request',
-                  style: TextStyle(color: t.textPrimary, fontSize: 17, fontWeight: FontWeight.bold),
-                ),
-              ),
-            ],
-          ),
-          content: Column(
+        builder: (ctx) => _dialogShell(
+          ctx,
+          icon: GIcons.notifications,
+          tone: ctx.comfort.warning,
+          title: 'Access Restore Request',
+          onClose: () => Navigator.pop(ctx, 'cancel'),
+          body: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Review access restore request for @${data['name'] ?? data['username'] ?? 'User'}.', style: TextStyle(color: t.textSecondary, fontSize: 13)),
+              Text('Review access restore request for @${data['name'] ?? data['username'] ?? 'User'}.', style: GText.body2(ctx.comfort.textSecondary)),
               if (data['restoreRequestReason'] != null && data['restoreRequestReason'].toString().isNotEmpty) ...[
                 const SizedBox(height: 10),
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(color: t.bg, borderRadius: BorderRadius.circular(8)),
-                  child: Text('User Note: "${data['restoreRequestReason']}"', style: TextStyle(color: t.textTertiary, fontSize: 12, fontStyle: FontStyle.italic)),
-                ),
+                _dialogNote(ctx, 'User Note: "${data['restoreRequestReason']}"'),
               ],
             ],
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx, 'cancel'),
-              child: Text('Cancel', style: TextStyle(color: t.textSecondary)),
+              child: const Text('Cancel'),
             ),
             OutlinedButton.icon(
               onPressed: () => Navigator.pop(ctx, 'reject'),
               icon: const Icon(Icons.cancel_outlined, size: 16),
               label: const Text('Reject'),
-              style: OutlinedButton.styleFrom(foregroundColor: SoftPalette.red400),
+              style: OutlinedButton.styleFrom(foregroundColor: ctx.comfort.danger),
             ),
-            ElevatedButton.icon(
+            FilledButton.icon(
               onPressed: () => Navigator.pop(ctx, 'allow'),
               icon: const Icon(Icons.check_circle_rounded, size: 16),
               label: const Text('Allow & Restore'),
-              style: ElevatedButton.styleFrom(backgroundColor: SoftPalette.emerald350, foregroundColor: SoftPalette.gray50),
             ),
           ],
         ),
@@ -3168,46 +1611,24 @@ class _UsersScreenState extends State<UsersScreen>
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setS) => AlertDialog(
-          backgroundColor: t.bgCard,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          title: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: SoftPalette.red400.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: const Icon(Icons.lock_person_rounded, color: SoftPalette.red400, size: 22),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  'Revoke App Access',
-                  style: TextStyle(color: t.textPrimary, fontSize: 17, fontWeight: FontWeight.bold),
-                ),
-              ),
-            ],
-          ),
-          content: Column(
+        builder: (ctx, setS) => _dialogShell(
+          ctx,
+          icon: GIcons.lock,
+          tone: ctx.comfort.danger,
+          title: 'Revoke App Access',
+          onClose: () => Navigator.pop(ctx, false),
+          body: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Are you sure you want to revoke app access for @$name?', style: TextStyle(color: t.textSecondary, fontSize: 13)),
+              Text('Are you sure you want to revoke app access for @$name?', style: GText.body2(ctx.comfort.textSecondary)),
               const SizedBox(height: 14),
-              Text('Reason for Revoking Access', style: TextStyle(color: t.textPrimary, fontSize: 12, fontWeight: FontWeight.bold)),
+              Text('Reason for Revoking Access', style: GText.label(ctx.comfort.textSecondary)),
               const SizedBox(height: 6),
               DropdownButtonFormField<String>(
                 value: selectedPredefinedReason,
-                dropdownColor: t.bgCard,
-                style: TextStyle(color: t.textPrimary, fontSize: 13),
-                decoration: InputDecoration(
-                  filled: true,
-                  fillColor: t.bg,
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: t.bgRule)),
-                ),
+                style: TextStyle(color: ctx.comfort.textPrimary, fontSize: 13),
+                decoration: const InputDecoration(),
                 items: predefinedReasons.map((r) => DropdownMenuItem(value: r, child: Text(r))).toList(),
                 onChanged: (val) {
                   if (val != null) setS(() => selectedPredefinedReason = val);
@@ -3216,14 +1637,9 @@ class _UsersScreenState extends State<UsersScreen>
               const SizedBox(height: 10),
               TextField(
                 controller: reasonCtrl,
-                style: TextStyle(color: t.textPrimary, fontSize: 13),
-                decoration: InputDecoration(
+                style: TextStyle(color: ctx.comfort.textPrimary, fontSize: 13),
+                decoration: const InputDecoration(
                   hintText: 'Additional remarks (optional)...',
-                  hintStyle: TextStyle(color: t.textTertiary, fontSize: 12),
-                  filled: true,
-                  fillColor: t.bg,
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: t.bgRule)),
                 ),
               ),
             ],
@@ -3231,16 +1647,15 @@ class _UsersScreenState extends State<UsersScreen>
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx, false),
-              child: Text('Cancel', style: TextStyle(color: t.textSecondary)),
+              child: const Text('Cancel'),
             ),
-            ElevatedButton.icon(
+            FilledButton.icon(
               onPressed: () => Navigator.pop(ctx, true),
               icon: const Icon(Icons.lock_person_rounded, size: 16),
               label: const Text('Revoke Access'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: SoftPalette.red400,
-                foregroundColor: SoftPalette.gray50,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              style: FilledButton.styleFrom(
+                backgroundColor: ctx.comfort.danger,
+                foregroundColor: ctx.comfort.onBrand,
               ),
             ),
           ],
@@ -3292,7 +1707,7 @@ class _UsersScreenState extends State<UsersScreen>
       AppToast.showSnackBar(context, 
         SnackBar(
           content: Text('🔒 App access revoked for @$name'),
-          backgroundColor: SoftPalette.red550,
+          backgroundColor: context.comfort.danger,
         ),
       );
     }
@@ -3308,60 +1723,32 @@ class _UsersScreenState extends State<UsersScreen>
 
     final confirm = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: t.bgCard,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: SoftPalette.green400.withValues(alpha: 0.15),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: const Icon(Icons.check_circle_rounded, color: SoftPalette.green400, size: 22),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                'Allow App Access',
-                style: TextStyle(color: t.textPrimary, fontSize: 17, fontWeight: FontWeight.bold),
-              ),
-            ),
-          ],
-        ),
-        content: Column(
+      builder: (ctx) => _dialogShell(
+        ctx,
+        icon: GIcons.checkCircle,
+        tone: ctx.comfort.success,
+        title: 'Allow App Access',
+        onClose: () => Navigator.pop(ctx, false),
+        body: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Allow and restore app access for @$name?', style: TextStyle(color: t.textSecondary, fontSize: 13)),
+            Text('Allow and restore app access for @$name?', style: GText.body2(ctx.comfort.textSecondary)),
             if (data['restoreRequestReason'] != null && data['restoreRequestReason'].toString().isNotEmpty) ...[
               const SizedBox(height: 10),
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: t.bg,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text('User Note: "${data['restoreRequestReason']}"', style: TextStyle(color: t.textTertiary, fontSize: 12, fontStyle: FontStyle.italic)),
-              ),
+              _dialogNote(ctx, 'User Note: "${data['restoreRequestReason']}"'),
             ],
           ],
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: Text('Cancel', style: TextStyle(color: t.textSecondary)),
+            child: const Text('Cancel'),
           ),
-          ElevatedButton.icon(
+          FilledButton.icon(
             onPressed: () => Navigator.pop(ctx, true),
             icon: const Icon(Icons.check_circle_rounded, size: 16),
             label: const Text('Allow & Restore'),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: SoftPalette.green400,
-              foregroundColor: SoftPalette.gray50,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-            ),
           ),
         ],
       ),
@@ -3401,7 +1788,7 @@ class _UsersScreenState extends State<UsersScreen>
       AppToast.showSnackBar(context, 
         SnackBar(
           content: Text('✅ Access allowed and restored for @$name'),
-          backgroundColor: SoftPalette.green400,
+          backgroundColor: context.comfort.success,
         ),
       );
     }
@@ -3418,47 +1805,26 @@ class _UsersScreenState extends State<UsersScreen>
     final reasonCtrl = TextEditingController(text: 'Request rejected by HQ');
     final confirm = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: t.bgCard,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: SoftPalette.red400.withValues(alpha: 0.15),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: const Icon(Icons.cancel_rounded, color: SoftPalette.red400, size: 22),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                'Reject Restore Request',
-                style: TextStyle(color: t.textPrimary, fontSize: 17, fontWeight: FontWeight.bold),
-              ),
-            ),
-          ],
-        ),
-        content: Column(
+      builder: (ctx) => _dialogShell(
+        ctx,
+        icon: GIcons.cancel,
+        tone: ctx.comfort.danger,
+        title: 'Reject Restore Request',
+        onClose: () => Navigator.pop(ctx, false),
+        body: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Reject access restoration request for @$name?', style: TextStyle(color: t.textSecondary, fontSize: 13)),
+            Text('Reject access restoration request for @$name?', style: GText.body2(ctx.comfort.textSecondary)),
             const SizedBox(height: 14),
-            Text('Reason / Notes:', style: TextStyle(color: t.textSecondary, fontSize: 12, fontWeight: FontWeight.w600)),
+            Text('Reason / Notes:', style: GText.label(ctx.comfort.textSecondary)),
             const SizedBox(height: 6),
             TextField(
               controller: reasonCtrl,
-              decoration: InputDecoration(
+              decoration: const InputDecoration(
                 hintText: 'Enter reason for rejection...',
-                hintStyle: TextStyle(color: t.textTertiary, fontSize: 12),
-                filled: true,
-                fillColor: t.bg,
-                contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: t.bgRule)),
               ),
-              style: TextStyle(color: t.textPrimary, fontSize: 13),
+              style: TextStyle(color: ctx.comfort.textPrimary, fontSize: 13),
               maxLines: 2,
             ),
           ],
@@ -3466,16 +1832,15 @@ class _UsersScreenState extends State<UsersScreen>
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: Text('Cancel', style: TextStyle(color: t.textSecondary)),
+            child: const Text('Cancel'),
           ),
-          ElevatedButton.icon(
+          FilledButton.icon(
             onPressed: () => Navigator.pop(ctx, true),
             icon: const Icon(Icons.cancel_rounded, size: 16),
             label: const Text('Reject Request'),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: SoftPalette.red400,
-              foregroundColor: SoftPalette.gray50,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            style: FilledButton.styleFrom(
+              backgroundColor: ctx.comfort.danger,
+              foregroundColor: ctx.comfort.onBrand,
             ),
           ),
         ],
@@ -3515,7 +1880,7 @@ class _UsersScreenState extends State<UsersScreen>
       AppToast.showSnackBar(context, 
         SnackBar(
           content: Text('❌ Access restore request rejected for @$name'),
-          backgroundColor: SoftPalette.red500,
+          backgroundColor: context.comfort.danger,
         ),
       );
     }
@@ -3763,43 +2128,22 @@ class _UsersScreenState extends State<UsersScreen>
 
     final confirm = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: t.bgCard,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: SoftPalette.purple550.withValues(alpha: 0.15),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: const Icon(Icons.person_add_rounded, color: SoftPalette.purple400, size: 22),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                'Reactivate Employee',
-                style: TextStyle(color: t.textPrimary, fontSize: 17, fontWeight: FontWeight.bold),
-              ),
-            ),
-          ],
-        ),
-        content: Text('Reactivate employee record for $name? This will rehire them in Employee Management.', style: TextStyle(color: t.textSecondary, fontSize: 13)),
+      builder: (ctx) => _dialogShell(
+        ctx,
+        icon: GIcons.memberAdd,
+        tone: ctx.comfort.info,
+        title: 'Reactivate Employee',
+        onClose: () => Navigator.pop(ctx, false),
+        body: Text('Reactivate employee record for $name? This will rehire them in Employee Management.', style: GText.body2(ctx.comfort.textSecondary)),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: Text('Cancel', style: TextStyle(color: t.textSecondary)),
+            child: const Text('Cancel'),
           ),
-          ElevatedButton.icon(
+          FilledButton.icon(
             onPressed: () => Navigator.pop(ctx, true),
             icon: const Icon(Icons.check_circle_rounded, size: 16),
             label: const Text('Reactivate Employee'),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: SoftPalette.purple550,
-              foregroundColor: SoftPalette.gray50,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-            ),
           ),
         ],
       ),
@@ -3828,14 +2172,14 @@ class _UsersScreenState extends State<UsersScreen>
         AppToast.showSnackBar(context, 
           SnackBar(
             content: Text('✅ Employee $name has been reactivated.'),
-            backgroundColor: SoftPalette.purple550,
+            backgroundColor: context.comfort.info,
           ),
         );
       }
     } catch (e) {
       if (mounted) {
         AppToast.showSnackBar(context, 
-          SnackBar(content: Text('Failed to reactivate employee: $e'), backgroundColor: SoftPalette.red400),
+          SnackBar(content: Text('Failed to reactivate employee: $e'), backgroundColor: context.comfort.danger),
         );
       }
     }
@@ -3885,6 +2229,17 @@ class _UsersScreenState extends State<UsersScreen>
     return r == 'madrassa parent' || r == 'madrassa guardian';
   }
 
+  /// Accounts listed in guardian mode (the old list's isGuardianOrParentRole).
+  bool _isGuardianListRole(Map<String, dynamic> item) {
+    final r = (item['role'] as String? ?? '').toLowerCase().trim();
+    return r == 'madrassa parent' ||
+        r == 'madrassa guardian' ||
+        r == 'school parent' ||
+        r == 'school guardian' ||
+        r.contains('guardian') ||
+        r.contains('student');
+  }
+
   bool _isKashifUser(Map<String, dynamic> u) =>
       u['uid'] == 'e5I5hQJQNpe08MuKmOc937dcMR43' ||
       u['email']?.toString().toLowerCase().trim() == 'kashif@khi.com' ||
@@ -3899,6 +2254,9 @@ class _UsersScreenState extends State<UsersScreen>
     if (!OfficeErp.isAllBranches(branchId)) {
       list = list.where((u) => _userInBranch(u, branchId)).toList();
     }
+    // Guardian mode: only guardian / parent / student accounts, and no HR
+    // employee records (same rule as the old guardian list).
+    if (widget.isGuardianMode) return list.where(_isGuardianListRole).toList();
     final revoked = list.where(_isOffboardedOrArchived).toList();
     list.addAll(_offboardedEmployeeRecords(branchId, revoked));
     return list;
@@ -3941,10 +2299,28 @@ class _UsersScreenState extends State<UsersScreen>
             if ((u['role'] ?? '').toString().trim().isNotEmpty) (u['role'] ?? '').toString().trim().toLowerCase(),
         }.toList()
           ..sort();
-        final roleFilter = (_roleFilter != null && roles.contains(_roleFilter)) ? _roleFilter : null;
+        // Show / hide filters (remembered on this PC): the user unticks the roles and
+        // departments they do not want to see.
+        final hiddenRoles = _hiddenStaffRoles ??= OfficeErpPickFilter.loadHidden('users_roles');
+        final hiddenDepts = _hiddenStaffDepts ??= OfficeErpPickFilter.loadHidden('users_departments');
+        final roleCounts = <String, int>{};
+        final deptCounts = <String, int>{};
+        for (final u in base) {
+          final r = (u['role'] ?? '').toString().trim().toLowerCase();
+          if (r.isNotEmpty) roleCounts[r] = (roleCounts[r] ?? 0) + 1;
+          final d = _departmentOf(u);
+          deptCounts[d] = (deptCounts[d] ?? 0) + 1;
+        }
+        final deptOptions = <String, String>{
+          for (final g in _staffGroupDefs)
+            if (deptCounts.containsKey(g.$1)) g.$1: g.$2,
+          for (final d in deptCounts.keys)
+            if (!_staffGroupDefs.any((g) => g.$1 == d)) d: _departmentLabels[d] ?? _titleCase(d),
+        };
 
         final filtered = base.where((u) {
-          if (roleFilter != null && (u['role'] ?? '').toString().trim().toLowerCase() != roleFilter) return false;
+          if (hiddenRoles.isNotEmpty && hiddenRoles.contains((u['role'] ?? '').toString().trim().toLowerCase())) return false;
+          if (hiddenDepts.isNotEmpty && hiddenDepts.contains(_departmentOf(u))) return false;
           if (_searchQuery.isEmpty) return true;
           final hay = [u['name'], u['username'], u['email'], u['phone'], u['role'], u['cnic']]
               .map((v) => (v ?? '').toString().toLowerCase())
@@ -3958,9 +2334,10 @@ class _UsersScreenState extends State<UsersScreen>
             return resolveUserDisplayName(a, fallback: '').toLowerCase().compareTo(resolveUserDisplayName(b, fallback: '').toLowerCase());
           });
 
+        final guardians = widget.isGuardianMode;
         final groups = _groupStaff(filtered);
         final tabDefs = _staffGroupDefs.where((g) {
-          const always = {'all', 'online', 'office', 'kitchen', 'dispensary', 'revoked'};
+          final always = guardians ? const {'all', 'online', 'revoked'} : const {'all', 'online', 'office', 'kitchen', 'dispensary', 'revoked'};
           return always.contains(g.$1) || groups[g.$1]!.isNotEmpty || g.$1 == _selectedCategoryFilter;
         }).toList();
         var tabIdx = tabDefs.indexWhere((g) => g.$1 == _selectedCategoryFilter);
@@ -3973,7 +2350,7 @@ class _UsersScreenState extends State<UsersScreen>
         final pending = groups['requests']!.length;
         final revokedCount = groups['revoked']!.length;
         final stats = OfficeErpStatStrip([
-          OfficeErpStat(label: 'Users', value: '${groups['all']!.length}', icon: GIcons.users, onTap: () => setState(() => _selectedCategoryFilter = 'all')),
+          OfficeErpStat(label: guardians ? 'Guardians' : 'Users', value: '${groups['all']!.length}', icon: GIcons.users, onTap: () => setState(() => _selectedCategoryFilter = 'all')),
           OfficeErpStat(label: 'Online now', value: '${groups['online']!.length}', icon: GIcons.network, color: c.success, onTap: () => setState(() => _selectedCategoryFilter = 'online')),
           OfficeErpStat(label: 'Active', value: '${groups['all']!.length - revokedCount}', icon: GIcons.checkCircle, color: c.info),
           OfficeErpStat(label: 'Revoked & offboarded', value: '$revokedCount', icon: GIcons.noAccess, color: c.danger, onTap: () => setState(() => _selectedCategoryFilter = 'revoked')),
@@ -3989,7 +2366,7 @@ class _UsersScreenState extends State<UsersScreen>
 
         final toolbar = OfficeErpToolbar(
           search: _searchCtrl,
-          searchHint: 'Search name, username, email, phone, CNIC',
+          searchHint: guardians ? 'Search guardian name, username, email, phone, CNIC' : 'Search name, username, email, phone, CNIC',
           onSearch: (v) => setState(() => _searchQuery = v.trim().toLowerCase()),
           filters: [
             if (_branches.length > 1)
@@ -4003,13 +2380,23 @@ class _UsersScreenState extends State<UsersScreen>
                   _selectedUserKey = null;
                 }),
               ),
-            OfficeErpFilter<String>(
-              label: 'Role',
-              value: roleFilter ?? '',
-              width: 180,
-              options: {'': 'All roles', for (final r in roles) r: _titleCase(r)},
-              onChanged: (r) => setState(() => _roleFilter = r.isEmpty ? null : r),
+            OfficeErpPickFilter(
+              label: 'Roles',
+              storageKey: 'users_roles',
+              options: {for (final r in roles) r: _titleCase(r)},
+              counts: roleCounts,
+              hidden: hiddenRoles,
+              onChanged: (h) => setState(() => _hiddenStaffRoles = h),
             ),
+            if (deptOptions.length > 1)
+              OfficeErpPickFilter(
+                label: 'Departments',
+                storageKey: 'users_departments',
+                options: deptOptions,
+                counts: deptCounts,
+                hidden: hiddenDepts,
+                onChanged: (h) => setState(() => _hiddenStaffDepts = h),
+              ),
           ],
         );
 
@@ -4029,8 +2416,10 @@ class _UsersScreenState extends State<UsersScreen>
           },
           empty: AppEmptyState(
             icon: GIcons.searchOff,
-            title: 'No users here',
-            subtitle: _searchQuery.isNotEmpty || roleFilter != null ? 'Try a different search or role.' : null,
+            title: guardians ? 'No guardians here' : 'No users here',
+            subtitle: _searchQuery.isNotEmpty || hiddenRoles.isNotEmpty || hiddenDepts.isNotEmpty
+                ? 'Try a different search, or show more roles and departments.'
+                : null,
             compact: true,
           ),
           columns: [
@@ -4094,39 +2483,17 @@ class _UsersScreenState extends State<UsersScreen>
         );
 
         return OfficeErpPage(
-          title: 'User Management',
-          subtitle: 'Accounts, access and devices',
-          icon: GIcons.users,
+          title: guardians ? 'Guardians' : 'User Management',
+          subtitle: guardians ? 'Guardian, parent and student accounts' : 'Accounts, access and devices',
+          icon: guardians ? GIcons.guardian : GIcons.users,
           breadcrumbs: const ['Administration'],
           actions: [
             if (standalone)
               OutlinedButton.icon(onPressed: () => Navigator.maybePop(context), icon: const Icon(GIcons.back, size: 16), label: const Text('Back')),
             IconButton(tooltip: 'Refresh', onPressed: () => _refreshData(branchId), icon: const Icon(GIcons.refresh)),
-            if (_isChairmanActor())
-              OutlinedButton.icon(
-                onPressed: () => _openAccessControlMatrixSheet(context, t),
-                icon: const Icon(GIcons.shield, size: 16),
-                label: const Text('Access matrix'),
-              ),
-            PopupMenuButton<String>(
-              tooltip: 'Maintenance',
-              icon: const Icon(GIcons.maintenance),
-              onSelected: (v) {
-                if (v == 'cloud') _pushUsersToCloud();
-                if (v == 'repair') _repairLocalAccounts();
-                if (v == 'kashif') _triggerHealKashif();
-              },
-              itemBuilder: (_) => const [
-                PopupMenuItem(value: 'cloud', child: ListTile(dense: true, leading: Icon(GIcons.upload), title: Text('Restore users to cloud'))),
-                PopupMenuItem(value: 'repair', child: ListTile(dense: true, leading: Icon(GIcons.maintenance), title: Text('Repair local accounts'))),
-                PopupMenuItem(value: 'kashif', child: ListTile(dense: true, leading: Icon(GIcons.sync), title: Text('Heal Kashif account'))),
-              ],
-            ),
-            FilledButton.icon(
-              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const Register())),
-              icon: const Icon(GIcons.memberAdd, size: 16),
-              label: const Text('Register user'),
-            ),
+            // The guardian list only ever had search + refresh; the account
+            // tools below stay on the staff view.
+            if (!guardians) ..._staffPageTools(context, t),
           ],
           tabs: OfficeErpTabs(
             labels: [for (final g in tabDefs) g.$2],
@@ -4147,6 +2514,474 @@ class _UsersScreenState extends State<UsersScreen>
           ),
         );
       },
+    );
+  }
+
+  /// Staff-only page actions: access matrix (Chairman), maintenance menu, register.
+  List<Widget> _staffPageTools(BuildContext context, RoleThemeData t) {
+    return [
+            if (_isChairmanActor())
+              OutlinedButton.icon(
+                onPressed: () => _openAccessControlMatrixSheet(context, t),
+                icon: const Icon(GIcons.shield, size: 16),
+                label: const Text('Access matrix'),
+              ),
+            PopupMenuButton<String>(
+              tooltip: 'Maintenance',
+              icon: const Icon(GIcons.maintenance),
+              onSelected: (v) {
+                if (v == 'cloud') _pushUsersToCloud();
+                if (v == 'repair') _repairLocalAccounts();
+                if (v == 'undelete') _openRestoreDeletedUsers();
+              },
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'undelete', child: ListTile(dense: true, leading: Icon(Icons.restore_rounded), title: Text('Restore a deleted user'))),
+                PopupMenuItem(value: 'cloud', child: ListTile(dense: true, leading: Icon(GIcons.upload), title: Text('Restore users to cloud'))),
+                PopupMenuItem(value: 'repair', child: ListTile(dense: true, leading: Icon(GIcons.maintenance), title: Text('Repair local accounts'))),
+              ],
+            ),
+            FilledButton.icon(
+              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const Register())),
+              icon: const Icon(GIcons.memberAdd, size: 16),
+              label: const Text('Register user'),
+            ),
+    ];
+  }
+
+  // ── Patients on the Office ERP frame (2026-12-02) ─────────────────────────
+  //
+  // Same frame as the staff view: toolbar (search, branch, category, gender,
+  // age, family view) · dense table · the selected patient in a right-hand
+  // panel. Search, filters and actions are the old patient list's.
+
+  String _patientKey(Map<String, dynamic> p) =>
+      (p['uid'] ?? p['id'] ?? p['docId'] ?? p['patientId'] ?? '').toString();
+
+  String _patientName(Map<String, dynamic> p) {
+    final resolved = LocalStorageService.resolveCanonicalPatientName(p);
+    return resolved.isNotEmpty ? resolved : (p['name'] ?? p['patientName'] ?? 'Unknown').toString();
+  }
+
+  String _patientStatusKey(Map<String, dynamic> p) => (p['status'] ?? '').toString().toLowerCase().trim();
+
+  String _patientBlood(Map<String, dynamic> p) {
+    final bg = (p['bloodGroup'] ?? '').toString().trim().toUpperCase();
+    return (bg.isEmpty || bg == 'N/A' || bg == 'NULL') ? '' : bg;
+  }
+
+  Color _patientStatusTone(String key) {
+    final c = context.comfort;
+    if (key == 'zakat') return c.info;
+    if (key == 'non-zakat' || key == 'non zakat' || key == 'non_zakat') return c.brandStrong;
+    if (key == 'gmwf') return c.success;
+    return c.textSecondary;
+  }
+
+  Widget _patientAvatar(Map<String, dynamic> p, double size, RoleThemeData t) {
+    final c = context.comfort;
+    final name = _patientName(p);
+    final pic = (p['profilePictureUrl'] as String?)?.trim() ?? '';
+    ImageProvider? image;
+    if (pic.isNotEmpty) {
+      final px = (size * MediaQuery.devicePixelRatioOf(context)).round();
+      final bytes = ImageUploadService.decodeBase64ToBytes(pic);
+      if (bytes != null) {
+        image = ResizeImage(MemoryImage(bytes), width: px);
+      } else if (pic.startsWith('http://') || pic.startsWith('https://')) {
+        image = ResizeImage(NetworkImage(pic), width: px);
+      }
+    }
+    final initials = name.trim().isEmpty
+        ? '?'
+        : name.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).map((w) => w[0]).take(2).join().toUpperCase();
+    return GestureDetector(
+      onTap: () => _showEnlargedPhotoDialog(context, name, pic.isEmpty ? null : pic, (p['role'] ?? 'USER').toString(), t),
+      child: CircleAvatar(
+        radius: size / 2,
+        backgroundColor: c.brandSoft,
+        backgroundImage: image,
+        child: image != null
+            ? null
+            : Text(initials, style: GText.caption(c.brand).copyWith(fontWeight: FontWeight.w700, fontSize: size * 0.36)),
+      ),
+    );
+  }
+
+  Widget? _patientStaffBadge(Map<String, dynamic> p) {
+    final staffInfo = StaffPatientLinkService.getStaffInfoForPatient(
+      cnic: p['cnic']?.toString() ?? p['guardianCnic']?.toString(),
+      name: _patientName(p),
+    );
+    if (staffInfo == null) return null;
+    return StaffPatientLinkService.buildStaffBadge(staffInfo, isDark: Theme.of(context).brightness == Brightness.dark);
+  }
+
+  Widget _buildPatientErp(BuildContext context, RoleThemeData t) {
+    final c = context.comfort;
+    final branchIdx = _tabController!.index.clamp(0, _branches.length - 1);
+    final branchId = _branches[branchIdx]['id'] as String;
+    final standalone = !GlobalModuleWrapper.isWrapped(context) && !HomeModuleHost.isModuleRoot(context) && Navigator.canPop(context);
+
+    // Sync in background only once per branch per screen lifecycle (as before).
+    if (!_syncedBranches.contains(branchId)) {
+      _syncedBranches.add(branchId);
+      _syncPatientsForBranch(branchId);
+    }
+
+    return ValueListenableBuilder<Box>(
+      valueListenable: DebouncedBoxListenable.shared(Hive.box(LocalStorageService.patientsBox)), // batched: a sync writes hundreds of patients
+      builder: (context, box, _) {
+        final allLocal = LocalStorageService.getAllLocalPatients(branchId: branchId);
+
+        final hiddenStatuses = _hiddenPatientStatuses ??= OfficeErpPickFilter.loadHidden('patients_status');
+        final statusCounts = <String, int>{};
+        for (final p in allLocal) {
+          final k = _patientStatusKey(p);
+          statusCounts[k] = (statusCounts[k] ?? 0) + 1;
+        }
+        final statusOptions = <String, String>{
+          for (final k in (statusCounts.keys.toList()..sort()))
+            k: k.isEmpty
+                ? 'No category'
+                : BranchLabels.text(
+                    allLocal.firstWhere((p) => _patientStatusKey(p) == k)['status'].toString().trim(),
+                    branchId,
+                  ),
+        };
+
+        final filtered = allLocal.where((p) {
+          if (hiddenStatuses.isNotEmpty && hiddenStatuses.contains(_patientStatusKey(p))) return false;
+          if (_genderFilter != null && p['gender']?.toString().toLowerCase() != _genderFilter!.toLowerCase()) {
+            return false;
+          }
+          if (_ageFilter != null) {
+            final age = (p['age'] as num?)?.toInt() ?? 0;
+            if (_ageFilter == 'child' && age > 18) return false;
+            if (_ageFilter == 'adult' && (age < 19 || age > 60)) return false;
+            if (_ageFilter == 'senior' && age < 61) return false;
+          }
+          if (_searchQuery.isNotEmpty) {
+            final resolvedName = LocalStorageService.resolveCanonicalPatientName(p).toLowerCase();
+            final name = (p['name'] as String?)?.toLowerCase() ?? '';
+            final phone = (p['phone'] as String?)?.toLowerCase() ?? '';
+            final cnic = (p['cnic'] as String?)?.toLowerCase() ?? '';
+            final gcnic = (p['guardianCnic'] as String?)?.toLowerCase() ?? '';
+            final uid = (p['patientId'] as String?)?.toLowerCase() ?? '';
+            return resolvedName.contains(_searchQuery) || name.contains(_searchQuery) || phone.contains(_searchQuery) ||
+                cnic.contains(_searchQuery) || gcnic.contains(_searchQuery) || uid.contains(_searchQuery);
+          }
+          return true;
+        }).toList()
+          ..sort((a, b) => LocalStorageService.resolveCanonicalPatientName(a)
+              .toLowerCase()
+              .compareTo(LocalStorageService.resolveCanonicalPatientName(b).toLowerCase()));
+
+        final selected = _selectedPatientKey == null ? null : filtered.where((p) => _patientKey(p) == _selectedPatientKey).firstOrNull;
+        final wide = OfficeErp.wide(context);
+
+        int countWhere(bool Function(Map<String, dynamic>) test) => filtered.where(test).length;
+        final stats = OfficeErpStatStrip([
+          OfficeErpStat(label: 'Patients', value: '${filtered.length}', caption: filtered.length == allLocal.length ? null : 'of ${allLocal.length}', icon: GIcons.patient),
+          OfficeErpStat(label: 'Male', value: '${countWhere((p) => p['gender']?.toString().toLowerCase() == 'male')}', icon: GIcons.users, color: c.info),
+          OfficeErpStat(label: 'Female', value: '${countWhere((p) => p['gender']?.toString().toLowerCase() == 'female')}', icon: GIcons.users, color: c.info),
+          OfficeErpStat(label: 'Children (0–18)', value: '${countWhere((p) => ((p['age'] as num?)?.toInt() ?? 0) <= 18)}', icon: GIcons.guardian, color: c.warning),
+          OfficeErpStat(label: 'Seniors (61+)', value: '${countWhere((p) => ((p['age'] as num?)?.toInt() ?? 0) >= 61)}', icon: GIcons.profile, color: c.textSecondary),
+        ]);
+
+        void openPanel(Map<String, dynamic> p) {
+          if (wide) {
+            setState(() => _selectedPatientKey = _patientKey(p) == _selectedPatientKey ? null : _patientKey(p));
+          } else {
+            OfficeErp.showDetail(context, (sheetCtx) => _patientPanel(p, branchId, t, onClose: () => Navigator.pop(sheetCtx)));
+          }
+        }
+
+        final toolbar = OfficeErpToolbar(
+          search: _searchCtrl,
+          searchHint: 'Search patient name, phone, CNIC…',
+          onSearch: (v) => setState(() => _searchQuery = v.trim().toLowerCase()),
+          filters: [
+            if (_branches.length > 1)
+              OfficeErpFilter<int>(
+                label: 'Branch',
+                value: branchIdx,
+                width: 180,
+                options: {for (final (i, b) in _branches.indexed) i: (b['name'] ?? b['id']).toString()},
+                onChanged: (i) => setState(() {
+                  _tabController!.index = i;
+                  _selectedPatientKey = null;
+                }),
+              ),
+            if (statusOptions.isNotEmpty)
+              OfficeErpPickFilter(
+                label: 'Category',
+                storageKey: 'patients_status',
+                options: statusOptions,
+                counts: statusCounts,
+                hidden: hiddenStatuses,
+                onChanged: (h) => setState(() => _hiddenPatientStatuses = h),
+              ),
+            OfficeErpFilter<String>(
+              label: 'Gender',
+              value: _genderFilter ?? '',
+              width: 130,
+              options: const {'': 'All', 'Male': 'Male', 'Female': 'Female'},
+              onChanged: (v) => setState(() => _genderFilter = v.isEmpty ? null : v),
+            ),
+            OfficeErpFilter<String>(
+              label: 'Age',
+              value: _ageFilter ?? '',
+              width: 120,
+              options: const {'': 'All', 'child': '0–18', 'adult': '19–60', 'senior': '61+'},
+              onChanged: (v) => setState(() => _ageFilter = v.isEmpty ? null : v),
+            ),
+          ],
+          trailing: [
+            SegmentedButton<bool>(
+              showSelectedIcon: false,
+              style: const ButtonStyle(visualDensity: VisualDensity.compact),
+              segments: const [
+                ButtonSegment(value: false, icon: Icon(GIcons.listView, size: 16), label: Text('Table')),
+                ButtonSegment(value: true, icon: Icon(GIcons.guardian, size: 16), label: Text('Family')),
+              ],
+              selected: {_familyView},
+              onSelectionChanged: (s) => setState(() => _familyView = s.first),
+            ),
+          ],
+        );
+
+        final Widget content;
+        if (_familyView) {
+          content = filtered.isEmpty
+              ? const AppEmptyState(icon: GIcons.searchOff, title: 'No patients found', subtitle: 'Try adjusting your search or filters', compact: true)
+              : _buildPatientFamilies(filtered, branchId, t, onOpen: openPanel);
+        } else {
+          content = OfficeErpTable<Map<String, dynamic>>(
+            rows: filtered,
+            rowKey: _patientKey,
+            selectedKey: selected == null ? null : _patientKey(selected),
+            minWidth: 760,
+            pageSizes: const [50, 100, 200],
+            onRowTap: openPanel,
+            empty: const AppEmptyState(icon: GIcons.searchOff, title: 'No patients found', subtitle: 'Try adjusting your search or filters', compact: true),
+            columns: [
+              OfficeErpColumn(
+                label: 'Name',
+                flex: 4,
+                sortValue: (p) => _patientName(p).toLowerCase(),
+                cell: (p) {
+                  final id = (p['patientId'] ?? '').toString();
+                  return OfficeErpCell.primary(context, _patientName(p), sub: id.isEmpty ? null : id, leading: _patientAvatar(p, 28, t));
+                },
+              ),
+              OfficeErpColumn(
+                label: 'Gender',
+                width: 80,
+                sortValue: (p) => (p['gender'] ?? '').toString().toLowerCase(),
+                cell: (p) => OfficeErpCell.text(context, _clean(p['gender'])),
+              ),
+              OfficeErpColumn(
+                label: 'Age',
+                width: 56,
+                numeric: true,
+                sortValue: (p) => (p['age'] as num?) ?? -1,
+                cell: (p) => OfficeErpCell.mono(context, p['age'] == null ? '' : '${p['age']}'),
+              ),
+              OfficeErpColumn(
+                label: 'Blood',
+                width: 60,
+                hideBelow: 900,
+                cell: (p) => OfficeErpCell.mono(context, _patientBlood(p)),
+              ),
+              OfficeErpColumn(
+                label: 'CNIC',
+                flex: 2,
+                hideBelow: 820,
+                sortValue: (p) => (p['cnic'] ?? '').toString(),
+                cell: (p) => OfficeErpCell.mono(context, _clean(p['cnic'])),
+              ),
+              OfficeErpColumn(
+                label: 'Guardian CNIC',
+                flex: 2,
+                hideBelow: 1150,
+                cell: (p) => OfficeErpCell.mono(context, _clean(p['guardianCnic'])),
+              ),
+              OfficeErpColumn(
+                label: 'Phone',
+                flex: 2,
+                hideBelow: 1050,
+                cell: (p) => OfficeErpCell.mono(context, _clean(p['phone'])),
+              ),
+              OfficeErpColumn(
+                label: 'Category',
+                flex: 2,
+                sortValue: (p) => _patientStatusKey(p),
+                cell: (p) {
+                  final raw = (p['status'] ?? '').toString().trim();
+                  final badge = _patientStaffBadge(p);
+                  return Row(mainAxisSize: MainAxisSize.min, children: [
+                    if (raw.isNotEmpty)
+                      Flexible(child: OfficeErpChip(BranchLabels.text(raw, branchId), color: _patientStatusTone(_patientStatusKey(p)))),
+                    if (badge != null) ...[const SizedBox(width: Gsp.sp1), Flexible(child: badge)],
+                  ]);
+                },
+              ),
+            ],
+          );
+        }
+
+        return OfficeErpPage(
+          title: 'Patients',
+          subtitle: 'Registered patients of this branch',
+          icon: GIcons.patient,
+          breadcrumbs: const ['Dispensary'],
+          actions: [
+            if (standalone)
+              OutlinedButton.icon(onPressed: () => Navigator.maybePop(context), icon: const Icon(GIcons.back, size: 16), label: const Text('Back')),
+            IconButton(tooltip: 'Refresh Records', onPressed: () => _refreshData(branchId), icon: const Icon(GIcons.refresh)),
+          ],
+          stats: stats,
+          child: OfficeErpMasterDetail(
+            master: OfficeErpCard(toolbar: toolbar, child: content),
+            detail: (wide && selected != null)
+                ? _patientPanel(selected, branchId, t, onClose: () => setState(() => _selectedPatientKey = null))
+                : null,
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _patientPanel(Map<String, dynamic> p, String branchId, RoleThemeData t, {VoidCallback? onClose}) {
+    final c = context.comfort;
+    final name = _patientName(p);
+    final raw = (p['status'] ?? '').toString().trim();
+    final badge = _patientStaffBadge(p);
+    return OfficeErpDetailPanel(
+      title: name,
+      subtitle: [
+        (p['gender'] ?? 'N/A').toString(),
+        '${p['age']?.toString() ?? '?'} yrs',
+        if (_patientBlood(p).isNotEmpty) _patientBlood(p),
+      ].join(' · '),
+      leading: _patientAvatar(p, 48, t),
+      onClose: onClose,
+      chips: [
+        if (raw.isNotEmpty) OfficeErpChip(BranchLabels.text(raw, branchId), color: _patientStatusTone(_patientStatusKey(p))),
+        if (p['isAdult'] == true) const OfficeErpChip('Adult') else if (p['isAdult'] == false) OfficeErpChip('Child', color: c.warning),
+        ?badge,
+      ],
+      actions: [
+        FilledButton.icon(
+          onPressed: () => _openDetail(_patientKey(p), branchId),
+          icon: const Icon(GIcons.profile, size: 16),
+          label: const Text('Open patient file'),
+        ),
+      ],
+      children: [
+        OfficeErpFacts(title: 'Patient', facts: [
+          ('Patient ID', _clean(p['patientId'])),
+          ('Gender', _clean(p['gender'])),
+          ('Age', p['age'] == null ? '' : '${p['age']} yrs'),
+          ('Blood group', _patientBlood(p)),
+          ('Category', raw.isEmpty ? '' : BranchLabels.text(raw, branchId)),
+        ]),
+        OfficeErpFacts(title: 'Contact & ID', facts: [
+          ('Phone', _clean(p['phone'])),
+          ('CNIC', _clean(p['cnic'])),
+          ('Guardian CNIC', _clean(p['guardianCnic'])),
+        ]),
+      ],
+    );
+  }
+
+  /// Family view: children grouped under their guardian's CNIC, then adults
+  /// without children (same grouping as the old family view).
+  Widget _buildPatientFamilies(List<Map<String, dynamic>> list, String branchId, RoleThemeData t,
+      {required ValueChanged<Map<String, dynamic>> onOpen}) {
+    final c = context.comfort;
+    final cnicToGuardian = <String, Map<String, dynamic>>{};
+    final families = <String, List<Map<String, dynamic>>>{};
+    final adultsWithoutChildren = <Map<String, dynamic>>[];
+
+    for (final data in list) {
+      if (data['isAdult'] == true) {
+        final cnic = data['cnic'] as String? ?? '';
+        if (cnic.isNotEmpty) cnicToGuardian[cnic] = data;
+        adultsWithoutChildren.add(data);
+      } else {
+        final guardianCnic = data['guardianCnic'] as String? ?? 'Unknown';
+        families.putIfAbsent(guardianCnic, () => []);
+        families[guardianCnic]!.add(data);
+      }
+    }
+    for (final gc in families.keys) {
+      adultsWithoutChildren.removeWhere((a) => a['cnic'] == gc);
+    }
+
+    Widget memberRow(Map<String, dynamic> data, IconData icon, {bool isGuardian = false}) {
+      return InkWell(
+        onTap: () => onOpen(data),
+        child: Container(
+          height: OfficeErp.rowHeight,
+          padding: const EdgeInsetsDirectional.fromSTEB(Gsp.sp6, 0, Gsp.sp3, 0),
+          decoration: BoxDecoration(border: Border(top: BorderSide(color: c.border))),
+          child: Row(children: [
+            Icon(icon, size: 16, color: isGuardian ? c.brand : c.textMuted),
+            const SizedBox(width: Gsp.sp3),
+            Expanded(
+              child: Text(_patientName(data), maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.body2Bold(c.textPrimary)),
+            ),
+            Text('${data['gender'] ?? 'N/A'} · ${data['age']?.toString() ?? '?'} yrs', style: GText.caption(c.textSecondary)),
+            const SizedBox(width: Gsp.sp2),
+            TextButton(
+              onPressed: () => _openDetail((data['patientId'] ?? data['id'] ?? '').toString(), branchId),
+              child: const Text('View'),
+            ),
+          ]),
+        ),
+      );
+    }
+
+    Widget group({required IconData icon, required String title, required String subtitle, required List<Widget> rows}) {
+      return Theme(
+        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+        child: Container(
+          decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border))),
+          child: ExpansionTile(
+            tilePadding: const EdgeInsetsDirectional.fromSTEB(Gsp.sp3, 0, Gsp.sp3, 0),
+            childrenPadding: EdgeInsets.zero,
+            dense: true,
+            leading: Icon(icon, size: 18, color: c.brand),
+            title: Text(title, style: GText.body2Bold(c.textPrimary)),
+            subtitle: Text(subtitle, style: GText.caption(c.textSecondary)),
+            children: rows,
+          ),
+        ),
+      );
+    }
+
+    return ListView(
+      padding: EdgeInsets.zero,
+      children: [
+        for (final entry in families.entries)
+          group(
+            icon: GIcons.guardian,
+            title: (cnicToGuardian[entry.key]?['name'] ?? 'Unknown').toString(),
+            subtitle: '${entry.value.length} child${entry.value.length != 1 ? 'ren' : ''}',
+            rows: [
+              if (cnicToGuardian[entry.key] != null) memberRow(cnicToGuardian[entry.key]!, GIcons.profile, isGuardian: true),
+              for (final ch in entry.value) memberRow(ch, GIcons.patient),
+            ],
+          ),
+        if (adultsWithoutChildren.isNotEmpty)
+          group(
+            icon: GIcons.profile,
+            title: 'Adults without Children',
+            subtitle: '${adultsWithoutChildren.length} individual${adultsWithoutChildren.length != 1 ? 's' : ''}',
+            rows: [for (final a in adultsWithoutChildren) memberRow(a, GIcons.profile)],
+          ),
+      ],
     );
   }
 
@@ -4272,6 +3107,13 @@ class _UsersScreenState extends State<UsersScreen>
             icon: const Icon(GIcons.cancel, size: 16),
             label: const Text('Reject'),
           ),
+          // The old guardian card kept "Update status" in its menu at all times.
+          if (guardianRole)
+            OutlinedButton.icon(
+              onPressed: () => _showGuardianStatusDialog(u, branchId, t),
+              icon: const Icon(GIcons.student, size: 16),
+              label: const Text('Update status'),
+            ),
         ] else if (guardianRole)
           OutlinedButton.icon(
             onPressed: () => _showGuardianStatusDialog(u, branchId, t),
@@ -4543,147 +3385,6 @@ class _UsersScreenState extends State<UsersScreen>
     return out;
   }
 
-  Widget _emptyState(RoleThemeData t, IconData icon, String title, String subtitle, {bool isError = false}) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(40),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          GEmptyIllustration.inferred(
-            icon: icon,
-            title: title,
-            subtitle: subtitle,
-            size: 148,
-          ),
-          const SizedBox(height: 16),
-          Text(title, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: t.textPrimary)),
-          const SizedBox(height: 6),
-          Text(subtitle, textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: t.textSecondary)),
-        ]),
-      ),
-    );
-  }
-
-  // ── Family view ──
-
-  Widget _buildFamilyView(List<Map<String, dynamic>> list, String branchId, RoleThemeData t) {
-    Map<String, Map<String, dynamic>> cnicToGuardian = {};
-    Map<String, List<Map<String, dynamic>>> families = {};
-    List<Map<String, dynamic>> adultsWithoutChildren = [];
-
-    for (var data in list) {
-      if (data['isAdult'] == true) {
-        final cnic = data['cnic'] as String? ?? '';
-        if (cnic.isNotEmpty) cnicToGuardian[cnic] = data;
-        adultsWithoutChildren.add(data);
-      } else {
-        final guardianCnic = data['guardianCnic'] as String? ?? 'Unknown';
-        families.putIfAbsent(guardianCnic, () => []);
-        families[guardianCnic]!.add(data);
-      }
-    }
-    for (var gc in families.keys) {
-      adultsWithoutChildren.removeWhere((a) => a['cnic'] == gc);
-    }
-
-    return ListView(
-      physics: const BouncingScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(10, 8, 10, 24),
-      children: [
-        ...families.entries.map((entry) => _familyCard(
-          t: t, guardianName: cnicToGuardian[entry.key]?['name'] ?? 'Unknown',
-          guardianCnic: entry.key, guardian: cnicToGuardian[entry.key],
-          children: entry.value, branchId: branchId,
-        )),
-        if (adultsWithoutChildren.isNotEmpty)
-          _soloAdultsCard(adultsWithoutChildren, branchId, t),
-      ],
-    );
-  }
-
-  Widget _familyCard({required RoleThemeData t, required String guardianName,
-      required String guardianCnic, required Map<String, dynamic>? guardian,
-      required List<Map<String, dynamic>> children, required String branchId}) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      decoration: BoxDecoration(
-        color: t.bgCard, borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: t.bgRule, width: 0.8),
-        boxShadow: [BoxShadow(color: SoftPalette.gray900.withValues(alpha: 0.04), blurRadius: 10, offset: const Offset(0, 3))],
-      ),
-      child: Theme(
-        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-        child: ExpansionTile(
-          tilePadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-          leading: Container(padding: const EdgeInsets.all(9),
-              decoration: BoxDecoration(color: t.accentMuted, borderRadius: BorderRadius.circular(10)),
-              child: Icon(Icons.family_restroom_rounded, color: t.accent, size: 20)),
-          title: Text(guardianName, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: t.textPrimary)),
-          subtitle: Text('${children.length} child${children.length != 1 ? 'ren' : ''}',
-              style: TextStyle(fontSize: 11, color: t.textSecondary)),
-          children: [
-            if (guardian != null)
-              _familyMemberTile(guardian, Icons.person_rounded, t.accent, branchId, t, isGuardian: true),
-            ...children.map((c) => _familyMemberTile(c, Icons.child_care_rounded, SoftPalette.orange350, branchId, t)),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _familyMemberTile(Map<String, dynamic> data, IconData icon, Color color, String branchId, RoleThemeData t, {bool isGuardian = false}) {
-    final resolvedName = LocalStorageService.resolveCanonicalPatientName(data);
-    final displayName = resolvedName.isNotEmpty ? resolvedName : (data['name'] ?? data['patientName'] ?? 'N/A').toString();
-    final memberId = (data['patientId'] ?? data['id'] ?? '').toString();
-    return Container(
-      margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.06), borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: color.withValues(alpha: 0.15))),
-      child: Row(children: [
-        Icon(icon, color: color, size: 16),
-        const SizedBox(width: 8),
-        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(displayName, style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: t.textPrimary)),
-          Text('${data['gender'] ?? 'N/A'} · ${data['age']?.toString() ?? '?'} yrs',
-              style: TextStyle(fontSize: 11, color: t.textSecondary)),
-        ])),
-        GestureDetector(
-          onTap: () => _openDetail(memberId, branchId),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(8)),
-            child: Text('View', style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w700)),
-          ),
-        ),
-      ]),
-    );
-  }
-
-  Widget _soloAdultsCard(List<Map<String, dynamic>> adults, String branchId, RoleThemeData t) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      decoration: BoxDecoration(
-        color: t.bgCard, borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: t.bgRule, width: 0.8),
-        boxShadow: [BoxShadow(color: SoftPalette.gray900.withValues(alpha: 0.04), blurRadius: 10, offset: const Offset(0, 3))],
-      ),
-      child: Theme(
-        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-        child: ExpansionTile(
-          tilePadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-          leading: Container(padding: const EdgeInsets.all(9),
-              decoration: BoxDecoration(color: t.accentMuted, borderRadius: BorderRadius.circular(10)),
-              child: Icon(Icons.person_outline_rounded, color: t.accent, size: 20)),
-          title: Text('Adults without Children', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: t.textPrimary)),
-          subtitle: Text('${adults.length} individual${adults.length != 1 ? 's' : ''}',
-              style: TextStyle(fontSize: 11, color: t.textSecondary)),
-          children: adults.map((a) => _familyMemberTile(a, Icons.person_rounded, t.accent, branchId, t)).toList(),
-        ),
-      ),
-    );
-  }
-
   // ── Stream ──
 
   // ignore: unused_element
@@ -4714,210 +3415,156 @@ class _UsersScreenState extends State<UsersScreen>
 
     showDialog(
       context: context,
-      barrierColor: Colors.black.withValues(alpha: 0.65),
       builder: (ctx) {
-        final isDark = UserThemeService.isDarkMode() ||
-            Theme.of(context).brightness == Brightness.dark ||
-            t.isDarkCanvas;
-
-        // Solid executive palette tokens (zero translucency / zero glassmorphic slop)
-        final cardBgColor = isDark ? const Color(0xFF18181B) : Colors.white;
-        final cardBorderColor = isDark ? const Color(0xFF27272A) : const Color(0xFFE2E8F0);
-        final textPrimaryColor = isDark ? Colors.white : const Color(0xFF0F172A);
-        final textSecondaryColor = isDark ? const Color(0xFFA1A1AA) : const Color(0xFF64748B);
-        final innerSpacerColor = isDark ? const Color(0xFF18181B) : Colors.white;
-        final surfaceCardColor = isDark ? const Color(0xFF27272A) : const Color(0xFFF8FAFC);
+        final c = ctx.comfort;
 
         return Dialog(
-          backgroundColor: Colors.transparent,
           insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-          child: Container(
+          clipBehavior: Clip.antiAlias,
+          child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 440),
-            padding: const EdgeInsets.fromLTRB(22, 18, 22, 22),
-            decoration: BoxDecoration(
-              color: cardBgColor,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(
-                color: cardBorderColor,
-                width: 1.0,
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: isDark ? const Color(0x66000000) : const Color(0x14000000),
-                  blurRadius: 24,
-                  offset: const Offset(0, 8),
-                ),
-              ],
-            ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                // Header bar
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(7.5),
-                          decoration: BoxDecoration(
-                            color: surfaceCardColor,
-                            shape: BoxShape.circle,
-                            border: Border.all(color: cardBorderColor),
-                          ),
-                          child: Icon(Icons.shield_outlined, color: textPrimaryColor, size: 18),
+                // Header
+                Container(
+                  padding: const EdgeInsets.fromLTRB(20, 16, 12, 14),
+                  decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border))),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        width: 32,
+                        height: 32,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: c.brand.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(8),
                         ),
-                        const SizedBox(width: 10),
-                        Column(
+                        child: Icon(Icons.shield_outlined, color: c.brand, size: 18),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
                               'Profile Photo',
-                              style: TextStyle(
-                                color: textPrimaryColor,
-                                fontSize: 16.5,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: -0.2,
-                              ),
+                              style: Theme.of(ctx).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: c.textPrimary),
                             ),
+                            const SizedBox(height: 2),
                             Text(
                               'Executive Identity & Avatar',
-                              style: TextStyle(
-                                color: textSecondaryColor,
-                                fontSize: 11,
-                                fontWeight: FontWeight.w500,
+                              style: TextStyle(color: c.textSecondary, fontSize: 12),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: () => Navigator.pop(ctx),
+                        icon: Icon(GIcons.close, color: c.textSecondary),
+                      ),
+                    ],
+                  ),
+                ),
+
+                // Body
+                Flexible(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 220,
+                          height: 220,
+                          decoration: BoxDecoration(
+                            color: c.surfaceSunken,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: c.borderStrong, width: 2.0),
+                          ),
+                          padding: const EdgeInsets.all(4.0),
+                          child: ClipOval(
+                            child: photoUrl != null && photoUrl.trim().isNotEmpty
+                                ? (bytes != null
+                                    ? Image.memory(bytes, fit: BoxFit.cover, width: 208, height: 208)
+                                    : Image.network(photoUrl, fit: BoxFit.cover, width: 208, height: 208, errorBuilder: (ectx, _, _) => _buildFallbackAvatar(ectx, name, size: 208)))
+                                : _buildFallbackAvatar(ctx, name, size: 208),
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+
+                        // User Name
+                        Text(
+                          name,
+                          style: Theme.of(ctx).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700, color: c.textPrimary),
+                          textAlign: TextAlign.center,
+                        ),
+                        const SizedBox(height: 8),
+
+                        // Badges: Role & Active
+                        Wrap(
+                          alignment: WrapAlignment.center,
+                          spacing: 8,
+                          runSpacing: 6,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: c.surfaceSunken,
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(color: c.border),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(Icons.shield_outlined, size: 13, color: c.textSecondary),
+                                  const SizedBox(width: 5),
+                                  Text(
+                                    _titleCase(role),
+                                    style: TextStyle(
+                                      color: c.textSecondary,
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: c.success.withValues(alpha: 0.12),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Container(
+                                    width: 6.5,
+                                    height: 6.5,
+                                    decoration: BoxDecoration(
+                                      color: c.success,
+                                      shape: BoxShape.circle,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 5.5),
+                                  Text(
+                                    'Active User',
+                                    style: TextStyle(
+                                      color: c.success,
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                           ],
                         ),
                       ],
                     ),
-                    Material(
-                      color: Colors.transparent,
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(20),
-                        onTap: () => Navigator.pop(ctx),
-                        child: Container(
-                          padding: const EdgeInsets.all(6),
-                          decoration: BoxDecoration(
-                            color: surfaceCardColor,
-                            shape: BoxShape.circle,
-                            border: Border.all(color: cardBorderColor),
-                          ),
-                          child: Icon(Icons.close_rounded, size: 18, color: textSecondaryColor),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 22),
-
-                // Solid Tactile Avatar Showcase (zero glow halos / zero sweep gradients)
-                Container(
-                  width: 220,
-                  height: 220,
-                  decoration: BoxDecoration(
-                    color: innerSpacerColor,
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: isDark ? const Color(0xFF3F3F46) : const Color(0xFFCBD5E1),
-                      width: 3.0,
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: isDark ? const Color(0x40000000) : const Color(0x10000000),
-                        blurRadius: 16,
-                        offset: const Offset(0, 4),
-                      ),
-                    ],
                   ),
-                  padding: const EdgeInsets.all(4.0),
-                  child: ClipOval(
-                    child: photoUrl != null && photoUrl.trim().isNotEmpty
-                        ? (bytes != null
-                            ? Image.memory(bytes, fit: BoxFit.cover, width: 206, height: 206)
-                            : Image.network(photoUrl, fit: BoxFit.cover, width: 206, height: 206, errorBuilder: (_, _, _) => _buildFallbackAvatar(name, t, size: 206, isDark: isDark)))
-                        : _buildFallbackAvatar(name, t, size: 206, isDark: isDark),
-                  ),
-                ),
-                const SizedBox(height: 18),
-
-                // User Name
-                Text(
-                  name,
-                  style: TextStyle(
-                    color: textPrimaryColor,
-                    fontSize: 21.5,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -0.4,
-                  ),
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 8),
-
-                // Badges: Executive Role & Active
-                Wrap(
-                  alignment: WrapAlignment.center,
-                  spacing: 8,
-                  runSpacing: 6,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4.5),
-                      decoration: BoxDecoration(
-                        color: surfaceCardColor,
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(color: cardBorderColor),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.shield_outlined, size: 13, color: textPrimaryColor),
-                          const SizedBox(width: 5),
-                          Text(
-                            role.toUpperCase(),
-                            style: TextStyle(
-                              color: textPrimaryColor,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 0.6,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4.5),
-                      decoration: BoxDecoration(
-                        color: isDark ? const Color(0xFF064E3B) : const Color(0xFFDCFCE7),
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(
-                          color: isDark ? const Color(0xFF047857) : const Color(0xFF86EFAC),
-                        ),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Container(
-                            width: 6.5,
-                            height: 6.5,
-                            decoration: const BoxDecoration(
-                              color: Color(0xFF22C55E),
-                              shape: BoxShape.circle,
-                            ),
-                          ),
-                          const SizedBox(width: 5.5),
-                          Text(
-                            'Active User',
-                            style: TextStyle(
-                              color: isDark ? const Color(0xFF6EE7B7) : const Color(0xFF166534),
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
                 ),
               ],
             ),
@@ -4928,11 +3575,11 @@ class _UsersScreenState extends State<UsersScreen>
   }
 
   Widget _buildFallbackAvatar(
-    String name,
-    RoleThemeData t, {
+    BuildContext ctx,
+    String name, {
     required double size,
-    bool isDark = true,
   }) {
+    final c = ctx.comfort;
     final initials = name.trim().isNotEmpty
         ? name.trim().split(RegExp(r'\s+')).take(2).map((e) => e.isNotEmpty ? e[0].toUpperCase() : '').join()
         : '?';
@@ -4940,14 +3587,14 @@ class _UsersScreenState extends State<UsersScreen>
       width: size,
       height: size,
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF27272A) : const Color(0xFFE2E8F0),
+        color: c.surfaceSunken,
         shape: BoxShape.circle,
       ),
       alignment: Alignment.center,
       child: Text(
         initials,
         style: TextStyle(
-          color: isDark ? Colors.white : const Color(0xFF0F172A),
+          color: c.textPrimary,
           fontWeight: FontWeight.w800,
           fontSize: size * 0.36,
           letterSpacing: 2,
@@ -4961,7 +3608,7 @@ class _UsersScreenState extends State<UsersScreen>
       AppToast.showSnackBar(context, 
         SnackBar(
           content: const Text('Access Denied: Only the Chairman may open and use the Master Access Control Matrix.'),
-          backgroundColor: SoftPalette.red550,
+          backgroundColor: context.comfort.danger,
         ),
       );
       return;
@@ -5049,53 +3696,61 @@ class _AccessControlMatrixViewState extends State<_AccessControlMatrixView> with
   @override
   Widget build(BuildContext context) {
     final t = widget.t;
+    final c = context.comfort;
     final modules = UserModuleAccessService.systemModules;
 
     return Container(
+      clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        color: SoftPalette.slate900,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-        border: Border.all(color: t.accent.withValues(alpha: 0.4), width: 1.5),
+        color: c.surface,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
+        border: Border.all(color: c.border),
       ),
-      child: Column(
+      child: Material(
+        type: MaterialType.transparency,
+        child: Column(
         children: [
           // Drag Handle
           Center(
             child: Container(
-              margin: const EdgeInsets.only(top: 10, bottom: 6),
+              margin: const EdgeInsets.only(top: 10, bottom: 2),
               width: 40,
               height: 4,
-              decoration: BoxDecoration(color: SoftPalette.gray50A30, borderRadius: BorderRadius.circular(2)),
+              decoration: BoxDecoration(color: c.borderStrong, borderRadius: BorderRadius.circular(2)),
             ),
           ),
           // Header
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+            padding: const EdgeInsets.fromLTRB(20, 10, 12, 8),
             child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: SoftPalette.emerald700.withValues(alpha: 0.3),
-                        borderRadius: BorderRadius.circular(10),
+                Container(
+                  width: 32,
+                  height: 32,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: c.brand.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Icon(Icons.admin_panel_settings_rounded, color: c.brand, size: 18),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Master Access Control Matrix',
+                        style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: c.textPrimary),
                       ),
-                      child: const Icon(Icons.admin_panel_settings_rounded, color: SoftPalette.emerald350, size: 24),
-                    ),
-                    const SizedBox(width: 12),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: const [
-                        Text('Master Access Control Matrix', style: TextStyle(color: SoftPalette.gray50, fontSize: 17, fontWeight: FontWeight.bold)),
-                        Text('Chairman Authority & Module Permission Overrides', style: TextStyle(color: SoftPalette.gray50A60, fontSize: 11)),
-                      ],
-                    ),
-                  ],
+                      const SizedBox(height: 2),
+                      Text('Chairman Authority & Module Permission Overrides', style: TextStyle(color: c.textSecondary, fontSize: 12)),
+                    ],
+                  ),
                 ),
                 IconButton(
-                  icon: const Icon(Icons.close_rounded, color: SoftPalette.gray50A70),
+                  icon: Icon(GIcons.close, color: c.textSecondary),
                   onPressed: () => Navigator.pop(context),
                 ),
               ],
@@ -5103,9 +3758,6 @@ class _AccessControlMatrixViewState extends State<_AccessControlMatrixView> with
           ),
           TabBar(
             controller: _tabCtrl,
-            labelColor: SoftPalette.emerald350,
-            unselectedLabelColor: SoftPalette.gray50A60,
-            indicatorColor: SoftPalette.emerald350,
             tabs: const [
               Tab(icon: Icon(Icons.person_off_rounded, size: 18), text: 'User Module Overrides'),
               Tab(icon: Icon(Icons.table_chart_rounded, size: 18), text: 'Role Access Matrix'),
@@ -5121,29 +3773,25 @@ class _AccessControlMatrixViewState extends State<_AccessControlMatrixView> with
             ),
           ),
         ],
+        ),
       ),
     );
   }
 
   Widget _buildUserOverridesTab(BuildContext context, RoleThemeData t, List<Map<String, String>> modules) {
+    final c = context.comfort;
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-          child: Container(
-            height: 42,
-            decoration: BoxDecoration(color: SoftPalette.slate800, borderRadius: BorderRadius.circular(12)),
-            child: TextField(
-              controller: _searchCtrl,
-              style: const TextStyle(color: SoftPalette.gray50, fontSize: 13),
-              onChanged: (v) => setState(() => _query = v.trim().toLowerCase()),
-              decoration: const InputDecoration(
-                hintText: 'Search user by name, username, or role...',
-                hintStyle: TextStyle(color: SoftPalette.gray50A54, fontSize: 12),
-                prefixIcon: Icon(Icons.search, color: SoftPalette.gray50A54, size: 18),
-                border: InputBorder.none,
-                contentPadding: EdgeInsets.symmetric(vertical: 10),
-              ),
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
+          child: TextField(
+            controller: _searchCtrl,
+            style: TextStyle(color: c.textPrimary, fontSize: 13),
+            onChanged: (v) => setState(() => _query = v.trim().toLowerCase()),
+            decoration: const InputDecoration(
+              hintText: 'Search user by name, username, or role...',
+              prefixIcon: Icon(GIcons.search, size: 18),
+              isDense: true,
             ),
           ),
         ),
@@ -5179,43 +3827,22 @@ class _AccessControlMatrixViewState extends State<_AccessControlMatrixView> with
 
               return ListView.builder(
                 controller: widget.scrollController,
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
                 itemCount: users.length,
                 itemBuilder: (ctx, idx) {
+                  final c = ctx.comfort;
                   final user = users[idx];
                   final userId = (user['id'] ?? user['localId'] ?? user['username'] ?? '').toString();
                   final name = (user['name'] ?? user['username'] ?? 'User').toString();
                   final role = (user['role'] ?? 'staff').toString();
                   final isChairman = role.toLowerCase().trim() == 'chairman';
 
-                  return Container(
-                    margin: const EdgeInsets.only(bottom: 12),
+                  return DecoratedBox(
                     decoration: BoxDecoration(
-                      gradient: isChairman
-                          ? const LinearGradient(
-                              colors: [SoftPalette.amber800, SoftPalette.slate800],
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                            )
-                          : null,
-                      color: isChairman ? null : SoftPalette.slate800,
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(
-                        color: isChairman ? SoftPalette.amber300 : SoftPalette.gray50A10,
-                        width: isChairman ? 1.8 : 1.0,
-                      ),
-                      boxShadow: isChairman
-                          ? [
-                              BoxShadow(
-                                color: SoftPalette.amber300.withValues(alpha: 0.3),
-                                blurRadius: 14,
-                                spreadRadius: 1,
-                              )
-                            ]
-                          : null,
+                      border: Border(bottom: BorderSide(color: c.border)),
                     ),
                     child: Padding(
-                      padding: const EdgeInsets.all(14.0),
+                      padding: const EdgeInsets.symmetric(vertical: 12),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -5225,34 +3852,36 @@ class _AccessControlMatrixViewState extends State<_AccessControlMatrixView> with
                               Row(
                                 children: [
                                   CircleAvatar(
-                                    backgroundColor: isChairman ? SoftPalette.orange400 : SoftPalette.emerald700,
-                                    child: Text(name.isNotEmpty ? name[0].toUpperCase() : 'U', style: const TextStyle(color: SoftPalette.gray50, fontWeight: FontWeight.bold)),
+                                    radius: 16,
+                                    backgroundColor: (isChairman ? c.warning : c.brand).withValues(alpha: 0.12),
+                                    child: Text(
+                                      name.isNotEmpty ? name[0].toUpperCase() : 'U',
+                                      style: TextStyle(color: isChairman ? c.warning : c.brand, fontWeight: FontWeight.bold, fontSize: 13),
+                                    ),
                                   ),
                                   const SizedBox(width: 10),
                                   Column(
                                     crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
-                                      Text(name, style: const TextStyle(color: SoftPalette.gray50, fontWeight: FontWeight.bold, fontSize: 14)),
-                                      Text('Role: ${role.toUpperCase()} | Branch: ${user['branchId'] ?? 'all'}', style: const TextStyle(color: SoftPalette.gray50A60, fontSize: 11)),
+                                      Text(name, style: TextStyle(color: c.textPrimary, fontWeight: FontWeight.w600, fontSize: 13.5)),
+                                      Text('Role: ${role.toUpperCase()} | Branch: ${user['branchId'] ?? 'all'}', style: TextStyle(color: c.textSecondary, fontSize: 11)),
                                     ],
                                   ),
                                 ],
                               ),
                               if (isChairman)
                                 Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                  decoration: BoxDecoration(color: SoftPalette.orange400.withValues(alpha: 0.2), borderRadius: BorderRadius.circular(20), border: Border.all(color: SoftPalette.orange400)),
-                                  child: const Text('👑 Chairman (Unrestricted)', style: TextStyle(color: SoftPalette.amber300, fontSize: 10, fontWeight: FontWeight.bold)),
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                  decoration: BoxDecoration(color: c.warning.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(6)),
+                                  child: Text('👑 Chairman (Unrestricted)', style: TextStyle(color: c.warning, fontSize: 11, fontWeight: FontWeight.w600)),
                                 ),
                             ],
                           ),
-                          const SizedBox(height: 12),
-                          const Divider(color: SoftPalette.gray50A12, height: 1),
                           const SizedBox(height: 8),
                           if (isChairman)
-                            const Padding(
-                              padding: EdgeInsets.symmetric(vertical: 6.0),
-                              child: Text('The Chairman is the highest authority in GMWF and has 100% unrestricted access to all modules and finance.', style: TextStyle(color: SoftPalette.gray50A70, fontSize: 11, fontStyle: FontStyle.italic)),
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 2.0),
+                              child: Text('The Chairman is the highest authority in GMWF and has 100% unrestricted access to all modules and finance.', style: TextStyle(color: c.textSecondary, fontSize: 11.5)),
                             )
                           else
                             Wrap(
@@ -5270,20 +3899,20 @@ class _AccessControlMatrixViewState extends State<_AccessControlMatrixView> with
                                   avatar: Icon(
                                     isBlocked ? Icons.block_rounded : (isAllowed ? Icons.check_circle_rounded : Icons.lock_outline_rounded),
                                     size: 14,
-                                    color: isBlocked ? SoftPalette.red400 : (isAllowed ? SoftPalette.emerald200 : SoftPalette.gray50A54),
+                                    color: isBlocked ? c.danger : (isAllowed ? c.success : c.textMuted),
                                   ),
                                   label: Text(
                                     isBlocked ? '$modName (BLOCKED)' : modName,
                                     style: TextStyle(
                                       fontSize: 11,
-                                      fontWeight: FontWeight.bold,
-                                      color: isBlocked ? SoftPalette.red400 : (isAllowed ? SoftPalette.gray50 : SoftPalette.gray50A54),
+                                      fontWeight: FontWeight.w600,
+                                      color: isBlocked ? c.danger : (isAllowed ? c.textPrimary : c.textMuted),
                                     ),
                                   ),
-                                  selectedColor: isBlocked ? SoftPalette.red400.withValues(alpha: 0.2) : SoftPalette.emerald700,
-                                  backgroundColor: SoftPalette.slate900,
+                                  selectedColor: isBlocked ? c.danger.withValues(alpha: 0.12) : c.success.withValues(alpha: 0.12),
+                                  backgroundColor: c.surfaceSunken,
                                   side: BorderSide(
-                                    color: isBlocked ? SoftPalette.red400 : (isAllowed ? SoftPalette.emerald350 : SoftPalette.gray50A24),
+                                    color: isBlocked ? c.danger : c.border,
                                   ),
                                   onSelected: (val) async {
                                     final newBlocked = !isBlocked;
@@ -5322,22 +3951,23 @@ class _AccessControlMatrixViewState extends State<_AccessControlMatrixView> with
 
   Widget _buildRoleMatrixTab(RoleThemeData t) {
     final matrix = UserModuleAccessService.getRoleDefaultsMap();
+    final c = context.comfort;
 
     return SingleChildScrollView(
       controller: widget.scrollController,
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(20),
       child: Table(
-        border: TableBorder.all(color: SoftPalette.gray50A24, borderRadius: BorderRadius.circular(10)),
+        border: TableBorder.all(color: c.border, borderRadius: BorderRadius.circular(8)),
         columnWidths: const {
           0: FlexColumnWidth(1.2),
           1: FlexColumnWidth(2.5),
         },
         children: [
           TableRow(
-            decoration: const BoxDecoration(color: SoftPalette.slate800),
-            children: const [
-              Padding(padding: EdgeInsets.all(10), child: Text('Role Title', style: TextStyle(color: SoftPalette.gray50, fontWeight: FontWeight.bold, fontSize: 12))),
-              Padding(padding: EdgeInsets.all(10), child: Text('Permitted System Modules & Scope', style: TextStyle(color: SoftPalette.gray50, fontWeight: FontWeight.bold, fontSize: 12))),
+            decoration: BoxDecoration(color: c.surfaceSunken),
+            children: [
+              Padding(padding: const EdgeInsets.all(10), child: Text('Role Title', style: TextStyle(color: c.textSecondary, fontWeight: FontWeight.w600, fontSize: 12))),
+              Padding(padding: const EdgeInsets.all(10), child: Text('Permitted System Modules & Scope', style: TextStyle(color: c.textSecondary, fontWeight: FontWeight.w600, fontSize: 12))),
             ],
           ),
           ...matrix.entries.map((e) {
@@ -5345,7 +3975,7 @@ class _AccessControlMatrixViewState extends State<_AccessControlMatrixView> with
               children: [
                 Padding(
                   padding: const EdgeInsets.all(10),
-                  child: Text(e.key, style: const TextStyle(color: SoftPalette.emerald350, fontWeight: FontWeight.bold, fontSize: 12)),
+                  child: Text(e.key, style: TextStyle(color: c.textPrimary, fontWeight: FontWeight.w600, fontSize: 12)),
                 ),
                 Padding(
                   padding: const EdgeInsets.all(10),
@@ -5355,8 +3985,8 @@ class _AccessControlMatrixViewState extends State<_AccessControlMatrixView> with
                     children: e.value.map((m) {
                       return Container(
                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(color: SoftPalette.gray50A10, borderRadius: BorderRadius.circular(4)),
-                        child: Text(m, style: const TextStyle(color: SoftPalette.gray50A70, fontSize: 10)),
+                        decoration: BoxDecoration(color: c.surfaceSunken, borderRadius: BorderRadius.circular(4)),
+                        child: Text(m, style: TextStyle(color: c.textSecondary, fontSize: 10.5)),
                       );
                     }).toList(),
                   ),
@@ -5368,45 +3998,4 @@ class _AccessControlMatrixViewState extends State<_AccessControlMatrixView> with
       ),
     );
   }
-}
-
-class _UserScreenSectionItem {
-  final bool isBanner;
-  final bool isHeader;
-  final String? categoryKey;
-  final String? title;
-  final int? count;
-  final IconData? icon;
-  final Color? color;
-  final bool isCollapsed;
-  final List<Map<String, dynamic>>? bannerList;
-  final Map<String, dynamic>? userData;
-
-  _UserScreenSectionItem.banner(this.bannerList)
-      : isBanner = true,
-        isHeader = false,
-        categoryKey = null,
-        title = null,
-        count = null,
-        icon = null,
-        color = null,
-        isCollapsed = false,
-        userData = null;
-
-  _UserScreenSectionItem.header(this.categoryKey, this.title, this.count, this.icon, this.color, {this.isCollapsed = false})
-      : isBanner = false,
-        isHeader = true,
-        bannerList = null,
-        userData = null;
-
-  _UserScreenSectionItem.card(this.userData)
-      : isBanner = false,
-        isHeader = false,
-        categoryKey = null,
-        title = null,
-        count = null,
-        icon = null,
-        color = null,
-        isCollapsed = false,
-        bannerList = null;
 }

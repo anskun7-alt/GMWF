@@ -1,7 +1,7 @@
 // lib/pages/patient_detail_screen.dart — Role-Theme Aware + Full Mobile Responsive
 
 import 'package:flutter/material.dart';
-import 'package:gmwf/design/tokens/soft_palette.dart';
+
 import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:gmwf/design/components/app_toast.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -72,11 +72,20 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
   late AnimationController _animController;
   late Animation<double> _fadeAnim;
 
-  static const Map<String, Color> _statusColors = {
-    'Zakat': SoftPalette.blue550,
-    'Non-Zakat': SoftPalette.purple600,
-    'GMWF': SoftPalette.green550,
-  };
+  /// Status colour from the theme: Zakat = info, Non-Zakat = accent,
+  /// GMWF = success; null for any other status.
+  static Color? _statusColor(BuildContext context, String status) {
+    final c = context.comfort;
+    switch (status) {
+      case 'Zakat':
+        return c.info;
+      case 'Non-Zakat':
+        return c.accent;
+      case 'GMWF':
+        return c.success;
+    }
+    return null;
+  }
 
   @override
   void initState() {
@@ -175,62 +184,94 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
     bool verified = false;
     await showDialog(
       context: context,
-      builder: (ctx) => Dialog(
-        backgroundColor: t.bgCard,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              Container(padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(color: t.accentMuted, borderRadius: BorderRadius.circular(12)),
-                  child: Icon(Icons.lock_outline_rounded, color: t.accent, size: 22)),
-              const SizedBox(width: 12),
-              Text('Admin Verification', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: t.textPrimary)),
-            ]),
-            const SizedBox(height: 20),
-            TextField(
-              controller: ctrl, obscureText: true, autofocus: true,
-              style: TextStyle(fontSize: 14, color: t.textPrimary),
-              decoration: InputDecoration(
-                hintText: 'Enter admin password',
-                hintStyle: TextStyle(color: t.textTertiary),
-                prefixIcon: Icon(Icons.password_rounded, color: t.textTertiary, size: 20),
-                filled: true, fillColor: t.bg,
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: t.bgRule)),
-                enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: t.bgRule)),
-                focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: t.accent, width: 2)),
+      builder: (ctx) {
+        final c = ctx.comfort;
+        return Dialog(
+          insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+          clipBehavior: Clip.antiAlias,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              _dialogHeader(ctx, icon: Icons.lock_outline_rounded, tone: c.brand, title: 'Admin Verification',
+                  onClose: () => Navigator.pop(ctx)),
+              Padding(
+                padding: const EdgeInsets.all(20),
+                child: TextField(
+                  controller: ctrl, obscureText: true, autofocus: true,
+                  decoration: const InputDecoration(
+                    hintText: 'Enter admin password',
+                    prefixIcon: Icon(Icons.password_rounded, size: 20),
+                  ),
+                ),
               ),
-            ),
-            const SizedBox(height: 20),
-            Row(children: [
-              Expanded(child: TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 13),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: BorderSide(color: t.bgRule))),
-                child: Text('Cancel', style: TextStyle(color: t.textSecondary, fontWeight: FontWeight.w600)),
-              )),
-              const SizedBox(width: 12),
-              Expanded(child: ElevatedButton(
-                onPressed: () {
-                  if (ctrl.text.trim() == 'admin1122') {
-                    verified = true;
-                    Navigator.pop(ctx);
-                  } else {
-                    _snack('Wrong password', error: true);
-                  }
-                },
-                style: ElevatedButton.styleFrom(backgroundColor: t.accent, foregroundColor: SoftPalette.gray50,
-                    padding: const EdgeInsets.symmetric(vertical: 13),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)), elevation: 0),
-                child: const Text('Verify', style: TextStyle(fontWeight: FontWeight.w700)),
-              )),
+              _dialogFooter(ctx, [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  onPressed: () {
+                    if (ctrl.text.trim() == 'admin1122') {
+                      verified = true;
+                      Navigator.pop(ctx);
+                    } else {
+                      _snack('Wrong password', error: true);
+                    }
+                  },
+                  child: const Text('Verify'),
+                ),
+              ]),
             ]),
-          ]),
-        ),
-      ),
+          ),
+        );
+      },
     );
     return verified;
+  }
+
+  // ── Dialog chrome (same look as the Office dialogs) ──
+
+  Widget _dialogHeader(BuildContext ctx, {required IconData icon, required Color tone, required String title,
+      String? subtitle, required VoidCallback onClose}) {
+    final c = ctx.comfort;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(20, 16, 12, 14),
+      decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border))),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Container(
+          width: 32, height: 32, alignment: Alignment.center,
+          decoration: BoxDecoration(color: tone.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(8)),
+          child: Icon(icon, color: tone, size: 18),
+        ),
+        const SizedBox(width: 12),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Padding(
+            padding: EdgeInsets.only(top: subtitle == null ? 5 : 0),
+            child: Text(title,
+                style: Theme.of(ctx).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: c.textPrimary)),
+          ),
+          if (subtitle != null) ...[
+            const SizedBox(height: 2),
+            Text(subtitle, style: TextStyle(fontSize: 12, color: c.textSecondary)),
+          ],
+        ])),
+        IconButton(onPressed: onClose, icon: Icon(Icons.close_rounded, color: c.textSecondary)),
+      ]),
+    );
+  }
+
+  Widget _dialogFooter(BuildContext ctx, List<Widget> actions) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+      decoration: BoxDecoration(border: Border(top: BorderSide(color: ctx.comfort.border))),
+      child: Wrap(
+        alignment: WrapAlignment.end,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 12, runSpacing: 8,
+        children: actions,
+      ),
+    );
   }
 
   void _showEditDialog(Map<String, dynamic> data, RoleThemeData t) async {
@@ -256,24 +297,16 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setS) => Dialog(
-          backgroundColor: t.bg,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
           insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Container(
-              padding: const EdgeInsets.fromLTRB(20, 18, 16, 18),
-              decoration: BoxDecoration(color: t.accent, borderRadius: const BorderRadius.vertical(top: Radius.circular(24))),
-              child: Row(children: [
-                const Icon(Icons.edit_note_rounded, color: SoftPalette.gray50, size: 22),
-                const SizedBox(width: 10),
-                const Expanded(child: Text('Request Patient Details Edit', style: TextStyle(color: SoftPalette.gray50, fontSize: 17, fontWeight: FontWeight.w800))),
-                IconButton(onPressed: () => Navigator.pop(ctx),
-                    icon: const Icon(Icons.close_rounded, color: SoftPalette.gray50A70, size: 20), padding: EdgeInsets.zero),
-              ]),
-            ),
+          clipBehavior: Clip.antiAlias,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+            _dialogHeader(ctx, icon: Icons.edit_note_rounded, tone: ctx.comfort.brand,
+                title: 'Request Patient Details Edit', onClose: () => Navigator.pop(ctx)),
             Flexible(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.all(20),
                 child: Form(key: editKey, child: Column(children: [
                   _editField(t, _nameController, 'Full Name', Icons.person_outline_rounded,
                       validator: (v) => v?.isEmpty ?? true ? 'Required' : null),
@@ -339,32 +372,19 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
                 ])),
               ),
             ),
-            Divider(height: 1, thickness: 1, color: t.bgRule),
-            Container(
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
-              decoration: BoxDecoration(
-                color: t.bgCard,
-                borderRadius: const BorderRadius.vertical(bottom: Radius.circular(24)),
+            _dialogFooter(ctx, [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
               ),
-              child: Row(children: [
-                Expanded(child: TextButton(
-                  onPressed: () => Navigator.pop(ctx),
-                  style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 13),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: BorderSide(color: t.bgRule))),
-                  child: Text('Cancel', style: TextStyle(color: t.textSecondary, fontWeight: FontWeight.w600)),
-                )),
-                const SizedBox(width: 10),
-                Expanded(flex: 2, child: ElevatedButton.icon(
-                  icon: const Icon(Icons.send_rounded, size: 17),
-                  label: const Text('Submit Edit Request', style: TextStyle(fontWeight: FontWeight.w700)),
-                  onPressed: () async => _savePatient(ctx, editKey, isAdult),
-                  style: ElevatedButton.styleFrom(backgroundColor: t.accent, foregroundColor: SoftPalette.gray50,
-                      padding: const EdgeInsets.symmetric(vertical: 13),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)), elevation: 0),
-                )),
-              ]),
-            ),
+              FilledButton.icon(
+                icon: const Icon(Icons.send_rounded, size: 17),
+                label: const Text('Submit Edit Request'),
+                onPressed: () async => _savePatient(ctx, editKey, isAdult),
+              ),
+            ]),
           ]),
+          ),
         ),
       ),
     );
@@ -550,36 +570,36 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
     if (!mounted) return;
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => Dialog(
-        backgroundColor: t.bgCard,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Container(padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(color: t.danger.withValues(alpha: 0.1), shape: BoxShape.circle),
-              child: Icon(Icons.delete_forever_rounded, color: t.danger, size: 32)),
-          const SizedBox(height: 16),
-          Text('Delete Patient?', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: t.textPrimary)),
-          const SizedBox(height: 8),
-          Text('This action cannot be undone.', textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: t.textSecondary)),
-          const SizedBox(height: 24),
-          Row(children: [
-            Expanded(child: TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 13),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: BorderSide(color: t.bgRule))),
-              child: Text('Cancel', style: TextStyle(color: t.textSecondary, fontWeight: FontWeight.w600)),
-            )),
-            const SizedBox(width: 12),
-            Expanded(child: ElevatedButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              style: ElevatedButton.styleFrom(backgroundColor: t.danger, foregroundColor: SoftPalette.gray50,
-                  padding: const EdgeInsets.symmetric(vertical: 13),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)), elevation: 0),
-              child: const Text('Delete', style: TextStyle(fontWeight: FontWeight.w700)),
-            )),
-          ]),
-        ])),
-      ),
+      builder: (ctx) {
+        final c = ctx.comfort;
+        return Dialog(
+          insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+          clipBehavior: Clip.antiAlias,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              _dialogHeader(ctx, icon: Icons.delete_forever_rounded, tone: c.danger, title: 'Delete Patient?',
+                  onClose: () => Navigator.pop(ctx, false)),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(20),
+                child: Text('This action cannot be undone.', style: TextStyle(fontSize: 13, color: c.textSecondary)),
+              ),
+              _dialogFooter(ctx, [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx, false),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(ctx, true),
+                  style: FilledButton.styleFrom(backgroundColor: c.danger, foregroundColor: c.onBrand),
+                  child: const Text('Delete'),
+                ),
+              ]),
+            ]),
+          ),
+        );
+      },
     );
     if (confirmed != true) return;
     try {
@@ -608,14 +628,16 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
 
   void _snack(String msg, {bool error = false, bool success = false}) {
     if (!mounted) return;
+    final c = context.comfort;
+    final fg = error || success ? c.onBrand : c.surface;
     AppToast.showSnackBar(context, SnackBar(
       content: Row(children: [
         Icon(error ? Icons.error_outline : success ? Icons.check_circle_outline : Icons.info_outline,
-            color: SoftPalette.gray50, size: 18),
+            color: fg, size: 18),
         const SizedBox(width: 10),
-        Expanded(child: Text(msg, style: const TextStyle(fontSize: 13))),
+        Expanded(child: Text(msg, style: TextStyle(fontSize: 13, color: fg))),
       ]),
-      backgroundColor: error ? SoftPalette.red600 : success ? SoftPalette.green550 : SoftPalette.slate700,
+      backgroundColor: error ? c.danger : success ? c.success : c.textPrimary,
       behavior: SnackBarBehavior.floating,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       margin: const EdgeInsets.all(16),
@@ -745,7 +767,7 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
     final age = (data['age'] ?? data['patientAge'])?.toString() ?? '?';
     final gender = data['gender'] ?? data['patientGender'] ?? 'N/A';
     final status = data['status'] as String? ?? 'Zakat';
-    final statusColor = _statusColors[status] != null ? context.adapt(_statusColors[status]!) : t.accent;
+    final statusColor = _statusColor(context, status) ?? t.accent;
 
     return AppBar(
       elevation: 0,
@@ -780,7 +802,7 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
             alignment: Alignment.center,
             child: Text(
               name.trim().isEmpty ? '?' : name.trim().split(' ').map((w) => w[0]).take(2).join().toUpperCase(),
-              style: const TextStyle(color: SoftPalette.gray50, fontSize: 16, fontWeight: FontWeight.w900),
+              style: TextStyle(color: context.comfort.onBrand, fontSize: 16, fontWeight: FontWeight.w900),
             ),
           ),
           const SizedBox(width: 12),
@@ -909,7 +931,7 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
         border: Border.all(color: t.bgRule, width: 1),
         boxShadow: [
           BoxShadow(
-            color: SoftPalette.gray900.withValues(alpha: 0.04),
+            color: Colors.black.withValues(alpha: 0.04),
             blurRadius: 10,
             offset: const Offset(0, 3),
           ),
@@ -996,7 +1018,7 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
                 onPressed: _addPrescription,
                 style: ElevatedButton.styleFrom(
                   backgroundColor: t.accent,
-                  foregroundColor: SoftPalette.gray50,
+                  foregroundColor: context.comfort.onBrand,
                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                   elevation: 0,
@@ -1090,7 +1112,7 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
       final cnic = data['cnic']?.toString();
       final localChildren = _getLocalChildren(cnic);
       if (localChildren.isNotEmpty) {
-        return _card(t, 'Family Members', Icons.family_restroom_rounded, context.adapt(SoftPalette.blue550),
+        return _card(t, 'Family Members', Icons.family_restroom_rounded, context.comfort.info,
             localChildren.map((d) {
               return _infoRow(t, '${d['name'] ?? 'N/A'} (${d['age'] ?? '?'} yrs)', '${d['gender'] ?? 'N/A'}',
                   Icons.person_outline_rounded);
@@ -1101,7 +1123,7 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
         stream: _childrenStream(cnic),
         builder: (ctx, snap) {
           if (!snap.hasData || snap.data!.docs.isEmpty) return const SizedBox.shrink();
-          return _card(t, 'Family Members', Icons.family_restroom_rounded, context.adapt(SoftPalette.blue550),
+          return _card(t, 'Family Members', Icons.family_restroom_rounded, context.comfort.info,
               snap.data!.docs.map((doc) {
                 final d = doc.data() as Map<String, dynamic>;
                 return _infoRow(t, '${d['name'] ?? 'N/A'} (${d['age'] ?? '?'} yrs)', '${d['gender'] ?? 'N/A'}',
@@ -1113,7 +1135,7 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
       final guardianCnic = data['guardianCnic']?.toString();
       final localGuardian = _getLocalGuardian(guardianCnic);
       if (localGuardian != null) {
-        return _card(t, 'Guardian Details', Icons.shield_outlined, context.adapt(SoftPalette.purple600), [
+        return _card(t, 'Guardian Details', Icons.shield_outlined, context.comfort.accent, [
           _infoRow(t, 'Guardian Name', localGuardian['name'] ?? 'N/A', Icons.person_outline_rounded),
           _infoRow(t, 'Age', '${localGuardian['age'] ?? '?'} yrs', Icons.calendar_today_outlined),
           _infoRow(t, 'Gender', localGuardian['gender'] ?? 'N/A', Icons.wc_rounded),
@@ -1125,12 +1147,12 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
         future: _getGuardian(guardianCnic),
         builder: (ctx, snap) {
           if (!snap.hasData || snap.data == null) {
-            return _card(t, 'Guardian Details', Icons.shield_outlined, context.adapt(SoftPalette.purple600), [
+            return _card(t, 'Guardian Details', Icons.shield_outlined, context.comfort.accent, [
               _infoRow(t, 'Status', 'Ungrouped Child', Icons.info_outline_rounded),
             ]);
           }
           final gd = snap.data!.data() as Map<String, dynamic>;
-          return _card(t, 'Guardian Details', Icons.shield_outlined, context.adapt(SoftPalette.purple600), [
+          return _card(t, 'Guardian Details', Icons.shield_outlined, context.comfort.accent, [
             _infoRow(t, 'Guardian Name', gd['name'] ?? 'N/A', Icons.person_outline_rounded),
             _infoRow(t, 'Age', '${gd['age'] ?? '?'} yrs', Icons.calendar_today_outlined),
             _infoRow(t, 'Gender', gd['gender'] ?? 'N/A', Icons.wc_rounded),
@@ -1148,7 +1170,7 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: t.bgRule, width: 1),
         boxShadow: [
-          BoxShadow(color: SoftPalette.gray900.withValues(alpha: 0.03), blurRadius: 8, offset: const Offset(0, 2)),
+          BoxShadow(color: Colors.black.withValues(alpha: 0.03), blurRadius: 8, offset: const Offset(0, 2)),
         ],
       ),
       child: Column(
@@ -1331,17 +1353,10 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
       child: TextFormField(
         controller: ctrl, keyboardType: type, inputFormatters: formatters,
         maxLength: maxLen, maxLines: maxLines, onChanged: onChanged,
-        style: TextStyle(fontSize: 14, color: t.textPrimary),
         decoration: InputDecoration(
-          labelText: label, labelStyle: TextStyle(fontSize: 13, color: t.textTertiary),
-          floatingLabelStyle: TextStyle(fontSize: 12, color: t.accent, fontWeight: FontWeight.w600),
-          prefixIcon: Icon(icon, color: t.textTertiary, size: 20),
-          filled: true, fillColor: t.bgCard, counterText: '',
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: t.bgRule)),
-          enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: t.bgRule)),
-          focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: t.accent, width: 2)),
-          errorBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: t.danger)),
-          errorStyle: const TextStyle(fontSize: 11),
+          labelText: label,
+          prefixIcon: Icon(icon, size: 20),
+          counterText: '',
         ),
         validator: validator,
       ),
@@ -1355,17 +1370,13 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
       padding: const EdgeInsets.only(bottom: 10),
       child: DropdownButtonFormField<String>(
         initialValue: value,
-        hint: Text(label, style: TextStyle(color: t.textTertiary, fontSize: 13)),
-        isExpanded: true, dropdownColor: t.bgCard,
-        icon: Icon(Icons.keyboard_arrow_down_rounded, color: t.textTertiary),
+        hint: Text(label),
+        isExpanded: true,
+        icon: const Icon(Icons.keyboard_arrow_down_rounded),
         decoration: InputDecoration(
-          prefixIcon: Icon(icon, color: t.textTertiary, size: 20),
-          filled: true, fillColor: t.bgCard,
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: t.bgRule)),
-          enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: t.bgRule)),
-          focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: t.accent, width: 2)),
+          prefixIcon: Icon(icon, size: 20),
         ),
-        items: items.map((e) => DropdownMenuItem(value: e, child: Text(labelOf?.call(e) ?? e, style: TextStyle(fontSize: 14, color: t.textPrimary)))).toList(),
+        items: items.map((e) => DropdownMenuItem(value: e, child: Text(labelOf?.call(e) ?? e))).toList(),
         onChanged: onChanged,
         validator: (v) => v == null ? 'Select $label' : null,
       ),

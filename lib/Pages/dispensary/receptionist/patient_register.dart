@@ -1,10 +1,8 @@
 // lib/pages/dispensary/receptionist/patient_register.dart
 
 import 'package:flutter/material.dart';
-import 'package:gmwf/design/tokens/soft_palette.dart';
 import 'package:flutter/services.dart';
 import 'package:dropdown_button2/dropdown_button2.dart';
-import 'package:hive_flutter/hive_flutter.dart';
 
 import 'dart:async';
 import 'dart:math' as math;
@@ -710,25 +708,22 @@ class PatientRegisterPageState extends State<PatientRegisterPage> {
   /// otherwise it is a calm green guardian confirmation.
   Widget _buildGuardianNotice(bool isMobile) {
     final forced = _autoSwitchedToChild;
-    final accent = forced
-        ? (_isDark ? SoftPalette.amber300 : SoftPalette.orange400)
-        : (_isDark ? SoftPalette.emerald300 : SoftPalette.green550);
-    final bg = forced
-        ? (_isDark ? SoftPalette.orange800.withValues(alpha: 0.55) : SoftPalette.amber100m)
-        : (_isDark ? SoftPalette.emerald700.withValues(alpha: 0.45) : SoftPalette.green100m);
-    final titleColor = _isDark ? SoftPalette.gray50 : (forced ? SoftPalette.orange750 : SoftPalette.teal700);
-    final bodyColor = _isDark ? SoftPalette.slate150 : (forced ? SoftPalette.orange600m : SoftPalette.green550);
+    final c = context.comfort;
+    final accent = forced ? c.warning : c.success;
+    final bg = forced ? c.warningBg : c.successBg;
+    final titleColor = c.textPrimary;
+    final bodyColor = c.textSecondary;
 
     final card = ClipRRect(
       borderRadius: BorderRadius.circular(12),
       child: Container(
-        padding: const EdgeInsets.fromLTRB(12, 12, 8, 12),
+        padding: const EdgeInsetsDirectional.fromSTEB(12, 12, 8, 12),
         decoration: BoxDecoration(
           color: bg,
-          border: Border(
-            left: BorderSide(color: accent, width: 5),
+          border: BorderDirectional(
+            start: BorderSide(color: accent, width: 5),
             top: BorderSide(color: accent.withValues(alpha: 0.5)),
-            right: BorderSide(color: accent.withValues(alpha: 0.5)),
+            end: BorderSide(color: accent.withValues(alpha: 0.5)),
             bottom: BorderSide(color: accent.withValues(alpha: 0.5)),
           ),
         ),
@@ -799,21 +794,22 @@ class PatientRegisterPageState extends State<PatientRegisterPage> {
   /// Inline warning shown when Child mode is selected for a 13-digit CNIC that has
   /// no registered adult (guardian) yet.
   Widget _buildMissingAdultNotice(bool isMobile) {
-    final accent = _isDark ? SoftPalette.red350 : SoftPalette.red500;
-    final bg = _isDark ? SoftPalette.red800.withValues(alpha: 0.45) : SoftPalette.red50;
-    final titleColor = _isDark ? SoftPalette.gray50 : SoftPalette.red700;
-    final bodyColor = _isDark ? SoftPalette.slate150 : SoftPalette.red600;
+    final c = context.comfort;
+    final accent = c.danger;
+    final bg = c.dangerBg;
+    final titleColor = c.textPrimary;
+    final bodyColor = c.textSecondary;
 
     final card = ClipRRect(
       borderRadius: BorderRadius.circular(12),
       child: Container(
-        padding: const EdgeInsets.fromLTRB(12, 12, 8, 12),
+        padding: const EdgeInsetsDirectional.fromSTEB(12, 12, 8, 12),
         decoration: BoxDecoration(
           color: bg,
-          border: Border(
-            left: BorderSide(color: accent, width: 5),
+          border: BorderDirectional(
+            start: BorderSide(color: accent, width: 5),
             top: BorderSide(color: accent.withValues(alpha: 0.5)),
-            right: BorderSide(color: accent.withValues(alpha: 0.5)),
+            end: BorderSide(color: accent.withValues(alpha: 0.5)),
             bottom: BorderSide(color: accent.withValues(alpha: 0.5)),
           ),
         ),
@@ -877,7 +873,6 @@ class PatientRegisterPageState extends State<PatientRegisterPage> {
     final formWidth = isMobile ? double.infinity : 560.0;
     final fontSize  = isMobile ? 14.0 : 16.0;
     final c         = context.comfort;
-    final isDark    = Theme.of(context).brightness == Brightness.dark;
 
     return FocusScope(
       node: _formScopeNode,
@@ -963,7 +958,7 @@ class PatientRegisterPageState extends State<PatientRegisterPage> {
                               gradient: LinearGradient(
                                 colors: [
                                   c.brand.withValues(alpha: 0.04),
-                                  c.brand.withValues(alpha: isDark ? 0.65 : 0.45),
+                                  c.brand.withValues(alpha: 0.55),
                                 ],
                               ),
                             ),
@@ -974,7 +969,7 @@ class PatientRegisterPageState extends State<PatientRegisterPage> {
                           child: Container(
                             width: 5.5,
                             height: 5.5,
-                            color: c.brand.withValues(alpha: isDark ? 0.75 : 0.55),
+                            color: c.brand.withValues(alpha: 0.65),
                           ),
                         ),
                         Padding(
@@ -989,7 +984,7 @@ class PatientRegisterPageState extends State<PatientRegisterPage> {
                           child: Container(
                             width: 5.5,
                             height: 5.5,
-                            color: c.brand.withValues(alpha: isDark ? 0.75 : 0.55),
+                            color: c.brand.withValues(alpha: 0.65),
                           ),
                         ),
                         Expanded(
@@ -998,7 +993,7 @@ class PatientRegisterPageState extends State<PatientRegisterPage> {
                             decoration: BoxDecoration(
                               gradient: LinearGradient(
                                 colors: [
-                                  c.brand.withValues(alpha: isDark ? 0.65 : 0.45),
+                                  c.brand.withValues(alpha: 0.55),
                                   c.brand.withValues(alpha: 0.04),
                                 ],
                               ),
@@ -1428,15 +1423,6 @@ class PatientRegisterPageState extends State<PatientRegisterPage> {
     );
   }
 
-  bool get _isDark {
-    try {
-      if (Hive.isBoxOpen('app_settings')) {
-        final dark = Hive.box('app_settings').get('is_dark_mode');
-        if (dark != null) return dark == true;
-      }
-    } catch (_) {}
-    return Theme.of(context).brightness == Brightness.dark;
-  }
 
   Widget _buildTextField({
     required TextEditingController controller,

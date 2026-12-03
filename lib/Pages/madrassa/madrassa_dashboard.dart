@@ -154,17 +154,18 @@ class _MadrassaDashboardState extends State<MadrassaDashboard> {
       principalUsername: _displayUsername,
     );
     if (registered == true && mounted) {
-      AppToast.showSnackBar(context, const SnackBar(
+      final c = context.comfort;
+      AppToast.showSnackBar(context, SnackBar(
         content: Row(children: [
-          Icon(Icons.check_circle_outline, color: SoftPalette.gray50, size: 17),
-          SizedBox(width: 8),
-          Text('Teacher registered successfully!'),
+          Icon(Icons.check_circle_outline, color: c.onBrand, size: 17),
+          const SizedBox(width: 8),
+          const Text('Teacher registered successfully!'),
         ]),
-        backgroundColor: SoftPalette.teal550,
+        backgroundColor: c.brand,
         behavior: SnackBarBehavior.floating,
-        margin: EdgeInsets.all(16),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(12))),
-        duration: Duration(seconds: 3),
+        margin: const EdgeInsets.all(16),
+        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(12))),
+        duration: const Duration(seconds: 3),
       ));
     }
   }
@@ -337,16 +338,17 @@ class _MadrassaDashboardState extends State<MadrassaDashboard> {
           return RoleThemeScope(
             role: RoleTheme.madrassa,
             // The user's Settings theme (GMWF by default) for the hub and every screen in it.
-            child: MadrassaThemeScope(userKey: widget.username, role: widget.role, child: ValueListenableBuilder(
-              valueListenable: UserThemeService.listenable(widget.username),
+            child: MadrassaThemeScope(role: widget.role, child: ValueListenableBuilder(
+              valueListenable: UserThemeService.listenable(),
               builder: (context, Box box, _) {
-                final isDark = UserThemeService.isDarkMode(widget.username);
-                final brand = Theme.of(context).colorScheme.primary;
-                final scaffoldBg = Theme.of(context).scaffoldBackgroundColor;
-                final cardBg = Theme.of(context).cardColor;
-                final textPrimary = isDark ? SoftPalette.slate100 : SoftPalette.slate900;
-                final textMuted = isDark ? SoftPalette.slate350 : SoftPalette.slate550;
-                final borderColor = Theme.of(context).dividerColor.withValues(alpha: isDark ? 0.5 : 0.7);
+                final c = context.comfort;
+                final isDark = UserThemeService.isDarkMode();
+                final brand = c.brand;
+                final scaffoldBg = c.background;
+                final cardBg = c.surface;
+                final textPrimary = c.textPrimary;
+                final textMuted = c.textMuted;
+                final borderColor = c.border;
                 final emeraldPrimary = brand;
                 final emeraldLight = Color.lerp(brand, Colors.white, 0.35)!;
 
@@ -597,7 +599,7 @@ class _MadrassaDashboardState extends State<MadrassaDashboard> {
                       width: 34,
                       height: 34,
                       decoration: BoxDecoration(
-                        color: isDark ? SoftPalette.slate800 : SoftPalette.slate100,
+                        color: context.comfort.surfaceSunken,
                         borderRadius: BorderRadius.circular(10),
                         border: Border.all(color: borderColor),
                       ),
@@ -612,15 +614,15 @@ class _MadrassaDashboardState extends State<MadrassaDashboard> {
                   height: 36,
                   padding: const EdgeInsets.all(5),
                   decoration: BoxDecoration(
-                    color: isDark ? SoftPalette.slate800 : SoftPalette.slate100,
+                    color: context.comfort.surfaceSunken,
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(
-                      color: context.adapt(SoftPalette.teal550).withValues(alpha: 0.3),
+                      color: context.comfort.brand.withValues(alpha: 0.3),
                       width: 1.2,
                     ),
                     boxShadow: [
                       BoxShadow(
-                        color: SoftPalette.teal550.withValues(alpha: 0.15),
+                        color: context.comfort.brand.withValues(alpha: 0.15),
                         blurRadius: 6,
                         offset: const Offset(0, 2),
                       ),
@@ -880,14 +882,14 @@ class _MadrassaDashboardState extends State<MadrassaDashboard> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
             decoration: BoxDecoration(
-              color: isDark ? SoftPalette.slate800 : SoftPalette.slate100,
+              color: context.comfort.surfaceSunken,
               borderRadius: BorderRadius.circular(20),
               border: Border.all(color: borderColor),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.location_on_outlined, size: 14, color: context.adapt(SoftPalette.teal550)),
+                Icon(Icons.location_on_outlined, size: 14, color: context.comfort.brand),
                 const SizedBox(width: 4),
                 Text(
                   widget.branchId.toUpperCase(),
@@ -951,15 +953,15 @@ class _MadrassaDashboardState extends State<MadrassaDashboard> {
                   height: 44,
                   padding: const EdgeInsets.all(7),
                   decoration: BoxDecoration(
-                    color: isDark ? SoftPalette.slate800 : SoftPalette.slate100,
+                    color: context.comfort.surfaceSunken,
                     borderRadius: BorderRadius.circular(14),
                     border: Border.all(
-                      color: context.adapt(SoftPalette.teal550).withValues(alpha: 0.35),
+                      color: context.comfort.brand.withValues(alpha: 0.35),
                       width: 1.2,
                     ),
                     boxShadow: [
                       BoxShadow(
-                        color: SoftPalette.teal550.withValues(alpha: 0.2),
+                        color: context.comfort.brand.withValues(alpha: 0.2),
                         blurRadius: 8,
                         offset: const Offset(0, 2),
                       ),
@@ -976,7 +978,7 @@ class _MadrassaDashboardState extends State<MadrassaDashboard> {
                         'Madrassa',
                         style: context.urduStyle(
                           style: TextStyle(
-                            color: isDark ? SoftPalette.teal300 : SoftPalette.teal550,
+                            color: context.comfort.brand,
                             fontWeight: FontWeight.w900,
                             fontSize: 16,
                             letterSpacing: -0.3,
@@ -1031,7 +1033,7 @@ class _MadrassaDashboardState extends State<MadrassaDashboard> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
             decoration: BoxDecoration(
-              color: isDark ? SoftPalette.slate900 : SoftPalette.gray50,
+              color: context.comfort.surfaceSunken,
               border: Border(top: BorderSide(color: borderColor, width: 1)),
             ),
             child: Row(
@@ -1049,15 +1051,15 @@ class _MadrassaDashboardState extends State<MadrassaDashboard> {
                             width: 36,
                             height: 36,
                             decoration: BoxDecoration(
-                              gradient: const LinearGradient(
-                                colors: [SoftPalette.teal550, SoftPalette.teal350],
+                              gradient: LinearGradient(
+                                colors: [context.comfort.brand, context.comfort.brandStrong],
                                 begin: Alignment.topLeft,
                                 end: Alignment.bottomRight,
                               ),
                               shape: BoxShape.circle,
                               boxShadow: [
                                 BoxShadow(
-                                  color: SoftPalette.teal550.withValues(alpha: 0.3),
+                                  color: context.comfort.brand.withValues(alpha: 0.3),
                                   blurRadius: 6,
                                   offset: const Offset(0, 2),
                                 ),
@@ -1066,8 +1068,8 @@ class _MadrassaDashboardState extends State<MadrassaDashboard> {
                             child: Center(
                               child: Text(
                                 _displayUsername.isNotEmpty ? _displayUsername[0].toUpperCase() : 'M',
-                                style: const TextStyle(
-                                  color: SoftPalette.gray50,
+                                style: TextStyle(
+                                  color: context.comfort.onBrand,
                                   fontWeight: FontWeight.bold,
                                   fontSize: 14,
                                 ),
@@ -1165,15 +1167,16 @@ class _MadrassaDashboardState extends State<MadrassaDashboard> {
       );
     }
     // Full-width button for desktop sidebar
+    final c = context.comfort;
     return SizedBox(
       width: double.infinity,
       height: 40,
       child: ElevatedButton.icon(
         style: ElevatedButton.styleFrom(
-          backgroundColor: SoftPalette.teal550,
-          foregroundColor: SoftPalette.gray50,
+          backgroundColor: c.brand,
+          foregroundColor: c.onBrand,
           elevation: 2,
-          shadowColor: SoftPalette.teal550.withValues(alpha: 0.35),
+          shadowColor: c.brand.withValues(alpha: 0.35),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           padding: const EdgeInsets.symmetric(horizontal: 12),
         ),
@@ -1199,7 +1202,7 @@ class _MadrassaDashboardState extends State<MadrassaDashboard> {
     required Color textMuted,
   }) {
     final urdu = context.isUrdu;
-    final choice = UserThemeService.getThemeChoice(widget.username, widget.role);
+    final choice = UserThemeService.getThemeChoice(null, widget.role);
     TextStyle label([Color? color, FontWeight? weight]) =>
         context.urduStyle(style: TextStyle(fontSize: 13, color: color, fontWeight: weight));
     PopupMenuItem<String> item(String value, IconData icon, Color iconColor, String text, {Widget? trailing, Color? textColor}) =>
@@ -1231,13 +1234,13 @@ class _MadrassaDashboardState extends State<MadrassaDashboard> {
         } else if (val == 'profile') {
           _openProfileDialog();
         } else if (val == 'dark') {
-          await UserThemeService.toggleDarkMode(explicitUserKey: widget.username);
+          await UserThemeService.toggleDarkMode();
         } else if (val.startsWith('lang:')) {
           final provider = Provider.of<MadrassaLanguageProvider>(context, listen: false);
           await provider.setLanguage(val.substring(5));
         } else if (val.startsWith('theme:')) {
           final picked = GThemeChoice.values.firstWhere((t) => t.name == val.substring(6), orElse: () => choice);
-          await UserThemeService.setThemeChoice(picked, explicitUserKey: widget.username);
+          await UserThemeService.setThemeChoice(picked);
         } else if (val == 'logout') {
           final navigator = Navigator.of(context);
           final confirm = await showDialog<bool>(
@@ -1341,10 +1344,11 @@ class _MadrassaDashboardState extends State<MadrassaDashboard> {
                   ? '$pending طالب علم ابھی اپ لوڈ ہونا باقی ہیں'
                   : '$pending student(s) still waiting to upload. They will retry automatically.';
             }
+            final c = context.comfort;
             AppToast.showSnackBar(context,
               SnackBar(
                 content: Text(msg),
-                backgroundColor: ok ? SoftPalette.teal550 : SoftPalette.amber600,
+                backgroundColor: ok ? c.brand : c.warning,
                 duration: Duration(seconds: ok ? 2 : 5),
               ),
             );
@@ -1390,16 +1394,15 @@ class _SidebarNavItemState extends State<_SidebarNavItem> {
 
   @override
   Widget build(BuildContext context) {
-    final brand = Theme.of(context).colorScheme.primary;
+    final c = context.comfort;
+    final brand = c.brand;
     final activeBg = LinearGradient(
-      colors: [brand, Color.lerp(brand, Colors.black, 0.14)!],
+      colors: [brand, c.brandStrong],
       begin: Alignment.centerLeft,
       end: Alignment.centerRight,
     );
 
-    final hoverBg = widget.isDark
-        ? SoftPalette.slate800.withValues(alpha: 0.6)
-        : SoftPalette.slate100;
+    final hoverBg = c.surfaceSunken;
 
     return MouseRegion(
       onEnter: (_) => _hoverNotifier.value = true,
@@ -1434,10 +1437,10 @@ class _SidebarNavItemState extends State<_SidebarNavItem> {
                     widget.isSelected ? widget.activeIcon : widget.icon,
                     size: 20,
                     color: widget.isSelected
-                        ? SoftPalette.gray50
+                        ? c.onBrand
                         : (isHovered
                             ? brand
-                            : (widget.isDark ? SoftPalette.slate350 : SoftPalette.slate550)),
+                            : c.textMuted),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
@@ -1446,10 +1449,10 @@ class _SidebarNavItemState extends State<_SidebarNavItem> {
                       style: context.urduStyle(
                         style: TextStyle(
                           color: widget.isSelected
-                              ? SoftPalette.gray50
+                              ? c.onBrand
                               : (isHovered
-                                  ? (widget.isDark ? SoftPalette.gray50 : SoftPalette.slate900)
-                                  : (widget.isDark ? SoftPalette.slate200 : SoftPalette.slate700)),
+                                  ? c.textPrimary
+                                  : c.textSecondary),
                           fontWeight: widget.isSelected ? FontWeight.bold : FontWeight.w500,
                           fontSize: 13,
                         ),

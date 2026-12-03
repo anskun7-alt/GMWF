@@ -1,5 +1,6 @@
 // lib/pages/dispensary/dispensar/patient_form.dart
 
+import 'package:gmwf/design/components/app_toast.dart';
 import 'package:gmwf/services/cloud/cloud_db.dart';
 import 'package:gmwf/services/cloud/lan_firestore_gate.dart';
 import 'dart:async';
@@ -17,6 +18,7 @@ import 'package:gmwf/services/master_proforma_service.dart';
 import 'package:gmwf/services/sync_service.dart';
 import 'package:gmwf/services/dispensary_preferences_service.dart';
 import 'package:gmwf/services/stock/stock_actions.dart';
+import 'package:gmwf/services/stock/nebulization_kit.dart';
 import 'package:gmwf/services/stock/stock_ledger.dart';
 import 'package:gmwf/services/stock/stock_movement.dart';
 import 'package:gmwf/services/stock/stock_pool.dart';
@@ -28,7 +30,6 @@ import 'package:gmwf/realtime/realtime_events.dart';
 import 'package:gmwf/realtime/connection_manager.dart';
 import 'package:gmwf/services/network_health_service.dart';
 import 'package:gmwf/theme/app_theme.dart';
-import 'package:gmwf/theme/role_theme_provider.dart';
 import 'package:gmwf/widgets/file_action_helper.dart';
 import 'package:gmwf/design/design_system.dart';
 import 'package:gmwf/utils/branch_labels.dart';
@@ -702,6 +703,8 @@ class _PatientFormState extends State<PatientForm> {
   String _resolveDisplayBarcode(dynamic item) {
     if (item is! Map) return '---';
     final itemMap = Map<String, dynamic>.from(item);
+    // Nebulization kit (Ventolin + saline, taken from the bottles): no single barcode.
+    if (NebulizationKit.isKitLine(itemMap)) return 'NEB';
 
     // 1. Direct valid 3-digit barcode on the prescribed line
     final rawBar = (itemMap['barcode'] ?? itemMap['rollNo'] ?? '').toString().trim();
@@ -819,8 +822,8 @@ class _PatientFormState extends State<PatientForm> {
   // ─── Print & Share Options ────────────────────────────────────────────────
   Future<void> _showPrintOptionsSheet() async {
     if (!_hasPrintableContent) {
-      AppToast.showSnackBar(context, const SnackBar(
-          content: Text('Nothing to print'), backgroundColor: SoftPalette.amber300));
+      AppToast.showSnackBar(context, SnackBar(
+          content: const Text('Nothing to print'), backgroundColor: context.comfort.warning));
       return;
     }
     showModalBottomSheet(
@@ -869,9 +872,11 @@ class _PatientFormState extends State<PatientForm> {
       final medMap = Map<String, dynamic>.from(med);
       final type = (medMap['type']?.toString() ?? '').toLowerCase();
       final name = (medMap['name']?.toString() ?? '').toLowerCase();
-      final isInjOrDripOrIV = isInjectablePrescription(type, name);
+      // Injections only (user, 2026-12-02): an infusion takes a drip set + cannula instead
+      // (StockActions.dispense), and nebulization takes no syringe.
+      final isInjection = StockMath.isInjectionNotInfusion(type, name);
       final isSyringe = type.contains('syringe') || name.contains('syringe');
-      if (isInjOrDripOrIV && !isSyringe) {
+      if (isInjection && !isSyringe) {
         final qtyRaw = medMap['quantity'] ?? medMap['qty'] ?? 1;
         final qty = (qtyRaw is num) ? qtyRaw.toInt() : (int.tryParse(qtyRaw.toString()) ?? 1);
         totalInj += qty > 0 ? qty : 1;
@@ -952,6 +957,16 @@ class _PatientFormState extends State<PatientForm> {
       days: days,
     );
     _lastStockMoves.addAll(res.moves);
+    if (res.packShort.isNotEmpty && mounted) {
+      // Medicines are still given; the shortfall is noted in the month-wise ledger.
+      final what = res.packShort.entries.map((e) => '${e.key} (${e.value.toStringAsFixed(0)})').join(', ');
+      AppToast.show(
+        title: 'Not in stock',
+        message: '$what. Please restock — the shortfall was noted in the ledger.',
+        kind: GToastKind.warning,
+        duration: const Duration(seconds: 6),
+      );
+    }
     for (final e in res.short.entries) {
       debugPrint('[PatientForm] Stock short for ${lines[e.key]['name']}: ${e.value} not in stock — not taken');
     }
@@ -1109,10 +1124,10 @@ class _PatientFormState extends State<PatientForm> {
           if (mounted) {
             AppToast.showSnackBar(
               context,
-              const SnackBar(
-                content: Text('⚠️ Injectable prescribed but no syringe stock item found in inventory.'),
-                backgroundColor: SoftPalette.amber300,
-                duration: Duration(seconds: 4),
+              SnackBar(
+                content: const Text('⚠️ Injectable prescribed but no syringe stock item found in inventory.'),
+                backgroundColor: context.comfort.warning,
+                duration: const Duration(seconds: 4),
               ),
             );
           }
@@ -1132,7 +1147,7 @@ class _PatientFormState extends State<PatientForm> {
       final type = (medMap['type']?.toString() ?? '').toLowerCase();
       final name = (medMap['name']?.toString() ?? '').toLowerCase();
       // Needles: injections and IV only (drips/infusions were never counted here).
-      final isInjOrIV = isInjectablePrescription(type, name) &&
+      final isInjOrIV = StockMath.isInjectionNotInfusion(type, name) &&
           (type.contains('inj') || name.contains('inj') || _ivWord.hasMatch(type) || _ivWord.hasMatch(name));
       final isNeedleOrSyringe = type.contains('needle') || name.contains('needle') ||
                                 type.contains('syringe') || name.contains('syringe');
@@ -1275,17 +1290,21 @@ class _PatientFormState extends State<PatientForm> {
     // can only prescribe what this pool has, so a shortfall here is rare. The dispense always
     // goes ahead, takes what is on the shelf, and the confirm dialog lists any shortfall.
 
-    // Fallback/standard RoleTheme read to display dialogue matching exact color palette
-    var t = RoleThemeScope.dataOf(context);
-    if (RoleThemeScope.of(context) == RoleTheme.admin) {
-      t = RoleThemeData.of(RoleTheme.dispenser);
-    }
-    
+    final autoInfusion = StockActions.autoInfusionItems(
+      [for (final m in medicines) if (m is Map) Map<String, dynamic>.from(m)],
+      days,
+    );
+    final autoText = [
+      if (autoInfusion.dripSets > 0) '${autoInfusion.dripSets} drip set${autoInfusion.dripSets == 1 ? '' : 's'}',
+      if (autoInfusion.cannulas > 0) '${autoInfusion.cannulas} cannula${autoInfusion.cannulas == 1 ? '' : 's'}',
+    ].join(', ');
+
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Confirm Dispense'),
         content: Text([
+          if (autoText.isNotEmpty) 'For the infusion: $autoText will also be taken from stock.\n',
           if (days > 1)
             'Give $days days\' supply of each oral medicine (tablets/capsules ×$days, syrups 1 bottle a day). '
                 'Injections, drips, swabs, plasters and other items are given once only.'
@@ -1298,12 +1317,8 @@ class _PatientFormState extends State<PatientForm> {
         ].join('\n')),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          ElevatedButton(
+          FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: t.accent,
-              foregroundColor: SoftPalette.gray50,
-            ),
             child: const Text('Dispense'),
           ),
         ],
@@ -1314,12 +1329,11 @@ class _PatientFormState extends State<PatientForm> {
       final reviewed = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          title: const Row(
+          title: Row(
             children: [
-              Icon(Icons.warning_amber_rounded, color: SoftPalette.orange400, size: 28),
-              SizedBox(width: 10),
-              Expanded(child: Text('Prescription Was Modified')),
+              Icon(Icons.warning_amber_rounded, color: ctx.comfort.warning, size: 24),
+              const SizedBox(width: 10),
+              const Expanded(child: Text('Prescription Was Modified')),
             ],
           ),
           content: const Text(
@@ -1330,8 +1344,7 @@ class _PatientFormState extends State<PatientForm> {
               onPressed: () => Navigator.pop(ctx, false),
               child: const Text('Review Prescription First'),
             ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: SoftPalette.green400, foregroundColor: SoftPalette.gray50),
+            FilledButton(
               onPressed: () => Navigator.pop(ctx, true),
               child: const Text('Yes, Dispense Updated'),
             ),
@@ -1364,13 +1377,12 @@ class _PatientFormState extends State<PatientForm> {
         final proceed = await showDialog<bool>(
           context: context,
           builder: (ctx) => AlertDialog(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
             title: const Text('Parallel Counter Warning'),
             content: Text('Patient #$normSerial is currently open on $otherDesk.\n\nDo you want to take over and complete this dispense?'),
             actions: [
               TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(backgroundColor: SoftPalette.orange400, foregroundColor: SoftPalette.gray50),
+              FilledButton(
+                style: FilledButton.styleFrom(backgroundColor: ctx.comfort.warning, foregroundColor: ctx.comfort.onBrand),
                 onPressed: () => Navigator.pop(ctx, true),
                 child: const Text('Take Over & Dispense'),
               ),
@@ -1433,9 +1445,9 @@ class _PatientFormState extends State<PatientForm> {
           });
           AppToast.showSnackBar(
             context,
-            const SnackBar(
-              content: Text('⚠️ Patient was already dispensed by another desk! Stock was not deducted twice.'),
-              backgroundColor: SoftPalette.orange400,
+            SnackBar(
+              content: const Text('⚠️ Patient was already dispensed by another desk! Stock was not deducted twice.'),
+              backgroundColor: context.comfort.warning,
             ),
           );
         }
@@ -1457,10 +1469,10 @@ class _PatientFormState extends State<PatientForm> {
           });
           AppToast.showSnackBar(
             context,
-            const SnackBar(
-              content: Text('The doctor changed this prescription while you were confirming. '
+            SnackBar(
+              content: const Text('The doctor changed this prescription while you were confirming. '
                   'Nothing was dispensed - review the updated list and dispense again.'),
-              backgroundColor: SoftPalette.orange400,
+              backgroundColor: context.comfort.warning,
             ),
           );
         }
@@ -1485,7 +1497,7 @@ class _PatientFormState extends State<PatientForm> {
                   ? 'Patient #$normSerial was already dispensed at another counter. Nothing was deducted.'
                   : 'Patient #$normSerial is being dispensed right now at ${lock['holder'] ?? 'another counter'}. '
                       'Nothing was dispensed here.'),
-              backgroundColor: SoftPalette.orange400,
+              backgroundColor: context.comfort.warning,
               duration: const Duration(seconds: 6),
             ),
           );
@@ -1665,7 +1677,7 @@ class _PatientFormState extends State<PatientForm> {
               content: Text(days > 1
                   ? 'Dispensed $days-day supply successfully'
                   : 'Dispensed successfully'),
-              backgroundColor: SoftPalette.green400));
+              backgroundColor: context.comfort.success));
         } catch (_) {}
       }
       widget.onDispensed?.call();
@@ -1732,7 +1744,7 @@ class _PatientFormState extends State<PatientForm> {
         setState(() => _isDispensing = false);
         try {
           AppToast.showSnackBar(context, 
-              SnackBar(content: Text('Failed to dispense: $e'), backgroundColor: SoftPalette.red400));
+              SnackBar(content: Text('Failed to dispense: $e'), backgroundColor: context.comfort.danger));
         } catch (_) {}
       }
     }
@@ -1896,7 +1908,7 @@ class _PatientFormState extends State<PatientForm> {
         final displayName = '$medAbbrev $rawName'.trim();
         final displayLabel = (isCustomMed && hasNoBarcode)
             ? displayName
-            : (medAbbrev.isNotEmpty ? '$medAbbrev $displayBarcode' : displayBarcode);
+            : MasterProformaService.displayBarcode(displayBarcode, item['type']?.toString());
         final urduLine = PatientFormHelper.buildUrduDosageLine(item);
         final mealUrdu = PatientFormHelper.getMealUrdu(item['meal']?.toString() ?? '');
         final isInj = _isQtyOnly(item is Map ? item : const {});
@@ -2775,17 +2787,17 @@ class _PatientFormState extends State<PatientForm> {
 
       if (mounted) {
         AppToast.showSnackBar(context, 
-          const SnackBar(
-            content: Text('📋 WhatsApp opened & PDF copied to clipboard! Press Ctrl+V in WhatsApp to attach.'),
-            backgroundColor: SoftPalette.teal600,
-            duration: Duration(seconds: 4),
+          SnackBar(
+            content: const Text('📋 WhatsApp opened & PDF copied to clipboard! Press Ctrl+V in WhatsApp to attach.'),
+            backgroundColor: context.comfort.brand,
+            duration: const Duration(seconds: 4),
           ),
         );
       }
     } catch (e) {
       if (mounted) {
         AppToast.showSnackBar(context, 
-          SnackBar(content: Text('Failed to share PDF: $e'), backgroundColor: SoftPalette.red400),
+          SnackBar(content: Text('Failed to share PDF: $e'), backgroundColor: context.comfort.danger),
         );
       }
     }
@@ -2948,7 +2960,7 @@ class _PatientFormState extends State<PatientForm> {
     } catch (e) {
       if (mounted) {
         AppToast.showSnackBar(context, 
-          SnackBar(content: Text('Failed to generate report: $e'), backgroundColor: SoftPalette.red400),
+          SnackBar(content: Text('Failed to generate report: $e'), backgroundColor: context.comfort.danger),
         );
       }
     }
@@ -4333,7 +4345,7 @@ class _PatientFormState extends State<PatientForm> {
             final hasNoBarcode = displayBarcode == '---' || displayBarcode.isEmpty;
             final displayLabel = (isCustomMed && hasNoBarcode)
                 ? displayName  // e.g. "Tab Panadol Extra"
-                : (medAbbrev.isNotEmpty ? '$medAbbrev $displayBarcode' : displayBarcode);
+                : MasterProformaService.displayBarcode(displayBarcode, item['type']?.toString());
             final isInj = _isQtyOnly(item is Map ? item : const {});
             final isSyrup = !isInj && _isSyrupType(item['type']?.toString(), item['name']?.toString());
             final perDayQty = StockMath.perDay(item is Map ? item : const {});
@@ -4755,7 +4767,7 @@ class _PatientPrintOptionsSheetState extends State<_PatientPrintOptionsSheet> {
     } catch (e) {
       if (mounted) {
         AppToast.showSnackBar(context, 
-          SnackBar(content: Text('Print failed: $e'), backgroundColor: SoftPalette.red400),
+          SnackBar(content: Text('Print failed: $e'), backgroundColor: context.comfort.danger),
         );
       }
     } finally {
@@ -4781,7 +4793,7 @@ class _PatientPrintOptionsSheetState extends State<_PatientPrintOptionsSheet> {
     } catch (e) {
       if (mounted) {
         AppToast.showSnackBar(context, 
-          SnackBar(content: Text('Save PDF failed: $e'), backgroundColor: SoftPalette.red400),
+          SnackBar(content: Text('Save PDF failed: $e'), backgroundColor: context.comfort.danger),
         );
       }
     } finally {
@@ -4823,7 +4835,7 @@ class _PatientPrintOptionsSheetState extends State<_PatientPrintOptionsSheet> {
     } catch (e) {
       if (mounted) {
         AppToast.showSnackBar(context, 
-          SnackBar(content: Text('WhatsApp share failed: $e'), backgroundColor: SoftPalette.red400),
+          SnackBar(content: Text('WhatsApp share failed: $e'), backgroundColor: context.comfort.danger),
         );
       }
     } finally {
@@ -4841,10 +4853,10 @@ class _PatientPrintOptionsSheetState extends State<_PatientPrintOptionsSheet> {
 
       if (mounted) {
         AppToast.showSnackBar(context, 
-          const SnackBar(
-            content: Text('📋 WhatsApp opened & PDF copied to clipboard! Press Ctrl+V in WhatsApp to attach.'),
-            backgroundColor: SoftPalette.teal600,
-            duration: Duration(seconds: 4),
+          SnackBar(
+            content: const Text('📋 WhatsApp opened & PDF copied to clipboard! Press Ctrl+V in WhatsApp to attach.'),
+            backgroundColor: context.comfort.brand,
+            duration: const Duration(seconds: 4),
           ),
         );
       }
@@ -4852,24 +4864,24 @@ class _PatientPrintOptionsSheetState extends State<_PatientPrintOptionsSheet> {
   }
 
   Widget _infoSummary(String label, String value) {
+    final c = context.comfort;
     return Column(
       children: [
         Text(
-          label.toUpperCase(),
+          label,
           style: TextStyle(
-            fontSize: 9,
-            fontWeight: FontWeight.bold,
-            color: context.adapt(SoftPalette.teal350),
-            letterSpacing: 0.5,
+            fontSize: 11,
+            fontWeight: FontWeight.w600,
+            color: c.textMuted,
           ),
         ),
-        const SizedBox(height: 4),
+        const SizedBox(height: 2),
         Text(
           value,
           style: TextStyle(
             fontSize: 14,
-            fontWeight: FontWeight.w900,
-            color: context.adapt(SoftPalette.teal900),
+            fontWeight: FontWeight.w700,
+            color: c.textPrimary,
           ),
         ),
       ],
@@ -4884,24 +4896,24 @@ class _PatientPrintOptionsSheetState extends State<_PatientPrintOptionsSheet> {
   }) {
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(20),
+      borderRadius: BorderRadius.circular(10),
       child: Container(
-        width: 90,
+        width: 96,
         padding: const EdgeInsets.symmetric(vertical: 12),
         decoration: BoxDecoration(
-          color: color.withOpacity(0.05),
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: color.withOpacity(0.1)),
+          color: color.withValues(alpha: 0.10),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: color.withValues(alpha: 0.30)),
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, color: color, size: 28),
-            const SizedBox(height: 8),
+            Icon(icon, color: color, size: 24),
+            const SizedBox(height: 6),
             Text(
               label,
               style: TextStyle(
-                fontSize: 11,
+                fontSize: 12,
                 fontWeight: FontWeight.w700,
                 color: color,
               ),
@@ -4914,109 +4926,113 @@ class _PatientPrintOptionsSheetState extends State<_PatientPrintOptionsSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.comfort;
     return Container(
       decoration: BoxDecoration(
-        color: context.adapt(SoftPalette.gray50),
-        borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
+        color: c.surface,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
+        border: Border(top: BorderSide(color: c.border)),
       ),
-      padding: EdgeInsets.fromLTRB(24, 12, 24, MediaQuery.of(context).padding.bottom + 24),
+      clipBehavior: Clip.antiAlias,
+      padding: EdgeInsets.only(bottom: MediaQuery.of(context).padding.bottom),
       child: Stack(
         children: [
           Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              // Header
               Container(
-                width: 40,
-                height: 4,
-                margin: const EdgeInsets.only(bottom: 24),
+                padding: const EdgeInsets.fromLTRB(20, 16, 12, 14),
                 decoration: BoxDecoration(
-                  color: context.adapt(SoftPalette.gray100),
-                  borderRadius: BorderRadius.circular(2),
+                  border: Border(bottom: BorderSide(color: c.border)),
                 ),
-              ),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Image.asset('assets/logo/gmwf-1.webp', height: 36, errorBuilder: (_, __, ___) => const Icon(Icons.medical_services, color: SoftPalette.teal600)),
-                  Text(
-                    'Print & Share Slip',
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w800,
-                      color: context.adapt(SoftPalette.teal900),
-                    ),
-                  ),
-                  IconButton(
-                    onPressed: () => Navigator.pop(context),
-                    icon: Icon(Icons.close_rounded, color: context.adapt(SoftPalette.gray350)),
-                    style: IconButton.styleFrom(backgroundColor: context.adapt(SoftPalette.gray100)),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 24),
-              
-              // Patient Info Card
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: context.adapt(SoftPalette.teal100m),
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: context.adapt(SoftPalette.teal150)),
-                ),
-                child: Column(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      (widget.data['patientName'] ?? 'Unknown Patient').toString().toUpperCase(), 
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w800,
-                        color: context.adapt(SoftPalette.teal600),
-                        letterSpacing: 0.5,
+                    Container(
+                      width: 32,
+                      height: 32,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: c.brand.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Icon(Icons.print_rounded, color: c.brand, size: 18),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Print & Share Slip',
+                            style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                  color: c.textPrimary,
+                                ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            (widget.data['patientName'] ?? 'Unknown Patient').toString(),
+                            style: TextStyle(fontSize: 12, color: c.textSecondary),
+                          ),
+                        ],
                       ),
                     ),
-                    const SizedBox(height: 12),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                      children: [
-                        _infoSummary('Serial Token', '#${widget.serial}'),
-                        Container(width: 1, height: 24, color: context.adapt(SoftPalette.teal150)),
-                        _infoSummary('Queue Type', BranchLabels.text(widget.queueType.toUpperCase(), widget.branchId)),
-                      ],
+                    IconButton(
+                      onPressed: () => Navigator.pop(context),
+                      icon: Icon(Icons.close_rounded, color: c.textSecondary),
                     ),
                   ],
                 ),
               ),
 
-              const SizedBox(height: 24),
-              
-              Container(
-                padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 12),
-                decoration: BoxDecoration(
-                  color: context.adapt(SoftPalette.gray50),
-                  borderRadius: BorderRadius.circular(24),
-                  border: Border.all(color: context.adapt(SoftPalette.gray100)),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    _premiumPrintBtn(
-                      label: 'Print Slip',
-                      color: context.adapt(SoftPalette.teal600),
-                      icon: Icons.print_rounded,
-                      onTap: _handlePrint,
+                    // Patient Info
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      decoration: BoxDecoration(
+                        color: c.surfaceSunken,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: c.border),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                        children: [
+                          _infoSummary('Serial Token', '#${widget.serial}'),
+                          Container(width: 1, height: 28, color: c.border),
+                          _infoSummary('Queue Type', BranchLabels.text(widget.queueType.toUpperCase(), widget.branchId)),
+                        ],
+                      ),
                     ),
-                    _premiumPrintBtn(
-                      label: 'Save PDF',
-                      color: context.adapt(SoftPalette.red550),
-                      icon: Icons.picture_as_pdf_rounded,
-                      onTap: _handleSavePdf,
-                    ),
-                    _premiumPrintBtn(
-                      label: 'WhatsApp',
-                      color: context.adapt(SoftPalette.green550),
-                      icon: Icons.share_rounded,
-                      onTap: _handleWhatsAppShare,
+                    const SizedBox(height: 16),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                      children: [
+                        _premiumPrintBtn(
+                          label: 'Print Slip',
+                          color: c.brand,
+                          icon: Icons.print_rounded,
+                          onTap: _handlePrint,
+                        ),
+                        _premiumPrintBtn(
+                          label: 'Save PDF',
+                          color: c.danger,
+                          icon: Icons.picture_as_pdf_rounded,
+                          onTap: _handleSavePdf,
+                        ),
+                        _premiumPrintBtn(
+                          label: 'WhatsApp',
+                          color: c.success,
+                          icon: Icons.share_rounded,
+                          onTap: _handleWhatsAppShare,
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -5026,19 +5042,19 @@ class _PatientPrintOptionsSheetState extends State<_PatientPrintOptionsSheet> {
           if (_isGenerating)
             Positioned.fill(
               child: Container(
-                color: context.adapt(SoftPalette.gray50).withOpacity(0.9),
+                color: c.surface.withValues(alpha: 0.9),
                 child: Center(
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      const CircularProgressIndicator(color: SoftPalette.teal600),
+                      CircularProgressIndicator(color: c.brand),
                       const SizedBox(height: 16),
                       Text(
                         _loadingMessage,
                         style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.bold,
-                          color: context.adapt(SoftPalette.teal900),
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: c.textPrimary,
                         ),
                       ),
                     ],

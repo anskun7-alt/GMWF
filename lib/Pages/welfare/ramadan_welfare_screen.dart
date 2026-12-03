@@ -1,15 +1,22 @@
+// lib/pages/welfare/ramadan_welfare_screen.dart
+//
+// Ramadan welfare projects (Rations / Free Libaas): data entry, beneficiary
+// vault and the lucky draw.
+// Rebuilt 2026-12-02 on the Office ERP kit (lib/widgets/erp/office_erp.dart):
+// page header (none of its own inside the executive shell) with tabs, slim
+// stat strip, the vault as a dense sortable table with a record panel, the
+// draw winners as dense rows. Registration, duplicate checks, the draw and
+// all texts are unchanged. Colours come from context.comfort only.
+
 import 'package:gmwf/utils/debounced_box_listenable.dart';
 import 'package:flutter/material.dart';
+import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
+import 'package:gmwf/widgets/erp/office_erp.dart';
 import 'package:gmwf/pages/home/home_module_host.dart';
-import 'package:gmwf/design/tokens/soft_palette.dart';
-import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:gmwf/design/components/app_toast.dart';
 import 'package:flutter/services.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import '../../theme/role_theme_provider.dart';
-import '../../theme/app_theme.dart';
-import '../../widgets/app_back_button.dart';
 import '../../utils/cnic_parser_util.dart';
 import '../../utils/formatters.dart';
 import '../../services/ramadan_welfare_service.dart';
@@ -25,9 +32,8 @@ class RamadanWelfareScreen extends StatefulWidget {
   State<RamadanWelfareScreen> createState() => _RamadanWelfareScreenState();
 }
 
-class _RamadanWelfareScreenState extends State<RamadanWelfareScreen>
-    with SingleTickerProviderStateMixin {
-  late TabController _tabController;
+class _RamadanWelfareScreenState extends State<RamadanWelfareScreen> {
+  int _tab = 0;
 
   // Entry Form State
   String _selectedCampaign = 'rations'; // 'rations', 'libaas'
@@ -42,7 +48,11 @@ class _RamadanWelfareScreenState extends State<RamadanWelfareScreen>
 
   // Vault & Filter State
   String _searchQuery = '';
+  final _searchCtrl = TextEditingController();
   String _vaultCampaignFilter = 'all';
+  Set<String> _hiddenStatus = OfficeErpPickFilter.loadHidden(_statusKey);
+  String? _selectedRegId;
+  static const _statusKey = 'ramadan_vault_status';
 
   // Lucky Draw Room State
   String _drawCampaign = 'rations';
@@ -70,7 +80,6 @@ class _RamadanWelfareScreenState extends State<RamadanWelfareScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 3, vsync: this);
     _cnicCtrl.addListener(_onFieldChanged);
     _phoneCtrl.addListener(_onFieldChanged);
     _initStorage();
@@ -89,12 +98,12 @@ class _RamadanWelfareScreenState extends State<RamadanWelfareScreen>
     _nameCtrl.dispose();
     _phoneCtrl.dispose();
     _notesCtrl.dispose();
+    _searchCtrl.dispose();
     _winnerCountCtrl.dispose();
     _libaasChildMaleCtrl.dispose();
     _libaasChildFemaleCtrl.dispose();
     _libaasAdultMaleCtrl.dispose();
     _libaasAdultFemaleCtrl.dispose();
-    _tabController.dispose();
     super.dispose();
   }
 
@@ -113,6 +122,17 @@ class _RamadanWelfareScreenState extends State<RamadanWelfareScreen>
     }
   }
 
+  void _showToast(String msg, Color color, {bool floating = false}) {
+    AppToast.showSnackBar(
+      context,
+      SnackBar(
+        content: Text(msg),
+        backgroundColor: color,
+        behavior: floating ? SnackBarBehavior.floating : null,
+      ),
+    );
+  }
+
   Future<void> _handleBarcodePasteOrScan() async {
     final rawText = await Clipboard.getData(Clipboard.kTextPlain);
     if (rawText?.text != null && rawText!.text!.trim().isNotEmpty) {
@@ -123,12 +143,7 @@ class _RamadanWelfareScreenState extends State<RamadanWelfareScreen>
           if (parsed.name.isNotEmpty) _nameCtrl.text = parsed.name;
         });
         if (mounted) {
-          AppToast.showSnackBar(context, 
-            SnackBar(
-              content: Text('CNIC & Name auto-extracted from barcode data!'),
-              backgroundColor: SoftPalette.green500,
-            ),
-          );
+          _showToast('CNIC & Name auto-extracted from barcode data!', context.comfort.success);
         }
         return;
       }
@@ -140,83 +155,48 @@ class _RamadanWelfareScreenState extends State<RamadanWelfareScreen>
     final scanInputCtrl = TextEditingController();
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Row(
-          children: [
-            Container(
-              width: 32,
-              height: 32,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: ctx.comfort.info.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Icon(Icons.qr_code_scanner_rounded, color: ctx.comfort.info, size: 18),
+      builder: (ctx) {
+        final c = ctx.comfort;
+        return _RamadanDialog(
+          icon: Icons.qr_code_scanner_rounded,
+          tone: c.info,
+          title: 'Scan CNIC 2D Barcode',
+          subtitle: 'Point hardware USB 2D barcode scanner at card back or paste PDF417 payload:',
+          body: TextField(
+            controller: scanInputCtrl,
+            autofocus: true,
+            maxLines: 3,
+            decoration: const InputDecoration(
+              labelText: 'Barcode payload',
+              hintText: 'e.g. 3410112345671|MUHAMMAD ZEESHAN|ALLAH DITTA...',
             ),
-            const SizedBox(width: 12),
-            const Expanded(child: Text('Scan CNIC 2D Barcode')),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            FilledButton.icon(
+              onPressed: () {
+                final parsed = CnicParserUtil.parsePdf417Barcode(scanInputCtrl.text);
+                if (parsed.cnic.isNotEmpty) {
+                  setState(() {
+                    _cnicCtrl.text = parsed.cnic;
+                    if (parsed.name.isNotEmpty) _nameCtrl.text = parsed.name;
+                  });
+                  _onFieldChanged();
+                  Navigator.pop(ctx);
+                  _showToast('✅ Auto-Filled CNIC: ${parsed.cnic} | Name: ${parsed.name}', context.comfort.success);
+                } else {
+                  _showToast('No valid CNIC 2D barcode payload recognized.', context.comfort.warning);
+                }
+              },
+              icon: const Icon(GIcons.checkCircle, size: 18),
+              label: const Text('Auto-Fill Data'),
+            ),
           ],
-        ),
-        content: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 440),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Point hardware USB 2D barcode scanner at card back or paste PDF417 payload:',
-                  style: TextStyle(fontSize: 13, color: ctx.comfort.textSecondary),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: scanInputCtrl,
-                  autofocus: true,
-                  maxLines: 3,
-                  decoration: const InputDecoration(
-                    labelText: 'Barcode payload',
-                    hintText: 'e.g. 3410112345671|MUHAMMAD ZEESHAN|ALLAH DITTA...',
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          FilledButton.icon(
-            onPressed: () {
-              final parsed = CnicParserUtil.parsePdf417Barcode(scanInputCtrl.text);
-              if (parsed.cnic.isNotEmpty) {
-                setState(() {
-                  _cnicCtrl.text = parsed.cnic;
-                  if (parsed.name.isNotEmpty) _nameCtrl.text = parsed.name;
-                });
-                _onFieldChanged();
-                Navigator.pop(ctx);
-                AppToast.showSnackBar(context, 
-                  SnackBar(
-                    content: Text('✅ Auto-Filled CNIC: ${parsed.cnic} | Name: ${parsed.name}'),
-                    backgroundColor: SoftPalette.green500,
-                  ),
-                );
-              } else {
-                AppToast.showSnackBar(context, 
-                  const SnackBar(
-                    content: Text('No valid CNIC 2D barcode payload recognized.'),
-                    backgroundColor: SoftPalette.amber300,
-                  ),
-                );
-              }
-            },
-            icon: const Icon(Icons.check_circle_rounded),
-            label: const Text('Auto-Fill Data'),
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 
@@ -278,13 +258,7 @@ class _RamadanWelfareScreenState extends State<RamadanWelfareScreen>
           _duplicateData = null;
         });
 
-        AppToast.showSnackBar(context, 
-          SnackBar(
-            content: Text('✅ Beneficiary registered! Serial: ${res['serialNo']}'),
-            backgroundColor: SoftPalette.green500,
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
+        _showToast('✅ Beneficiary registered! Serial: ${res['serialNo']}', context.comfort.success, floating: true);
       }
     } catch (e) {
       if (mounted) {
@@ -294,15 +268,7 @@ class _RamadanWelfareScreenState extends State<RamadanWelfareScreen>
     }
   }
 
-  void _showError(String msg) {
-    AppToast.showSnackBar(context, 
-      SnackBar(
-        content: Text(msg),
-        backgroundColor: SoftPalette.red550,
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
-  }
+  void _showError(String msg) => _showToast(msg, context.comfort.danger, floating: true);
 
   Future<void> _runLuckyDraw() async {
     final count = _drawCampaign == 'libaas'
@@ -325,43 +291,28 @@ class _RamadanWelfareScreenState extends State<RamadanWelfareScreen>
 
     final confirm = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Row(
-          children: [
-            Container(
-              width: 32,
-              height: 32,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: ctx.comfort.brand.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Icon(Icons.casino_rounded, color: ctx.comfort.brand, size: 18),
+      builder: (ctx) {
+        final c = ctx.comfort;
+        return _RamadanDialog(
+          icon: Icons.casino_rounded,
+          tone: c.brand,
+          title: 'Confirm Lucky Draw',
+          body: Text(
+            'Run automated lucky draw for campaign [${_drawCampaign.toUpperCase()}]?\n\n'
+            '• Total Eligible Pool: ${eligible.length} applicants\n'
+            '• Winners to Pick: $count\n\n'
+            'This action is provably fair and will generate official winning passes.',
+            style: GText.body2(c.textSecondary).copyWith(height: 1.5),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Start Lucky Draw'),
             ),
-            const SizedBox(width: 12),
-            const Expanded(child: Text('Confirm Lucky Draw')),
           ],
-        ),
-        content: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 440),
-          child: SingleChildScrollView(
-            child: Text(
-              'Run automated lucky draw for campaign [${_drawCampaign.toUpperCase()}]?\n\n'
-              '• Total Eligible Pool: ${eligible.length} applicants\n'
-              '• Winners to Pick: $count\n\n'
-              'This action is provably fair and will generate official winning passes.',
-              style: TextStyle(fontSize: 13.5, height: 1.5, color: ctx.comfort.textSecondary),
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Start Lucky Draw'),
-          ),
-        ],
-      ),
+        );
+      },
     );
 
     if (confirm != true) return;
@@ -381,30 +332,24 @@ class _RamadanWelfareScreenState extends State<RamadanWelfareScreen>
         _drawWinners = winners;
       });
 
-      AppToast.showSnackBar(context, 
-        SnackBar(
-          content: Text('🎉 Lucky Draw Complete! Picked ${winners.length} Winners!'),
-          backgroundColor: SoftPalette.purple600,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+      _showToast('🎉 Lucky Draw Complete! Picked ${winners.length} Winners!', context.comfort.info, floating: true);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final t = RoleThemeScope.dataOf(context);
+    final c = context.comfort;
 
     if (!_boxInitialized || !Hive.isBoxOpen(RamadanWelfareService.boxName)) {
       return Scaffold(
-        backgroundColor: t.bg,
+        backgroundColor: c.background,
         body: Center(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              CircularProgressIndicator(color: t.accent),
-              const SizedBox(height: 16),
-              Text('Initializing Ramadan Storage...', style: TextStyle(color: t.textSecondary, fontSize: 13)),
+              CircularProgressIndicator(color: c.brand),
+              const SizedBox(height: Gsp.sp4),
+              Text('Initializing Ramadan Storage...', style: GText.body2(c.textSecondary)),
             ],
           ),
         ),
@@ -418,64 +363,48 @@ class _RamadanWelfareScreenState extends State<RamadanWelfareScreen>
         final rationsCount = allRegs.where((r) => r['campaign'] == 'rations' || r['campaign'] == 'both').length;
         final libaasCount = allRegs.where((r) => r['campaign'] == 'libaas' || r['campaign'] == 'both').length;
         final totalWinners = allRegs.where((r) => r['isWinner'] == true).length;
+        final hosted = HomeModuleHost.isModuleRoot(context);
+
+        final Widget body;
+        switch (_tab) {
+          case 1:
+            body = _buildBeneficiaryVaultTab(allRegs);
+          case 2:
+            body = _buildLuckyDrawTab(allRegs);
+          default:
+            body = _buildDataEntryTab();
+        }
 
         return Scaffold(
-          backgroundColor: t.bg,
-          appBar: AppBar(
-            backgroundColor: t.bgCard,
-            elevation: 0,
-            // Inside the executive shell: no second title; keep the counts and tabs.
-            automaticallyImplyLeading: false,
-            toolbarHeight: HomeModuleHost.isModuleRoot(context) ? 32 : null,
-            leading: HomeModuleHost.isModuleRoot(context) ? null : AppBackButton(color: t.textPrimary),
-            title: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (!HomeModuleHost.isModuleRoot(context)) Row(
-                  children: [
-                    Image.asset('assets/logo/gmwf-1.webp', height: 26, width: 26),
-                    const SizedBox(width: 8),
-                    const Text('🌙 GMWF Ramadan Projects', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: SoftPalette.amber200.withValues(alpha: 0.15),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: SoftPalette.amber200.withValues(alpha: 0.4)),
-                      ),
-                      child: Text(
-                        'HYBRID OFFICE',
-                        style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: SoftPalette.yellow200),
-                      ),
-                    ),
-                  ],
-                ),
-                Text(
-                  'Rations: $rationsCount  ·  Libaas: $libaasCount  ·  Winners: $totalWinners',
-                  style: TextStyle(fontSize: 11, color: t.textSecondary),
-                ),
+          backgroundColor: c.background,
+          body: SafeArea(
+            child: OfficeErpPage(
+              title: 'GMWF Ramadan Projects',
+              subtitle: 'Hybrid office',
+              icon: GIcons.ramadan,
+              breadcrumbs: const ['Welfare'],
+              actions: [
+                if (!hosted && Navigator.of(context).canPop())
+                  OutlinedButton.icon(
+                    onPressed: () => Navigator.maybePop(context),
+                    icon: const Icon(GIcons.back, size: 16),
+                    label: const Text('Back'),
+                  ),
               ],
+              tabs: OfficeErpTabs(
+                labels: const ['Hybrid Data Entry', 'Beneficiary Vault', '1,000 Lucky Draw'],
+                icons: const [Icons.app_registration_rounded, Icons.badge_rounded, Icons.casino_rounded],
+                counts: [null, allRegs.length, null],
+                selected: _tab,
+                onChanged: (i) => setState(() => _tab = i),
+              ),
+              stats: OfficeErpStatStrip([
+                OfficeErpStat(label: 'Rations', value: '$rationsCount', icon: GIcons.groceries, color: c.success),
+                OfficeErpStat(label: 'Libaas', value: '$libaasCount', icon: GIcons.clothes, color: c.info),
+                OfficeErpStat(label: 'Winners', value: '$totalWinners', icon: Icons.emoji_events_rounded, color: c.warning),
+              ]),
+              child: body,
             ),
-            bottom: TabBar(
-              controller: _tabController,
-              labelColor: t.accent,
-              unselectedLabelColor: t.textTertiary,
-              indicatorColor: t.accent,
-              tabs: const [
-                Tab(icon: Icon(Icons.app_registration_rounded), text: 'Hybrid Data Entry'),
-                Tab(icon: Icon(Icons.badge_rounded), text: 'Beneficiary Vault'),
-                Tab(icon: Icon(Icons.casino_rounded), text: '1,000 Lucky Draw'),
-              ],
-            ),
-          ),
-          body: TabBarView(
-            controller: _tabController,
-            children: [
-              _buildDataEntryTab(t),
-              _buildBeneficiaryVaultTab(t, allRegs),
-              _buildLuckyDrawTab(t, allRegs),
-            ],
           ),
         );
       },
@@ -484,67 +413,59 @@ class _RamadanWelfareScreenState extends State<RamadanWelfareScreen>
 
   // ── Tab 1: Hybrid Data Entry ──
 
-  Widget _buildDataEntryTab(RoleThemeData t) {
+  Widget _buildDataEntryTab() {
+    final c = context.comfort;
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(20),
-      child: Center(
-        child: Container(
-          constraints: const BoxConstraints(maxWidth: 800),
+      child: Align(
+        alignment: AlignmentDirectional.topStart,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 760),
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Campaign Selector Header Card
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: t.bgCard,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: t.bgRule),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+              // Campaign Selector
+              OfficeErpCard(
+                expand: false,
+                title: 'Select Ramadan welfare project',
+                padding: const EdgeInsets.all(Gsp.sp3),
+                child: Row(
                   children: [
-                    Text('SELECT RAMADAN WELFARE PROJECT', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: t.textTertiary, letterSpacing: 1)),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(child: _campaignChip('rations', '🍚 GMWF Rations', SoftPalette.green400, t)),
-                        const SizedBox(width: 12),
-                        Expanded(child: _campaignChip('libaas', '👗 GMWF Free Libaas', SoftPalette.purple400, t)),
-                      ],
-                    ),
+                    Expanded(child: _campaignChip('rations', 'GMWF Rations', GIcons.groceries)),
+                    const SizedBox(width: Gsp.sp3),
+                    Expanded(child: _campaignChip('libaas', 'GMWF Free Libaas', GIcons.clothes)),
                   ],
                 ),
               ),
 
-              const SizedBox(height: 16),
+              const SizedBox(height: Gsp.sp3),
 
               // Duplicate Alert Banner
               if (_duplicateData != null)
                 Container(
-                  margin: const EdgeInsets.only(bottom: 16),
-                  padding: const EdgeInsets.all(16),
+                  margin: const EdgeInsets.only(bottom: Gsp.sp3),
+                  padding: const EdgeInsets.all(Gsp.sp3),
                   decoration: BoxDecoration(
-                    color: SoftPalette.red550.withValues(alpha: 0.25),
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: SoftPalette.red400, width: 1.5),
+                    color: c.dangerBg,
+                    borderRadius: OfficeErp.radius,
+                    border: Border.all(color: c.danger.withValues(alpha: 0.5)),
                   ),
                   child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Icon(Icons.warning_amber_rounded, color: SoftPalette.red400, size: 36),
-                      const SizedBox(width: 14),
+                      Icon(GIcons.warning, color: c.danger, size: 24),
+                      const SizedBox(width: Gsp.sp3),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text('⚠️ DUPLICATE ENTRY DETECTED', style: TextStyle(color: SoftPalette.red400, fontWeight: FontWeight.w900, fontSize: 14)),
-                            const SizedBox(height: 4),
+                            Text('DUPLICATE ENTRY DETECTED', style: GText.body2Bold(c.danger)),
+                            const SizedBox(height: 2),
                             Text(
                               'CNIC ${_duplicateData!['cnic']} was ALREADY registered for '
                               '[${(_duplicateData!['campaign'] ?? '').toString().toUpperCase()}] '
                               'on ${_duplicateData!['registeredAt']?.toString().split('T').first ?? 'N/A'} '
                               'by Staff: ${_duplicateData!['operatorName'] ?? 'Unknown'}.',
-                              style: const TextStyle(color: SoftPalette.gray50A70, fontSize: 12.5),
+                              style: GText.caption(c.textPrimary),
                             ),
                           ],
                         ),
@@ -554,100 +475,72 @@ class _RamadanWelfareScreenState extends State<RamadanWelfareScreen>
                 ),
 
               // Main Entry Card
-              Card(
-                color: t.bgCard,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: BorderSide(color: t.bgRule)),
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text('Beneficiary Identity & Contact', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: t.textPrimary)),
-                          ElevatedButton.icon(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: SoftPalette.blue400.withValues(alpha: 0.15),
-                              foregroundColor: SoftPalette.blue400,
-                              elevation: 0,
-                            ),
-                            onPressed: _handleBarcodePasteOrScan,
-                            icon: const Icon(Icons.qr_code_scanner_rounded, size: 18),
-                            label: const Text('Scan / Paste CNIC Barcode'),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 20),
-
-                      // CNIC Field
-                      TextField(
-                        controller: _cnicCtrl,
-                        keyboardType: TextInputType.number,
-                        inputFormatters: [CNICInputFormatter(), LengthLimitingTextInputFormatter(15)],
-                        style: TextStyle(color: t.textPrimary, fontSize: 15, fontWeight: FontWeight.bold),
-                        decoration: InputDecoration(
-                          labelText: 'CNIC / Identity Number *',
-                          hintText: '34101-1234567-1',
-                          prefixIcon: Icon(Icons.badge_rounded, color: t.accent),
-                          border: const OutlineInputBorder(),
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-
-                      // Full Name Field
-                      TextField(
-                        controller: _nameCtrl,
-                        style: TextStyle(color: t.textPrimary, fontSize: 15),
-                        textCapitalization: TextCapitalization.characters,
-                        decoration: InputDecoration(
-                          labelText: 'Full Name (Name on Card) *',
-                          hintText: 'e.g. MUHAMMAD ZEESHAN',
-                          prefixIcon: Icon(Icons.person_rounded, color: t.accent),
-                          border: const OutlineInputBorder(),
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-
-                      // Phone Number Field (Max 11 digits)
-                      TextField(
-                        controller: _phoneCtrl,
-                        keyboardType: TextInputType.phone,
-                        inputFormatters: [LengthLimitingTextInputFormatter(11), FilteringTextInputFormatter.digitsOnly],
-                        style: TextStyle(color: t.textPrimary, fontSize: 15),
-                        decoration: InputDecoration(
-                          labelText: 'Mobile Phone Number * (11 Digits)',
-                          hintText: 'e.g. 03001234567',
-                          prefixIcon: Icon(Icons.phone_rounded, color: t.accent),
-                          border: const OutlineInputBorder(),
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-
-
-
-                      const SizedBox(height: 24),
-
-                      SizedBox(
-                        width: double.infinity,
-                        height: 52,
-                        child: ElevatedButton.icon(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: _duplicateData != null ? SoftPalette.gray350 : t.accent,
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                          ),
-                          onPressed: (_isSaving || _duplicateData != null) ? null : _submitRegistration,
-                          icon: _isSaving
-                              ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(color: SoftPalette.gray50, strokeWidth: 2))
-                              : const Icon(Icons.how_to_reg_rounded, color: SoftPalette.gray50),
-                          label: Text(
-                            _isSaving ? 'REGISTERING BENEFICIARY...' : 'SUBMIT BENEFICIARY ENTRY',
-                            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: SoftPalette.gray50, letterSpacing: 0.5),
-                          ),
-                        ),
-                      ),
-                    ],
+              OfficeErpCard(
+                expand: false,
+                title: 'Beneficiary Identity & Contact',
+                actions: [
+                  OutlinedButton.icon(
+                    onPressed: _handleBarcodePasteOrScan,
+                    icon: const Icon(Icons.qr_code_scanner_rounded, size: 16),
+                    label: const Text('Scan / Paste CNIC Barcode'),
                   ),
+                ],
+                padding: const EdgeInsets.all(Gsp.sp4),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // CNIC Field
+                    TextField(
+                      controller: _cnicCtrl,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [CNICInputFormatter(), LengthLimitingTextInputFormatter(15)],
+                      style: GText.body1Bold(c.textPrimary),
+                      decoration: const InputDecoration(
+                        labelText: 'CNIC / Identity Number *',
+                        hintText: '34101-1234567-1',
+                        prefixIcon: Icon(Icons.badge_rounded, size: 18),
+                      ),
+                    ),
+                    const SizedBox(height: Gsp.sp3),
+
+                    // Full Name Field
+                    TextField(
+                      controller: _nameCtrl,
+                      style: GText.body1(c.textPrimary),
+                      textCapitalization: TextCapitalization.characters,
+                      decoration: const InputDecoration(
+                        labelText: 'Full Name (Name on Card) *',
+                        hintText: 'e.g. MUHAMMAD ZEESHAN',
+                        prefixIcon: Icon(GIcons.profile, size: 18),
+                      ),
+                    ),
+                    const SizedBox(height: Gsp.sp3),
+
+                    // Phone Number Field (Max 11 digits)
+                    TextField(
+                      controller: _phoneCtrl,
+                      keyboardType: TextInputType.phone,
+                      inputFormatters: [LengthLimitingTextInputFormatter(11), FilteringTextInputFormatter.digitsOnly],
+                      style: GText.body1(c.textPrimary),
+                      decoration: const InputDecoration(
+                        labelText: 'Mobile Phone Number * (11 Digits)',
+                        hintText: 'e.g. 03001234567',
+                        prefixIcon: Icon(GIcons.phone, size: 18),
+                      ),
+                    ),
+                    const SizedBox(height: Gsp.sp4),
+
+                    SizedBox(
+                      height: 44,
+                      child: FilledButton.icon(
+                        onPressed: (_isSaving || _duplicateData != null) ? null : _submitRegistration,
+                        icon: _isSaving
+                            ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(color: c.onBrand, strokeWidth: 2))
+                            : const Icon(Icons.how_to_reg_rounded, size: 18),
+                        label: Text(_isSaving ? 'REGISTERING BENEFICIARY...' : 'SUBMIT BENEFICIARY ENTRY'),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
@@ -657,31 +550,35 @@ class _RamadanWelfareScreenState extends State<RamadanWelfareScreen>
     );
   }
 
-  Widget _campaignChip(String id, String label, Color color, RoleThemeData t) {
+  Widget _campaignChip(String id, String label, IconData icon) {
+    final c = context.comfort;
     final isSelected = _selectedCampaign == id;
     return InkWell(
       onTap: () => setState(() {
         _selectedCampaign = id;
         _onFieldChanged();
       }),
-      borderRadius: BorderRadius.circular(12),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.symmetric(vertical: 12),
+      borderRadius: OfficeErp.radius,
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: Gsp.sp3, horizontal: Gsp.sp2),
         decoration: BoxDecoration(
-          color: isSelected ? color : color.withValues(alpha: 0.08),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: isSelected ? color : color.withValues(alpha: 0.3), width: isSelected ? 2 : 1),
+          color: isSelected ? c.brandSoft : c.surface,
+          borderRadius: OfficeErp.radius,
+          border: Border.all(color: isSelected ? c.brand : c.border, width: isSelected ? 1.5 : 1),
         ),
-        child: Center(
-          child: Text(
-            label,
-            style: TextStyle(
-              color: isSelected ? SoftPalette.gray50 : color,
-              fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
-              fontSize: 13,
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, size: 18, color: isSelected ? c.brand : c.textSecondary),
+            const SizedBox(width: Gsp.sp2),
+            Flexible(
+              child: Text(
+                label,
+                overflow: TextOverflow.ellipsis,
+                style: GText.body2Bold(isSelected ? c.brand : c.textSecondary),
+              ),
             ),
-          ),
+          ],
         ),
       ),
     );
@@ -689,424 +586,311 @@ class _RamadanWelfareScreenState extends State<RamadanWelfareScreen>
 
   // ── Tab 2: Beneficiary Vault ──
 
-  Widget _buildBeneficiaryVaultTab(RoleThemeData t, List<Map<String, dynamic>> allRegs) {
+  Widget _campaignBadge(String campaign) {
+    final c = context.comfort;
+    final upper = campaign.toUpperCase();
+    return OfficeErpChip(upper.isEmpty ? '—' : upper, color: upper == 'RATIONS' ? c.success : c.info);
+  }
+
+  Widget _buildBeneficiaryVaultTab(List<Map<String, dynamic>> allRegs) {
+    final c = context.comfort;
+    final wide = OfficeErp.wide(context);
     final filtered = RamadanWelfareService.getRegistrations(
       branchId: widget.branchId,
       campaign: _vaultCampaignFilter,
       searchQuery: _searchQuery,
     );
 
-    return Column(
-      children: [
-        Container(
-          color: t.bgCard,
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      onChanged: (val) => setState(() => _searchQuery = val),
-                      style: TextStyle(color: t.textPrimary, fontSize: 14),
-                      decoration: InputDecoration(
-                        hintText: 'Search by CNIC, Name, Phone, or Serial #...',
-                        prefixIcon: Icon(Icons.search_rounded, color: t.accent),
-                        border: const OutlineInputBorder(),
-                        contentPadding: const EdgeInsets.symmetric(vertical: 10),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    _vaultChip('all', 'All Campaigns (${allRegs.length})', t),
-                    const SizedBox(width: 8),
-                    _vaultChip('rations', 'Rations', t),
-                    const SizedBox(width: 8),
-                    _vaultChip('libaas', 'Libaas', t),
-                    const SizedBox(width: 8),
-                    _vaultChip('both', 'Both (Combo)', t),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-        Expanded(
-          child: filtered.isEmpty
-              ? Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.inventory_2_outlined, size: 48, color: t.textTertiary),
-                      const SizedBox(height: 12),
-                      Text('No beneficiaries found matching query', style: TextStyle(color: t.textSecondary)),
-                    ],
-                  ),
-                )
-              : ListView.builder(
-                  padding: const EdgeInsets.all(16),
-                  itemCount: filtered.length,
-                  itemBuilder: (ctx, idx) {
-                    final item = filtered[idx];
-                    final isWinner = item['isWinner'] == true;
-                    final campaign = (item['campaign'] ?? '').toString().toUpperCase();
+    var winners = 0;
+    for (final r in filtered) {
+      if (r['isWinner'] == true) winners++;
+    }
+    final shown = [
+      for (final r in filtered)
+        if (!_hiddenStatus.contains(r['isWinner'] == true ? 'winner' : 'registered')) r,
+    ];
 
-                    return Card(
-                      color: t.bgCard,
-                      margin: const EdgeInsets.only(bottom: 10),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
-                        side: BorderSide(color: isWinner ? SoftPalette.amber200 : t.bgRule),
-                      ),
-                      child: ListTile(
-                        leading: CircleAvatar(
-                          backgroundColor: isWinner ? SoftPalette.amber200 : t.accent.withValues(alpha: 0.15),
-                          child: Icon(
-                            isWinner ? Icons.emoji_events_rounded : Icons.person_rounded,
-                            color: isWinner ? SoftPalette.gray900 : t.accent,
-                          ),
-                        ),
-                        title: Row(
-                          children: [
-                            Text(
-                              item['name'] ?? 'N/A',
-                              style: TextStyle(fontWeight: FontWeight.bold, color: t.textPrimary),
-                            ),
-                            const SizedBox(width: 8),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: (campaign == 'RATIONS' ? SoftPalette.green400 : SoftPalette.purple550).withValues(alpha: 0.15),
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Text(
-                                campaign,
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.bold,
-                                  color: campaign == 'RATIONS' ? SoftPalette.green400 : SoftPalette.purple400,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        subtitle: Text(
-                          'CNIC: ${item['cnic']}  ·  Phone: ${item['phone']}  ·  Serial: ${item['serialNo'] ?? 'N/A'}',
-                          style: TextStyle(fontSize: 12, color: t.textSecondary),
-                        ),
-                        trailing: isWinner
-                            ? Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                decoration: BoxDecoration(
-                                  color: SoftPalette.amber200.withValues(alpha: 0.2),
-                                  borderRadius: BorderRadius.circular(8),
-                                  border: Border.all(color: SoftPalette.amber200),
-                                ),
-                                child: Text(
-                                  item['winPassNo'] ?? 'WINNER',
-                                  style: const TextStyle(fontWeight: FontWeight.bold, color: SoftPalette.amber200, fontSize: 11),
-                                ),
-                              )
-                            : Text(
-                                item['registeredAt']?.toString().split('T').first ?? '',
-                                style: TextStyle(fontSize: 11, color: t.textTertiary),
-                              ),
-                      ),
-                    );
-                  },
-                ),
+    String keyOf(Map<String, dynamic> r) => (r['id'] ?? r['serialNo'] ?? r['cnic'] ?? '').toString();
+
+    Map<String, dynamic>? selected;
+    if (_selectedRegId != null) {
+      for (final r in shown) {
+        if (keyOf(r) == _selectedRegId) {
+          selected = r;
+          break;
+        }
+      }
+    }
+
+    return OfficeErpMasterDetail(
+      master: OfficeErpCard(
+        toolbar: OfficeErpToolbar(
+          search: _searchCtrl,
+          searchHint: 'Search by CNIC, Name, Phone, or Serial #...',
+          onSearch: (val) => setState(() => _searchQuery = val),
+          filters: [
+            OfficeErpFilter<String>(
+              label: 'Campaign',
+              value: _vaultCampaignFilter,
+              width: 210,
+              options: {
+                'all': 'All Campaigns (${allRegs.length})',
+                'rations': 'Rations',
+                'libaas': 'Libaas',
+                'both': 'Both (Combo)',
+              },
+              onChanged: (v) => setState(() {
+                _vaultCampaignFilter = v;
+                _selectedRegId = null;
+              }),
+            ),
+            OfficeErpPickFilter(
+              label: 'Status',
+              storageKey: _statusKey,
+              options: const {'registered': 'Registered', 'winner': 'Winner'},
+              counts: {'registered': filtered.length - winners, 'winner': winners},
+              hidden: _hiddenStatus,
+              onChanged: (v) => setState(() {
+                _hiddenStatus = v;
+                _selectedRegId = null;
+              }),
+            ),
+          ],
         ),
-      ],
+        child: OfficeErpTable<Map<String, dynamic>>(
+          rows: shown,
+          rowKey: keyOf,
+          selectedKey: selected == null ? null : keyOf(selected),
+          minWidth: 760,
+          pageSizes: const [50, 100, 200],
+          empty: Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(GIcons.inbox, size: 40, color: c.textMuted),
+                const SizedBox(height: Gsp.sp3),
+                Text('No beneficiaries found matching query', style: GText.body2(c.textSecondary)),
+              ],
+            ),
+          ),
+          onRowTap: (r) {
+            if (wide) {
+              setState(() => _selectedRegId = keyOf(r) == _selectedRegId ? null : keyOf(r));
+            } else {
+              OfficeErp.showDetail(context, (sheetCtx) => _vaultPanel(r, onClose: () => Navigator.pop(sheetCtx)));
+            }
+          },
+          columns: [
+            OfficeErpColumn(
+              label: 'Serial',
+              width: 130,
+              sortValue: (r) => (r['serialNo'] ?? '').toString(),
+              cell: (r) => OfficeErpCell.mono(context, (r['serialNo'] ?? 'N/A').toString()),
+            ),
+            OfficeErpColumn(
+              label: 'Name',
+              flex: 4,
+              sortValue: (r) => (r['name'] ?? '').toString().toLowerCase(),
+              cell: (r) => OfficeErpCell.primary(
+                context,
+                (r['name'] ?? 'N/A').toString(),
+                leading: r['isWinner'] == true ? Icon(Icons.emoji_events_rounded, size: 18, color: c.warning) : null,
+              ),
+            ),
+            OfficeErpColumn(
+              label: 'CNIC',
+              flex: 3,
+              sortValue: (r) => (r['cnic'] ?? '').toString(),
+              cell: (r) => OfficeErpCell.mono(context, (r['cnic'] ?? '').toString()),
+            ),
+            OfficeErpColumn(
+              label: 'Phone',
+              flex: 3,
+              hideBelow: 820,
+              sortValue: (r) => (r['phone'] ?? '').toString(),
+              cell: (r) => OfficeErpCell.text(context, (r['phone'] ?? '').toString()),
+            ),
+            OfficeErpColumn(
+              label: 'Campaign',
+              width: 110,
+              sortValue: (r) => (r['campaign'] ?? '').toString(),
+              cell: (r) => _campaignBadge((r['campaign'] ?? '').toString()),
+            ),
+            OfficeErpColumn(
+              label: 'Registered / Pass',
+              flex: 3,
+              sortValue: (r) => r['isWinner'] == true
+                  ? 'z${r['winPassNo'] ?? ''}'
+                  : (r['registeredAt'] ?? '').toString(),
+              cell: (r) => r['isWinner'] == true
+                  ? OfficeErpChip((r['winPassNo'] ?? 'WINNER').toString(), color: c.warning)
+                  : OfficeErpCell.text(context, r['registeredAt']?.toString().split('T').first ?? '', muted: true),
+            ),
+          ],
+        ),
+      ),
+      detail: (wide && selected != null) ? _vaultPanel(selected, onClose: () => setState(() => _selectedRegId = null)) : null,
     );
   }
 
-  Widget _vaultChip(String id, String label, RoleThemeData t) {
-    final isSelected = _vaultCampaignFilter == id;
-    return ChoiceChip(
-      selected: isSelected,
-      label: Text(label, style: TextStyle(color: isSelected ? SoftPalette.gray50 : t.textPrimary, fontSize: 12)),
-      selectedColor: t.accent,
-      onSelected: (_) => setState(() => _vaultCampaignFilter = id),
+  /// Record panel for one registration. The old card had no actions, so the
+  /// panel has none either: it shows the full record.
+  Widget _vaultPanel(Map<String, dynamic> r, {VoidCallback? onClose}) {
+    final c = context.comfort;
+    final isWinner = r['isWinner'] == true;
+    String s(String k) => (r[k] ?? '').toString();
+    return OfficeErpDetailPanel(
+      title: (r['name'] ?? 'N/A').toString(),
+      subtitle: 'Serial: ${r['serialNo'] ?? 'N/A'}',
+      onClose: onClose,
+      leading: CircleAvatar(
+        radius: 18,
+        backgroundColor: isWinner ? c.warningBg : c.brandSoft,
+        child: Icon(isWinner ? Icons.emoji_events_rounded : GIcons.profile, size: 18, color: isWinner ? c.warning : c.brand),
+      ),
+      chips: [
+        _campaignBadge(s('campaign')),
+        if (isWinner) OfficeErpChip((r['winPassNo'] ?? 'WINNER').toString(), color: c.warning),
+      ],
+      children: [
+        OfficeErpFacts(title: 'Beneficiary', facts: [
+          ('Name', s('name')),
+          ('CNIC', s('cnic')),
+          ('Phone', s('phone')),
+          ('Campaign', s('campaign').toUpperCase()),
+          if (s('familyMembers').isNotEmpty) ('Family members', s('familyMembers')),
+          if (s('notes').isNotEmpty) ('Notes', s('notes')),
+        ]),
+        OfficeErpFacts(title: 'Record', facts: [
+          ('Serial', s('serialNo')),
+          ('Registered', s('registeredAt').split('T').first),
+          ('Registered by', s('operatorName')),
+          ('Winner', isWinner ? 'Yes' : 'No'),
+          if (isWinner) ('Win pass', s('winPassNo')),
+        ]),
+      ],
     );
   }
 
   // ── Tab 3: 1,000 Winner Lucky Draw Room ──
 
-  Widget _buildLuckyDrawTab(RoleThemeData t, List<Map<String, dynamic>> allRegs) {
+  Widget _buildLuckyDrawTab(List<Map<String, dynamic>> allRegs) {
+    final c = context.comfort;
     final eligible = RamadanWelfareService.getRegistrations(
       campaign: _drawCampaign,
       branchId: widget.branchId,
     ).where((r) => r['isWinner'] != true).toList();
 
+    Widget numberField(TextEditingController ctrl, String label, String hint) => TextField(
+          controller: ctrl,
+          keyboardType: TextInputType.number,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          style: GText.body2Bold(c.textPrimary),
+          decoration: InputDecoration(labelText: label, hintText: hint),
+          onChanged: (_) => setState(() {}),
+        );
+
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
-      child: Center(
-        child: Container(
-          constraints: const BoxConstraints(maxWidth: 800),
+      child: Align(
+        alignment: AlignmentDirectional.topStart,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 820),
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Lucky Draw Banner Card
-              Container(
-                padding: const EdgeInsets.all(24),
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(colors: [SoftPalette.violet700, SoftPalette.indigo750]),
-                  borderRadius: BorderRadius.circular(20),
-                  boxShadow: [BoxShadow(color: SoftPalette.purple550.withValues(alpha: 0.3), blurRadius: 16, offset: const Offset(0, 6))],
-                ),
-                child: Column(
-                  children: [
-                    const Icon(Icons.casino_rounded, size: 56, color: SoftPalette.yellow200),
-                    const SizedBox(height: 12),
-                    const Text('🎲 RAMADAN 1,000 WINNER LUCKY DRAW', style: TextStyle(color: SoftPalette.gray50, fontSize: 20, fontWeight: FontWeight.w900, letterSpacing: 1)),
-                    const SizedBox(height: 6),
-                    Text(
-                      'Provably fair automated random winner selection algorithm for GMWF Ramadan welfare campaigns.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: SoftPalette.gray50.withValues(alpha: 0.8), fontSize: 13),
-                    ),
-                    const SizedBox(height: 20),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        _drawMetricChip('ELIGIBLE APPLICANTS', '${eligible.length}', Icons.people_rounded),
-                        const SizedBox(width: 16),
-                        _drawMetricChip('CAMPAIGN', _drawCampaign.toUpperCase(), Icons.label_rounded),
-                      ],
-                    ),
-                  ],
-                ),
+              // Lucky draw summary
+              OfficeErpCard(
+                expand: false,
+                title: 'Ramadan 1,000 winner lucky draw',
+                subtitle: 'Provably fair automated random winner selection algorithm for GMWF Ramadan welfare campaigns.',
+                padding: const EdgeInsets.all(Gsp.sp3),
+                child: OfficeErpStatStrip([
+                  OfficeErpStat(label: 'ELIGIBLE APPLICANTS', value: '${eligible.length}', icon: GIcons.users),
+                  OfficeErpStat(label: 'CAMPAIGN', value: _drawCampaign.toUpperCase(), icon: Icons.label_rounded, color: c.info),
+                ]),
               ),
 
-              const SizedBox(height: 24),
+              const SizedBox(height: Gsp.sp3),
 
               // Controls Card
-              Card(
-                color: t.bgCard,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: t.bgRule)),
-                child: Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('LUCKY DRAW CONFIGURATION', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: t.textTertiary)),
-                      const SizedBox(height: 16),
-                      DropdownButtonFormField<String>(
-                        initialValue: _drawCampaign,
-                        decoration: const InputDecoration(labelText: 'Target Campaign', border: OutlineInputBorder()),
-                        items: const [
-                          DropdownMenuItem(value: 'rations', child: Text('🍚 GMWF Rations')),
-                          DropdownMenuItem(value: 'libaas', child: Text('👗 GMWF Free Libaas')),
-                        ],
-                        onChanged: (val) => setState(() => _drawCampaign = val!),
-                      ),
-                      const SizedBox(height: 16),
-
-                      if (_drawCampaign == 'rations') ...[
-                        TextField(
-                          controller: _winnerCountCtrl,
-                          keyboardType: TextInputType.number,
-                          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                          style: TextStyle(color: t.textPrimary, fontWeight: FontWeight.bold),
-                          decoration: const InputDecoration(labelText: 'Ration Winners Count (Total Packages)', hintText: '1000', border: OutlineInputBorder()),
-                          onChanged: (_) => setState(() {}),
-                        ),
-                      ] else ...[
-                        Text('👗 Free Libaas Suit Allocation (Child Male / Child Female / Adult)', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: t.textPrimary)),
-                        const SizedBox(height: 12),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: TextField(
-                                controller: _libaasChildMaleCtrl,
-                                keyboardType: TextInputType.number,
-                                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                                style: TextStyle(color: t.textPrimary, fontWeight: FontWeight.bold),
-                                decoration: const InputDecoration(labelText: '👦 Child Male Suits', hintText: '250', border: OutlineInputBorder()),
-                                onChanged: (_) => setState(() {}),
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: TextField(
-                                controller: _libaasChildFemaleCtrl,
-                                keyboardType: TextInputType.number,
-                                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                                style: TextStyle(color: t.textPrimary, fontWeight: FontWeight.bold),
-                                decoration: const InputDecoration(labelText: '👧 Child Female Suits', hintText: '250', border: OutlineInputBorder()),
-                                onChanged: (_) => setState(() {}),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: TextField(
-                                controller: _libaasAdultMaleCtrl,
-                                keyboardType: TextInputType.number,
-                                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                                style: TextStyle(color: t.textPrimary, fontWeight: FontWeight.bold),
-                                decoration: const InputDecoration(labelText: '👨 Adult Male Suits', hintText: '250', border: OutlineInputBorder()),
-                                onChanged: (_) => setState(() {}),
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: TextField(
-                                controller: _libaasAdultFemaleCtrl,
-                                keyboardType: TextInputType.number,
-                                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                                style: TextStyle(color: t.textPrimary, fontWeight: FontWeight.bold),
-                                decoration: const InputDecoration(labelText: '👩 Adult Female Suits', hintText: '250', border: OutlineInputBorder()),
-                                onChanged: (_) => setState(() {}),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                          decoration: BoxDecoration(color: SoftPalette.purple400.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(10)),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              const Text('TOTAL LIBASS LUCKY DRAW WINNERS:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: SoftPalette.purple400)),
-                              Text('$_libaasTotalSuits WINNERS', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 14, color: SoftPalette.purple400)),
-                            ],
-                          ),
-                        ),
+              OfficeErpCard(
+                expand: false,
+                title: 'Lucky draw configuration',
+                padding: const EdgeInsets.all(Gsp.sp4),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    DropdownButtonFormField<String>(
+                      initialValue: _drawCampaign,
+                      decoration: const InputDecoration(labelText: 'Target Campaign'),
+                      items: const [
+                        DropdownMenuItem(value: 'rations', child: Text('🍚 GMWF Rations')),
+                        DropdownMenuItem(value: 'libaas', child: Text('👗 GMWF Free Libaas')),
                       ],
+                      onChanged: (val) => setState(() => _drawCampaign = val!),
+                    ),
+                    const SizedBox(height: Gsp.sp3),
 
-                      const SizedBox(height: 20),
-                      SizedBox(
-                        width: double.infinity,
-                        height: 52,
-                        child: ElevatedButton.icon(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: SoftPalette.purple400,
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                          ),
-                          onPressed: _isDrawing ? null : _runLuckyDraw,
-                          icon: _isDrawing
-                              ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(color: SoftPalette.gray50, strokeWidth: 2))
-                              : const Icon(Icons.casino_rounded, color: SoftPalette.gray50),
-                          label: Text(
-                            _isDrawing
-                                ? 'RUNNING RANDOM WINNER SELECTION...'
-                                : 'EXECUTE ${_drawCampaign == 'libaas' ? _libaasTotalSuits : (int.tryParse(_winnerCountCtrl.text.trim()) ?? 1000)} WINNER LUCKY DRAW',
-                            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: SoftPalette.gray50),
-                          ),
+                    if (_drawCampaign == 'rations') ...[
+                      numberField(_winnerCountCtrl, 'Ration Winners Count (Total Packages)', '1000'),
+                    ] else ...[
+                      Text('Free Libaas Suit Allocation (Child Male / Child Female / Adult)', style: GText.body2Bold(c.textPrimary)),
+                      const SizedBox(height: Gsp.sp3),
+                      Row(
+                        children: [
+                          Expanded(child: numberField(_libaasChildMaleCtrl, '👦 Child Male Suits', '250')),
+                          const SizedBox(width: Gsp.sp3),
+                          Expanded(child: numberField(_libaasChildFemaleCtrl, '👧 Child Female Suits', '250')),
+                        ],
+                      ),
+                      const SizedBox(height: Gsp.sp3),
+                      Row(
+                        children: [
+                          Expanded(child: numberField(_libaasAdultMaleCtrl, '👨 Adult Male Suits', '250')),
+                          const SizedBox(width: Gsp.sp3),
+                          Expanded(child: numberField(_libaasAdultFemaleCtrl, '👩 Adult Female Suits', '250')),
+                        ],
+                      ),
+                      const SizedBox(height: Gsp.sp3),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: Gsp.sp2),
+                        decoration: BoxDecoration(
+                          color: c.surfaceSunken,
+                          borderRadius: OfficeErp.radius,
+                          border: Border.all(color: c.border),
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(child: Text('TOTAL LIBASS LUCKY DRAW WINNERS:', style: GText.caption(c.textSecondary).copyWith(fontWeight: FontWeight.w700))),
+                            Text('$_libaasTotalSuits WINNERS', style: GText.body2Bold(c.textPrimary)),
+                          ],
                         ),
                       ),
                     ],
-                  ),
-                ),
-              ),
 
-              const SizedBox(height: 24),
-
-              // Recent Winners Table with 10-by-10 View and All Winners View
-              if (_drawWinners.isNotEmpty) ...[
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text('🎉 Lucky Draw Winners (${_drawWinners.length})', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: t.textPrimary)),
-                    Row(
-                      children: [
-                        FilterChip(
-                          selected: !_showAllWinnersAtOnce,
-                          label: const Text('10 by 10 View', style: TextStyle(fontSize: 12)),
-                          onSelected: (val) => setState(() {
-                            _showAllWinnersAtOnce = false;
-                            _drawWinnersPage = 0;
-                          }),
+                    const SizedBox(height: Gsp.sp4),
+                    SizedBox(
+                      height: 44,
+                      child: FilledButton.icon(
+                        onPressed: _isDrawing ? null : _runLuckyDraw,
+                        icon: _isDrawing
+                            ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(color: c.onBrand, strokeWidth: 2))
+                            : const Icon(Icons.casino_rounded, size: 18),
+                        label: Text(
+                          _isDrawing
+                              ? 'RUNNING RANDOM WINNER SELECTION...'
+                              : 'EXECUTE ${_drawCampaign == 'libaas' ? _libaasTotalSuits : (int.tryParse(_winnerCountCtrl.text.trim()) ?? 1000)} WINNER LUCKY DRAW',
                         ),
-                        const SizedBox(width: 8),
-                        FilterChip(
-                          selected: _showAllWinnersAtOnce,
-                          label: const Text('All Winners', style: TextStyle(fontSize: 12)),
-                          onSelected: (val) => setState(() => _showAllWinnersAtOnce = true),
-                        ),
-                      ],
+                      ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 12),
-                Builder(
-                  builder: (ctx) {
-                    final totalCount = _drawWinners.length;
-                    const pageSize = 10;
-                    final maxPage = (totalCount / pageSize).ceil();
+              ),
 
-                    final displayItems = _showAllWinnersAtOnce
-                        ? _drawWinners
-                        : _drawWinners.skip(_drawWinnersPage * pageSize).take(pageSize).toList();
-
-                    final startIndex = _showAllWinnersAtOnce ? 0 : _drawWinnersPage * pageSize;
-
-                    return Column(
-                      children: [
-                        ListView.builder(
-                          shrinkWrap: true,
-                          physics: const NeverScrollableScrollPhysics(),
-                          itemCount: displayItems.length,
-                          itemBuilder: (ctx, idx) {
-                            final globalIdx = startIndex + idx;
-                            final w = displayItems[idx];
-                            return Card(
-                              color: SoftPalette.violet700.withValues(alpha: 0.15),
-                              margin: const EdgeInsets.only(bottom: 8),
-                              child: ListTile(
-                                leading: CircleAvatar(
-                                  backgroundColor: SoftPalette.amber200,
-                                  child: Text('#${globalIdx + 1}', style: const TextStyle(fontWeight: FontWeight.bold, color: SoftPalette.gray900, fontSize: 11)),
-                                ),
-                                title: Text(w['name'] ?? 'N/A', style: TextStyle(fontWeight: FontWeight.bold, color: t.textPrimary)),
-                                subtitle: Text('CNIC: ${w['cnic']}  ·  Phone: ${w['phone']}'),
-                                trailing: Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                  decoration: BoxDecoration(color: SoftPalette.purple400.withValues(alpha: 0.2), borderRadius: BorderRadius.circular(8)),
-                                  child: Text(w['winPassNo'] ?? 'PASS-2026', style: const TextStyle(fontWeight: FontWeight.bold, color: SoftPalette.purple400)),
-                                ),
-                              ),
-                            );
-                          },
-                        ),
-                        if (!_showAllWinnersAtOnce && maxPage > 1) ...[
-                          const SizedBox(height: 12),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              IconButton(
-                                icon: const Icon(Icons.chevron_left_rounded),
-                                onPressed: _drawWinnersPage > 0
-                                    ? () => setState(() => _drawWinnersPage--)
-                                    : null,
-                              ),
-                              Text(
-                                'Page ${_drawWinnersPage + 1} of $maxPage  (Winners ${startIndex + 1}–${(startIndex + displayItems.length)} of $totalCount)',
-                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: t.textSecondary),
-                              ),
-                              IconButton(
-                                icon: const Icon(Icons.chevron_right_rounded),
-                                onPressed: (_drawWinnersPage + 1) < maxPage
-                                    ? () => setState(() => _drawWinnersPage++)
-                                    : null,
-                              ),
-                            ],
-                          ),
-                        ],
-                      ],
-                    );
-                  },
-                ),
+              // Recent Winners: 10-by-10 view and All Winners view
+              if (_drawWinners.isNotEmpty) ...[
+                const SizedBox(height: Gsp.sp3),
+                _buildWinnersCard(),
               ],
             ],
           ),
@@ -1115,22 +899,194 @@ class _RamadanWelfareScreenState extends State<RamadanWelfareScreen>
     );
   }
 
-  Widget _drawMetricChip(String label, String value, IconData icon) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-      decoration: BoxDecoration(color: SoftPalette.gray50.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(12)),
-      child: Row(
+  Widget _buildWinnersCard() {
+    final c = context.comfort;
+    final totalCount = _drawWinners.length;
+    const pageSize = 10;
+    final maxPage = (totalCount / pageSize).ceil();
+
+    final displayItems = _showAllWinnersAtOnce
+        ? _drawWinners
+        : _drawWinners.skip(_drawWinnersPage * pageSize).take(pageSize).toList();
+
+    final startIndex = _showAllWinnersAtOnce ? 0 : _drawWinnersPage * pageSize;
+
+    Widget headerCell(String t, {int flex = 1, double? width}) {
+      final text = Text(t.toUpperCase(), maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.overline(c.textMuted));
+      return width != null ? SizedBox(width: width, child: text) : Expanded(flex: flex, child: text);
+    }
+
+    return OfficeErpCard(
+      expand: false,
+      title: 'Lucky Draw Winners ($totalCount)',
+      actions: [
+        SegmentedButton<bool>(
+          showSelectedIcon: false,
+          style: const ButtonStyle(visualDensity: VisualDensity.compact),
+          segments: const [
+            ButtonSegment(value: false, label: Text('10 by 10 View')),
+            ButtonSegment(value: true, label: Text('All Winners')),
+          ],
+          selected: {_showAllWinnersAtOnce},
+          onSelectionChanged: (v) => setState(() {
+            _showAllWinnersAtOnce = v.first;
+            if (!_showAllWinnersAtOnce) _drawWinnersPage = 0;
+          }),
+        ),
+      ],
+      footer: (!_showAllWinnersAtOnce && maxPage > 1)
+          ? SizedBox(
+              height: 40,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  Text(
+                    'Page ${_drawWinnersPage + 1} of $maxPage  (Winners ${startIndex + 1}–${(startIndex + displayItems.length)} of $totalCount)',
+                    style: GText.caption(c.textSecondary),
+                  ),
+                  IconButton(
+                    tooltip: 'Previous page',
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(GIcons.back, size: 18),
+                    onPressed: _drawWinnersPage > 0 ? () => setState(() => _drawWinnersPage--) : null,
+                  ),
+                  IconButton(
+                    tooltip: 'Next page',
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(GIcons.forward, size: 18),
+                    onPressed: (_drawWinnersPage + 1) < maxPage ? () => setState(() => _drawWinnersPage++) : null,
+                  ),
+                  const SizedBox(width: Gsp.sp2),
+                ],
+              ),
+            )
+          : null,
+      child: Column(
         children: [
-          Icon(icon, color: SoftPalette.yellow200, size: 20),
-          const SizedBox(width: 8),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(label, style: const TextStyle(fontSize: 10, color: SoftPalette.gray50A60, fontWeight: FontWeight.bold)),
-              Text(value, style: const TextStyle(fontSize: 15, color: SoftPalette.gray50, fontWeight: FontWeight.bold)),
-            ],
+          Container(
+            height: OfficeErp.headerHeight,
+            color: c.surfaceSunken,
+            padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3),
+            child: Row(children: [
+              headerCell('#', width: 56),
+              headerCell('Name', flex: 4),
+              headerCell('CNIC', flex: 3),
+              headerCell('Phone', flex: 3),
+              headerCell('Pass', flex: 2),
+            ]),
           ),
+          for (final (idx, w) in displayItems.indexed)
+            Container(
+              height: 40,
+              padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3),
+              decoration: BoxDecoration(
+                color: idx.isOdd ? c.surfaceSunken.withValues(alpha: 0.35) : c.surface,
+                border: Border(bottom: BorderSide(color: c.border)),
+              ),
+              child: Row(children: [
+                SizedBox(width: 56, child: OfficeErpCell.mono(context, '#${startIndex + idx + 1}')),
+                Expanded(flex: 4, child: Text((w['name'] ?? 'N/A').toString(), maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.body2Bold(c.textPrimary))),
+                Expanded(flex: 3, child: OfficeErpCell.mono(context, 'CNIC: ${w['cnic']}')),
+                Expanded(flex: 3, child: OfficeErpCell.text(context, 'Phone: ${w['phone']}')),
+                Expanded(
+                  flex: 2,
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: OfficeErpChip((w['winPassNo'] ?? 'PASS-2026').toString(), color: c.warning),
+                  ),
+                ),
+              ]),
+            ),
         ],
+      ),
+    );
+  }
+}
+
+/// Dialog shell of office/offboard_dialog.dart: header with icon tile, title
+/// and close; scrolling body; footer actions.
+class _RamadanDialog extends StatelessWidget {
+  const _RamadanDialog({
+    required this.icon,
+    required this.tone,
+    required this.title,
+    required this.body,
+    required this.actions,
+    this.subtitle,
+  });
+
+  final IconData icon;
+  final Color tone;
+  final String title;
+  final String? subtitle;
+  final Widget body;
+  final List<Widget> actions;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.comfort;
+    return Dialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      clipBehavior: Clip.antiAlias,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 480, maxHeight: 640),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              padding: const EdgeInsetsDirectional.fromSTEB(20, 16, 12, 14),
+              decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border))),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 32,
+                    height: 32,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(color: tone.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(8)),
+                    child: Icon(icon, color: tone, size: 18),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(title, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: c.textPrimary)),
+                        if (subtitle != null) ...[
+                          const SizedBox(height: 2),
+                          Text(subtitle!, style: GText.caption(c.textSecondary)),
+                        ],
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Close',
+                    onPressed: () => Navigator.pop(context),
+                    icon: Icon(GIcons.close, color: c.textSecondary),
+                  ),
+                ],
+              ),
+            ),
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(20),
+                child: body,
+              ),
+            ),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+              decoration: BoxDecoration(border: Border(top: BorderSide(color: c.border))),
+              child: Wrap(
+                alignment: WrapAlignment.end,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 12,
+                runSpacing: 8,
+                children: actions,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -124,6 +124,40 @@ class DateInputFormatter extends TextInputFormatter {
   }
 }
 
+/// Expiry as the user types digits only: the dashes are added automatically.
+/// Up to 6 digits read as MM-YYYY ("052027" → "05-2027"); with [allowDay], 7–8 digits read
+/// as DD-MM-YYYY ("15052027" → "15-05-2027").
+class ExpiryInputFormatter extends TextInputFormatter {
+  final bool allowDay;
+  const ExpiryInputFormatter({this.allowDay = true});
+
+  static String format(String input, {bool allowDay = true}) {
+    var d = input.replaceAll(RegExp(r'\D'), '');
+    final max = allowDay ? 8 : 6;
+    if (d.length > max) d = d.substring(0, max);
+    if (d.length <= 2) return d;
+    if (d.length <= 6) return '${d.substring(0, 2)}-${d.substring(2)}';
+    return '${d.substring(0, 2)}-${d.substring(2, 4)}-${d.substring(4)}';
+  }
+
+  @override
+  TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
+    final formatted = format(newValue.text, allowDay: allowDay);
+    return TextEditingValue(text: formatted, selection: TextSelection.collapsed(offset: formatted.length));
+  }
+}
+
+/// Year and month as the user types digits only: "202612" → "2026-12".
+class YearMonthInputFormatter extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
+    var d = newValue.text.replaceAll(RegExp(r'\D'), '');
+    if (d.length > 6) d = d.substring(0, 6);
+    final formatted = d.length <= 4 ? d : '${d.substring(0, 4)}-${d.substring(4)}';
+    return TextEditingValue(text: formatted, selection: TextSelection.collapsed(offset: formatted.length));
+  }
+}
+
 /// Formats Date of Birth input as dd-MM-yyyy (digits only, auto-inserting dashes and validating day 01-31 / month 01-12, matching PatientRegisterPage)
 class DobInputFormatter extends TextInputFormatter {
   @override

@@ -83,10 +83,10 @@ class MasterProformaService {
       'rollNo': '006',
       'itemCode': 'MED-ANT-TRI-TAB',
       'code': 'MED-ANT-TRI-TAB',
-      'name': 'Antacid (Trisil)',
-      'formula': 'Antacid (Trisil)',
+      'name': 'Antacid',
+      'formula': 'Antacid',
       'type': 'Tablet',
-      'dose': 'Standard',
+      'dose': '',
       'defaultPrice': 2.00,
       'isProformaMaster': true,
     },
@@ -527,10 +527,10 @@ class MasterProformaService {
       'rollNo': '043',
       'itemCode': 'MED-MGT-TAB',
       'code': 'MED-MGT-TAB',
-      'name': 'Magnesium Trisilicate',
-      'formula': 'Magnesium Trisilicate',
+      'name': 'Trisil',
+      'formula': 'Trisil',
       'type': 'Tablet',
-      'dose': 'Standard',
+      'dose': '',
       'defaultPrice': 3.00,
       'isProformaMaster': true,
     },
@@ -674,7 +674,7 @@ class MasterProformaService {
       'name': 'Metronidazole + Diloxanide (Entamezole DS)',
       'formula': 'Metronidazole + Diloxanide (Entamezole DS)',
       'type': 'Tablet',
-      'dose': 'Standard',
+      'dose': '',
       'defaultPrice': 12.00,
       'isProformaMaster': true,
     },
@@ -686,7 +686,7 @@ class MasterProformaService {
       'name': 'Multivitamin',
       'formula': 'Multivitamin',
       'type': 'Tablet',
-      'dose': 'Standard',
+      'dose': '',
       'defaultPrice': 8.00,
       'isProformaMaster': true,
     },
@@ -698,7 +698,7 @@ class MasterProformaService {
       'name': 'Multivitamin + Zinc (Surbex-Z)',
       'formula': 'Multivitamin + Zinc (Surbex-Z)',
       'type': 'Tablet',
-      'dose': 'Standard',
+      'dose': '',
       'defaultPrice': 12.00,
       'isProformaMaster': true,
     },
@@ -750,18 +750,8 @@ class MasterProformaService {
       'defaultPrice': 8.00,
       'isProformaMaster': true,
     },
-    {
-      'barcode': '062',
-      'rollNo': '062',
-      'itemCode': 'MED-PARA-20',
-      'code': 'MED-PARA-20',
-      'name': 'Paracetamol (Panadol)',
-      'formula': 'Paracetamol (Panadol)',
-      'type': 'Tablet',
-      'dose': '20 mg',
-      'defaultPrice': 2.00,
-      'isProformaMaster': true,
-    },
+    // 062 "Paracetamol 20 mg" tablet retired (user, 2026-12-02): Panadol tablets are 500 mg.
+    // Existing 20 mg batches are relabelled 500 mg / 064 by ProformaRelabelFix (stock).
     {
       'barcode': '063',
       'rollNo': '063',
@@ -902,7 +892,7 @@ class MasterProformaService {
       'name': 'Sodium Bicarbonate (Sodamint)',
       'formula': 'Sodium Bicarbonate (Sodamint)',
       'type': 'Tablet',
-      'dose': 'Standard',
+      'dose': '',
       'defaultPrice': 2.00,
       'isProformaMaster': true,
     },
@@ -926,7 +916,7 @@ class MasterProformaService {
       'name': 'Vitamin B-complex (BC)',
       'formula': 'Vitamin B-complex (BC)',
       'type': 'Tablet',
-      'dose': 'Standard',
+      'dose': '',
       'defaultPrice': 4.00,
       'isProformaMaster': true,
     },
@@ -1151,8 +1141,8 @@ class MasterProformaService {
       'rollNo': '403',
       'itemCode': 'MED-ANT-SYR',
       'code': 'MED-ANT-SYR',
-      'name': 'Antacid (Trisil)',
-      'formula': 'Antacid (Trisil)',
+      'name': 'Antacid (Similone)',
+      'formula': 'Antacid (Similone)',
       'type': 'Syrup',
       'dose': '15 ml',
       'defaultPrice': 85.00,
@@ -1362,18 +1352,7 @@ class MasterProformaService {
       'defaultPrice': 115.00,
       'isProformaMaster': true,
     },
-    {
-      'barcode': '421',
-      'rollNo': '421',
-      'itemCode': 'MED-SIM-SYR',
-      'code': 'MED-SIM-SYR',
-      'name': 'Similone',
-      'formula': 'Similone',
-      'type': 'Syrup',
-      'dose': '15 ml',
-      'defaultPrice': 70.00,
-      'isProformaMaster': true,
-    },
+    // 421 Similone syrup retired (user, 2026-12-02): it is Antacid (Similone), master 403.
     {
       'barcode': '422',
       'rollNo': '422',
@@ -1442,7 +1421,9 @@ class MasterProformaService {
       'name': 'Ceftriaxone',
       'formula': 'Ceftriaxone',
       'type': 'Injection',
-      'dose': '2 cc',
+      // The strength, as the code says. Both strengths carried "2 cc", so 502 and 503 were
+      // two identical-looking rows.
+      'dose': '1 g',
       'defaultPrice': 150.00,
       'isProformaMaster': true,
     },
@@ -1454,7 +1435,7 @@ class MasterProformaService {
       'name': 'Ceftriaxone',
       'formula': 'Ceftriaxone',
       'type': 'Injection',
-      'dose': '2 cc',
+      'dose': '500 mg',
       'defaultPrice': 110.00,
       'isProformaMaster': true,
     },
@@ -1814,8 +1795,24 @@ class MasterProformaService {
       'name': 'Salbutamol Solution',
       'formula': 'Salbutamol',
       'type': 'Nebulization',
-      'dose': '5 mg/ml',
+      // Stocked and counted in doses of 0.5 ml (user, 2026-12-02), not in bottles.
+      'dose': '0.5 ml',
       'defaultPrice': 25.00,
+      'isProformaMaster': true,
+    },
+    // Saline kept for nebulization (2026-12-02). The N/S infusion items (605–607) are drips
+    // and are NOT counted for nebulization; this one is.
+    {
+      'barcode': '703',
+      'rollNo': '703',
+      'itemCode': 'MED-NS-NEB',
+      'code': 'MED-NS-NEB',
+      'name': 'Normal Saline (Nebulization)',
+      'formula': 'Normal Saline',
+      'type': 'Nebulization',
+      // Stocked and counted in doses of 1 ml.
+      'dose': '1 ml',
+      'defaultPrice': 1.00,
       'isProformaMaster': true,
     },
     {
@@ -1826,7 +1823,7 @@ class MasterProformaService {
       'name': 'Adhesive First Aid Bandage (Sunny Plast)',
       'formula': 'Adhesive First Aid Bandage (Sunny Plast)',
       'type': 'Dressing Item',
-      'dose': 'Standard',
+      'dose': '',
       'defaultPrice': 5.00,
       'isProformaMaster': true,
     },
@@ -1838,7 +1835,7 @@ class MasterProformaService {
       'name': 'Alcohol Swab',
       'formula': 'Alcohol Swab',
       'type': 'Consumables',
-      'dose': 'Standard',
+      'dose': '',
       'defaultPrice': 5.00,
       'isProformaMaster': true,
     },
@@ -1850,7 +1847,7 @@ class MasterProformaService {
       'name': 'Bandage Tape Plaster',
       'formula': 'Bandage Tape Plaster',
       'type': 'Dressing Item',
-      'dose': 'Standard',
+      'dose': '',
       'defaultPrice': 40.00,
       'isProformaMaster': true,
     },
@@ -1862,7 +1859,7 @@ class MasterProformaService {
       'name': 'Bandages',
       'formula': 'Bandages',
       'type': 'Dressing Item',
-      'dose': 'Standard',
+      'dose': '',
       'defaultPrice': 30.00,
       'isProformaMaster': true,
     },
@@ -1874,7 +1871,7 @@ class MasterProformaService {
       'name': 'Cotton Roll',
       'formula': 'Cotton Roll',
       'type': 'Dressing Item',
-      'dose': 'Standard',
+      'dose': '',
       'defaultPrice': 90.00,
       'isProformaMaster': true,
     },
@@ -1910,8 +1907,35 @@ class MasterProformaService {
       'name': 'Povidone Iodine Solution (Pyodine)',
       'formula': 'Povidone Iodine Solution (Pyodine)',
       'type': 'Dressing Item',
-      'dose': 'Standard',
+      'dose': '',
       'defaultPrice': 110.00,
+      'isProformaMaster': true,
+    },
+    // Packaging: taken off stock automatically on dispense (StockActions.dispense):
+    // one envelope per patient, one empty bottle per syrup medicine.
+    {
+      'barcode': '808',
+      'rollNo': '808',
+      'itemCode': 'EQUIP-BTL-EMP',
+      'code': 'EQUIP-BTL-EMP',
+      // Not "Syrup Bottle": a name containing "syrup" is treated as a syrup medicine.
+      'name': 'Empty Bottle',
+      'formula': 'Empty Bottle',
+      'type': 'Consumables',
+      'dose': '',
+      'defaultPrice': 10.00,
+      'isProformaMaster': true,
+    },
+    {
+      'barcode': '809',
+      'rollNo': '809',
+      'itemCode': 'EQUIP-ENV-MED',
+      'code': 'EQUIP-ENV-MED',
+      'name': 'Medicine Envelope',
+      'formula': 'Medicine Envelope',
+      'type': 'Consumables',
+      'dose': '',
+      'defaultPrice': 1.00,
       'isProformaMaster': true,
     },
     {
@@ -1994,7 +2018,7 @@ class MasterProformaService {
       'name': 'IV Administration Set',
       'formula': 'IV Administration Set',
       'type': 'Drip Set',
-      'dose': 'Standard',
+      'dose': '',
       'defaultPrice': 45.00,
       'isProformaMaster': true,
     },
@@ -2102,7 +2126,7 @@ class MasterProformaService {
       'name': 'Disposable Syringe',
       'formula': 'Disposable Syringe',
       'type': 'Syringe',
-      'dose': 'Standard',
+      'dose': '',
       'defaultPrice': 10.00,
       'isProformaMaster': true,
     },
@@ -2149,6 +2173,29 @@ class MasterProformaService {
       item['type'] = match['type'];
       item['dose'] = match['dose'];
     }
+  }
+
+  static Map<String, Map<String, dynamic>>? _byCode;
+
+  /// Strict version of [alignStockItemWithProforma] for stock READS on every screen: only a
+  /// batch whose catalogue CODE is known takes the catalogue's name, form, dose and barcode.
+  /// No guessing by name (the loose name match can pick a different medicine that merely
+  /// contains the same word, which must never reach the doctor's or dispenser's list).
+  /// Returns true when the batch was matched.
+  static bool alignStockItemByCode(Map<String, dynamic> item) {
+    final code = (item['code'] ?? item['itemCode'] ?? '').toString().trim().toLowerCase();
+    if (code.isEmpty) return false;
+    final index = _byCode ??= {
+      for (final d in _defaultProformaList)
+        for (final c in {(d['code'] ?? '').toString().toLowerCase(), (d['itemCode'] ?? '').toString().toLowerCase()})
+          if (c.isNotEmpty) c: d,
+    };
+    final match = index[code];
+    if (match == null) return false;
+    for (final f in const ['barcode', 'rollNo', 'code', 'itemCode', 'name', 'formula', 'type', 'dose']) {
+      item[f] = match[f];
+    }
+    return true;
   }
 
   static Map<String, dynamic>? _findProformaMatch(Map<String, dynamic> item) {
@@ -2277,10 +2324,30 @@ class MasterProformaService {
                 map['type'] = 'Infusion';
               }
 
-              // Auto-sanitize Paracetamol Infusion to Infusion 100 ml always
-              if (formulaLower.contains('paracetamol') && (map['type'] == 'Injection' || map['type'] == 'Drip' || map['type'] == 'Infusion')) {
+              // Paracetamol comes in two injectable forms and both are real stock:
+              //   516 MED-PARA-INJ      Injection, 2 cc
+              //   609 MED-PARA-INJ-100  Infusion, 100 ml
+              // This rule used to turn EVERY injectable paracetamol into "Infusion 100 ml", so
+              // the 2 cc injection was listed as a second infusion (two look-alike rows), stock
+              // added from that row was saved as an infusion, and the doctor saw "Infusion"
+              // where the inventory said "Injection" (Gujrat, 2026-12-02). Only a drip /
+              // infusion is normalised now; the injection keeps its own form and dose.
+              if (itemCode == 'MED-PARA-INJ') {
+                map['type'] = 'Injection';
+                map['dose'] = '2 cc';
+              } else if (formulaLower.contains('paracetamol') && (map['type'] == 'Drip' || map['type'] == 'Infusion')) {
                 map['type'] = 'Infusion';
                 map['dose'] = '100 ml';
+              }
+
+              // Nebulization materials are stocked in doses (user, 2026-12-02): Ventolin 0.5 ml,
+              // saline 1 ml. A PC that stored the older entry ("5 mg/ml", "100 ml") is corrected.
+              if (itemCode == 'MED-VNT-NEB') {
+                map['type'] = 'Nebulization';
+                map['dose'] = '0.5 ml';
+              } else if (itemCode == 'MED-NS-NEB') {
+                map['type'] = 'Nebulization';
+                map['dose'] = '1 ml';
               }
 
               // Auto-sanitize Omeprazole Infusion
@@ -2490,6 +2557,69 @@ class MasterProformaService {
     return n.toString().padLeft(3, '0');
   }
 
+  // ── Barcode with the medicine form in front: "TAB-001" (user, 2026-12-02) ────────────
+  //
+  // The NUMBER (001–999, one range for all forms) stays the medicine's identity and is what
+  // is stored, synced and matched. The three-letter form code is only added when a barcode
+  // is SHOWN or printed, and is accepted (optional) when a user TYPES or scans one:
+  // "001", "1", "TAB-001", "tab 001" and "tab001" all find the same medicine.
+
+  /// Form code for a medicine type ('Tablet' → 'TAB'). 'MED' when the type is unknown.
+  static String barcodeFormCode(String? type) {
+    final t = (type ?? '').trim().toLowerCase();
+    if (t.isEmpty) return 'MED';
+    if (t.contains('tab')) return 'TAB';
+    if (t.contains('cap')) return 'CAP';
+    if (t.contains('syrup') || t.contains('syp') || t.contains('susp')) return 'SYP';
+    if (t.contains('drip set')) return 'SET';
+    if (t.contains('infusion') || t.contains('drip')) return 'INF';
+    if (t.contains('syringe')) return 'SRG';
+    if (t.contains('inj')) return 'INJ';
+    if (t.contains('drop')) return 'DRP';
+    if (t.contains('cannula')) return 'CAN';
+    if (t.contains('nebul')) return 'NEB';
+    if (t.contains('cream')) return 'CRM';
+    if (t.contains('oint')) return 'ONT';
+    if (t.contains('dress') || t.contains('bandage') || t.contains('plast')) return 'DRS';
+    if (t.contains('consum')) return 'CON';
+    return 'MED';
+  }
+
+  static const Set<String> _barcodeFormCodes = {
+    'TAB', 'CAP', 'SYP', 'SET', 'INF', 'SRG', 'INJ', 'DRP', 'CAN', 'NEB', 'CRM', 'ONT', 'DRS', 'CON', 'MED',
+  };
+
+  /// How a Proforma barcode is shown: "TAB-001". Anything that is not a 001–999 Proforma
+  /// number (empty, '---', a pack / commercial barcode) is returned unchanged.
+  static String displayBarcode(String? barcode, String? type) {
+    final raw = (barcode ?? '').trim();
+    final norm = normalizeProformaBarcode(raw);
+    if (norm == null) return raw;
+    return '${barcodeFormCode(type)}-$norm';
+  }
+
+  /// What a user typed or scanned, as the stored 3-digit number: "tab 001", "TAB-001",
+  /// "tab001", "001" and "1" all give '001'. Null when it is not a Proforma barcode (so a
+  /// name search or a pack barcode is left alone). Only the known form codes are accepted
+  /// as a prefix: old stray values such as 'T8' or 's3' are NOT read as numbers.
+  static String? parseBarcodeQuery(String input) {
+    final q = input.trim().toUpperCase();
+    if (q.isEmpty) return null;
+    final direct = normalizeProformaBarcode(q);
+    if (direct != null) return direct;
+    final m = RegExp(r'^([A-Z]{3})[\s\-_.]*(\d{1,3})$').firstMatch(q);
+    if (m == null || !_barcodeFormCodes.contains(m.group(1))) return null;
+    return normalizeProformaBarcode(m.group(2)!);
+  }
+
+  /// True when [query] names the Proforma barcode [itemBarcode] in any accepted form
+  /// ("001", "1", "TAB-001", "tab 001"). For search boxes: `… || barcodeMatchesQuery(…)`.
+  static bool barcodeMatchesQuery(String? itemBarcode, String query) {
+    final want = parseBarcodeQuery(query);
+    if (want == null) return false;
+    return normalizeProformaBarcode((itemBarcode ?? '').toString()) == want;
+  }
+
   /// Returns all official normalized 3-digit barcodes ('001'..'999') defined in the GMWF Master Proforma.
   static Set<String> getOfficialBarcodes() {
     final out = <String>{};
@@ -2591,7 +2721,8 @@ class MasterProformaService {
 
       final matchesName = (itemName == cleanN || itemFormula == cleanN);
       final matchesType = (itemType == cleanT);
-      final matchesDose = cleanD.isEmpty || itemDose == cleanD || itemDose == 'standard';
+      // No dose (formerly the word "Standard", removed 2026-12-02) matches any dose.
+      final matchesDose = cleanD.isEmpty || itemDose == cleanD || itemDose.isEmpty || itemDose == 'standard';
       if (matchesName && matchesType && matchesDose) {
         return item;
       }
@@ -3209,8 +3340,18 @@ class MasterProformaService {
     if (lower.contains('sodium bicarbonate') || lower.contains('sodamint') || lower.contains('sodomin')) {
       return 'Sodium Bicarbonate (Sodamint)';
     }
+    // Antacid and Trisil are two different medicines (user, 2026-12-02). Brackets are
+    // stripped above, so old records named "Antacid (Trisil)" arrive here as "antacid" and
+    // keep showing as Antacid. Similone is the brand of the antacid syrup (checked on the raw
+    // name, before the brackets are stripped). Trisil: name only, formula to be confirmed.
+    if (input.toLowerCase().contains('similone')) {
+      return 'Antacid (Similone)';
+    }
+    if (lower.contains('antacid')) {
+      return 'Antacid';
+    }
     if (lower.contains('trisil')) {
-      return 'Antacid (Trisil)';
+      return 'Trisil';
     }
     if (lower.contains('captopril') || lower.contains('capoten')) {
       return 'Captopril (Capoten)';
@@ -3219,7 +3360,7 @@ class MasterProformaService {
       return 'Mefenamic Acid (Ponstan)';
     }
     if (lower.contains('antacid') || lower.contains('mucaine') || lower.contains('digas') || lower.contains('simeco') || lower.contains('aluminium') || lower.contains('magnesium hydroxide')) {
-      return 'Antacid (Trisil)';
+      return 'Antacid';
     }
     if (lower.contains('ammonium chloride') || lower.contains('amonium chloride') || lower.contains('amonimum chloride') || lower.contains('hydryllin') || lower.contains('hydrin') || lower.contains('cough syrup')) {
       return 'Ammonium Chloride (Cough Syrup)';

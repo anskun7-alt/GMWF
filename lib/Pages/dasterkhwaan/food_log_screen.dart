@@ -1,9 +1,16 @@
+// lib/pages/dasterkhwaan/food_log_screen.dart
+//
+// Dasterkhwaan food log (cooked in-house / hotel or outside food per day).
+// Rebuilt 2026-12-02 on the Office ERP kit (lib/widgets/erp/office_erp.dart):
+// page header · slim stat strip · toolbar with the source filter · dense table ·
+// record panel on the right (bottom sheet on narrow screens).
+// Data, saving and sync are unchanged. Colours come from context.comfort only.
+
 import 'package:gmwf/utils/debounced_box_listenable.dart';
 import 'package:flutter/material.dart';
-import 'package:gmwf/design/tokens/soft_palette.dart';
-import 'package:gmwf/design/tokens/comfort_colors.dart';
-import 'package:gmwf_ui/gmwf_ui.dart' show GEmptyIllustration, GEmptyIllustrationKind;
+import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
 import 'package:gmwf/design/components/app_toast.dart';
+import 'package:gmwf/widgets/erp/office_erp.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:intl/intl.dart';
 import 'package:hive_flutter/hive_flutter.dart';
@@ -25,11 +32,34 @@ class DasterkhwaanFoodLogScreen extends StatefulWidget {
   State<DasterkhwaanFoodLogScreen> createState() => _DasterkhwaanFoodLogScreenState();
 }
 
+/// One food log of the selected day, with its time parsed once.
+class _FoodLogRow {
+  _FoodLogRow(this.data, this.id, this.time);
+  final Map<String, dynamic> data;
+  final String id;
+  final DateTime? time;
+
+  bool get isCooked => data['sourceType'] == 'cooked';
+  String get dishName => data['dishName']?.toString() ?? 'Food Item';
+  String get quantity => data['quantity']?.toString() ?? '1';
+  String get mealType => data['mealType']?.toString() ?? 'Lunch';
+  String get remarks => (data['remarks'] ?? '').toString().trim();
+
+  /// Cost is shown only for purchased outside food (same rule as before).
+  bool get hasCost => !isCooked && data['isPurchased'] == true && data['cost'] != null;
+
+  String get sourceDetail => isCooked
+      ? (data['cookName'] != null && data['cookName'].toString().isNotEmpty ? 'Cook: ${data['cookName']}' : 'Cooked In-House')
+      : (data['vendorName'] != null && data['vendorName'].toString().isNotEmpty ? 'Hotel/Vendor: ${data['vendorName']}' : 'Outside Sourced');
+}
+
 class _DasterkhwaanFoodLogScreenState extends State<DasterkhwaanFoodLogScreen> {
-  String _filterSource = 'All'; // All, Cooked In-House, Outside / Hotel
+  String _filterSource = 'All'; // All, Cooked, Outside
   DateTime _selectedDate = DateTime.now();
+  String? _selectedId;
   final DateFormat _dateFmt = DateFormat('yyyy-MM-dd');
   final DateFormat _displayDateFmt = DateFormat('EEE, dd MMM yyyy');
+  final DateFormat _shortDateFmt = DateFormat('dd MMM yyyy');
   final DateFormat _timeFmt = DateFormat('hh:mm a');
 
   @override
@@ -47,168 +77,258 @@ class _DasterkhwaanFoodLogScreenState extends State<DasterkhwaanFoodLogScreen> {
     LocalStorageService.downloadDasterkhwaanFoodLogs(widget.branchId);
   }
 
-  bool get _isDark => Theme.of(context).brightness == Brightness.dark;
+  static DateTime? _parseTime(dynamic raw) =>
+      raw is Timestamp ? raw.toDate() : (raw is String ? DateTime.tryParse(raw) : (raw is DateTime ? raw : null));
 
-  Color get _primaryColor => SoftPalette.teal500; // Teal
-  Color get _cookedColor => SoftPalette.red400; // Orange / Cooking
-  Color get _outsideColor => SoftPalette.indigo500; // Indigo / Hotel Delivery
+  /// The selected day's logs of this branch, newest first. One pass over the
+  /// box and one sort per rebuild.
+  List<_FoodLogRow> _dayRows(Box box) {
+    final dateKey = _dateFmt.format(_selectedDate);
+    final branch = LocalStorageService.sanitizeBranchId(widget.branchId);
+    final rows = <_FoodLogRow>[];
+    for (final key in box.keys) {
+      final value = box.get(key);
+      if (value is! Map) continue;
+      if ((value['dateKey']?.toString() ?? '') != dateKey) continue;
+      final logBranch = (value['branchId']?.toString() ?? '').trim();
+      if (logBranch.isEmpty || LocalStorageService.sanitizeBranchId(logBranch) != branch) continue;
+      final data = Map<String, dynamic>.from(value);
+      data['id'] ??= key.toString();
+      rows.add(_FoodLogRow(data, data['id'].toString(), _parseTime(data['createdAt'] ?? data['timestamp'])));
+    }
+    final epoch = DateTime(1970);
+    rows.sort((a, b) => (b.time ?? epoch).compareTo(a.time ?? epoch));
+    return rows;
+  }
 
   @override
   Widget build(BuildContext context) {
-    final isDark = _isDark;
-    final dateKey = _dateFmt.format(_selectedDate);
-
+    final c = context.comfort;
     return Scaffold(
-      backgroundColor: isDark ? SoftPalette.slate900 : SoftPalette.gray50,
-      appBar: AppBar(
-        automaticallyImplyLeading: !HomeModuleHost.isModuleRoot(context),
-        // Inside the executive shell: no second title, just the date and its picker.
-        toolbarHeight: HomeModuleHost.isModuleRoot(context) ? 44 : null,
-        backgroundColor: isDark ? SoftPalette.slate800 : SoftPalette.gray50,
-        elevation: 0,
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (!HomeModuleHost.isModuleRoot(context)) Text(
-              'Dasterkhwaan Food Log',
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w800,
-                color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
+      backgroundColor: c.background,
+      body: SafeArea(
+        child: !Hive.isBoxOpen(LocalStorageService.dasterkhwaanFoodLogsBox)
+            ? _page(context, rows: null)
+            : ValueListenableBuilder<Box>(
+                valueListenable: DebouncedBoxListenable.shared(Hive.box(LocalStorageService.dasterkhwaanFoodLogsBox)),
+                builder: (context, box, _) => _page(context, rows: _dayRows(box)),
               ),
-            ),
-            Text(
-              'Branch: ${widget.branchId.toUpperCase()} • ${_displayDateFmt.format(_selectedDate)}',
-              style: TextStyle(
-                fontSize: 12,
-                color: isDark ? SoftPalette.slate350 : SoftPalette.slate550,
+      ),
+    );
+  }
+
+  /// [rows] is null while the box is still opening.
+  Widget _page(BuildContext context, {required List<_FoodLogRow>? rows}) {
+    final c = context.comfort;
+    final hosted = HomeModuleHost.isModuleRoot(context);
+    final wide = OfficeErp.wide(context);
+
+    final all = rows ?? const <_FoodLogRow>[];
+    var cooked = 0;
+    var outside = 0;
+    for (final r in all) {
+      if (r.data['sourceType'] == 'cooked') cooked++;
+      if (r.data['sourceType'] == 'outside') outside++;
+    }
+    final shown = _filterSource == 'Cooked'
+        ? [for (final r in all) if (r.data['sourceType'] == 'cooked') r]
+        : _filterSource == 'Outside'
+            ? [for (final r in all) if (r.data['sourceType'] == 'outside') r]
+            : all;
+
+    _FoodLogRow? selected;
+    if (_selectedId != null) {
+      for (final r in shown) {
+        if (r.id == _selectedId) {
+          selected = r;
+          break;
+        }
+      }
+    }
+
+    void setFilter(String v) => setState(() {
+          _filterSource = v;
+          _selectedId = null;
+        });
+
+    final Widget body;
+    if (rows == null) {
+      body = Center(child: CircularProgressIndicator(color: c.brand));
+    } else {
+      body = OfficeErpMasterDetail(
+        master: OfficeErpCard(
+          toolbar: OfficeErpToolbar(
+            filters: [
+              OfficeErpFilter<String>(
+                label: 'Source',
+                value: _filterSource,
+                width: 200,
+                options: const {'All': 'All Logs', 'Cooked': 'Cooked In-House', 'Outside': 'Hotel / Outside'},
+                onChanged: setFilter,
               ),
-            ),
-          ],
+            ],
+          ),
+          child: _table(context, shown, selected, wide),
         ),
-        actions: [
-          IconButton(
-            tooltip: 'Select Date',
-            icon: Icon(Icons.calendar_month_rounded, color: isDark ? SoftPalette.gray50A70 : SoftPalette.slate700),
+        detail: (wide && selected != null) ? _detailPanel(selected, onClose: () => setState(() => _selectedId = null)) : null,
+      );
+    }
+
+    return OfficeErpPage(
+      title: 'Food log',
+      subtitle: 'Branch: ${widget.branchId.toUpperCase()} • ${_displayDateFmt.format(_selectedDate)}',
+      icon: Icons.restaurant_menu_rounded,
+      breadcrumbs: const ['Dasterkhwaan'],
+      actions: [
+        if (!hosted && Navigator.of(context).canPop())
+          OutlinedButton.icon(onPressed: () => Navigator.maybePop(context), icon: const Icon(GIcons.back, size: 16), label: const Text('Back')),
+        Tooltip(
+          message: 'Select Date',
+          child: OutlinedButton.icon(
             onPressed: _pickDate,
-          ),
-          const SizedBox(width: 8),
-        ],
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        backgroundColor: _cookedColor,
-        foregroundColor: SoftPalette.gray50,
-        icon: const Icon(Icons.add_rounded),
-        label: const Text('Add Food Entry', style: TextStyle(fontWeight: FontWeight.bold)),
-        onPressed: () => _openAddFoodLogSheet(context),
-      ),
-      body: Column(
-        children: [
-          _buildFilterBar(isDark),
-          Expanded(
-            child: !Hive.isBoxOpen(LocalStorageService.dasterkhwaanFoodLogsBox)
-                ? const Center(child: CircularProgressIndicator(color: SoftPalette.teal500))
-                : ValueListenableBuilder<Box>(
-                    valueListenable: DebouncedBoxListenable.shared(Hive.box(LocalStorageService.dasterkhwaanFoodLogsBox)),
-                    builder: (context, box, _) {
-                      final allItems = <Map<String, dynamic>>[];
-                      for (final entry in box.toMap().entries) {
-                        if (entry.value is Map) {
-                          final data = Map<String, dynamic>.from(entry.value as Map);
-                          data['id'] ??= entry.key.toString();
-                          final logBranch = (data['branchId']?.toString() ?? '').trim();
-                          if ((data['dateKey']?.toString() ?? '') == dateKey &&
-                              logBranch.isNotEmpty &&
-                              LocalStorageService.sanitizeBranchId(logBranch) == LocalStorageService.sanitizeBranchId(widget.branchId)) {
-                            allItems.add(data);
-                          }
-                        }
-                      }
-
-                      var items = allItems;
-                      if (_filterSource == 'Cooked') {
-                        items = items.where((i) => i['sourceType'] == 'cooked').toList();
-                      } else if (_filterSource == 'Outside') {
-                        items = items.where((i) => i['sourceType'] == 'outside').toList();
-                      }
-
-                      items.sort((a, b) {
-                        final rawA = a['createdAt'] ?? a['timestamp'];
-                        final rawB = b['createdAt'] ?? b['timestamp'];
-                        final DateTime dtA = rawA is Timestamp ? rawA.toDate() : (rawA is String ? (DateTime.tryParse(rawA) ?? DateTime(1970)) : (rawA is DateTime ? rawA : DateTime(1970)));
-                        final DateTime dtB = rawB is Timestamp ? rawB.toDate() : (rawB is String ? (DateTime.tryParse(rawB) ?? DateTime(1970)) : (rawB is DateTime ? rawB : DateTime(1970)));
-                        return dtB.compareTo(dtA);
-                      });
-
-                      if (items.isEmpty) {
-                        return _buildEmptyState(isDark);
-                      }
-
-                      return ListView.builder(
-                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 80),
-                        itemCount: items.length,
-                        itemBuilder: (context, index) => _buildFoodLogCard(items[index], isDark),
-                      );
-                    },
-                  ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildFilterBar(bool isDark) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-      decoration: BoxDecoration(
-        color: isDark ? SoftPalette.slate800 : SoftPalette.gray50,
-        border: Border(bottom: BorderSide(color: isDark ? SoftPalette.slate700 : SoftPalette.slate150)),
-      ),
-      child: Row(
-        children: [
-          _filterChip('All Logs', 'All', isDark),
-          const SizedBox(width: 8),
-          _filterChip('🔥 Cooked In-House', 'Cooked', isDark, activeColor: _cookedColor),
-          const SizedBox(width: 8),
-          _filterChip('🏨 Hotel / Outside', 'Outside', isDark, activeColor: _outsideColor),
-        ],
-      ),
-    );
-  }
-
-  Widget _filterChip(String label, String value, bool isDark, {Color? activeColor}) {
-    final selected = _filterSource == value;
-    final color = activeColor ?? _primaryColor;
-    return InkWell(
-      onTap: () => setState(() => _filterSource = value),
-      borderRadius: BorderRadius.circular(20),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        decoration: BoxDecoration(
-          color: selected ? color.withValues(alpha: isDark ? 0.25 : 0.12) : Colors.transparent,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-            color: selected ? color : (isDark ? SoftPalette.slate600 : SoftPalette.slate200),
-            width: selected ? 1.5 : 1,
+            icon: const Icon(Icons.calendar_month_rounded, size: 16),
+            label: Text(_shortDateFmt.format(_selectedDate)),
           ),
         ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
-            color: selected ? (isDark ? SoftPalette.gray50 : color) : (isDark ? SoftPalette.slate350 : SoftPalette.slate550),
-          ),
+        FilledButton.icon(
+          onPressed: () => _openAddFoodLogSheet(context),
+          icon: const Icon(Icons.add_rounded, size: 16),
+          label: const Text('Add food entry'),
         ),
-      ),
+      ],
+      stats: rows == null
+          ? null
+          : OfficeErpStatStrip([
+              OfficeErpStat(label: 'Entries', value: '${all.length}', icon: Icons.restaurant_menu_rounded, onTap: () => setFilter('All')),
+              OfficeErpStat(label: 'Cooked In-House', value: '$cooked', icon: Icons.soup_kitchen_rounded, color: c.warning, onTap: () => setFilter('Cooked')),
+              OfficeErpStat(label: 'Hotel / Outside', value: '$outside', icon: Icons.storefront_rounded, color: c.info, onTap: () => setFilter('Outside')),
+            ]),
+      child: body,
     );
   }
 
-  Widget _buildEmptyState(bool isDark) {
+  Widget _sourceChip(_FoodLogRow r) {
+    final c = context.comfort;
+    return r.isCooked
+        ? OfficeErpChip('Cooked In-House', color: c.warning, icon: Icons.soup_kitchen_rounded)
+        : OfficeErpChip('Hotel / Outside', color: c.info, icon: Icons.storefront_rounded);
+  }
+
+  Widget _table(BuildContext context, List<_FoodLogRow> rows, _FoodLogRow? selected, bool wide) {
+    return OfficeErpTable<_FoodLogRow>(
+      rows: rows,
+      rowKey: (r) => r.id,
+      selectedKey: selected?.id,
+      minWidth: 620,
+      pageSizes: const [50, 100, 200],
+      empty: _buildEmptyState(),
+      onRowTap: (r) {
+        if (wide) {
+          setState(() => _selectedId = r.id == _selectedId ? null : r.id);
+        } else {
+          OfficeErp.showDetail(context, (sheetCtx) => _detailPanel(r, onClose: () => Navigator.pop(sheetCtx)));
+        }
+      },
+      columns: [
+        OfficeErpColumn(
+          label: 'Time',
+          width: 84,
+          sortValue: (r) => r.time?.millisecondsSinceEpoch ?? 0,
+          cell: (r) => OfficeErpCell.mono(context, r.time != null ? _timeFmt.format(r.time!) : ''),
+        ),
+        OfficeErpColumn(
+          label: 'Dish',
+          flex: 4,
+          sortValue: (r) => r.dishName.toLowerCase(),
+          cell: (r) => OfficeErpCell.primary(context, r.dishName, sub: r.sourceDetail),
+        ),
+        OfficeErpColumn(
+          label: 'Meal',
+          flex: 2,
+          sortValue: (r) => r.mealType.toLowerCase(),
+          cell: (r) => OfficeErpCell.text(context, r.mealType),
+        ),
+        OfficeErpColumn(
+          label: 'Source',
+          flex: 3,
+          sortValue: (r) => r.isCooked ? 0 : 1,
+          cell: _sourceChip,
+        ),
+        OfficeErpColumn(
+          label: 'Portions',
+          flex: 2,
+          sortValue: (r) => r.quantity.toLowerCase(),
+          cell: (r) => OfficeErpCell.mono(context, r.quantity),
+        ),
+        OfficeErpColumn(
+          label: 'Cost (PKR)',
+          flex: 2,
+          numeric: true,
+          hideBelow: 760,
+          sortValue: (r) {
+            final v = r.hasCost ? r.data['cost'] : null;
+            return v is num ? v : (double.tryParse('${v ?? ''}') ?? 0);
+          },
+          cell: (r) => OfficeErpCell.mono(context, r.hasCost ? '${r.data['cost']}' : ''),
+        ),
+        OfficeErpColumn(
+          label: 'Note',
+          flex: 3,
+          hideBelow: 900,
+          cell: (r) => OfficeErpCell.text(context, r.remarks, muted: true),
+        ),
+      ],
+    );
+  }
+
+  /// The record panel. The old card had no per-entry actions (no edit, no
+  /// delete), so the panel has none either: it shows the full record.
+  Widget _detailPanel(_FoodLogRow r, {VoidCallback? onClose}) {
+    final c = context.comfort;
+    final tone = r.isCooked ? c.warning : c.info;
+    return OfficeErpDetailPanel(
+      title: r.dishName,
+      subtitle: r.sourceDetail,
+      onClose: onClose,
+      leading: Container(
+        width: 36,
+        height: 36,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(color: tone.withValues(alpha: 0.12), borderRadius: OfficeErp.radius),
+        child: Icon(r.isCooked ? Icons.soup_kitchen_rounded : Icons.storefront_rounded, size: 18, color: tone),
+      ),
+      chips: [_sourceChip(r), OfficeErpChip(r.mealType)],
+      children: [
+        OfficeErpFacts(title: 'Food entry', facts: [
+          ('Dish', r.dishName),
+          ('Meal Type', r.mealType),
+          ('Portions', r.quantity),
+          ('Time', r.time != null ? _timeFmt.format(r.time!) : ''),
+          ('Date', (r.data['dateKey'] ?? '').toString()),
+        ]),
+        OfficeErpFacts(title: 'Source', facts: [
+          ('Source', r.isCooked ? 'Cooked In-House' : 'Hotel / Outside Sourced'),
+          if (r.isCooked)
+            ('Cook', (r.data['cookName'] ?? '').toString())
+          else ...[
+            ('Hotel/Vendor', (r.data['vendorName'] ?? '').toString()),
+            if (r.data['isPurchased'] != null) ('Bought or donated', r.data['isPurchased'] == true ? 'Purchased / Bought' : 'Donated / Free'),
+            if (r.hasCost) ('Purchased Cost', 'PKR ${r.data['cost']}'),
+          ],
+        ]),
+        OfficeErpFacts(title: 'Record', facts: [
+          ('Note', r.remarks),
+          ('Logged by', (r.data['loggedBy'] ?? '').toString()),
+        ]),
+      ],
+    );
+  }
+
+  Widget _buildEmptyState() {
+    final c = context.comfort;
     return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(Gsp.sp5),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -217,204 +337,16 @@ class _DasterkhwaanFoodLogScreenState extends State<DasterkhwaanFoodLogScreen> {
               size: 152,
               fallbackIcon: Icons.restaurant_menu_rounded,
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: Gsp.sp4),
+            Text('No food logs found for this date', textAlign: TextAlign.center, style: GText.body1Bold(c.textPrimary)),
+            const SizedBox(height: Gsp.sp2),
             Text(
-              'No food logs found for this date',
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
-                color: isDark ? SoftPalette.gray50 : SoftPalette.slate800,
-              ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              'Tap "Add Food Entry" below to record cooked or hotel food.',
+              'Use "Add food entry" to record cooked or hotel food.',
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 13, color: isDark ? SoftPalette.slate350 : SoftPalette.slate550),
+              style: GText.body2(c.textSecondary),
             ),
           ],
         ),
-      ),
-    );
-  }
-
-  Widget _buildFoodLogCard(Map<String, dynamic> item, bool isDark) {
-    final isCooked = item['sourceType'] == 'cooked';
-    final themeColor = isCooked ? _cookedColor : _outsideColor;
-    final dishName = item['dishName']?.toString() ?? 'Food Item';
-    final quantity = item['quantity']?.toString() ?? '1';
-    final mealType = item['mealType']?.toString() ?? 'Lunch';
-    final sourceDetail = isCooked
-        ? (item['cookName'] != null && item['cookName'].toString().isNotEmpty ? 'Cook: ${item['cookName']}' : 'Cooked In-House')
-        : (item['vendorName'] != null && item['vendorName'].toString().isNotEmpty ? 'Hotel/Vendor: ${item['vendorName']}' : 'Outside Sourced');
-
-    final rawTs = item['createdAt'] ?? item['timestamp'];
-    final DateTime? ts = rawTs is Timestamp
-        ? rawTs.toDate()
-        : (rawTs is String
-            ? DateTime.tryParse(rawTs)
-            : (rawTs is DateTime ? rawTs : null));
-    final timeStr = ts != null ? _timeFmt.format(ts) : '';
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      decoration: BoxDecoration(
-        color: isDark ? SoftPalette.slate800 : SoftPalette.gray50,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: isDark ? SoftPalette.slate700 : SoftPalette.slate150),
-        boxShadow: [
-          BoxShadow(
-            color: SoftPalette.gray900.withValues(alpha: isDark ? 0.2 : 0.04),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Header Bar
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            decoration: BoxDecoration(
-              color: themeColor.withValues(alpha: isDark ? 0.2 : 0.08),
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(15)),
-            ),
-            child: Row(
-              children: [
-                Icon(
-                  isCooked ? Icons.soup_kitchen_rounded : Icons.storefront_rounded,
-                  size: 16,
-                  color: themeColor,
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  isCooked ? 'COOKED IN-HOUSE' : 'HOTEL / OUTSIDE SOURCED',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 0.5,
-                    color: themeColor,
-                  ),
-                ),
-                const Spacer(),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: isDark ? SoftPalette.slate900 : SoftPalette.gray50,
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: themeColor.withValues(alpha: 0.3)),
-                  ),
-                  child: Text(
-                    mealType.toUpperCase(),
-                    style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: themeColor),
-                  ),
-                ),
-                if (timeStr.isNotEmpty) ...[
-                  const SizedBox(width: 8),
-                  Text(
-                    timeStr,
-                    style: TextStyle(fontSize: 11, color: isDark ? SoftPalette.gray50A60 : SoftPalette.slate550),
-                  ),
-                ],
-              ],
-            ),
-          ),
-
-          // Body Content
-          Padding(
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            dishName,
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w800,
-                              color: isDark ? SoftPalette.gray50 : SoftPalette.slate900,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Row(
-                            children: [
-                              Icon(Icons.person_outline_rounded, size: 14, color: isDark ? SoftPalette.slate350 : SoftPalette.slate550),
-                              const SizedBox(width: 4),
-                              Text(
-                                sourceDetail,
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w600,
-                                  color: isDark ? SoftPalette.slate200 : SoftPalette.slate600,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: isDark ? SoftPalette.slate900 : SoftPalette.slate100,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Column(
-                        children: [
-                          Text('PORTIONS', style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: isDark ? SoftPalette.slate550 : SoftPalette.slate350)),
-                          Text(quantity, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: themeColor)),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-
-                // Procurement / Cost Details for Outside
-                if (!isCooked && item['isPurchased'] == true && item['cost'] != null) ...[
-                  const SizedBox(height: 10),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: SoftPalette.emerald350.withValues(alpha: isDark ? 0.15 : 0.08),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: SoftPalette.emerald350.withValues(alpha: 0.3)),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.payments_outlined, size: 14, color: SoftPalette.emerald350),
-                        const SizedBox(width: 6),
-                        Text(
-                          'Purchased Cost: PKR ${item['cost']}',
-                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: SoftPalette.emerald350),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-
-                if (item['remarks'] != null && item['remarks'].toString().trim().isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  Text(
-                    'Note: ${item['remarks']}',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontStyle: FontStyle.italic,
-                      color: isDark ? SoftPalette.slate350 : SoftPalette.slate550,
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ],
       ),
     );
   }
@@ -425,23 +357,18 @@ class _DasterkhwaanFoodLogScreenState extends State<DasterkhwaanFoodLogScreen> {
       initialDate: _selectedDate,
       firstDate: DateTime(2023),
       lastDate: DateTime(2030),
-      builder: (context, child) {
-        return Theme(
-          data: _isDark ? ThemeData.dark() : ThemeData.light(),
-          child: child!,
-        );
-      },
     );
     if (picked != null && picked != _selectedDate) {
-      setState(() => _selectedDate = picked);
+      setState(() {
+        _selectedDate = picked;
+        _selectedId = null;
+      });
     }
   }
 
   void _openAddFoodLogSheet(BuildContext context) {
-    showModalBottomSheet(
+    showDialog<void>(
       context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
       builder: (ctx) => _AddFoodLogSheet(
         branchId: widget.branchId,
         userName: widget.userName,
@@ -451,6 +378,8 @@ class _DasterkhwaanFoodLogScreenState extends State<DasterkhwaanFoodLogScreen> {
   }
 }
 
+/// "Log Dasterkhwaan Food" dialog (shell of office/offboard_dialog.dart:
+/// header with icon and close, scrolling form, footer actions).
 class _AddFoodLogSheet extends StatefulWidget {
   final String branchId;
   final String? userName;
@@ -494,6 +423,7 @@ class _AddFoodLogSheetState extends State<_AddFoodLogSheet> {
   }
 
   Future<void> _saveEntry() async {
+    final c = context.comfort;
     final dish = _dishCtrl.text.trim();
     final qty = _qtyCtrl.text.trim();
     if (dish.isEmpty) {
@@ -572,16 +502,16 @@ class _AddFoodLogSheetState extends State<_AddFoodLogSheet> {
 
       if (mounted) {
         Navigator.pop(context);
-        AppToast.showSnackBar(context, 
-          const SnackBar(
-            content: Text('✅ Food entry logged successfully!'),
-            backgroundColor: SoftPalette.emerald350,
+        AppToast.showSnackBar(context,
+          SnackBar(
+            content: const Text('✅ Food entry logged successfully!'),
+            backgroundColor: c.success,
           ),
         );
       }
     } catch (e) {
       if (mounted) {
-        AppToast.showSnackBar(context, SnackBar(content: Text('Error saving log: $e'), backgroundColor: SoftPalette.red400));
+        AppToast.showSnackBar(context, SnackBar(content: Text('Error saving log: $e'), backgroundColor: c.danger));
       }
     } finally {
       if (mounted) setState(() => _isSaving = false);
@@ -592,125 +522,182 @@ class _AddFoodLogSheetState extends State<_AddFoodLogSheet> {
   Widget build(BuildContext context) {
     final c = context.comfort;
 
-    return Padding(
-      padding: EdgeInsets.only(
-        left: 20,
-        right: 20,
-        top: 0,
-        bottom: MediaQuery.of(context).viewInsets.bottom + 24,
-      ),
-      child: SingleChildScrollView(
+    return Dialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      clipBehavior: Clip.antiAlias,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 560, maxHeight: 760),
         child: Column(
           mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Log Dasterkhwaan Food', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: c.textPrimary)),
-            const SizedBox(height: 4),
-            Text('Record food prepared by cook or received from outside restaurant.', style: TextStyle(fontSize: 12, color: c.textSecondary)),
-            const SizedBox(height: 16),
-
-            // Source Selector Tabs
+            // Header
             Container(
-              padding: const EdgeInsets.all(4),
-              decoration: BoxDecoration(
-                color: c.surfaceSunken,
-                borderRadius: BorderRadius.circular(12),
-              ),
+              padding: const EdgeInsets.fromLTRB(20, 16, 12, 14),
+              decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border))),
               child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Expanded(
-                    child: _sourceTab(0, 'Cooked In-House', Icons.local_fire_department_rounded),
+                  Container(
+                    width: 32,
+                    height: 32,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(color: c.brandSoft, borderRadius: BorderRadius.circular(8)),
+                    child: Icon(Icons.restaurant_rounded, color: c.brand, size: 18),
                   ),
+                  const SizedBox(width: 12),
                   Expanded(
-                    child: _sourceTab(1, 'Hotel / Outside', Icons.storefront_rounded),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Log Dasterkhwaan Food',
+                          style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: c.textPrimary),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'Record food prepared by cook or received from outside restaurant.',
+                          style: TextStyle(fontSize: 12, color: c.textSecondary),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Close',
+                    onPressed: _isSaving ? null : () => Navigator.pop(context),
+                    icon: Icon(Icons.close_rounded, color: c.textSecondary),
                   ),
                 ],
               ),
             ),
-            const SizedBox(height: 16),
 
-            // Meal Type Dropdown
-            DropdownButtonFormField<String>(
-              initialValue: _mealType,
-              decoration: _inputDeco('Meal Type', Icons.access_time_rounded),
-              items: ['Lunch', 'Dinner', 'Iftar', 'Sehri', 'Special Meal']
-                  .map((t) => DropdownMenuItem(value: t, child: Text(t)))
-                  .toList(),
-              onChanged: (v) => setState(() => _mealType = v ?? 'Lunch'),
-            ),
-            const SizedBox(height: 12),
-
-            // Dish Name
-            TextField(
-              controller: _dishCtrl,
-              decoration: _inputDeco('Dish / Food Name (e.g. Chicken Biryani)', Icons.restaurant_rounded),
-            ),
-            const SizedBox(height: 12),
-
-            // Quantity
-            TextField(
-              controller: _qtyCtrl,
-              decoration: _inputDeco('Quantity / Portions (e.g. 150 Plates, 2 Daigs)', Icons.scale_rounded),
-            ),
-            const SizedBox(height: 12),
-
-            // Specific fields based on source
-            if (_sourceType == 0) ...[
-              TextField(
-                controller: _cookCtrl,
-                decoration: _inputDeco('Cook / Chef Name', Icons.person_rounded),
-              ),
-            ] else ...[
-              TextField(
-                controller: _vendorCtrl,
-                decoration: _inputDeco('Hotel / Restaurant / Donor Name', Icons.storefront_rounded),
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: ChoiceChip(
-                      label: const Text('Purchased / Bought'),
-                      selected: _isPurchased,
-                      onSelected: (v) => setState(() => _isPurchased = true),
+            // Form body
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // Source Selector Tabs
+                    Container(
+                      padding: const EdgeInsets.all(4),
+                      decoration: BoxDecoration(
+                        color: c.surfaceSunken,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: c.border),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: _sourceTab(0, 'Cooked In-House', Icons.local_fire_department_rounded),
+                          ),
+                          Expanded(
+                            child: _sourceTab(1, 'Hotel / Outside', Icons.storefront_rounded),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: ChoiceChip(
-                      label: const Text('Donated / Free'),
-                      selected: !_isPurchased,
-                      onSelected: (v) => setState(() => _isPurchased = false),
+                    const SizedBox(height: 16),
+
+                    // Meal Type Dropdown
+                    DropdownButtonFormField<String>(
+                      initialValue: _mealType,
+                      decoration: _inputDeco('Meal Type', Icons.access_time_rounded),
+                      items: ['Lunch', 'Dinner', 'Iftar', 'Sehri', 'Special Meal']
+                          .map((t) => DropdownMenuItem(value: t, child: Text(t)))
+                          .toList(),
+                      onChanged: (v) => setState(() => _mealType = v ?? 'Lunch'),
                     ),
-                  ),
-                ],
-              ),
-              if (_isPurchased) ...[
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _costCtrl,
-                  keyboardType: TextInputType.number,
-                  decoration: _inputDeco('Total Bill Cost (PKR)', Icons.payments_outlined),
+                    const SizedBox(height: 12),
+
+                    // Dish Name
+                    TextField(
+                      controller: _dishCtrl,
+                      decoration: _inputDeco('Dish / Food Name (e.g. Chicken Biryani)', Icons.restaurant_rounded),
+                    ),
+                    const SizedBox(height: 12),
+
+                    // Quantity
+                    TextField(
+                      controller: _qtyCtrl,
+                      decoration: _inputDeco('Quantity / Portions (e.g. 150 Plates, 2 Daigs)', Icons.scale_rounded),
+                    ),
+                    const SizedBox(height: 12),
+
+                    // Specific fields based on source
+                    if (_sourceType == 0) ...[
+                      TextField(
+                        controller: _cookCtrl,
+                        decoration: _inputDeco('Cook / Chef Name', Icons.person_rounded),
+                      ),
+                    ] else ...[
+                      TextField(
+                        controller: _vendorCtrl,
+                        decoration: _inputDeco('Hotel / Restaurant / Donor Name', Icons.storefront_rounded),
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: ChoiceChip(
+                              label: const Text('Purchased / Bought'),
+                              selected: _isPurchased,
+                              onSelected: (v) => setState(() => _isPurchased = true),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: ChoiceChip(
+                              label: const Text('Donated / Free'),
+                              selected: !_isPurchased,
+                              onSelected: (v) => setState(() => _isPurchased = false),
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (_isPurchased) ...[
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: _costCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: _inputDeco('Total Bill Cost (PKR)', Icons.payments_outlined),
+                        ),
+                      ],
+                    ],
+
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: _remarksCtrl,
+                      maxLines: 2,
+                      decoration: _inputDeco('Remarks / Notes (Optional)', Icons.notes_rounded),
+                    ),
+                  ],
                 ),
-              ],
-            ],
-
-            const SizedBox(height: 12),
-            TextField(
-              controller: _remarksCtrl,
-              maxLines: 2,
-              decoration: _inputDeco('Remarks / Notes (Optional)', Icons.notes_rounded),
+              ),
             ),
-            const SizedBox(height: 20),
 
-            SizedBox(
+            // Footer actions
+            Container(
               width: double.infinity,
-              height: 48,
-              child: FilledButton(
-                onPressed: _isSaving ? null : _saveEntry,
-                child: _isSaving
-                    ? SizedBox(width: 20, height: 20, child: CircularProgressIndicator(color: c.onBrand, strokeWidth: 2))
-                    : const Text('Save Food Log'),
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+              decoration: BoxDecoration(border: Border(top: BorderSide(color: c.border))),
+              child: Wrap(
+                alignment: WrapAlignment.end,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 12,
+                runSpacing: 8,
+                children: [
+                  TextButton(
+                    onPressed: _isSaving ? null : () => Navigator.pop(context),
+                    child: const Text('Cancel'),
+                  ),
+                  FilledButton(
+                    onPressed: _isSaving ? null : _saveEntry,
+                    child: _isSaving
+                        ? SizedBox(width: 20, height: 20, child: CircularProgressIndicator(color: c.onBrand, strokeWidth: 2))
+                        : const Text('Save Food Log'),
+                  ),
+                ],
               ),
             ),
           ],
@@ -730,7 +717,7 @@ class _AddFoodLogSheetState extends State<_AddFoodLogSheet> {
         padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
         decoration: BoxDecoration(
           color: active ? c.brand : Colors.transparent,
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(8),
         ),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,

@@ -1,13 +1,16 @@
 // lib/pages/support_page.dart
+//
+// Support & Help. Office ERP look (2026-12-02): OfficeErpPage frame, dense
+// bordered groups, theme colours only (context.comfort). Behaviour unchanged.
 import 'package:flutter/material.dart';
-import 'package:gmwf/design/tokens/soft_palette.dart';
+import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
+import 'package:gmwf/design/components/app_toast.dart';
+import 'package:gmwf/widgets/erp/office_erp.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
-import '../theme/app_theme.dart';
-import '../theme/role_theme_provider.dart';
 import '../utils/localization_helper.dart';
 import '../services/auto_update_service.dart';
-import '../design/design_system.dart';
+import 'home/home_module_host.dart';
 
 class SupportPage extends StatefulWidget {
   const SupportPage({super.key});
@@ -19,7 +22,7 @@ class SupportPage extends StatefulWidget {
 class _SupportPageState extends State<SupportPage> {
   final TextEditingController _searchController = TextEditingController();
   final TextEditingController _bugController = TextEditingController();
-  
+
   String _searchQuery = "";
   bool _submittingBug = false;
   final Set<int> _expandedFaqIndices = {};
@@ -91,11 +94,12 @@ class _SupportPageState extends State<SupportPage> {
     }
   }
 
-  Future<void> _submitBugReport(BuildContext context, RoleThemeData t) async {
+  Future<void> _submitBugReport(BuildContext context) async {
+    final c = context.comfort;
     final text = _bugController.text.trim();
     if (text.isEmpty) {
-      AppToast.showSnackBar(context, 
-        const SnackBar(content: Text("Please write a description of the issue first."), backgroundColor: SoftPalette.red400),
+      AppToast.showSnackBar(context,
+        SnackBar(content: const Text("Please write a description of the issue first."), backgroundColor: c.danger),
       );
       return;
     }
@@ -112,16 +116,16 @@ class _SupportPageState extends State<SupportPage> {
       if (mounted) {
         _bugController.clear();
         AppToast.fromSnackBar(
-          const SnackBar(
-            content: Text("✅ Bug report submitted to developer dashboard. Thank you!"),
-            backgroundColor: SoftPalette.green400,
+          SnackBar(
+            content: const Text("✅ Bug report submitted to developer dashboard. Thank you!"),
+            backgroundColor: c.success,
           ),
         );
       }
     } catch (e) {
       if (mounted) {
         AppToast.fromSnackBar(
-          SnackBar(content: Text("Failed to submit report: $e"), backgroundColor: SoftPalette.red400),
+          SnackBar(content: Text("Failed to submit report: $e"), backgroundColor: c.danger),
         );
       }
     } finally {
@@ -129,25 +133,6 @@ class _SupportPageState extends State<SupportPage> {
         setState(() => _submittingBug = false);
       }
     }
-  }
-
-  Widget _sectionLabel(RoleThemeData t, String label) {
-    return Padding(
-      padding: const EdgeInsets.only(left: 4, bottom: 12, top: 20),
-      child: Text(
-        label.toUpperCase(),
-        style: TextStyle(
-          color: t.textTertiary,
-          fontSize: 10,
-          fontWeight: FontWeight.w900,
-          letterSpacing: 1.5,
-        ),
-      ),
-    );
-  }
-
-  Widget _divider(RoleThemeData t) {
-    return Divider(color: t.bgRule, height: 1);
   }
 
   IconData _getResourceIcon(String key) {
@@ -165,131 +150,69 @@ class _SupportPageState extends State<SupportPage> {
     }
   }
 
-  Color _getResourceColor(String key) {
-    switch (key) {
-      case 'book':
-        return SoftPalette.red500;
-      case 'video':
-        return SoftPalette.purple550;
-      case 'history':
-        return SoftPalette.amber300;
-      case 'privacy':
-        return SoftPalette.teal500;
-      default:
-        return SoftPalette.gray350;
-    }
-  }
+  // ── Building blocks ──────────────────────────────────────────────────────
 
-  Widget _buildSupportTile({
-    required RoleThemeData t,
-    required IconData icon,
-    required String title,
-    required String subtitle,
-    required Color iconColor,
-    String? replyTime,
-    required VoidCallback onTap,
-  }) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
-        child: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: iconColor.withValues(alpha: 0.1),
-                shape: BoxShape.circle,
-              ),
-              child: Icon(icon, color: iconColor, size: 20),
-            ),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: TextStyle(color: t.textPrimary, fontSize: 14, fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    subtitle,
-                    style: TextStyle(color: t.textTertiary, fontSize: 13),
-                  ),
-                ],
-              ),
-            ),
-            if (replyTime != null) ...[
-              Text(
-                replyTime,
-                style: TextStyle(color: t.textTertiary, fontSize: 12),
-              ),
-              const SizedBox(width: 8),
-            ],
-            Icon(Icons.open_in_new_rounded, color: t.textTertiary, size: 16),
-          ],
+  /// A bordered group with a small title bar (same as the Users screens).
+  Widget _group(String title, IconData icon, List<Widget> children, {Widget? trailing}) {
+    final c = context.comfort;
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(color: c.surface, borderRadius: OfficeErp.radius, border: Border.all(color: c.border)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(Gsp.sp4, Gsp.sp3, Gsp.sp3, Gsp.sp3),
+          child: Row(children: [
+            Icon(icon, size: 16, color: c.textSecondary),
+            const SizedBox(width: Gsp.sp2),
+            Expanded(child: Text(title, style: GText.body1Bold(c.textPrimary))),
+            ?trailing,
+          ]),
         ),
-      ),
+        Divider(height: 1, color: c.border),
+        ...children,
+      ]),
     );
   }
 
-  Widget _buildResourceCard({
-    required RoleThemeData t,
+  /// One dense, tappable row with a hairline under it.
+  Widget _linkRow({
     required IconData icon,
     required String title,
     required String subtitle,
-    required Color iconColor,
+    String? trailingText,
     required VoidCallback onTap,
+    bool last = false,
   }) {
+    final c = context.comfort;
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(16),
       child: Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: t.bgCard,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: t.bgRule),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: iconColor.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Icon(icon, color: iconColor, size: 20),
-            ),
-            const SizedBox(height: 12),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: TextStyle(color: t.textPrimary, fontWeight: FontWeight.bold, fontSize: 14),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  subtitle,
-                  style: TextStyle(color: t.textTertiary, fontSize: 11),
-                ),
-              ],
-            ),
+        constraints: const BoxConstraints(minHeight: 52),
+        padding: const EdgeInsets.symmetric(horizontal: Gsp.sp4, vertical: Gsp.sp2),
+        decoration: BoxDecoration(border: last ? null : Border(bottom: BorderSide(color: c.border))),
+        child: Row(children: [
+          Icon(icon, size: 18, color: c.textSecondary),
+          const SizedBox(width: Gsp.sp3),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+              Text(title, style: GText.body2Bold(c.textPrimary)),
+              Text(subtitle, style: GText.caption(c.textMuted)),
+            ]),
+          ),
+          if (trailingText != null) ...[
+            Text(trailingText, style: GText.caption(c.textMuted)),
+            const SizedBox(width: Gsp.sp2),
           ],
-        ),
+          Icon(Icons.open_in_new_rounded, color: c.textMuted, size: 16),
+        ]),
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final t = RoleThemeScope.dataOf(context);
-    final isDesktop = GBreakpoint.isDesktop(context);
+    final c = context.comfort;
+    final hosted = HomeModuleHost.isModuleRoot(context);
 
     // Filter items based on search query
     final filteredResources = _resources.where((res) {
@@ -304,390 +227,256 @@ class _SupportPageState extends State<SupportPage> {
           faq['answer']!.toLowerCase().contains(_searchQuery);
     }).toList();
 
+    // ── About (was the pink hero banner) ──
+    final about = Container(
+      padding: const EdgeInsets.all(Gsp.sp4),
+      decoration: BoxDecoration(color: c.surface, borderRadius: OfficeErp.radius, border: Border.all(color: c.border)),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Container(
+          width: 40,
+          height: 40,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(color: c.brandSoft, borderRadius: BorderRadius.circular(8)),
+          child: Icon(Icons.volunteer_activism_rounded, color: c.brand, size: 22),
+        ),
+        const SizedBox(width: Gsp.sp3),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text("About GMWF", style: GText.body1Bold(c.textPrimary)),
+            const SizedBox(height: 2),
+            Text(
+              "Gulzar Madina Welfare Foundation — providing free medical assistance and social welfare services to those in need.",
+              style: GText.body2(c.textSecondary),
+            ),
+            const SizedBox(height: Gsp.sp2),
+            OfficeErpChip("All systems operational", color: c.success, icon: Icons.circle),
+          ]),
+        ),
+      ]),
+    );
+
+    // ── Search ──
+    final search = SizedBox(
+      height: 40,
+      child: TextField(
+        controller: _searchController,
+        onChanged: _filterItems,
+        style: GText.body2(c.textPrimary),
+        decoration: InputDecoration(
+          isDense: true,
+          contentPadding: const EdgeInsets.symmetric(vertical: 8),
+          prefixIcon: const Icon(GIcons.search, size: 18),
+          hintText: "Search for help — e.g. printer, sync, receipt...",
+        ),
+      ),
+    );
+
+    // ── Contact support ──
+    final contact = _group("Contact support", Icons.support_agent_rounded, [
+      _linkRow(
+        icon: Icons.chat_bubble_outline_rounded,
+        title: "WhatsApp support",
+        subtitle: "+92 331 8525333",
+        trailingText: "~ 2 hr reply",
+        onTap: () => _launchURL("https://wa.me/923318525333"),
+      ),
+      _linkRow(
+        icon: Icons.alternate_email_rounded,
+        title: "Email support",
+        subtitle: "gulzarmadina@gmail.com",
+        trailingText: "~ 1 day reply",
+        onTap: () => _launchURL("mailto:gulzarmadina@gmail.com"),
+      ),
+      _linkRow(
+        icon: Icons.public_rounded,
+        title: "Official website",
+        subtitle: "gmwf.pk",
+        onTap: () => _launchURL("https://gmwf.pk"),
+        last: true,
+      ),
+    ]);
+
+    // ── Helpful resources ──
+    final resources = filteredResources.isEmpty
+        ? null
+        : _group("Helpful resources", Icons.menu_book_rounded, [
+            for (final (i, res) in filteredResources.indexed)
+              _linkRow(
+                icon: _getResourceIcon(res['icon']!),
+                title: res['title']!,
+                subtitle: res['subtitle']!,
+                onTap: () => _launchURL(res['url']!),
+                last: i == filteredResources.length - 1,
+              ),
+          ]);
+
+    // ── Common questions ──
+    final faqs = filteredFaqs.isEmpty
+        ? null
+        : _group("Common questions", Icons.help_outline_rounded, [
+            for (var index = 0; index < filteredFaqs.length; index++)
+              Builder(builder: (context) {
+                final faq = filteredFaqs[index];
+                final isExpanded = _expandedFaqIndices.contains(index);
+                return Container(
+                  decoration: BoxDecoration(
+                    border: index < filteredFaqs.length - 1 ? Border(bottom: BorderSide(color: c.border)) : null,
+                  ),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    InkWell(
+                      onTap: () {
+                        setState(() {
+                          if (isExpanded) {
+                            _expandedFaqIndices.remove(index);
+                          } else {
+                            _expandedFaqIndices.add(index);
+                          }
+                        });
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: Gsp.sp3, horizontal: Gsp.sp4),
+                        child: Row(children: [
+                          Expanded(child: Text(faq['question']!, style: GText.body2Bold(c.textPrimary))),
+                          Icon(
+                            isExpanded ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+                            color: c.textMuted,
+                            size: 20,
+                          ),
+                        ]),
+                      ),
+                    ),
+                    AnimatedCrossFade(
+                      firstChild: const SizedBox.shrink(),
+                      secondChild: Padding(
+                        padding: const EdgeInsetsDirectional.fromSTEB(Gsp.sp4, 0, Gsp.sp4, Gsp.sp3),
+                        child: Text(faq['answer']!, style: GText.body2(c.textSecondary).copyWith(height: 1.5)),
+                      ),
+                      crossFadeState: isExpanded ? CrossFadeState.showSecond : CrossFadeState.showFirst,
+                      duration: const Duration(milliseconds: 200),
+                    ),
+                  ]),
+                );
+              }),
+          ]);
+
+    // ── Empty state ──
+    final empty = (filteredFaqs.isEmpty && filteredResources.isEmpty)
+        ? Padding(
+            padding: const EdgeInsets.symmetric(vertical: Gsp.sp4),
+            child: Center(
+              child: Column(children: [
+                const GEmptyIllustration(
+                  GEmptyIllustrationKind.search,
+                  size: 120,
+                  fallbackIcon: Icons.search_off_rounded,
+                ),
+                const SizedBox(height: Gsp.sp3),
+                Text("No results found", style: GText.body1Bold(c.textPrimary)),
+                const SizedBox(height: Gsp.sp1),
+                Text(
+                  "We couldn't find anything matching your search query.",
+                  style: GText.body2(c.textMuted),
+                  textAlign: TextAlign.center,
+                ),
+              ]),
+            ),
+          )
+        : null;
+
+    // ── Report a bug ──
+    final bug = _group("Report a bug", Icons.bug_report_outlined, [
+      Padding(
+        padding: const EdgeInsets.all(Gsp.sp4),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text(
+            "Describe what happened and we'll look into it. Include steps to reproduce if possible.",
+            style: GText.caption(c.textMuted),
+          ),
+          const SizedBox(height: Gsp.sp3),
+          TextField(
+            controller: _bugController,
+            maxLines: 4,
+            style: GText.body2(c.textPrimary),
+            decoration: const InputDecoration(
+              isDense: true,
+              hintText: "e.g. App crashed when I tapped Sync after adding a new patient...",
+              prefixIcon: Icon(Icons.edit_note_rounded, size: 18),
+            ),
+          ),
+          const SizedBox(height: Gsp.sp3),
+          Row(children: [
+            Expanded(
+              child: Text("Attached logs will be included automatically", style: GText.caption(c.textMuted)),
+            ),
+            const SizedBox(width: Gsp.sp3),
+            FilledButton(
+              onPressed: _submittingBug ? null : () => _submitBugReport(context),
+              child: _submittingBug
+                  ? SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: c.onBrand))
+                  : const Text("Send report"),
+            ),
+          ]),
+        ]),
+      ),
+    ]);
+
+    final footer = Center(
+      child: Text("GMWF Platform · v${AutoUpdateService.resolvedVersion}", style: GText.caption(c.textMuted)),
+    );
+
+    const gap = SizedBox(height: Gsp.sp3);
+
     return Directionality(
       textDirection: TextDirection.ltr,
       child: Scaffold(
-        backgroundColor: t.bg,
-        appBar: AppBar(
-          backgroundColor: t.bgCard,
-          elevation: 0,
-          surfaceTintColor: Colors.transparent,
-          leading: IconButton(
-            icon: Icon(Icons.arrow_back_rounded, color: t.textSecondary, size: 22),
-            onPressed: () => Navigator.maybePop(context),
-          ),
-          title: Text(
-            context.tr('Support & Help'),
-            style: TextStyle(
-              color: t.textPrimary,
-              fontSize: 18,
-              fontWeight: FontWeight.w900,
-              letterSpacing: -0.5,
-            ),
-          ),
-          bottom: PreferredSize(
-            preferredSize: const Size.fromHeight(1),
-            child: Divider(color: t.bgRule, height: 1),
-          ),
-        ),
-        body: Center(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: isDesktop ? 680 : double.infinity),
-            child: SingleChildScrollView(
-              physics: const BouncingScrollPhysics(),
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // HERO CARD
-                  Container(
-                    padding: const EdgeInsets.all(24),
-                    decoration: BoxDecoration(
-                      color: SoftPalette.pink550, // Brand Pink Banner
-                      borderRadius: BorderRadius.circular(24),
-                      boxShadow: [
-                        BoxShadow(
-                          color: SoftPalette.pink550.withValues(alpha: 0.25),
-                          blurRadius: 20,
-                          offset: const Offset(0, 8),
-                        ),
-                      ],
-                    ),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: SoftPalette.gray50.withValues(alpha: 0.15),
-                            borderRadius: BorderRadius.circular(16),
-                          ),
-                          child: const Icon(Icons.volunteer_activism_rounded, color: SoftPalette.gray50, size: 36),
-                        ),
-                        const SizedBox(width: 20),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Text(
-                                "About GMWF",
-                                style: TextStyle(color: SoftPalette.gray50, fontSize: 20, fontWeight: FontWeight.w900),
-                              ),
-                              const SizedBox(height: 8),
-                              Text(
-                                "Gulzar Madina Welfare Foundation — providing free medical assistance and social welfare services to those in need.",
-                                style: TextStyle(color: SoftPalette.gray50.withValues(alpha: 0.9), fontSize: 13, height: 1.4, fontWeight: FontWeight.w500),
-                              ),
-                              const SizedBox(height: 14),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                                decoration: BoxDecoration(
-                                  color: SoftPalette.gray50.withValues(alpha: 0.15),
-                                  borderRadius: BorderRadius.circular(20),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Container(
-                                      width: 8,
-                                      height: 8,
-                                      decoration: const BoxDecoration(color: SoftPalette.emerald200, shape: BoxShape.circle),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    const Text(
-                                      "All systems operational",
-                                      style: TextStyle(color: SoftPalette.gray50, fontSize: 11, fontWeight: FontWeight.w700),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-
-                  // SEARCH HELP
-                  TextField(
-                    controller: _searchController,
-                    onChanged: _filterItems,
-                    style: TextStyle(color: t.textPrimary),
-                    decoration: roleInputDecoration(
-                      context,
-                      label: "Search for help — e.g. printer, sync, receipt...",
-                      icon: Icons.search_rounded,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-
-                  // CONTACT SUPPORT SECTION
-                  _sectionLabel(t, "Contact support"),
-                  RoleCard(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                    child: Column(
-                      children: [
-                        _buildSupportTile(
-                          t: t,
-                          icon: Icons.chat_bubble_outline_rounded,
-                          title: "WhatsApp support",
-                          subtitle: "+92 331 8525333",
-                          iconColor: SoftPalette.green400,
-                          replyTime: "~ 2 hr reply",
-                          onTap: () => _launchURL("https://wa.me/923318525333"),
-                        ),
-                        _divider(t),
-                        _buildSupportTile(
-                          t: t,
-                          icon: Icons.alternate_email_rounded,
-                          title: "Email support",
-                          subtitle: "gulzarmadina@gmail.com",
-                          iconColor: SoftPalette.blue400,
-                          replyTime: "~ 1 day reply",
-                          onTap: () => _launchURL("mailto:gulzarmadina@gmail.com"),
-                        ),
-                        _divider(t),
-                        _buildSupportTile(
-                          t: t,
-                          icon: Icons.public_rounded,
-                          title: "Official website",
-                          subtitle: "gmwf.pk",
-                          iconColor: t.accent,
-                          onTap: () => _launchURL("https://gmwf.pk"),
-                        ),
-                      ],
-                    ),
-                  ),
-
-                  // HELPFUL RESOURCES SECTION
-                  if (filteredResources.isNotEmpty) ...[
-                    _sectionLabel(t, "Helpful resources"),
-                    LayoutBuilder(
-                      builder: (context, constraints) {
-                        final width = constraints.maxWidth;
-                        final crossAxisCount = width >= 550 ? 4 : 2;
-                        return GridView.builder(
-                          shrinkWrap: true,
-                          physics: const NeverScrollableScrollPhysics(),
-                          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                            crossAxisCount: crossAxisCount,
-                            crossAxisSpacing: 12,
-                            mainAxisSpacing: 12,
-                            childAspectRatio: crossAxisCount == 4 ? 1.05 : 1.35,
-                          ),
-                          itemCount: filteredResources.length,
-                          itemBuilder: (context, index) {
-                            final res = filteredResources[index];
-                            return _buildResourceCard(
-                              t: t,
-                              icon: _getResourceIcon(res['icon']!),
-                              title: res['title']!,
-                              subtitle: res['subtitle']!,
-                              iconColor: _getResourceColor(res['icon']!),
-                              onTap: () => _launchURL(res['url']!),
-                            );
-                          },
-                        );
-                      },
-                    ),
-                  ],
-
-                  // COMMON QUESTIONS SECTION
-                  if (filteredFaqs.isNotEmpty) ...[
-                    _sectionLabel(t, "Common questions"),
-                    RoleCard(
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                      child: Column(
-                        children: List.generate(filteredFaqs.length, (index) {
-                          final faq = filteredFaqs[index];
-                          final isExpanded = _expandedFaqIndices.contains(index);
-                          return Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              InkWell(
-                                onTap: () {
-                                  setState(() {
-                                    if (isExpanded) {
-                                      _expandedFaqIndices.remove(index);
-                                    } else {
-                                      _expandedFaqIndices.add(index);
-                                    }
-                                  });
-                                },
-                                borderRadius: BorderRadius.circular(8),
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
-                                  child: Row(
-                                    children: [
-                                      Icon(
-                                        Icons.help_outline_rounded,
-                                        color: t.accent,
-                                        size: 18,
-                                      ),
-                                      const SizedBox(width: 12),
-                                      Expanded(
-                                        child: Text(
-                                          faq['question']!,
-                                          style: TextStyle(
-                                            color: t.textPrimary,
-                                            fontSize: 14,
-                                            fontWeight: FontWeight.bold,
-                                          ),
-                                        ),
-                                      ),
-                                      Icon(
-                                        isExpanded ? Icons.expand_less_rounded : Icons.expand_more_rounded,
-                                        color: t.textTertiary,
-                                        size: 20,
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                              AnimatedCrossFade(
-                                firstChild: const SizedBox.shrink(),
-                                secondChild: Padding(
-                                  padding: const EdgeInsets.fromLTRB(38, 0, 16, 14),
-                                  child: Text(
-                                    faq['answer']!,
-                                    style: TextStyle(
-                                      color: t.textSecondary,
-                                      fontSize: 13,
-                                      height: 1.5,
-                                    ),
-                                  ),
-                                ),
-                                crossFadeState: isExpanded ? CrossFadeState.showSecond : CrossFadeState.showFirst,
-                                duration: const Duration(milliseconds: 200),
-                              ),
-                              if (index < filteredFaqs.length - 1) _divider(t),
-                            ],
-                          );
-                        }),
-                      ),
-                    ),
-                  ],
-
-                  // EMPTY STATE
-                  if (filteredFaqs.isEmpty && filteredResources.isEmpty) ...[
-                    const SizedBox(height: 24),
-                    Center(
-                      child: Column(
-                        children: [
-                          const GEmptyIllustration(
-                            GEmptyIllustrationKind.search,
-                            size: 140,
-                            fallbackIcon: Icons.search_off_rounded,
-                          ),
-                          const SizedBox(height: 16),
-                          Text(
-                            "No results found",
-                            style: TextStyle(color: t.textPrimary, fontWeight: FontWeight.bold, fontSize: 16),
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            "We couldn't find anything matching your search query.",
-                            style: TextStyle(color: t.textTertiary, fontSize: 13),
-                            textAlign: TextAlign.center,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: 12),
-
-                  // REPORT A BUG CARD
-                  _sectionLabel(t, "Report a bug"),
-                  RoleCard(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(8),
-                              decoration: BoxDecoration(
-                                color: context.adapt(SoftPalette.pink550).withValues(alpha: 0.1),
-                                shape: BoxShape.circle,
-                              ),
-                              child: Icon(Icons.bug_report_outlined, color: context.adapt(SoftPalette.pink550), size: 20),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    "Report a bug",
-                                    style: TextStyle(color: t.textPrimary, fontWeight: FontWeight.bold, fontSize: 15),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    "Describe what happened and we'll look into it. Include steps to reproduce if possible.",
-                                    style: TextStyle(color: t.textTertiary, fontSize: 12),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 16),
-                        TextField(
-                          controller: _bugController,
-                          maxLines: 4,
-                          style: TextStyle(color: t.textPrimary),
-                          decoration: roleInputDecoration(
-                            context,
-                            label: "e.g. App crashed when I tapped Sync after adding a new patient...",
-                            icon: Icons.edit_note_rounded,
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Expanded(
-                              child: Text(
-                                "Attached logs will be included automatically",
-                                style: TextStyle(color: t.textTertiary, fontSize: 11),
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            ElevatedButton(
-                              onPressed: _submittingBug ? null : () => _submitBugReport(context, t),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: SoftPalette.pink550,
-                                foregroundColor: SoftPalette.gray50,
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                              ),
-                              child: _submittingBug
-                                  ? const SizedBox(
-                                      width: 18,
-                                      height: 18,
-                                      child: CircularProgressIndicator(strokeWidth: 2, color: SoftPalette.gray50),
-                                    )
-                                  : const Text("Send report"),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 36),
-
-                  // FOOTER
-                  Center(
-                    child: Text(
-                      "GMWF Platform · v${AutoUpdateService.resolvedVersion}",
-                      style: TextStyle(color: t.textTertiary, fontSize: 11, fontWeight: FontWeight.w500),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                ],
-              ),
-            ),
+        backgroundColor: c.background,
+        body: SafeArea(
+          child: OfficeErpPage(
+            title: context.tr('Support & Help'),
+            icon: Icons.support_agent_rounded,
+            breadcrumbs: const ['Settings'],
+            actions: [
+              if (!hosted)
+                OutlinedButton.icon(
+                  onPressed: () => Navigator.maybePop(context),
+                  icon: const Icon(GIcons.back, size: 16),
+                  label: const Text('Back'),
+                ),
+            ],
+            scroll: true,
+            child: LayoutBuilder(builder: (context, box) {
+              final twoCols = box.maxWidth >= 900;
+              final left = <Widget>[
+                about,
+                gap,
+                contact,
+                if (resources != null) ...[gap, resources],
+              ];
+              final right = <Widget>[
+                if (faqs != null) ...[faqs, gap],
+                ?empty,
+                bug,
+              ];
+              final Widget content = twoCols
+                  ? Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: left)),
+                      const SizedBox(width: Gsp.sp4),
+                      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: right)),
+                    ])
+                  : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [...left, gap, ...right]);
+              return Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 1200),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    search,
+                    gap,
+                    content,
+                    const SizedBox(height: Gsp.sp5),
+                    footer,
+                  ]),
+                ),
+              );
+            }),
           ),
         ),
       ),

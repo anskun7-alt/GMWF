@@ -1,4 +1,5 @@
 import 'package:image_picker/image_picker.dart';
+import 'package:gmwf/services/photo_thumb_cache.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
@@ -2230,7 +2231,9 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
             s['profileImage'])
         ?.toString()
         .trim();
-    final bytes = ImageUploadService.decodeBase64ToBytes(raw);
+    // The list shows a small copy kept on the phone (PhotoThumbCache, user 2026-12-02: photos
+    // were slow on teachers' phones); the full photo is decoded only when opened.
+    final hasPhoto = PhotoThumbCache.isPhoto(raw);
     final letter = Container(
       width: size,
       height: size,
@@ -2244,16 +2247,11 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
     Widget img;
     if (_uploadStates[sId] == PhotoUploadStatus.uploading) {
       img = const SizedBox(width: size, height: size, child: Padding(padding: EdgeInsets.all(8), child: CircularProgressIndicator(strokeWidth: 2)));
-    } else if (bytes != null) {
-      img = ClipOval(
-        child: Image.memory(bytes, width: size, height: size, fit: BoxFit.cover, cacheWidth: 96, gaplessPlayback: true, errorBuilder: (_, _, _) => letter),
-      );
-    } else if (raw != null && raw.startsWith('http')) {
-      img = ClipOval(child: Image.network(raw, width: size, height: size, fit: BoxFit.cover, cacheWidth: 96, errorBuilder: (_, _, _) => letter));
+    } else if (hasPhoto) {
+      img = PhotoThumb(source: raw!, size: size, placeholder: letter);
     } else {
       img = letter;
     }
-    final hasPhoto = bytes != null || (raw != null && raw.startsWith('http'));
     return InkWell(
       customBorder: const CircleBorder(),
       onTap: () {
@@ -2261,6 +2259,7 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
           _pickAndUploadPhoto(sId);
           return;
         }
+        final bytes = raw!.startsWith('http') ? null : ImageUploadService.decodeBase64ToBytes(raw);
         showDialog<void>(
           context: context,
           builder: (ctx) => Dialog(
@@ -2664,7 +2663,7 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
               context.isUrdu ? 'تصویر کامیابی کے ساتھ اپ ڈیٹ ہو گئی' : 'Student photo updated successfully!',
               style: context.urduStyle(),
             ),
-            backgroundColor: SoftPalette.teal550,
+            backgroundColor: context.comfort.brand,
           ),
         );
       }
@@ -2727,7 +2726,7 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
             ),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
-                backgroundColor: SoftPalette.teal550,
+                backgroundColor: context.comfort.brand,
                 foregroundColor: SoftPalette.gray50,
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
               ),

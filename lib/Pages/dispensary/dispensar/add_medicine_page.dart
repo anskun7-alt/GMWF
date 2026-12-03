@@ -35,6 +35,9 @@ import 'package:gmwf/services/add_medicine_mode_service.dart';
 import 'package:gmwf/services/camp_session_service.dart';
 import 'package:gmwf/services/local_storage_service.dart';
 import 'package:gmwf/services/master_proforma_service.dart';
+import 'package:gmwf/services/stock/proforma_branch_access.dart';
+import 'package:gmwf/pages/dispensary/proforma_access/proforma_add_medicine_wizard.dart';
+import 'package:gmwf/pages/dispensary/proforma_access/proforma_hidden_matches.dart';
 import 'package:gmwf/services/stock/stock_actions.dart';
 import 'package:gmwf/services/stock/stock_pool.dart';
 import 'package:gmwf/services/stock/stock_reader.dart';
@@ -127,6 +130,8 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
 
   // ── Catalog & Live Stock State ────────────────────────────────────────────
   List<Map<String, dynamic>> _catalogItems = [];
+  /// Proforma medicines HQ hid for this branch (shown only as "Request from HQ").
+  List<Map<String, dynamic>> _hiddenCatalogItems = [];
   final Map<String, int> _inStockQuantities = {};
   List<String> _availableTypes = const [
     'All',
@@ -282,6 +287,8 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
       }
     });
 
+    ProformaBranchAccess.revision.addListener(_debouncedReload);
+
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _focusSearch();
     });
@@ -290,6 +297,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
   @override
   void dispose() {
     _realtimeSub?.cancel();
+    ProformaBranchAccess.revision.removeListener(_debouncedReload);
     _stockDebounce?.cancel();
     _expressBulkQtyCtrl.dispose();
     try {
@@ -360,7 +368,12 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
   // ── Catalog & Stock Loading ───────────────────────────────────────────────
   void _loadCatalogAndStock() {
     // Legacy MasterProformaService reads from local Hive box `master_proforma_catalog`.
-    final list = MasterProformaService.getAllProformaItems();
+    // Only the medicines HQ shows for this branch (ProformaBranchAccess); the hidden ones are
+    // kept aside so a search can offer "Request from HQ".
+    final all = MasterProformaService.getAllProformaItems();
+    final branchForList = _resolvedBranch();
+    final list = ProformaBranchAccess.visibleItems(all, branchForList);
+    _hiddenCatalogItems = ProformaBranchAccess.hiddenItems(all, branchForList);
     final List<Map<String, dynamic>> existingStock = [];
     try {
       final pool = _stockPool(_resolvedBranch());
@@ -480,7 +493,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
     final q = rawQuery.trim();
     if (q.isEmpty) return null;
     final lower = q.toLowerCase();
-    final normBar = MasterProformaService.normalizeProformaBarcode(q);
+    final normBar = MasterProformaService.parseBarcodeQuery(q); // 001, TAB-001, tab 001
 
     for (final item in _catalogItems) {
       final itemBar = MasterProformaService.normalizeProformaBarcode(
@@ -504,7 +517,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
   List<Map<String, dynamic>> _searchCatalog({required bool applyTypeFilter, int? limit}) {
     final query = _searchCtrl.text.trim().toLowerCase();
     final queryNum = int.tryParse(query);
-    final normQueryBar = MasterProformaService.normalizeProformaBarcode(query);
+    final normQueryBar = MasterProformaService.parseBarcodeQuery(query); // 001, TAB-001, tab 001
 
     bool matchesType(Map<String, dynamic> item) {
       if (!applyTypeFilter || _selectedTypeFilter == 'All') return true;
@@ -665,6 +678,17 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
 
   Future<void> _openRegisterNewMedicine() async {
     if (!_canRegisterMedicine) return;
+    // New medicines are added only through the Proforma per branch wizard (user, 2026-12-02):
+    // one path, synced to every branch.
+    if (ProformaBranchAccess.canManage(null)) {
+      final added = await showProformaAddMedicineWizard(
+        context,
+        branchId: _resolvedBranch(),
+        initialName: _searchCtrl.text.trim(),
+      );
+      if (mounted && added != null) _loadCatalogAndStock();
+      return;
+    }
     if (widget.onOpenRegisterMedicine != null) {
       widget.onOpenRegisterMedicine!.call();
       return;
@@ -681,6 +705,58 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
       ),
     );
     if (mounted) _loadCatalogAndStock();
+  }
+
+  // ── Stock month (month-wise ledger) ───────────────────────────────────────
+  /// Month ("yyyy-MM") the stock being added is booked under in the month-wise ledger.
+  /// null = automatic (the month it is entered in). Same choice as Update Stock's dialog;
+  /// it stays for this visit so a whole monthly batch goes under one month.
+  String? _bookMonth;
+
+  Widget _bookMonthPicker(GComfortColors c) {
+    final now = DateTime.now();
+    final options = <String?>[
+      null,
+      for (var i = 1; i <= 11; i++) DateFormat('yyyy-MM').format(DateTime(now.year, now.month - i)),
+    ];
+    String label(String? m) {
+      if (m == null) return 'Automatic — ${DateFormat('MMMM yyyy').format(now)}';
+      final p = m.split('-');
+      return DateFormat('MMMM yyyy').format(DateTime(int.parse(p[0]), int.parse(p[1])));
+    }
+
+    return Row(
+      children: [
+        Text('Stock month:', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: c.textPrimary)),
+        const SizedBox(width: 10),
+        Flexible(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 280),
+            child: Container(
+              height: 40,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              decoration: BoxDecoration(
+                color: c.surface,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: _bookMonth == null ? c.border : c.brand),
+              ),
+              child: DropdownButtonHideUnderline(
+                child: DropdownButton<String?>(
+                  value: _bookMonth,
+                  isExpanded: true,
+                  isDense: true,
+                  dropdownColor: c.surface,
+                  icon: Icon(GIcons.calendar, size: 16, color: c.brand),
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: c.textPrimary),
+                  items: [for (final m in options) DropdownMenuItem<String?>(value: m, child: Text(label(m)))],
+                  onChanged: _isSaving ? null : (v) => setState(() => _bookMonth = v),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
   }
 
   // ── Guided Actions ────────────────────────────────────────────────────────
@@ -1026,6 +1102,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
               qty.toDouble(),
               details: detailsUpdate,
               ref: 'proforma restock', // Legacy 'proforma' ref tag preserved for ledger history.
+              month: _bookMonth,
             );
           } else if (exp.isNotEmpty) {
             // Quantity left blank ("Save Expiry Date"): update batch details without moving stock.
@@ -1126,6 +1203,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
           // Legacy 'proforma' ref & opKey prefix kept for movement idempotency & history.
           ref: 'proforma import',
           opKey: 'proforma-${DateTime.now().microsecondsSinceEpoch}_$seq',
+          month: _bookMonth,
         );
         poolBatches.add({
           ...stockData,
@@ -1212,7 +1290,6 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
 
   // ── Admin-only Catalog Management Dialogs (kept for HQ/Chairman/Admin) ────
   void _showEditCatalogMedicineDialog(Map<String, dynamic> item) {
-    final c = context.comfort;
     final code = _itemKey(item);
     final barcode = _itemBarcode(item);
     final currentName = _itemName(item);
@@ -1228,9 +1305,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
     showDialog(
       context: context,
       builder: (dialogCtx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          backgroundColor: c.surface,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        builder: (ctx, setDialogState) { final c = ctx.comfort; return AlertDialog(
           title: Row(
             children: [
               Icon(Icons.edit_note_rounded, color: c.brand, size: 24),
@@ -1264,7 +1339,6 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
                   const SizedBox(height: 6),
                   DropdownButtonFormField<String>(
                     initialValue: selectedType,
-                    dropdownColor: c.surface,
                     style: TextStyle(color: c.textPrimary, fontSize: 14),
                     decoration: _dialogInputDec(c),
                     items: allTypes.map((t) => DropdownMenuItem(value: t, child: Text(t))).toList(),
@@ -1296,15 +1370,9 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialogCtx),
-              child: Text('Cancel', style: TextStyle(color: c.textSecondary)),
+              child: const Text('Cancel'),
             ),
-            ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: c.brand,
-                foregroundColor: c.onBrand,
-                minimumSize: const Size(44, 44),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-              ),
+            FilledButton.icon(
               onPressed: () async {
                 final newName = nameCtrl.text.trim();
                 final newDose = doseCtrl.text.trim();
@@ -1365,13 +1433,12 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
               label: const Text('Update Medicine'),
             ),
           ],
-        ),
+        ); },
       ),
     );
   }
 
   void _showDeleteCatalogMedicineDialog(Map<String, dynamic> item) {
-    final c = context.comfort;
     final code = _itemKey(item);
     final barcode = _itemBarcode(item);
     final name = _itemName(item);
@@ -1379,9 +1446,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
 
     showDialog(
       context: context,
-      builder: (dialogCtx) => AlertDialog(
-        backgroundColor: c.surface,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      builder: (dialogCtx) { final c = dialogCtx.comfort; return AlertDialog(
         title: Row(
           children: [
             Icon(Icons.delete_forever_rounded, color: c.danger, size: 24),
@@ -1419,15 +1484,10 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogCtx),
-            child: Text('Cancel', style: TextStyle(color: c.textSecondary)),
+            child: const Text('Cancel'),
           ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: c.danger,
-              foregroundColor: c.onBrand,
-              minimumSize: const Size(44, 44),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-            ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: c.danger, foregroundColor: c.onBrand),
             onPressed: () async {
               final reason = reasonCtrl.text.trim();
               if (reason.isEmpty) {
@@ -1470,12 +1530,11 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
             child: const Text('Delete Permanently'),
           ),
         ],
-      ),
+      ); },
     );
   }
 
   void _showCatalogAuditDialog(Map<String, dynamic> item) {
-    final c = context.comfort;
     final code = _itemKey(item);
     final barcode = _itemBarcode(item);
     final name = _itemName(item);
@@ -1483,9 +1542,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
 
     showDialog(
       context: context,
-      builder: (dialogCtx) => AlertDialog(
-        backgroundColor: c.surface,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      builder: (dialogCtx) { final c = dialogCtx.comfort; return AlertDialog(
         title: Row(
           children: [
             Icon(Icons.history_rounded, color: c.brand, size: 24),
@@ -1587,7 +1644,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
             child: const Text('Close'),
           ),
         ],
-      ),
+      ); },
     );
   }
 
@@ -2234,7 +2291,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    _barcodeChip(_itemBarcode(item), large: true),
+                    _barcodeChip(MasterProformaService.displayBarcode(_itemBarcode(item), _itemType(item)), large: true),
                     const SizedBox(width: 12),
                     Flexible(
                       child: Column(
@@ -2429,6 +2486,8 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
                 ),
             ],
           ),
+          const SizedBox(height: 12),
+          _bookMonthPicker(c),
           const SizedBox(height: 12),
 
           if (expIsPast)
@@ -2997,6 +3056,8 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
                         ),
                     ],
                   ),
+                  const SizedBox(height: 14),
+                  _bookMonthPicker(c),
                 ],
               ),
             ),
@@ -3079,7 +3140,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _barcodeChip(_itemBarcode(item)),
+              _barcodeChip(MasterProformaService.displayBarcode(_itemBarcode(item), _itemType(item))),
               const SizedBox(width: 10),
               Expanded(
                 child: Column(
@@ -3591,6 +3652,12 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 13.5, color: c.textSecondary),
           ),
+          if (query.isNotEmpty)
+            ProformaHiddenMatches(
+              branchId: _resolvedBranch(),
+              query: query,
+              hiddenItems: _hiddenCatalogItems,
+            ),
           if (_canRegisterMedicine) ...[
             const SizedBox(height: 16),
             SizedBox(
@@ -4195,5 +4262,115 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
       default:
         return SoftPalette.slate600;
     }
+  }
+}
+
+
+/// Dialog shell of `lib/pages/office/offboard_dialog.dart`: icon tile + title +
+/// subtitle + close in a bordered header, scrolling body, bordered footer with
+/// the buttons at the end. Colours come from the active theme only.
+class _AddMedDialogShell extends StatelessWidget {
+  final IconData icon;
+  final Color? tone;
+  final String title;
+  final String? subtitle;
+  final Widget body;
+  final List<Widget> actions;
+  final double maxWidth;
+  final bool showClose;
+
+  const _AddMedDialogShell({
+    required this.icon,
+    required this.title,
+    required this.body,
+    required this.actions,
+    this.tone,
+    this.subtitle,
+    this.maxWidth = 520,
+    this.showClose = true,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.comfort;
+    final t = tone ?? c.brand;
+    return Dialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      clipBehavior: Clip.antiAlias,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: maxWidth),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              padding: const EdgeInsetsDirectional.fromSTEB(20, 16, 12, 14),
+              decoration: BoxDecoration(
+                border: Border(bottom: BorderSide(color: c.border)),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 32,
+                    height: 32,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: t.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Icon(icon, color: t, size: 18),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title,
+                          style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: c.textPrimary),
+                        ),
+                        if (subtitle != null) ...[
+                          const SizedBox(height: 2),
+                          Text(subtitle!, style: TextStyle(fontSize: 12, color: c.textSecondary)),
+                        ],
+                      ],
+                    ),
+                  ),
+                  if (showClose)
+                    IconButton(
+                      onPressed: () => Navigator.pop(context),
+                      icon: Icon(GIcons.close, color: c.textSecondary),
+                    ),
+                ],
+              ),
+            ),
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(20),
+                child: DefaultTextStyle.merge(
+                  style: TextStyle(color: c.textPrimary),
+                  child: body,
+                ),
+              ),
+            ),
+            if (actions.isNotEmpty)
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                decoration: BoxDecoration(
+                  border: Border(top: BorderSide(color: c.border)),
+                ),
+                child: Wrap(
+                  alignment: WrapAlignment.end,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 12,
+                  runSpacing: 8,
+                  children: actions,
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
   }
 }

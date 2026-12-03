@@ -1,3 +1,4 @@
+import 'package:gmwf/design/components/app_toast.dart' as toast; // the app's notifications
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -289,7 +290,7 @@ class NexusDevicesTable extends StatelessWidget {
                               InkWell(
                                 onTap: () {
                                   Clipboard.setData(ClipboardData(text: d.ipAddress));
-                                  ScaffoldMessenger.of(context).showSnackBar(
+                                  toast.AppToast.fromSnackBar(
                                     SnackBar(
                                       content: Text('IP ${d.ipAddress} copied'),
                                       duration: const Duration(seconds: 1),

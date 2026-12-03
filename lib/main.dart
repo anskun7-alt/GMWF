@@ -32,6 +32,7 @@ import 'pages/donations/donations_screen.dart';
 import 'services/local_storage_service.dart';
 import 'services/donations_local_storage.dart';
 import 'services/camp_session_service.dart';
+import 'services/stock/proforma_branch_access.dart';
 import 'services/offline_auth_service.dart' as offline_auth;
 import 'services/zkteco_network_service.dart';
 import 'services/attendance_self_check.dart';
@@ -53,6 +54,7 @@ import 'package:workmanager/workmanager.dart';
 import 'widgets/self_healing_error_boundary.dart';
 import 'widgets/blurred_dialog_observer.dart';
 import 'utils/ui_stall_monitor.dart';
+import 'utils/quiet_log.dart';
 import 'widgets/busy_status_host.dart';
 import 'constants/navigator_key.dart';
 
@@ -207,9 +209,9 @@ Future<void> main() async {
   // Release builds have no console to read: the ~1,600 debugPrint calls only fed Flutter's
   // throttled print queue (timers and string work on the UI thread). What matters at a
   // clinic is written to gmwf_sync.log / gmwf_perf.log / gmwf_crash.log instead.
-  if (kReleaseMode) {
-    debugPrint = (String? message, {int? wrapWidth}) {};
-  }
+  // Debug / profile runs: at most 25 console lines a second (a console write blocks the app
+  // when the terminal is slow or stuck — see utils/quiet_log.dart).
+  QuietLog.install();
   // Native splash screens only exist on Android & iOS.
   // Calling preserve on Desktop causes widgetsBinding.deferFirstFrame() to block
   // rasterization, turning the desktop window into a frozen white box.
@@ -299,6 +301,9 @@ Future<void> main() async {
           _logError('Firebase init still running after startup wait — opening the app anyway');
           return false;
         });
+
+        // Which proforma medicines each branch sees (local copy + cloud follow).
+        unawaited(ProformaBranchAccess.init());
 
         await CampSessionService.clearServerOffset();
         CampSessionService.checkClockSkew();

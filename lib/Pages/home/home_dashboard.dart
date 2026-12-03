@@ -84,6 +84,10 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
   final Set<String> _loadingOverlays = {};
 
   bool _operationsYearly = false;
+
+  /// Which measure the Operations chart shows: 0 donations, 1 dispensary revenue,
+  /// 2 food tokens, 3 patients.
+  int _operationsMetric = 0;
   final Map<String, List<HomeLineChartPoint>> _yearlyChartPointsMap = {};
   bool _loadingYearlyChart = false;
 
@@ -346,8 +350,10 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
       ]),
     ]);
 
+    // Executives choose the branch in the top bar (HomeShell keeps this filter in step with
+    // it), so the dashboard shows no second branch picker for them (user, 2026-12-02).
     final branches = <(String, String)>[
-      if (data != null && !_branchLocked)
+      if (data != null && !_branchLocked && !_isExecutive)
         for (final r in data.branchRows) (r.id, r.name),
     ];
     final selectedBranch = branches.any((b) => b.$1 == filter.branchId) ? filter.branchId : null;
@@ -774,30 +780,62 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
     final foodTokens = pts.fold<int>(0, (a, p) => a + p.foodTokens);
     final patients = pts.fold<int>(0, (a, p) => a + p.tokens);
 
-    Widget total(String label, String value, Color dot) => Expanded(
+    // One measure at a time (user, 2026-12-02: the old card drew rupees and counts on one
+    // axis, so food tokens and patients were a flat line under the money lines). The four
+    // figures are the switch: tap one to see it over time.
+    final metrics = <({String label, String total, List<double> values, bool money})>[
+      (label: 'Donations', total: GFormat.pkrCompact(donations), values: [for (final p in pts) p.donations.toDouble()], money: true),
+      (label: 'Dispensary revenue', total: GFormat.pkrCompact(revenue), values: [for (final p in pts) p.patientsRevenue.toDouble()], money: true),
+      (label: 'Food tokens', total: GFormat.count(foodTokens > 0 ? foodTokens : now.dasterkhwaan), values: [for (final p in pts) p.foodTokens.toDouble()], money: false),
+      (label: 'Patients', total: GFormat.count(patients), values: [for (final p in pts) p.tokens.toDouble()], money: false),
+    ];
+    final sel = _operationsMetric.clamp(0, metrics.length - 1);
+    final m = metrics[sel];
+    String show(double v) => m.money ? GFormat.pkrCompact(v.round()) : GFormat.count(v.round());
+
+    Widget metricCell(int i) {
+      final on = i == sel;
+      return Expanded(
+        child: InkWell(
+          onTap: () => setState(() => _operationsMetric = i),
           child: Container(
-            margin: const EdgeInsets.symmetric(horizontal: 3),
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+            padding: const EdgeInsets.fromLTRB(Gsp.sp3, Gsp.sp2, Gsp.sp3, 6),
             decoration: BoxDecoration(
-              color: dot.withValues(alpha: 0.06),
-              borderRadius: BorderRadius.circular(Gr.r2),
-              border: Border.all(color: dot.withValues(alpha: 0.2)),
+              color: on ? c.brandSoft : null,
+              border: Border(
+                bottom: BorderSide(color: on ? c.brand : Colors.transparent, width: 2),
+                left: i == 0 ? BorderSide.none : BorderSide(color: c.border),
+              ),
             ),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(children: [
-                Container(width: 7, height: 7, decoration: BoxDecoration(color: dot, shape: BoxShape.circle)),
-                const SizedBox(width: 5),
-                Flexible(child: Text(label, style: GText.caption(c.textSecondary), overflow: TextOverflow.ellipsis)),
-              ]),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+              Text(metrics[i].label,
+                  style: GText.caption(on ? c.brandStrong : c.textSecondary), maxLines: 1, overflow: TextOverflow.ellipsis),
               const SizedBox(height: 2),
               FittedBox(
                 fit: BoxFit.scaleDown,
                 alignment: AlignmentDirectional.centerStart,
-                child: Text(value, style: GText.h3(c.textPrimary)),
+                child: Text(metrics[i].total, style: GText.h3(c.textPrimary)),
               ),
             ]),
           ),
-        );
+        ),
+      );
+    }
+
+    // Plain-words reading of the selected measure: latest period, change, best period.
+    String insight() {
+      if (m.values.length < 2) return '';
+      final last = m.values.last;
+      final prev = m.values[m.values.length - 2];
+      var bestI = 0;
+      for (var i = 1; i < m.values.length; i++) {
+        if (m.values[i] > m.values[bestI]) bestI = i;
+      }
+      final change = prev == 0
+          ? (last == 0 ? 'no change' : 'up from 0')
+          : '${last >= prev ? '+' : ''}${(((last - prev) / prev) * 100).round()}% vs ${fmt.format(pts[pts.length - 2].date)}';
+      return '${fmt.format(pts.last.date)}: ${show(last)} ($change) · Best: ${fmt.format(pts[bestI].date)}, ${show(m.values[bestI])}';
+    }
 
     final String subtitle;
     if (pts.isEmpty) {
@@ -812,7 +850,7 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
       title: 'Operations',
       subtitle: subtitle,
       icon: GIcons.trendUp,
-      iconColor: c.chart2,
+      iconColor: c.brand,
       action: Container(
         padding: const EdgeInsets.all(2),
         decoration: BoxDecoration(
@@ -836,37 +874,46 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
         ),
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(children: [
-          total('Donations', GFormat.pkrCompact(donations), c.chart2),
-          total('Dispensary', GFormat.pkrCompact(revenue), c.chart1),
-          total('Food tokens', GFormat.count(foodTokens > 0 ? foodTokens : now.dasterkhwaan), c.chart4),
-          total('Patients', GFormat.count(patients), c.textMuted),
-        ]),
+        // The four totals in one flat strip; the selected one is underlined.
+        Container(
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(borderRadius: Gr.card, border: Border.all(color: c.border)),
+          child: Row(children: [for (var i = 0; i < metrics.length; i++) metricCell(i)]),
+        ),
         const SizedBox(height: Gsp.sp2),
-        Expanded(
-          child: Container(
-            padding: const EdgeInsets.fromLTRB(Gsp.sp2, Gsp.sp2, Gsp.sp3, Gsp.sp1),
-            decoration: BoxDecoration(
-              color: c.surface,
-              borderRadius: Gr.card,
-              border: Border.all(color: c.border),
-            ),
-            child: (_loadingYearlyChart && _yearlyChartPointsMap[activeBranch] == null)
-                ? const Center(child: CircularProgressIndicator.adaptive())
-                : (pts.length < 2
-                    ? const HomeEmpty('The chart fills in as days are recorded', icon: GIcons.chart)
-                    : GLineChart(
-                        xLabels: [for (final p in pts) fmt.format(p.date)],
-                        format: (v) => GFormat.compact(v),
-                        curved: false,
-                        area: false,
-                        series: [
-                          GSeries('Donations', [for (final p in pts) p.donations.toDouble()], color: c.chart2),
-                          GSeries('Dispensary revenue', [for (final p in pts) p.patientsRevenue.toDouble()], color: c.chart1),
-                          GSeries('Food tokens', [for (final p in pts) (p.foodTokens > 0 ? p.foodTokens.toDouble() : (p.tokens * 0.4).roundToDouble())], color: c.chart4),
-                        ],
-                      )),
+        if (insight().isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: Gsp.sp1),
+            child: Text(insight(), style: GText.caption(c.textSecondary), maxLines: 1, overflow: TextOverflow.ellipsis),
           ),
+        Expanded(
+          child: (_loadingYearlyChart && _yearlyChartPointsMap[activeBranch] == null)
+              ? const Center(child: CircularProgressIndicator.adaptive())
+              : (pts.length < 2
+                  ? const HomeEmpty('The chart fills in as days are recorded', icon: GIcons.chart)
+                  : LayoutBuilder(builder: (context, box) {
+                      final h = box.maxHeight.isFinite ? box.maxHeight : 220.0;
+                      // Few periods (months): bars, each with its figure. Many (days): one line.
+                      if (pts.length <= 14) {
+                        return GBarChart(
+                          height: h,
+                          color: c.brand.withValues(alpha: 0.45),
+                          highlight: pts.length - 1,
+                          format: show,
+                          data: [
+                            for (var i = 0; i < pts.length; i++)
+                              GDatum(fmt.format(pts[i].date), m.values[i],
+                                  color: i == pts.length - 1 ? c.brand : null),
+                          ],
+                        );
+                      }
+                      return GLineChart(
+                        height: h,
+                        xLabels: [for (final p in pts) fmt.format(p.date)],
+                        format: show,
+                        series: [GSeries(m.label, m.values, color: c.brand)],
+                      );
+                    })),
         ),
       ]),
     );

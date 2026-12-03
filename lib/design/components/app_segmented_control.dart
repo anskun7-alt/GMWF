@@ -59,7 +59,7 @@ class AppSegmentedControl extends StatelessWidget {
       padding: const EdgeInsets.all(Gsp.sp1),
       decoration: BoxDecoration(
         color: isDark
-            ? SoftPalette.gray50.withValues(alpha: 0.06)
+            ? t.textPrimary.withValues(alpha: 0.06)
             : t.bgCardAlt,
         borderRadius: Gr.segment,
         border: Border.all(

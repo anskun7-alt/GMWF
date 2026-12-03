@@ -1,10 +1,13 @@
-import 'package:flutter/material.dart';
-import 'package:gmwf/design/tokens/soft_palette.dart';
-import '../../../constants/colors.dart';
-import '../../../theme/role_theme_provider.dart';
-import '../donations_shared.dart';
+// lib/pages/donations/widgets/dashboard_action_tile.dart
+//
+// A compact action button. Restyled 2026-12-02 to the Office ERP look: flat
+// outlined button, theme colours only (context.comfort), no hover scale or
+// glow. Constructor unchanged; [color] tints the icon and the active state.
 
-class DashboardActionTile extends StatefulWidget {
+import 'package:flutter/material.dart';
+import 'package:gmwf_ui/gmwf_ui.dart';
+
+class DashboardActionTile extends StatelessWidget {
   final IconData icon;
   final String label;
   final Color color;
@@ -21,95 +24,33 @@ class DashboardActionTile extends StatefulWidget {
   });
 
   @override
-  State<DashboardActionTile> createState() => _DashboardActionTileState();
-}
-
-class _DashboardActionTileState extends State<DashboardActionTile> {
-  bool _isHovered = false;
-
-  @override
   Widget build(BuildContext context) {
-    final t = RoleThemeScope.dataOf(context);
-    return MouseRegion(
-      onEnter: (_) => setState(() => _isHovered = true),
-      onExit: (_) => setState(() => _isHovered = false),
-      cursor: SystemMouseCursors.click,
-      child: ScaleButton(
-        onTap: widget.onTap,
-        child: AnimatedScale(
-          scale: _isHovered ? 1.03 : 1.0,
-          duration: const Duration(milliseconds: 200),
-          curve: Curves.easeOutCubic,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 200),
-            curve: Curves.easeOutCubic,
-            padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
-            decoration: BoxDecoration(
-              color: widget.isActive
-                  ? widget.color.withValues(alpha: _isHovered ? 0.08 : 0.06)
-                  : (_isHovered ? widget.color.withValues(alpha: 0.03) : t.bgCard),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                color: widget.isActive
-                    ? widget.color.withValues(alpha: _isHovered ? 0.6 : 0.4)
-                    : (_isHovered ? widget.color.withValues(alpha: 0.3) : t.bgRule),
-                width: widget.isActive || _isHovered ? 1.5 : 1.0,
+    final c = context.comfort;
+    return Material(
+      color: isActive ? c.brandSoft : c.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(8),
+        side: BorderSide(color: isActive ? c.brand : c.border),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        hoverColor: c.textPrimary.withValues(alpha: 0.05),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: Gsp.sp2 + 2, horizontal: Gsp.sp3),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, size: 16, color: isActive ? c.brand : color),
+              const SizedBox(width: Gsp.sp2),
+              Flexible(
+                child: Text(
+                  label,
+                  overflow: TextOverflow.ellipsis,
+                  style: GText.label(isActive ? c.brand : c.textPrimary),
+                ),
               ),
-              boxShadow: [
-                BoxShadow(
-                  color: SoftPalette.gray900.withValues(alpha: _isHovered ? 0.04 : 0.02),
-                  blurRadius: _isHovered ? 12 : 10,
-                  offset: _isHovered ? const Offset(0, 6) : const Offset(0, 4),
-                ),
-                if (widget.isActive || _isHovered)
-                  BoxShadow(
-                    color: widget.color.withValues(alpha: _isHovered ? 0.16 : 0.1),
-                    blurRadius: _isHovered ? 16 : 12,
-                    offset: _isHovered ? const Offset(0, 8) : const Offset(0, 6),
-                  ),
-              ],
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  padding: const EdgeInsets.all(7),
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: LinearGradient(
-                      colors: [
-                        widget.color.withValues(alpha: _isHovered ? 0.22 : 0.15),
-                        widget.color.withValues(alpha: _isHovered ? 0.08 : 0.05),
-                      ],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
-                  ),
-                  child: AnimatedScale(
-                    scale: _isHovered ? 1.25 : 1.0,
-                    duration: const Duration(milliseconds: 200),
-                    curve: Curves.easeOutBack,
-                    child: Icon(widget.icon, size: 16, color: widget.color),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Flexible(
-                  child: Text(
-                    widget.label,
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w800,
-                      color: widget.isActive
-                          ? widget.color
-                          : (_isHovered ? widget.color : t.textPrimary),
-                      letterSpacing: 0.2,
-                    ),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ],
-            ),
+            ],
           ),
         ),
       ),
