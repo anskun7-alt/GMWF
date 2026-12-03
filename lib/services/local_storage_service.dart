@@ -5325,10 +5325,9 @@ class LocalStorageService {
 
         if (role.isEmpty || lowerRole == 'unknown' || lowerRole == 'user' || lowerRole == 'staff') {
           // 1. Cross-reference employee index
-          Map<String, dynamic>? linkedEmp = employeeByUid[uid] ??
-              (email.isNotEmpty ? employeeByEmail[email] : null) ??
-              (sanitized['cnic'] != null ? employeeByCnic[sanitized['cnic'].toString().replaceAll('-', '')] : null) ??
-              (name.isNotEmpty ? employeeByName[name.toLowerCase()] : null);
+          // Only an employee linked to this login by hand (userId), never a CNIC / e-mail /
+          // name guess (user, 2026-12-03).
+          Map<String, dynamic>? linkedEmp = employeeByUid[uid];
 
           if (linkedEmp != null) {
             final empRole = (linkedEmp['role'] ?? linkedEmp['designation'] ?? '').toString().trim();
@@ -5407,7 +5406,7 @@ class LocalStorageService {
         // Branch fallback
         var branchId = (sanitized['branchId'] ?? sanitized['branch'] ?? '').toString().trim().toLowerCase();
         if (branchId.isEmpty || branchId == 'unknown') {
-          final linkedEmp = employeeByUid[uid] ?? (email.isNotEmpty ? employeeByEmail[email] : null);
+          final linkedEmp = employeeByUid[uid];
           if (linkedEmp != null && linkedEmp['branchId'] != null) {
             branchId = linkedEmp['branchId'].toString().trim().toLowerCase();
           }
@@ -6151,11 +6150,7 @@ class LocalStorageService {
     if (targetUsername.isNotEmpty) await OfflineAuthService.clearCredentialsForUser(targetUsername);
 
     // 3. Purge linked employee / biometric data
-    try {
-      if (targetUid.isNotEmpty) {
-        await FinanceLocalStorage.purgeEmployeeForDeletedUser(targetUid);
-      }
-    } catch (_) {}
+    // (Employee records are no longer purged with the login, user 2026-12-03.)
 
     // 4. Enqueue background deletion sync for cloud persistence
     await enqueueSync({

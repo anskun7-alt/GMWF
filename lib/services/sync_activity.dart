@@ -7,6 +7,7 @@
 // broken ("downloading patients…" rather than a blank list).
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
 
 class SyncActivity {
   SyncActivity._();
@@ -33,14 +34,25 @@ class SyncActivity {
   /// Marks a download as running; call the returned function when it ends.
   static VoidCallback beginDownload(String what) {
     final id = '$what#${_seq++}';
-    downloads.value = {...downloads.value, id: DateTime.now()};
+    final at = DateTime.now();
+    _afterBuild(() => downloads.value = {...downloads.value, id: at});
     var ended = false;
     return () {
       if (ended) return;
       ended = true;
-      final next = Map<String, DateTime>.from(downloads.value)..remove(id);
-      downloads.value = next;
+      _afterBuild(() => downloads.value = Map<String, DateTime>.from(downloads.value)..remove(id));
     };
+  }
+
+  /// Changing the notifier while a frame is being built throws "setState() called during
+  /// build" in the listening status pill; such a change waits for the end of the frame.
+  static void _afterBuild(VoidCallback change) {
+    final binding = SchedulerBinding.instance;
+    if (binding.schedulerPhase == SchedulerPhase.persistentCallbacks) {
+      binding.addPostFrameCallback((_) => change());
+    } else {
+      change();
+    }
   }
 
   /// Runs [work] while showing "Downloading [what]".

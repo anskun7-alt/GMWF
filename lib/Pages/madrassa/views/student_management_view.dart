@@ -16,6 +16,7 @@ import '../../../realtime/realtime_manager.dart';
 import '../../../realtime/realtime_events.dart';
 import '../../../services/user_theme_service.dart';
 import '../../../services/image_upload_service.dart';
+import '../../../widgets/photo_viewer.dart';
 import '../utils/madrassa_local_storage.dart';
 import '../widgets/student_progress_dialog.dart';
 import '../utils/photo_upload_helper.dart';
@@ -898,7 +899,10 @@ class _StudentManagementViewState extends ConsumerState<StudentManagementView> {
       message: context.isUrdu ? 'تصویر تبدیل کریں' : 'Update photo',
       child: InkWell(
         customBorder: const CircleBorder(),
-        onTap: () => _pickAndUploadPhoto(studentId),
+        // Tap: see the photo full size, with Change photo; no photo yet: pick one.
+        onTap: () => PhotoThumbCache.isPhoto(raw)
+            ? GmwfPhotoViewer.show(context, source: raw!, title: name, urdu: context.isUrdu, onChange: () => _pickAndUploadPhoto(studentId))
+            : _pickAndUploadPhoto(studentId),
         child: img,
       ),
     );
@@ -2008,47 +2012,7 @@ class _StudentManagementViewState extends ConsumerState<StudentManagementView> {
   }
 
   Future<void> _pickAndUploadPhoto(String studentId) async {
-    final ImageSource? source = await showModalBottomSheet<ImageSource>(
-      context: context,
-      backgroundColor: context.comfort.surface,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(14))),
-      builder: (ctx) {
-        final c = ctx.comfort;
-        return _urduSafe(SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
-                child: Text(
-                  context.isUrdu ? 'طالب علم کی تصویر منتخب کریں' : 'Update Student Photo',
-                  style: context.urduStyle(style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: c.textPrimary)),
-                ),
-              ),
-              ListTile(
-                dense: true,
-                leading: Icon(Icons.camera_alt_outlined, color: c.brand),
-                title: Text(
-                  context.isUrdu ? 'کیمرہ سے تصویر لیں' : 'Take Photo with Camera',
-                  style: context.urduStyle(style: TextStyle(color: c.textPrimary)),
-                ),
-                onTap: () => Navigator.pop(ctx, ImageSource.camera),
-              ),
-              ListTile(
-                dense: true,
-                leading: Icon(Icons.photo_library_outlined, color: c.brand),
-                title: Text(
-                  context.isUrdu ? 'گیلری سے منتخب کریں' : 'Choose from Gallery',
-                  style: context.urduStyle(style: TextStyle(color: c.textPrimary)),
-                ),
-                onTap: () => Navigator.pop(ctx, ImageSource.gallery),
-              ),
-              const SizedBox(height: 8),
-            ],
-          ),
-        ));
-      },
-    );
+    final ImageSource? source = await GmwfPhotoSource.pick(context, title: context.isUrdu ? 'طالب علم کی تصویر' : 'Update student photo', urdu: context.isUrdu);
 
     if (source == null) return;
 

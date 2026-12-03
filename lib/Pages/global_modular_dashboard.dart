@@ -3,6 +3,8 @@
 
 import 'package:gmwf/services/cloud/cloud_db.dart';
 import 'package:flutter/material.dart';
+import 'package:gmwf/widgets/photo_viewer.dart';
+import 'package:gmwf/services/photo_thumb_cache.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 import 'package:flutter/foundation.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -4041,11 +4043,20 @@ Future<void> _showEnlargedAvatarDialog(
                       ),
                       padding: const EdgeInsets.all(4.0),
                       child: ClipOval(
-                        child: _buildDialogAvatarImage(
-                          currentPhoto: currentPhoto,
-                          userName: userName,
-                          t: t,
-                          size: 206,
+                        // Tap: full size, zoomable, with Change photo (2026-12-03).
+                        child: GestureDetector(
+                          onTap: PhotoThumbCache.isPhoto(currentPhoto.trim())
+                              ? () => GmwfPhotoViewer.show(context, source: currentPhoto.trim(), title: userName, subtitle: userEmail, onChange: handlePickPhoto)
+                              : handlePickPhoto,
+                          child: MouseRegion(
+                            cursor: SystemMouseCursors.click,
+                            child: _buildDialogAvatarImage(
+                              currentPhoto: currentPhoto,
+                              userName: userName,
+                              t: t,
+                              size: 206,
+                            ),
+                          ),
                         ),
                       ),
                     ),

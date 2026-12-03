@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' as gui show GPalette;
+import 'package:gmwf_ui/gmwf_ui.dart' show GText;
 import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:gmwf/design/components/app_toast.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -2934,8 +2935,7 @@ void showReceiptShareSheet(
                   Image.asset('assets/logo/gmwf-1.webp', height: 32),
                   const SizedBox(width: 12),
                   Expanded(
-                    child: Text('Share Receipt',
-                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: c.textPrimary)),
+                    child: Text('Share receipt', style: GText.h3(c.textPrimary)),
                   ),
                   IconButton(
                     onPressed: () => Navigator.pop(context),
@@ -2959,7 +2959,7 @@ void showReceiptShareSheet(
                   children: [
                     Text(donorName.toUpperCase(),
                         textAlign: TextAlign.center,
-                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: c.textMuted, letterSpacing: 1)),
+                        style: GText.overline(c.textMuted)),
                     const SizedBox(height: 8),
                     if (isGoods)
                       Text(goodsItem.isNotEmpty ? goodsItem : 'Goods Donation',
@@ -2979,15 +2979,10 @@ void showReceiptShareSheet(
 
               const SizedBox(height: 20),
 
-              Container(
-                padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 8),
-                decoration: BoxDecoration(
-                  color: c.surfaceSunken,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: c.border),
-                ),
+              Padding(
+                padding: EdgeInsets.zero,
                 child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     _premiumShareBtn(
                       label: 'WhatsApp',
@@ -3145,6 +3140,9 @@ void _showLoading(BuildContext context, String title) {
   );
 }
 
+/// One share choice in the Share Receipt sheet: equal-width tile, icon in a
+/// soft circle, label under it (redesigned 2026-12-03: the old tiles had uneven
+/// widths and tinted borders). Must sit directly in a Row.
 Widget _premiumShareBtn({
   required String label,
   required Color color,
@@ -3153,38 +3151,49 @@ Widget _premiumShareBtn({
   required VoidCallback? onTap,
   bool isLoading = false,
 }) {
-  return InkWell(
-    onTap: onTap != null && !isLoading ? onTap : null,
-    borderRadius: BorderRadius.circular(12),
-    child: Opacity(
-      opacity: onTap == null ? 0.5 : 1.0,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.10),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: color.withValues(alpha: 0.35)),
+  return Expanded(
+    child: Builder(builder: (context) {
+      final c = context.comfort;
+      final enabled = onTap != null && !isLoading;
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        child: Material(
+          color: c.surface,
+          borderRadius: BorderRadius.circular(14),
+          child: InkWell(
+            onTap: enabled ? onTap : null,
+            borderRadius: BorderRadius.circular(14),
+            child: Opacity(
+              opacity: onTap == null ? 0.45 : 1.0,
+              child: Container(
+                padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 6),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: c.border),
+                ),
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  Container(
+                    width: 44,
+                    height: 44,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(color: color.withValues(alpha: 0.12), shape: BoxShape.circle),
+                    child: isLoading
+                        ? SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: color))
+                        : asset != null
+                            ? Image.asset(asset, height: 22, width: 22, color: color)
+                            : Icon(icon, color: color, size: 22),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.label(c.textPrimary)),
+                ]),
+              ),
+            ),
+          ),
         ),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            if (isLoading)
-              SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2, color: color))
-            else ...[
-              if (asset != null)
-                Image.asset(asset, height: 26, width: 26, color: color)
-              else
-                Icon(icon, color: color, size: 26),
-            ],
-            const SizedBox(height: 10),
-            Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: color)),
-          ],
-        ),
-      ),
-    ),
+      );
+    }),
   );
 }
-
 // Keep old _ShareOption for compatibility if needed elsewhere, though usually internal
 class _ShareOption extends StatelessWidget {
   final IconData? icon;

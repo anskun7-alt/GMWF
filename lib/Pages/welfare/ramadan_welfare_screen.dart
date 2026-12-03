@@ -1073,6 +1073,18 @@ class _CnicScanDialogState extends State<_CnicScanDialog> {
   bool _done = false;
 
   @override
+  void initState() {
+    super.initState();
+    // Phones have no USB scanner: open the camera straight away (2026-12-03:
+    // the box asked to type the details instead).
+    if (CardPhotoReader.isPhone) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _camera(auto: true);
+      });
+    }
+  }
+
+  @override
   void dispose() {
     _settle?.cancel();
     _ctrl.dispose();
@@ -1191,7 +1203,7 @@ class _CnicScanDialogState extends State<_CnicScanDialog> {
           TextField(
             controller: _ctrl,
             focusNode: _focus,
-            autofocus: true,
+            autofocus: !CardPhotoReader.isPhone,
             // Several lines: pasted card text keeps its lines ("Name" / value).
             // A scanner's Enter only adds a line; the pause then reads the code.
             minLines: 1,
@@ -1214,6 +1226,14 @@ class _CnicScanDialogState extends State<_CnicScanDialog> {
             'You check everything before it goes into the form.',
             style: GText.caption(c.textSecondary).copyWith(height: 1.4),
           ),
+          if (CardPhotoReader.isPhone) ...[
+            const SizedBox(height: Gsp.sp3),
+            FilledButton.icon(
+              onPressed: () => _camera(auto: true),
+              icon: const Icon(Icons.qr_code_scanner_rounded, size: 18),
+              label: const Text('Scan with camera'),
+            ),
+          ],
           if (CardPhotoReader.isAvailable) ...[
             const SizedBox(height: Gsp.sp4),
             Text('Or read a photo of the FRONT of the card', style: GText.body2Bold(c.textPrimary)),

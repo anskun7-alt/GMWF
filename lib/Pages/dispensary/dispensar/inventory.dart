@@ -5630,10 +5630,8 @@ class _InventoryPageState extends State<InventoryPage>
           }
 
           docs.sort((a, b) {
-            final ta = (a.data() as Map<String, dynamic>)['requestedAt']
-                as Timestamp?;
-            final tb = (b.data() as Map<String, dynamic>)['requestedAt']
-                as Timestamp?;
+            final ta = _reqTs((a.data() as Map<String, dynamic>)['requestedAt']);
+            final tb = _reqTs((b.data() as Map<String, dynamic>)['requestedAt']);
             if (ta == null && tb == null) return 0;
             if (ta == null) return 1;
             if (tb == null) return -1;
@@ -5676,6 +5674,19 @@ class _InventoryPageState extends State<InventoryPage>
     if (a.contains('edit') || a.contains('expiry') || a.contains('rename') || a.contains('update_details')) return 'edited';
     if (a.contains('add') || a.contains('restock') || a.contains('regist') || a.contains('batch') || a.contains('proforma') || a.contains('stock')) return 'added';
     return 'edited';
+  }
+
+  /// A request time as a Timestamp, whatever form it was stored in
+  /// (Timestamp from the cloud; ISO text / millis / DateTime from Hive or LAN).
+  static Timestamp? _reqTs(Object? raw) {
+    if (raw is Timestamp) return raw;
+    if (raw is DateTime) return Timestamp.fromDate(raw);
+    if (raw is int) return Timestamp.fromMillisecondsSinceEpoch(raw);
+    if (raw is Map && raw['_seconds'] is num) {
+      return Timestamp((raw['_seconds'] as num).toInt(), ((raw['_nanoseconds'] ?? 0) as num).toInt());
+    }
+    final d = DateTime.tryParse(raw?.toString() ?? '');
+    return d == null ? null : Timestamp.fromDate(d);
   }
 
   static DateTime? _logTime(Map<String, dynamic> e) {
@@ -5980,10 +5991,8 @@ class _InventoryPageState extends State<InventoryPage>
           }
 
           docs.sort((a, b) {
-            final ta = (a.data() as Map<String, dynamic>)['requestedAt']
-                as Timestamp?;
-            final tb = (b.data() as Map<String, dynamic>)['requestedAt']
-                as Timestamp?;
+            final ta = _reqTs((a.data() as Map<String, dynamic>)['requestedAt']);
+            final tb = _reqTs((b.data() as Map<String, dynamic>)['requestedAt']);
             if (ta == null && tb == null) return 0;
             if (ta == null) return 1;
             if (tb == null) return -1;
@@ -6054,7 +6063,7 @@ class _InventoryPageState extends State<InventoryPage>
     final c = context.comfort;
     final requestType = data['requestType']?.toString() ?? '';
     final reason = data['reason']?.toString() ?? '';
-    final ts = data['requestedAt'] as Timestamp?;
+    final ts = _reqTs(data['requestedAt']);
     final cachedName =
         (data['requesterName']?.toString() ?? '').trim();
     final requesterId =

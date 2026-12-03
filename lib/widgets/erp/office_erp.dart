@@ -904,6 +904,21 @@ class OfficeErpToolbar extends StatelessWidget {
                 ),
               ),
             );
+      // Several trailing buttons squeezed the left side until every filter sat on
+      // its own line (Donations with the detail panel open, 2026-12-03). Below
+      // 1100 px: search + buttons on the first row, filters wrap on the second.
+      if (trailing.length >= 2 && box.maxWidth < 1100) {
+        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+          Wrap(spacing: Gsp.sp2, runSpacing: Gsp.sp2, crossAxisAlignment: WrapCrossAlignment.center, alignment: WrapAlignment.spaceBetween, children: [
+            ?searchBox,
+            Wrap(spacing: Gsp.sp2, runSpacing: Gsp.sp2, crossAxisAlignment: WrapCrossAlignment.center, children: trailing),
+          ]),
+          if (filters.isNotEmpty) ...[
+            const SizedBox(height: Gsp.sp2),
+            Wrap(spacing: Gsp.sp2, runSpacing: Gsp.sp2, crossAxisAlignment: WrapCrossAlignment.center, children: filters),
+          ],
+        ]);
+      }
       return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Expanded(
           child: Wrap(spacing: Gsp.sp2, runSpacing: Gsp.sp2, crossAxisAlignment: WrapCrossAlignment.center, children: [
@@ -1588,11 +1603,16 @@ class OfficeErpMasterDetail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (detail == null || !OfficeErp.wide(context)) return master;
+    // Same tree with or without the panel: the master stays at Row › Expanded, so
+    // opening / closing a record keeps the table's scroll position, page and sort
+    // (it jumped to the top before, user 2026-12-03).
+    final show = detail != null && OfficeErp.wide(context);
     return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Expanded(child: master),
-      const SizedBox(width: Gsp.sp4),
-      SizedBox(width: OfficeErp.panelWidth, child: detail),
+      if (show) ...[
+        const SizedBox(width: Gsp.sp4),
+        SizedBox(width: OfficeErp.panelWidth, child: detail),
+      ],
     ]);
   }
 }

@@ -25,6 +25,7 @@ import '../../services/finance_local_storage.dart';
 import '../../services/local_storage_service.dart';
 import '../../services/camp_session_service.dart';
 import '../../services/zkteco_network_service.dart';
+import '../../services/sync_service.dart';
 import 'bulk_attendance_dialog.dart';
 import 'holiday_manager_dialog.dart';
 import 'employee_detail_page.dart';
@@ -105,6 +106,9 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
   // Record panel: selected row (wide) or the row open in the bottom sheet.
   String? _selectedKey;
   String? _sheetKey;
+  // Ticked rows for bulk marking.
+  final Set<String> _checked = <String>{};
+  bool _bulkBusy = false;
   final ValueNotifier<int> _panelTick = ValueNotifier<int>(0);
   Map<String, _RosterRow> _lastRows = {};
   Map<String, _OffRow> _lastOffRows = {};
@@ -957,7 +961,19 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
     }
 
     final selected = _selectedKey == null ? null : visibleRows.where((r) => r.empId == _selectedKey).firstOrNull;
-    final card = OfficeErpCard(toolbar: toolbar, child: _buildRosterTable(visibleRows, monthKey, isSunday, selected, wide));
+    // Ticked rows that are still on screen (filters may hide some).
+    final visibleIds = {for (final r in visibleRows) r.empId};
+    _checked.removeWhere((id) => !_lastRows.containsKey(id));
+    final card = OfficeErpCard(
+      toolbar: toolbar,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _bulkBar(visibleRows, visibleIds, monthKey, isSunday),
+          Expanded(child: _buildRosterTable(visibleRows, monthKey, isSunday, selected, wide)),
+        ],
+      ),
+    );
 
     return OfficeErpPage(
       title: 'Employees',
@@ -1530,6 +1546,17 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
       ),
       columns: [
         OfficeErpColumn(
+          label: '',
+          width: 40,
+          cell: (r) => Checkbox(
+            visualDensity: VisualDensity.compact,
+            value: _checked.contains(r.empId),
+            onChanged: r.empId.isEmpty
+                ? null
+                : (v) => setState(() => v == true ? _checked.add(r.empId) : _checked.remove(r.empId)),
+          ),
+        ),
+        OfficeErpColumn(
           label: 'Employee',
           flex: 4,
           sortValue: (r) => r.name.toLowerCase(),
@@ -1960,6 +1987,133 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
     }
   }
 
+  // ── Multi-select: mark several employees at once (user, 2026-12-03) ───────
+  // Uses the same per-row action as the ⋮ menu, so each save is the normal
+  // attendance save (audit, upload queue) — nothing new on the data side.
+  Widget _bulkBar(List<_RosterRow> visibleRows, Set<String> visibleIds, String monthKey, bool isSunday) {
+    final c = context.comfort;
+    final pickable = visibleRows.where((r) => r.empId.isNotEmpty).toList();
+    final ticked = pickable.where((r) => _checked.contains(r.empId)).toList();
+    final all = pickable.isNotEmpty && ticked.length == pickable.length;
+    final some = ticked.isNotEmpty && !all;
+
+    Widget btn(String label, IconData icon, Color tone, String action) => TextButton.icon(
+          onPressed: _bulkBusy ? null : () => _bulkMark(ticked, action, monthKey),
+          icon: Icon(icon, size: 16, color: tone),
+          label: Text(label, style: GText.body2Bold(tone)),
+        );
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: Gsp.sp2, vertical: 4),
+      decoration: BoxDecoration(
+        color: ticked.isNotEmpty ? c.brand.withValues(alpha: 0.06) : null,
+        border: Border(bottom: BorderSide(color: c.border)),
+      ),
+      child: Wrap(
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: Gsp.sp2,
+        runSpacing: 4,
+        children: [
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            Checkbox(
+              visualDensity: VisualDensity.compact,
+              tristate: true,
+              value: all ? true : (some ? null : false),
+              onChanged: pickable.isEmpty
+                  ? null
+                  : (_) => setState(() {
+                        if (all) {
+                          _checked.removeAll(visibleIds);
+                        } else {
+                          _checked.addAll(pickable.map((r) => r.empId));
+                        }
+                      }),
+            ),
+            Text(
+              ticked.isEmpty ? 'Select all (${pickable.length})' : '${ticked.length} selected',
+              style: GText.body2Bold(c.textPrimary),
+            ),
+          ]),
+          if (_bulkBusy)
+            const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+          else if (ticked.isNotEmpty) ...[
+            btn('Present', GIcons.checkCircle, c.success, 'mark_present'),
+            btn('Absent', GIcons.cancel, c.danger, 'mark_absent'),
+            btn('On Leave', Icons.beach_access_rounded, c.info, 'mark_leave'),
+            btn('Off Day', GIcons.calendar, c.textMuted, 'mark_off'),
+            TextButton(
+              onPressed: () => setState(() => _checked.clear()),
+              child: Text('Clear', style: GText.body2(c.textSecondary)),
+            ),
+          ] else
+            TextButton.icon(
+              onPressed: pickable.isEmpty ? null : () => _bulkMark(pickable, 'mark_present', monthKey, everyone: true, isSunday: isSunday),
+              icon: Icon(Icons.done_all_rounded, size: 16, color: c.success),
+              label: Text('Mark all present', style: GText.body2Bold(c.success)),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _bulkMark(List<_RosterRow> rows, String action, String monthKey, {bool everyone = false, bool isSunday = false}) async {
+    if (rows.isEmpty || _bulkBusy) return;
+    final label = {
+      'mark_present': 'Present',
+      'mark_absent': 'Absent',
+      'mark_leave': 'On Leave',
+      'mark_off': 'Off Day',
+    }[action]!;
+    final target = {
+      'mark_present': 'present',
+      'mark_absent': 'absent',
+      'mark_leave': 'leave',
+      'mark_off': 'off',
+    }[action]!;
+    final day = DateFormat('d MMM yyyy').format(widget.date);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) {
+        final c = ctx.comfort;
+        return _dialogShell(
+          ctx,
+          icon: GIcons.users,
+          title: 'Mark $label',
+          onClose: () => Navigator.pop(ctx, false),
+          body: Text(
+            '${everyone ? 'Mark all ${rows.length} employees shown' : 'Mark ${rows.length} selected employee(s)'} as $label for $day?'
+            '${isSunday ? '\n\nThis day is a Sunday.' : ''}'
+            '\n\nEmployees already marked $label are left as they are.',
+            style: GText.body2(c.textSecondary).copyWith(height: 1.4),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text('Mark $label')),
+          ],
+        );
+      },
+    );
+    if (ok != true || !mounted) return;
+    setState(() => _bulkBusy = true);
+    var changed = 0;
+    try {
+      for (final r in rows) {
+        if (r.status == target) continue;
+        await _onRowAction(action, r, monthKey);
+        changed++;
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _bulkBusy = false;
+          _checked.clear();
+        });
+      }
+    }
+    SyncService().triggerUpload();
+    debugPrint('[EmployeeManagementTab] bulk $action: $changed changed of ${rows.length}');
+  }
+
   Widget _rowMenu(_RosterRow row, String monthKey, {IconData? icon, String tooltip = 'Actions'}) {
     final c = context.comfort;
     return PopupMenuButton<String>(
@@ -2232,7 +2386,7 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
         ),
         OfficeErpColumn(
           label: 'Actions',
-          width: 150,
+          width: 200,
           numeric: true,
           cell: (r) => Row(
             mainAxisSize: MainAxisSize.min,
@@ -2249,11 +2403,61 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
                 icon: const Icon(Icons.restore_rounded, size: 16),
                 label: const Text('Reinstate'),
               ),
+              IconButton(
+                tooltip: 'Delete permanently',
+                visualDensity: VisualDensity.compact,
+                icon: Icon(GIcons.delete, size: 18, color: c.danger),
+                onPressed: () => _confirmDeleteOffboarded(r.empId, r.name),
+              ),
             ],
           ),
         ),
       ],
     );
+  }
+
+  /// Offboarded employees can be deleted for good (user, 2026-12-03). Same path as
+  /// everywhere else: shared deleted list, queue cleared, cloud delete queued, LAN told.
+  Future<void> _confirmDeleteOffboarded(String empId, String name) async {
+    final c = context.comfort;
+    final reasonC = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Delete $name permanently?'),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text('The employee record is removed on every PC and does not come back. This cannot be undone. '
+              'Any login account of this person is NOT touched (Users screen).',
+              style: GText.body2(ctx.comfort.textSecondary)),
+          const SizedBox(height: Gsp.sp3),
+          TextField(controller: reasonC, maxLines: 2, decoration: const InputDecoration(isDense: true, labelText: 'Reason *')),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: ctx.comfort.danger),
+            onPressed: () {
+              if (reasonC.text.trim().length >= 3) Navigator.pop(ctx, true);
+            },
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      final emp = FinanceLocalStorage.getEmployee(empId);
+      await FinanceLocalStorage.deleteEmployeePermanently(
+        branchId: (emp?['branchId'] ?? LocalStorageService.getActiveBranchId() ?? '').toString(),
+        employeeId: empId,
+        performedBy: '${LocalStorageService.getActiveUsername()} — ${reasonC.text.trim()}',
+      );
+      if (!mounted) return;
+      setState(() {});
+      AppToast.showSnackBar(context, SnackBar(content: Text('$name deleted'), backgroundColor: c.success));
+    } catch (e) {
+      if (mounted) AppToast.showSnackBar(context, SnackBar(content: Text('Not deleted: $e'), backgroundColor: c.danger));
+    }
   }
 
   Widget _offPanel(_OffRow r, {VoidCallback? onClose}) {
@@ -2277,6 +2481,12 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
           onPressed: () => _openEmployeeProfile(r.empId),
           icon: const Icon(GIcons.profile, size: 16),
           label: const Text('Profile & history'),
+        ),
+        OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(foregroundColor: c.danger),
+          onPressed: () => _confirmDeleteOffboarded(r.empId, r.name),
+          icon: const Icon(GIcons.delete, size: 16),
+          label: const Text('Delete'),
         ),
       ],
       children: [

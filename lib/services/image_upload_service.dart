@@ -1,11 +1,11 @@
 import 'dart:convert';
-import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:image/image.dart' as img;
+import '../widgets/photo_viewer.dart';
 
 /// Centralized Image & Document Upload Service.
 ///
@@ -16,37 +16,9 @@ class ImageUploadService {
   static final ImagePicker _picker = ImagePicker();
 
   /// Prompts user to choose between Capture (Camera) and Browse (Gallery / File).
-  static Future<ImageSource?> showSourceDialog(BuildContext context, {String title = 'Select Image Source'}) async {
-    return showModalBottomSheet<ImageSource>(
-      context: context,
-      showDragHandle: true,
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-              child: Text(
-                title,
-                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16, color: ctx.comfort.textPrimary),
-              ),
-            ),
-            ListTile(
-              leading: Icon(Icons.camera_alt_rounded, color: ctx.comfort.brand),
-              title: const Text('Capture (Camera)'),
-              onTap: () => Navigator.pop(ctx, ImageSource.camera),
-            ),
-            ListTile(
-              leading: Icon(Icons.photo_library_rounded, color: ctx.comfort.brand),
-              title: const Text('Browse (Gallery / File)'),
-              onTap: () => Navigator.pop(ctx, ImageSource.gallery),
-            ),
-            const SizedBox(height: 8),
-          ],
-        ),
-      ),
-    );
-  }
+  static Future<ImageSource?> showSourceDialog(BuildContext context, {String title = 'Select Image Source'}) =>
+      // One look for every photo picker (2026-12-03): see widgets/photo_viewer.dart.
+      GmwfPhotoSource.pick(context, title: title == 'Select Image Source' ? null : title);
 
   /// Picks an image from Camera or Gallery, compresses it, and returns a Base64 string.
   /// Includes graceful fallback to Gallery / FilePicker if Camera plugin is unavailable on desktop platforms.
@@ -76,7 +48,7 @@ class ImageUploadService {
           maxWidth: maxWidth.toDouble(),
           maxHeight: maxHeight.toDouble(),
           imageQuality: quality,
-        ).timeout(const Duration(seconds: 12));
+        ).timeout(isDesktop ? const Duration(seconds: 12) : const Duration(minutes: 10));
       } catch (e) {
         debugPrint('[ImageUploadService] Primary pick image failed for source $source: $e. Falling back to FilePicker...');
         try {
@@ -86,7 +58,7 @@ class ImageUploadService {
               maxWidth: maxWidth.toDouble(),
               maxHeight: maxHeight.toDouble(),
               imageQuality: quality,
-            ).timeout(const Duration(seconds: 10));
+            ).timeout(isDesktop ? const Duration(seconds: 10) : const Duration(minutes: 10));
           }
         } catch (_) {}
       }

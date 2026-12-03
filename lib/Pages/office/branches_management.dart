@@ -298,23 +298,23 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
     final defaults = LocalStorageService.getDefaultBranchFacilities(branchId);
 
     final rawDisp = branchData['dispensaries'] is List
-        ? List<Map<String, dynamic>>.from(branchData['dispensaries'])
+        ? _mapList(branchData['dispensaries'])
         : (defaults['dispensaries'] ?? []);
 
     final rawDast = branchData['dasterkhwaans'] is List
-        ? List<Map<String, dynamic>>.from(branchData['dasterkhwaans'])
+        ? _mapList(branchData['dasterkhwaans'])
         : (defaults['dasterkhwaans'] ?? []);
 
     final rawMadr = branchData['madrassas'] is List
-        ? List<Map<String, dynamic>>.from(branchData['madrassas'])
+        ? _mapList(branchData['madrassas'])
         : (defaults['madrassas'] ?? []);
 
     final rawSch = branchData['schools'] is List
-        ? List<Map<String, dynamic>>.from(branchData['schools'])
+        ? _mapList(branchData['schools'])
         : (defaults['schools'] ?? []);
 
     final rawCamps = branchData['camps'] is List
-        ? List<Map<String, dynamic>>.from(branchData['camps'])
+        ? _mapList(branchData['camps'])
         : CampSessionService.getCampsForBranch(branchId, includeClosed: true);
 
     final rawSessions = branchData['sessionsConfig'] is Map
@@ -1486,14 +1486,21 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
     return branchMap;
   }
 
+  /// A stored list of maps as Map<String, dynamic> rows. Hive hands back
+  /// Map<dynamic, dynamic>, which List<Map<String, dynamic>>.from rejects
+  /// (it crashed this screen into Safe Mode).
+  static List<Map<String, dynamic>> _mapList(Object? raw) => raw is List
+      ? [for (final e in raw) if (e is Map) Map<String, dynamic>.from(e)]
+      : <Map<String, dynamic>>[];
+
   /// Facility lists of one branch (same fallbacks as the old branch card).
   _BranchFacilities _facilitiesOf(Map<String, dynamic> branch) {
     final branchId = (branch['id'] ?? '').toString();
     final defaults = LocalStorageService.getDefaultBranchFacilities(branchId);
-    final dispList = branch['dispensaries'] is List ? List<Map<String, dynamic>>.from(branch['dispensaries']) : List<Map<String, dynamic>>.from(defaults['dispensaries'] ?? []);
-    final dastList = branch['dasterkhwaans'] is List ? List<Map<String, dynamic>>.from(branch['dasterkhwaans']) : List<Map<String, dynamic>>.from(defaults['dasterkhwaans'] ?? []);
-    final madrList = branch['madrassas'] is List ? List<Map<String, dynamic>>.from(branch['madrassas']) : List<Map<String, dynamic>>.from(defaults['madrassas'] ?? []);
-    final schList  = branch['schools'] is List ? List<Map<String, dynamic>>.from(branch['schools']) : List<Map<String, dynamic>>.from(defaults['schools'] ?? []);
+    final dispList = branch['dispensaries'] is List ? _mapList(branch['dispensaries']) : _mapList(defaults['dispensaries'] ?? []);
+    final dastList = branch['dasterkhwaans'] is List ? _mapList(branch['dasterkhwaans']) : _mapList(defaults['dasterkhwaans'] ?? []);
+    final madrList = branch['madrassas'] is List ? _mapList(branch['madrassas']) : _mapList(defaults['madrassas'] ?? []);
+    final schList  = branch['schools'] is List ? _mapList(branch['schools']) : _mapList(defaults['schools'] ?? []);
     final rawCamps = branch['camps'];
     final campsList = rawCamps is List
         ? List<Map<String, dynamic>>.from(rawCamps.map((c) => c is Map ? Map<String, dynamic>.from(c) : <String, dynamic>{}))
@@ -1614,7 +1621,7 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
             }
 
             final campsList = b['camps'] is List
-                ? List<Map<String, dynamic>>.from(b['camps'])
+                ? _mapList(b['camps'])
                 : CampSessionService.getCampsForBranch(bId, includeClosed: true);
             for (final c in campsList) {
               final isCClosed = c['isClosed'] == true || c['status'] == 'closed' || c['status'] == 'offboarded';

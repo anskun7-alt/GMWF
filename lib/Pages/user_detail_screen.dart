@@ -1570,7 +1570,8 @@ class _UserDetailScreenState extends State<UserDetailScreen>
       _remoteUserData = fullUserData;
 
       final cnicVal = ((updates['cnic'] ?? updates['identification']) ?? (old['cnic'] ?? old['identification']))?.toString() ?? '';
-      if (cnicVal.isNotEmpty && !isStudentOrGuardian) {
+      // No automatic link to an employee (user, 2026-12-03); "Link employee" does it by hand.
+      if (false && cnicVal.isNotEmpty && !isStudentOrGuardian) {
         await FinanceLocalStorage.linkUserAndEmployeeByCnic(
           cnic: cnicVal,
           userId: widget.userId,
@@ -1719,12 +1720,7 @@ class _UserDetailScreenState extends State<UserDetailScreen>
         branchId: widget.branchId,
       );
 
-      await FinanceLocalStorage.syncBiDirectionalOffboarding(
-        userId: targetUid,
-        cnic: (data['cnic'] ?? data['identification'])?.toString(),
-        performedBy: 'UserAdmin',
-      );
-
+      // Deleting a login no longer offboards an employee (user, 2026-12-03).
       await LocalStorageService.deleteUserOffline(
         uid: targetUid,
         branchId: widget.branchId,
@@ -4494,7 +4490,8 @@ class _UserDetailScreenState extends State<UserDetailScreen>
     try {
       if (Hive.isBoxOpen(LocalStorageService.employeesBox)) {
         final empBox = Hive.box(LocalStorageService.employeesBox);
-        final empId = (data['linkedEmployeeId'] ?? data['localId'] ?? data['id'] ?? data['employeeId'] ?? '').toString().toLowerCase().trim();
+        // Only the employee LINKED by hand follows (no CNIC / e-mail / name guessing, user 2026-12-03).
+        final empId = (data['linkedEmployeeId'] ?? '').toString().toLowerCase().trim();
         final cnic = (data['cnic'] ?? data['identification'] ?? '').toString().replaceAll(RegExp(r'\D'), '');
 
         bool matchesEmp(dynamic k, Map val) {
@@ -4505,9 +4502,6 @@ class _UserDetailScreenState extends State<UserDetailScreen>
           final eName = (val['name'] ?? val['employeeName'] ?? '').toString().toLowerCase().trim();
 
           if (empId.isNotEmpty && (eId == empId || kStr == empId || kStr == 'emp_$empId')) return true;
-          if (cnic.isNotEmpty && eCnic == cnic) return true;
-          if (cleanEmail.isNotEmpty && eEmail == cleanEmail) return true;
-          if (cleanName.isNotEmpty && eName == cleanName) return true;
           return false;
         }
 

@@ -15,6 +15,7 @@ import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import '../utils/madrassa_local_storage.dart';
 import '../utils/islamic_calendar_helper.dart';
 import '../../../services/image_upload_service.dart';
+import '../../../widgets/photo_viewer.dart';
 import '../../../services/sync_service.dart';
 import '../../../services/local_storage_service.dart';
 import '../../../services/camp_session_service.dart';
@@ -2531,41 +2532,7 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
           _pickAndUploadPhoto(sId);
           return;
         }
-        final bytes = raw!.startsWith('http') ? null : ImageUploadService.decodeBase64ToBytes(raw);
-        showDialog<void>(
-          context: context,
-          builder: (ctx) => Dialog(
-            backgroundColor: Colors.transparent,
-            insetPadding: const EdgeInsets.all(Gsp.sp4),
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(Gr.r4),
-                child: InteractiveViewer(
-                  maxScale: 4,
-                  child: bytes != null
-                      ? Image.memory(bytes, width: 320, height: 320, fit: BoxFit.contain)
-                      : Image.network(raw!, width: 320, height: 320, fit: BoxFit.contain),
-                ),
-              ),
-              const SizedBox(height: Gsp.sp3),
-              Wrap(spacing: Gsp.sp2, children: [
-                FilledButton.icon(
-                  onPressed: () {
-                    Navigator.pop(ctx);
-                    _pickAndUploadPhoto(sId);
-                  },
-                  icon: const Icon(GIcons.edit, size: 16),
-                  label: Text(context.isUrdu ? 'تصویر بدلیں' : 'Change photo'),
-                ),
-                OutlinedButton(
-                  style: OutlinedButton.styleFrom(backgroundColor: c.surface),
-                  onPressed: () => Navigator.pop(ctx),
-                  child: Text(context.isUrdu ? 'بند کریں' : 'Close'),
-                ),
-              ]),
-            ]),
-          ),
-        );
+        GmwfPhotoViewer.show(context, source: raw!, title: name, urdu: context.isUrdu, onChange: () => _pickAndUploadPhoto(sId));
       },
       child: Tooltip(message: hasPhoto ? name : (context.isUrdu ? 'تصویر لگائیں' : 'Add photo'), child: img),
     );
@@ -2868,41 +2835,7 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
 
 
   Future<void> _pickAndUploadPhoto(String studentId) async {
-    final ImageSource? source = await showModalBottomSheet<ImageSource>(
-      context: context,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.all(16.0),
-              child: Text(
-                context.isUrdu ? 'طالب علم کی تصویر منتخب کریں' : 'Update Student Photo',
-                style: context.urduStyle(style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-              ),
-            ),
-            ListTile(
-              leading: Icon(Icons.camera_alt_outlined, color: ctx.adapt(SoftPalette.teal550)),
-              title: Text(
-                context.isUrdu ? 'کیمرہ سے تصویر لیں' : 'Take Photo with Camera',
-                style: context.urduStyle(),
-              ),
-              onTap: () => Navigator.pop(ctx, ImageSource.camera),
-            ),
-            ListTile(
-              leading: Icon(Icons.photo_library_outlined, color: ctx.adapt(SoftPalette.teal550)),
-              title: Text(
-                context.isUrdu ? 'گیلری سے منتخب کریں' : 'Choose from Gallery',
-                style: context.urduStyle(),
-              ),
-              onTap: () => Navigator.pop(ctx, ImageSource.gallery),
-            ),
-            const SizedBox(height: 8),
-          ],
-        ),
-      ),
-    );
+    final ImageSource? source = await GmwfPhotoSource.pick(context, title: context.isUrdu ? 'طالب علم کی تصویر' : 'Update student photo', urdu: context.isUrdu);
 
     if (source == null) return;
 

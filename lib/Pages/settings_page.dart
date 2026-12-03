@@ -3,6 +3,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:gmwf/widgets/photo_viewer.dart';
+import 'package:gmwf/services/photo_thumb_cache.dart';
 import 'package:gmwf_ui/gmwf_ui.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 import 'package:hive_flutter/hive_flutter.dart';
@@ -428,162 +430,181 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
-  void _showEditProfileDialog(BuildContext context, RoleThemeData t, Map<String, dynamic> userData, String userName, String email) {
-    final nameController = TextEditingController(text: userName);
-    final emailController = TextEditingController(text: email);
-    final reasonController = TextEditingController();
+  // ── Profile fields right in the Account card (user, 2026-12-03: "instead of an
+  //    Edit Profile button, the fields in the cards"). Same save as the old dialog.
+  TextEditingController? _pfName;
+  TextEditingController? _pfEmail;
+  final TextEditingController _pfReason = TextEditingController();
+  bool _pfSaving = false;
 
-    showDialog(
-      context: context,
-      builder: (context) => _erpDialog(
-        context,
-        icon: Icons.edit_calendar_outlined,
-        tone: context.comfort.brand,
-        title: context.tr('edit_profile'),
-        maxWidth: 480,
-        body: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: nameController,
-              decoration: _fieldDecoration(context, "Display Name", Icons.person_outline_rounded),
+  void _pfInit(String userName, String email) {
+    _pfName ??= TextEditingController(text: userName)..addListener(() => setState(() {}));
+    _pfEmail ??= TextEditingController(text: email)..addListener(() => setState(() {}));
+  }
+
+  Future<void> _saveProfile(Map<String, dynamic> userData, String userName, String newName, String newEmail, String newReason) async {        final oldName = userName;
+        final nameChanged = newName != oldName;
+
+        if (nameChanged) {
+          final history = List<Map<String, dynamic>>.from(userData['nameHistory'] ?? []);
+          history.add({
+            'oldName': oldName,
+            'newName': newName,
+            'changedBy': userData['username'] ?? userData['email'] ?? 'User',
+            'changedAt': DateTime.now().toIso8601String(),
+            'how': 'Settings Page',
+            if (newReason.isNotEmpty) 'reason': newReason,
+          });
+          userData['nameHistory'] = history;
+        }
+
+        // Update in-memory state
+        userData['name'] = newName;
+        userData['username'] = newName;
+        userData['email'] = newEmail;
+
+        // Show success snackbar using the outer (parent) context
+        if (context.mounted) {
+          setState(() {});  // Trigger rebuild with updated userData
+          AppToast.showSnackBar(context, 
+            SnackBar(
+              content: const Text('✅ Profile updated and saved locally!'),
+              backgroundColor: context.comfort.success,
             ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: emailController,
-              decoration: _fieldDecoration(context, "Email Address", Icons.alternate_email_rounded),
+          );
+        }
+
+        // Save to Hive users database & secure storage credentials cache
+        await LocalStorageService.saveLocalUser(userData);
+        await offline_auth.OfflineAuthService.updateCachedUserData(userData);
+        await offline_auth.OfflineAuthService.updateCachedUserData(userData, usernameOrEmail: newEmail);
+        await offline_auth.OfflineAuthService.updateCachedUserData(userData, usernameOrEmail: newName);
+        final currentPw = userData['password'] as String? ?? '112233';
+        await offline_auth.OfflineAuthService.saveCredentials(
+          usernameOrEmail: newEmail,
+          password: currentPw,
+          userData: userData,
+        );
+        await offline_auth.OfflineAuthService.saveCredentials(
+          usernameOrEmail: newName,
+          password: currentPw,
+          userData: userData,
+        );
+
+        // Sync over LAN Server if connected (fire-and-forget)
+        try {
+          final bId = userData['branchId']?.toString() ?? 'all';
+          RealtimeManager().sendMessage(
+            RealtimeEvents.payload(
+              type: RealtimeEvents.saveUser,
+              branchId: bId,
+              data: Map<String, dynamic>.from(userData),
             ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: reasonController,
-              decoration: _fieldDecoration(context, "Reason for name change (optional)", Icons.help_outline_rounded),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(context.tr('cancel')),
-          ),
-          FilledButton(
-            onPressed: () async {
-              final newName = nameController.text.trim();
-              final newEmail = emailController.text.trim();
-              final newReason = reasonController.text.trim();
-              if (newName.isEmpty || newEmail.isEmpty) return;
+          );
+        } catch (e) {
+          debugPrint('[SettingsPage] Realtime sync error: $e');
+        }
 
-              final oldName = userName;
-              final nameChanged = newName != oldName;
+        // Update online in Firebase Firestore (background, non-blocking)
+        try {
+          final uid = (FirebaseAuth.instance.currentUser?.uid ?? userData['uid'] ?? userData['id'])?.toString();
+          if (uid != null && uid.isNotEmpty) {
+            final updateData = {
+              'name': newName,
+              'username': newName,
+              'email': newEmail,
+              'updatedAt': FieldValue.serverTimestamp(),
+              if (nameChanged) 'nameHistory': userData['nameHistory'],
+            };
 
-              if (nameChanged) {
-                final history = List<Map<String, dynamic>>.from(userData['nameHistory'] ?? []);
-                history.add({
-                  'oldName': oldName,
-                  'newName': newName,
-                  'changedBy': userData['username'] ?? userData['email'] ?? 'User',
-                  'changedAt': DateTime.now().toIso8601String(),
-                  'how': 'Settings Page',
-                  if (newReason.isNotEmpty) 'reason': newReason,
-                });
-                userData['nameHistory'] = history;
-              }
+            unawaited(FirebaseFirestore.instance.collection('users').doc(uid).set(updateData, SetOptions(merge: true)).catchError((_) {}));
 
-              // Update in-memory state
-              userData['name'] = newName;
-              userData['username'] = newName;
-              userData['email'] = newEmail;
+            final branchId = userData['branchId']?.toString();
+            if (branchId != null && branchId.isNotEmpty && branchId != 'all' && branchId != 'unknown') {
+              unawaited(FirebaseFirestore.instance
+                  .collection('branches')
+                  .doc(branchId)
+                  .collection('users')
+                  .doc(uid)
+                  .set(updateData, SetOptions(merge: true)).catchError((_) {}));
+            }
 
-              // Close dialog FIRST to avoid navigator lock
-              if (context.mounted) Navigator.pop(context);
-
-              // Show success snackbar using the outer (parent) context
-              if (this.context.mounted) {
-                setState(() {});  // Trigger rebuild with updated userData
-                AppToast.showSnackBar(this.context, 
-                  SnackBar(
-                    content: const Text('✅ Profile updated and saved locally!'),
-                    backgroundColor: this.context.comfort.success,
-                  ),
-                );
-              }
-
-              // Save to Hive users database & secure storage credentials cache
-              await LocalStorageService.saveLocalUser(userData);
-              await offline_auth.OfflineAuthService.updateCachedUserData(userData);
-              await offline_auth.OfflineAuthService.updateCachedUserData(userData, usernameOrEmail: newEmail);
-              await offline_auth.OfflineAuthService.updateCachedUserData(userData, usernameOrEmail: newName);
-              final currentPw = userData['password'] as String? ?? '112233';
-              await offline_auth.OfflineAuthService.saveCredentials(
-                usernameOrEmail: newEmail,
-                password: currentPw,
-                userData: userData,
-              );
-              await offline_auth.OfflineAuthService.saveCredentials(
-                usernameOrEmail: newName,
-                password: currentPw,
-                userData: userData,
-              );
-
-              // Sync over LAN Server if connected (fire-and-forget)
+            // CollectionGroup update in background (can be slow, do not block UI)
+            unawaited(Future(() async {
               try {
-                final bId = userData['branchId']?.toString() ?? 'all';
-                RealtimeManager().sendMessage(
-                  RealtimeEvents.payload(
-                    type: RealtimeEvents.saveUser,
-                    branchId: bId,
-                    data: Map<String, dynamic>.from(userData),
-                  ),
-                );
-              } catch (e) {
-                debugPrint('[SettingsPage] Realtime sync error: $e');
-              }
-
-              // Update online in Firebase Firestore (background, non-blocking)
-              try {
-                final uid = (FirebaseAuth.instance.currentUser?.uid ?? userData['uid'] ?? userData['id'])?.toString();
-                if (uid != null && uid.isNotEmpty) {
-                  final updateData = {
-                    'name': newName,
-                    'username': newName,
-                    'email': newEmail,
-                    'updatedAt': FieldValue.serverTimestamp(),
-                    if (nameChanged) 'nameHistory': userData['nameHistory'],
-                  };
-
-                  unawaited(FirebaseFirestore.instance.collection('users').doc(uid).set(updateData, SetOptions(merge: true)).catchError((_) {}));
-
-                  final branchId = userData['branchId']?.toString();
-                  if (branchId != null && branchId.isNotEmpty && branchId != 'all' && branchId != 'unknown') {
-                    unawaited(FirebaseFirestore.instance
-                        .collection('branches')
-                        .doc(branchId)
-                        .collection('users')
-                        .doc(uid)
-                        .set(updateData, SetOptions(merge: true)).catchError((_) {}));
-                  }
-
-                  // CollectionGroup update in background (can be slow, do not block UI)
-                  unawaited(Future(() async {
-                    try {
-                      final cgSnap = await FirebaseFirestore.instance
-                          .collectionGroup('users')
-                          .where('uid', isEqualTo: uid)
-                          .get()
-                          .timeout(const Duration(seconds: 4));
-                      for (final doc in cgSnap.docs) {
-                        await doc.reference.set(updateData, SetOptions(merge: true));
-                      }
-                    } catch (_) {}
-                  }));
+                final cgSnap = await FirebaseFirestore.instance
+                    .collectionGroup('users')
+                    .where('uid', isEqualTo: uid)
+                    .get()
+                    .timeout(const Duration(seconds: 4));
+                for (final doc in cgSnap.docs) {
+                  await doc.reference.set(updateData, SetOptions(merge: true));
                 }
-              } catch (e) {
-                debugPrint('[SettingsPage] Error syncing profile to Firebase: $e');
-              }
-            },
-            child: Text(context.tr('confirm')),
-          ),
+              } catch (_) {}
+            }));
+          }
+        } catch (e) {
+          debugPrint('[SettingsPage] Error syncing profile to Firebase: $e');
+        }
+  }
+
+  Widget _profileFields(BuildContext context, String userName, String email) {
+    final c = context.comfort;
+    _pfInit(userName, email);
+    final name = _pfName!.text.trim();
+    final mail = _pfEmail!.text.trim();
+    final dirty = name != userName || mail != email;
+    final nameChanged = name != userName;
+    final valid = name.isNotEmpty && mail.contains('@');
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(Gsp.sp3, 0, Gsp.sp3, Gsp.sp3),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        LayoutBuilder(builder: (context, box) {
+          final nameF = TextField(controller: _pfName, decoration: _fieldDecoration(context, 'Display name', Icons.person_outline_rounded));
+          final mailF = TextField(controller: _pfEmail, keyboardType: TextInputType.emailAddress, decoration: _fieldDecoration(context, 'Email address', Icons.alternate_email_rounded));
+          return box.maxWidth >= 480
+              ? Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Expanded(child: nameF), const SizedBox(width: Gsp.sp3), Expanded(child: mailF)])
+              : Column(children: [nameF, const SizedBox(height: Gsp.sp3), mailF]);
+        }),
+        if (nameChanged) ...[
+          const SizedBox(height: Gsp.sp3),
+          TextField(controller: _pfReason, decoration: _fieldDecoration(context, 'Reason for name change (optional)', Icons.help_outline_rounded)),
         ],
-      ),
+        if (dirty) ...[
+          const SizedBox(height: Gsp.sp3),
+          Row(children: [
+            Expanded(child: Text(valid ? 'Changes not saved yet' : 'Name and a valid email are needed', style: GText.caption(valid ? c.warning : c.danger))),
+            TextButton(
+              onPressed: _pfSaving
+                  ? null
+                  : () => setState(() {
+                        _pfName!.text = userName;
+                        _pfEmail!.text = email;
+                        _pfReason.clear();
+                      }),
+              child: const Text('Undo'),
+            ),
+            const SizedBox(width: Gsp.sp2),
+            FilledButton.icon(
+              onPressed: (!valid || _pfSaving)
+                  ? null
+                  : () async {
+                      setState(() => _pfSaving = true);
+                      try {
+                        await _saveProfile(widget.userData, userName, name, mail, _pfReason.text.trim());
+                        _pfReason.clear();
+                      } finally {
+                        if (mounted) setState(() => _pfSaving = false);
+                      }
+                    },
+              icon: _pfSaving
+                  ? SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: c.onBrand))
+                  : const Icon(GIcons.save, size: 16),
+              label: const Text('Save'),
+            ),
+          ]),
+        ],
+      ]),
     );
   }
 
@@ -929,22 +950,24 @@ class _SettingsPageState extends State<SettingsPage> {
           List<Widget> accountGroups() => [
                 _group(
                   context.tr('account_profile'),
-                  trailing: TextButton.icon(
-                    style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 8)),
-                    icon: const Icon(GIcons.edit, size: 16),
-                    label: const Text('Edit Profile'),
-                    onPressed: () => _showEditProfileDialog(context, t, widget.userData, userName, email),
-                  ),
                   [
                     Padding(
                       padding: const EdgeInsets.all(Gsp.sp3),
                       child: Row(
                         children: [
                           Tooltip(
-                            message: 'Choose Profile Photo',
+                            message: profileProvider == null ? 'Choose Profile Photo' : 'View photo',
                             child: InkWell(
                               customBorder: const CircleBorder(),
-                              onTap: () => _pickProfilePicture(context),
+                              // Tap: the photo full size with "Change photo" (2026-12-03).
+                              onTap: () {
+                                final raw = (widget.userData['profileImage'] ?? widget.userData['photoUrl'] ?? widget.userData['profilePictureUrl'] ?? '').toString().trim();
+                                if (PhotoThumbCache.isPhoto(raw)) {
+                                  GmwfPhotoViewer.show(context, source: raw, title: userName, subtitle: email?.toString(), onChange: () => _pickProfilePicture(context));
+                                } else {
+                                  _pickProfilePicture(context);
+                                }
+                              },
                               child: Stack(
                                 children: [
                                   avatar(26),
@@ -980,18 +1003,15 @@ class _SettingsPageState extends State<SettingsPage> {
                               ],
                             ),
                           ),
+                          TextButton(
+                            style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                            onPressed: () => _pickProfilePicture(context),
+                            child: const Text('Change photo'),
+                          ),
                         ],
                       ),
                     ),
-                    _row(
-                      label: 'Profile photo',
-                      help: 'Tap the picture or choose a new one here.',
-                      icon: Icons.photo_camera_outlined,
-                      control: OutlinedButton(
-                        onPressed: () => _pickProfilePicture(context),
-                        child: const Text('Choose Profile Photo'),
-                      ),
-                    ),
+                    _profileFields(context, userName, '$email'),
                   ],
                 ),
                 _group('Security & session', [
@@ -1438,20 +1458,8 @@ class _SettingsPageState extends State<SettingsPage> {
                 child: ListView(
                   padding: const EdgeInsets.symmetric(vertical: Gsp.sp2),
                   children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(Gsp.sp3, Gsp.sp2, Gsp.sp3, Gsp.sp3),
-                      child: Row(children: [
-                        avatar(18),
-                        const SizedBox(width: Gsp.sp2),
-                        Expanded(
-                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                            Text(userName, maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.body2Bold(c.textPrimary)),
-                            Text(role, maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.caption(c.textMuted)),
-                          ]),
-                        ),
-                      ]),
-                    ),
-                    Divider(height: 1, color: c.border),
+                    // No photo / name header here (user, 2026-12-03: the same photo
+                    // showed four times on this screen); the Account card has it.
                     const SizedBox(height: Gsp.sp1),
                     for (final s in sections)
                       InkWell(

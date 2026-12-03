@@ -19,6 +19,9 @@ import '../../../services/sync_service.dart';
 import '../../../realtime/realtime_manager.dart';
 import '../../../realtime/realtime_events.dart';
 import '../madrassa_strings.dart';
+import 'package:gmwf_ui/gmwf_ui.dart' show GIcons, GText, Gsp;
+import '../../../services/photo_thumb_cache.dart';
+import '../../../widgets/photo_viewer.dart';
 
 class StudentDetailPage extends StatefulWidget {
   final Map<String, dynamic> studentData;
@@ -283,6 +286,48 @@ class _StudentDetailPageState extends State<StudentDetailPage> {
     return DateTime.now();
   }
 
+  bool _photoBusy = false;
+
+  /// Takes / picks a new photo and saves it the same way as the daily log and
+  /// student list do (cache, LAN, upload queue). Only the photo fields change.
+  Future<void> _changePhoto(String studentId) async {
+    final source = await GmwfPhotoSource.pick(context, title: context.isUrdu ? 'طالب علم کی تصویر' : 'Update student photo', urdu: context.isUrdu);
+    if (source == null || !mounted) return;
+    setState(() => _photoBusy = true);
+    try {
+      final b64 = await ImageUploadService.pickAndProcessImage(source: source);
+      if (b64 == null || b64.isEmpty) return;
+      final student = MadrassaLocalStorage.getStudentCached(_effectiveBranch, studentId) ?? <String, dynamic>{..._data, 'id': studentId};
+      student['photoUrl'] = b64;
+      student['photoBase64'] = b64;
+      student['studentPhotoBase64'] = b64;
+      await MadrassaLocalStorage.cacheStudent(_effectiveBranch, studentId, student);
+      try {
+        RealtimeManager().sendMessage(RealtimeEvents.payload(
+          type: RealtimeEvents.saveMadrassaStudent,
+          data: student,
+          branchId: _effectiveBranch,
+        ));
+      } catch (_) {}
+      await LocalStorageService.enqueueSync({
+        'type': 'save_madrassa_student',
+        'branchId': _effectiveBranch,
+        'studentId': studentId,
+        'data': student,
+      });
+      unawaited(SyncService().triggerUpload());
+      if (mounted) {
+        AppToast.showSnackBar(context, SnackBar(content: Text(context.isUrdu ? 'تصویر محفوظ ہو گئی' : 'Photo saved'), backgroundColor: context.comfort.brand));
+      }
+    } catch (e) {
+      if (mounted) {
+        AppToast.showSnackBar(context, SnackBar(content: Text('Photo not saved: $e'), backgroundColor: context.comfort.danger));
+      }
+    } finally {
+      if (mounted) setState(() => _photoBusy = false);
+    }
+  }
+
   Widget _buildAvatarFallback(String? name) {
     final c = context.comfort;
     final n = name ?? '';
@@ -299,7 +344,7 @@ class _StudentDetailPageState extends State<StudentDetailPage> {
   Widget _buildDetailRow(IconData icon, String label, String value) {
     final c = context.comfort;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
+      padding: const EdgeInsets.symmetric(vertical: Gsp.sp2),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -307,7 +352,7 @@ class _StudentDetailPageState extends State<StudentDetailPage> {
           const SizedBox(width: 10),
           Expanded(
             flex: 5,
-            child: Text(label, style: TextStyle(fontSize: 12.5, color: c.textMuted, fontFamilyFallback: const ['Noori'])),
+            child: Text(label, style: GText.body2(c.textMuted).copyWith(fontFamilyFallback: const ['Noori'])),
           ),
           const SizedBox(width: 8),
           Expanded(
@@ -315,13 +360,15 @@ class _StudentDetailPageState extends State<StudentDetailPage> {
             child: Text(
               value,
               textAlign: TextAlign.end,
-              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: c.textPrimary, fontFamilyFallback: const ['Noori']),
+              style: GText.label(c.textPrimary).copyWith(fontFamilyFallback: const ['Noori']),
             ),
           ),
         ],
       ),
     );
   }
+
+  static String _titleStatus(String s) => s.replaceAll('_', ' ').split(' ').where((w) => w.isNotEmpty).map((w) => '${w[0].toUpperCase()}${w.substring(1)}').join(' ');
 
   Widget _statusPill(String status) {
     final c = context.comfort;
@@ -351,8 +398,8 @@ class _StudentDetailPageState extends State<StudentDetailPage> {
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
       decoration: BoxDecoration(color: tone.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(20)),
       child: Text(
-        'Status: ${status.toUpperCase()}',
-        style: TextStyle(color: tone, fontWeight: FontWeight.bold, fontSize: 11),
+        _titleStatus(status),
+        style: GText.caption(tone).copyWith(fontWeight: FontWeight.w700),
       ),
     );
   }
@@ -455,26 +502,50 @@ class _StudentDetailPageState extends State<StudentDetailPage> {
               },
             );
 
-        final avatar = Container(
-          width: 60,
-          height: 60,
-          decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: c.border)),
-          child: ClipOval(
-            child: () {
-              final str = photoUrl?.trim();
-              final bytes = ImageUploadService.decodeBase64ToBytes(str);
-              if (bytes != null) {
-                return Image.memory(bytes, fit: BoxFit.cover, width: 60, height: 60, cacheWidth: 180,
-                    errorBuilder: (_, _, _) => _buildAvatarFallback(name));
-              } else if (str != null && str.startsWith('http')) {
-                return Image.network(str, fit: BoxFit.cover, width: 60, height: 60, cacheWidth: 180,
-                    errorBuilder: (_, _, _) => _buildAvatarFallback(name));
-              }
-              return _buildAvatarFallback(name);
-            }(),
+        // Photo: tap = full size with "Change photo"; no photo = pick one.
+        // Small copy from PhotoThumbCache; the full photo only in the viewer.
+        final photo = photoUrl?.trim();
+        final hasPhoto = PhotoThumbCache.isPhoto(photo);
+        final avatar = Tooltip(
+          message: hasPhoto ? (context.isUrdu ? 'تصویر دیکھیں' : 'View photo') : (context.isUrdu ? 'تصویر لگائیں' : 'Add photo'),
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            onTap: _photoBusy
+                ? null
+                : () => hasPhoto
+                    ? GmwfPhotoViewer.show(context,
+                        source: photo!, title: name, subtitle: 'Roll # $rollNumber', urdu: context.isUrdu, onChange: () => _changePhoto(studentId))
+                    : _changePhoto(studentId),
+            child: SizedBox(
+              width: 76,
+              height: 76,
+              child: Stack(children: [
+                Container(
+                  width: 72,
+                  height: 72,
+                  decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: c.border, width: 2)),
+                  child: ClipOval(
+                    child: _photoBusy
+                        ? Center(child: SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2, color: c.brand)))
+                        : hasPhoto
+                            ? PhotoThumb(source: photo!, size: 72, placeholder: _buildAvatarFallback(name))
+                            : SizedBox(width: 72, height: 72, child: _buildAvatarFallback(name)),
+                  ),
+                ),
+                PositionedDirectional(
+                  end: 0,
+                  bottom: 0,
+                  child: Container(
+                    width: 26,
+                    height: 26,
+                    decoration: BoxDecoration(color: c.brand, shape: BoxShape.circle, border: Border.all(color: c.surface, width: 2)),
+                    child: Icon(hasPhoto ? GIcons.edit : GIcons.add, size: 14, color: c.onBrand),
+                  ),
+                ),
+              ]),
+            ),
           ),
         );
-
         // Progress card body
         final Widget progressBody;
         if (isNazra) {
@@ -539,9 +610,9 @@ class _StudentDetailPageState extends State<StudentDetailPage> {
         } else {
           progressBody = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Row(children: [
-              Text('$totalLines / $maxLines', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: c.textPrimary)),
+              Text('$totalLines of $maxLines lines', style: GText.label(c.textSecondary)),
               const Spacer(),
-              Text('$pct%', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: progressColor)),
+              Text('$pct%', style: GText.h3(progressColor)),
             ]),
             const SizedBox(height: 8),
             ClipRRect(
@@ -724,8 +795,8 @@ class _StudentDetailPageState extends State<StudentDetailPage> {
                                 MadrassaUrduAwareText(name, color: c.textPrimary, size: 18),
                                 const SizedBox(height: 4),
                                 Text(
-                                  'Roll #: $rollNumber • Class: $className',
-                                  style: TextStyle(color: c.textMuted, fontSize: 12.5, fontFamilyFallback: const ['Noori']),
+                                  'Roll # $rollNumber  ·  Class: $className',
+                                  style: GText.body2(c.textMuted).copyWith(fontFamilyFallback: const ['Noori']),
                                 ),
                                 const SizedBox(height: 6),
                                 _statusPill(status),

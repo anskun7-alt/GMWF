@@ -1254,7 +1254,80 @@ class _UsersScreenState extends State<UsersScreen>
     return allowedRoles.contains(actorRole);
   }
 
-  Future<void> _showQuickDeleteUserDialog(Map<String, dynamic> data, String branchId, RoleThemeData t) async {
+  /// The Chairman account is the top of the hierarchy: never deleted or revoked,
+  /// by anyone, the Chairman included (user, 2026-12-03).
+  static bool _isChairmanAccount(Map<String, dynamic> u) => (u['role'] ?? '').toString().toLowerCase().trim() == 'chairman';
+
+  /// Name cell of the Chairman: gold-ringed photo, bold name, gold "Chairman" crest.
+  Widget _chairmanNameCell(Map<String, dynamic> u, RoleThemeData t) {
+    final c = context.comfort;
+    return Row(children: [
+      Container(
+        padding: const EdgeInsets.all(2),
+        decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: c.accent, width: 2)),
+        child: _erpAvatar(u, 30, t),
+      ),
+      const SizedBox(width: Gsp.sp2),
+      Expanded(
+        child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(_displayName(u), maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.body1Bold(c.textPrimary)),
+          Row(children: [
+            Icon(GIcons.star, size: 12, color: c.accent),
+            const SizedBox(width: 3),
+            Flexible(child: Text('Chairman · Head of the organisation', maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.caption(c.accent))),
+          ]),
+        ]),
+      ),
+    ]);
+  }
+
+  /// The signed-in user's own account (cannot delete yourself).
+  bool _isOwnAccount(Map<String, dynamic> u) {
+    final me = LocalStorageService.getActiveUsername().toLowerCase().trim();
+    if (me.isEmpty) return false;
+    return {u['username'], u['email'], u['uid'], u['id'], u['name']}
+        .any((v) => (v ?? '').toString().toLowerCase().trim() == me);
+  }
+
+  void _chairmanProtected() => AppToast.showSnackBar(context,
+      SnackBar(content: const Text('The Chairman account can never be deleted or have its access revoked.'), backgroundColor: context.comfort.warning));
+
+  Future<void> _showQuickDeleteUserDialog(Map<String, dynamic> data, String branchId, RoleThemeData t, {bool bulk = false}) async {
+    if (_isChairmanAccount(data)) {
+      if (!bulk) _chairmanProtected();
+      return;
+    }
+    if (_isOwnAccount(data)) {
+      if (!bulk) {
+        AppToast.showSnackBar(context, SnackBar(content: const Text('You cannot delete your own account.'), backgroundColor: context.comfort.warning));
+      }
+      return;
+    }
+    // Offboarded HR employees listed here have no login account: delete the
+    // employee record itself (same path as Office › Employees, never comes back).
+    if (data['isEmployeeRecord'] == true) {
+      final empId = (data['localId'] ?? data['id'] ?? '').toString();
+      if (empId.isEmpty) return;
+      if (!bulk) {
+        final ok = await _confirmBulk('Delete ${_displayName(data)}',
+            'This offboarded employee record is removed on every PC. This cannot be undone.', danger: true);
+        if (!ok) return;
+      }
+      try {
+        await FinanceLocalStorage.deleteEmployeePermanently(
+          branchId: (data['branchId'] ?? branchId).toString(),
+          employeeId: empId,
+          performedBy: LocalStorageService.getActiveUsername(),
+        );
+        if (mounted) setState(() {});
+        if (!bulk && mounted) {
+          AppToast.showSnackBar(context, SnackBar(content: const Text('Employee record deleted'), backgroundColor: context.comfort.success));
+        }
+      } catch (e) {
+        if (mounted) AppToast.showSnackBar(context, SnackBar(content: Text('Not deleted: $e'), backgroundColor: context.comfort.danger));
+      }
+      return;
+    }
     if (!_canManageUserAccess(data)) {
       final roleName = (data['role'] as String? ?? 'User').toUpperCase();
       AppToast.showSnackBar(context, 
@@ -1273,7 +1346,7 @@ class _UsersScreenState extends State<UsersScreen>
     final usernameLower = (data['usernameLower'] ?? data['username'] ?? '').toString().trim().toLowerCase();
     final email = (data['email'] ?? '').toString().trim().toLowerCase();
 
-    final confirm = await showDialog<bool>(
+    final confirm = bulk ? true : await showDialog<bool>(
       context: context,
       builder: (ctx) => _dialogShell(
         ctx,
@@ -1400,13 +1473,8 @@ class _UsersScreenState extends State<UsersScreen>
         username: usernameLower,
       );
 
-      // Bi-directional Employee & Biometric purge
-      await FinanceLocalStorage.syncBiDirectionalOffboarding(
-        userId: targetUid,
-        cnic: (data['cnic'] ?? data['identification'])?.toString(),
-        performedBy: widget.currentUserRole ?? 'UserAdmin',
-      );
-      await FinanceLocalStorage.purgeEmployeeForDeletedUser(targetUid);
+      // Deleting a login leaves employee records alone (user, 2026-12-03): the
+      // employee is offboarded / deleted in Office › Employees if wanted.
 
       // Direct Online Purge from Firestore
       final firestore = FirebaseFirestore.instance;
@@ -1501,7 +1569,7 @@ class _UsersScreenState extends State<UsersScreen>
           ? 'Account "$userName" has been permanently deleted.'
           : 'Account "$userName" was removed from the app and server records. Firebase Auth cleanup was skipped because the stored password was missing or invalid.';
 
-      if (mounted) {
+      if (mounted && !bulk) {
         AppToast.showSnackBar(context, 
           SnackBar(
             content: Text(deleteMessage),
@@ -1612,7 +1680,11 @@ class _UsersScreenState extends State<UsersScreen>
   }
 
   /// Explicitly Revoke a User's App Access
-  Future<void> _showRevokeAccessDialog(Map<String, dynamic> data, String branchId, RoleThemeData t) async {
+  Future<void> _showRevokeAccessDialog(Map<String, dynamic> data, String branchId, RoleThemeData t, {String? bulkReason}) async {
+    if (_isChairmanAccount(data)) {
+      if (bulkReason == null) _chairmanProtected();
+      return;
+    }
     final uid = (data['uid'] ?? data['id'] ?? data['docId'] ?? '').toString();
     final name = (data['name'] ?? data['username'] ?? 'User').toString();
     final branch = (data['branchId'] ?? branchId).toString();
@@ -1629,7 +1701,7 @@ class _UsersScreenState extends State<UsersScreen>
       'Other',
     ];
 
-    final confirm = await showDialog<bool>(
+    final confirm = bulkReason != null ? true : await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setS) => _dialogShell(
@@ -1687,7 +1759,7 @@ class _UsersScreenState extends State<UsersScreen>
     if (confirm != true) return;
 
     final detailedReason = reasonCtrl.text.trim();
-    final finalReason = detailedReason.isNotEmpty ? '$selectedPredefinedReason: $detailedReason' : selectedPredefinedReason;
+    final finalReason = bulkReason ?? (detailedReason.isNotEmpty ? '$selectedPredefinedReason: $detailedReason' : selectedPredefinedReason);
     final nowIso = DateTime.now().toIso8601String();
 
     final updates = <String, dynamic>{
@@ -1723,7 +1795,7 @@ class _UsersScreenState extends State<UsersScreen>
       unawaited(OfflineAuthService.clearCredentialsForUser(userKey));
     }
 
-    if (mounted) {
+    if (mounted && bulkReason == null) {
       setState(() {});
       AppToast.showSnackBar(context, 
         SnackBar(
@@ -1735,14 +1807,14 @@ class _UsersScreenState extends State<UsersScreen>
   }
 
   /// HQ Manager / Admin Allows and Restores User App Access
-  Future<void> _allowUserAccess(Map<String, dynamic> data, String branchId, RoleThemeData t) async {
+  Future<void> _allowUserAccess(Map<String, dynamic> data, String branchId, RoleThemeData t, {bool bulk = false}) async {
     final uid = (data['uid'] ?? data['id'] ?? data['docId'] ?? '').toString().trim();
     final name = (data['name'] ?? data['username'] ?? 'User').toString().trim();
     final username = (data['username'] ?? data['usernameLower'] ?? name).toString().trim();
     final branch = (data['branchId'] ?? branchId).toString().trim();
     final email = (data['email'] ?? '').toString().trim().toLowerCase();
 
-    final confirm = await showDialog<bool>(
+    final confirm = bulk ? true : await showDialog<bool>(
       context: context,
       builder: (ctx) => _dialogShell(
         ctx,
@@ -1804,7 +1876,7 @@ class _UsersScreenState extends State<UsersScreen>
       isAllow: true,
     );
 
-    if (mounted) {
+    if (mounted && !bulk) {
       setState(() {});
       AppToast.showSnackBar(context, 
         SnackBar(
@@ -1977,7 +2049,8 @@ class _UsersScreenState extends State<UsersScreen>
     try {
       if (Hive.isBoxOpen(LocalStorageService.employeesBox)) {
         final empBox = Hive.box(LocalStorageService.employeesBox);
-        final empId = (data['linkedEmployeeId'] ?? data['localId'] ?? data['id'] ?? data['employeeId'] ?? '').toString().toLowerCase().trim();
+        // Only an employee the user LINKED by hand follows the decision (no CNIC / e-mail / name guessing, user 2026-12-03).
+        final empId = (data['linkedEmployeeId'] ?? '').toString().toLowerCase().trim();
         final cnic = (data['cnic'] ?? data['identification'] ?? '').toString().replaceAll(RegExp(r'\D'), '');
 
         bool matchesEmp(dynamic k, Map val) {
@@ -1988,10 +2061,8 @@ class _UsersScreenState extends State<UsersScreen>
           final eName = (val['name'] ?? val['employeeName'] ?? '').toString().toLowerCase().trim();
 
           if (empId.isNotEmpty && (eId == empId || kStr == empId || kStr == 'emp_$empId')) return true;
-          if (cnic.isNotEmpty && eCnic == cnic) return true;
-          if (cleanEmail.isNotEmpty && eEmail == cleanEmail) return true;
           // Name only when nothing else identifies the employee (same-name staff were changed too).
-          if (empId.isEmpty && cnic.isEmpty && cleanEmail.isEmpty && cleanName.isNotEmpty && eName == cleanName) return true;
+
           return false;
         }
 
@@ -2279,7 +2350,8 @@ class _UsersScreenState extends State<UsersScreen>
     // employee records (same rule as the old guardian list).
     if (widget.isGuardianMode) return list.where(_isGuardianListRole).toList();
     final revoked = list.where(_isOffboardedOrArchived).toList();
-    list.addAll(_offboardedEmployeeRecords(branchId, revoked));
+    // Users list shows login accounts only; employees live in Office › Employees (user, 2026-12-03).
+    if (false) list.addAll(_offboardedEmployeeRecords(branchId, revoked));
     return list;
   }
 
@@ -2296,6 +2368,227 @@ class _UsersScreenState extends State<UsersScreen>
       groups[_departmentOf(u)]?.add(u);
     }
     return groups;
+  }
+
+  // ── Multi-select (2026-12-03): tick rows, then act on all of them at once.
+  //    Each account still goes through its own permission check and the same
+  //    save path as the single-account buttons.
+  final Set<String> _checkedUsers = <String>{};
+
+  bool _bulkBusy = false;
+
+  /// Text shown for an account with no name (e.g. a stub record).
+  String _displayName(Map<String, dynamic> u) {
+    final n = resolveUserDisplayName(u, fallback: '').trim();
+    if (n.isNotEmpty && n.toLowerCase() != 'unknown') return n;
+    final email = (u['email'] ?? '').toString().trim();
+    if (email.isNotEmpty) return email;
+    final id = _userKey(u);
+    return id.isEmpty ? 'No name' : 'No name (${id.length > 8 ? id.substring(0, 8) : id}…)';
+  }
+
+  Widget _bulkBar(List<Map<String, dynamic>> rows, String branchId, RoleThemeData t) {
+    final c = context.comfort;
+    final picked = rows.where((u) => _checkedUsers.contains(_userKey(u))).toList();
+    final allTicked = rows.isNotEmpty && picked.length == rows.length;
+    return Container(
+      margin: const EdgeInsets.only(top: Gsp.sp2),
+      padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: Gsp.sp1),
+      decoration: BoxDecoration(
+        color: picked.isEmpty ? c.surfaceSunken : c.brand.withValues(alpha: 0.08),
+        borderRadius: OfficeErp.radius,
+        border: Border.all(color: picked.isEmpty ? c.border : c.brand.withValues(alpha: 0.35)),
+      ),
+      child: Wrap(
+        spacing: Gsp.sp2,
+        runSpacing: Gsp.sp1,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            Checkbox(
+              value: allTicked ? true : (picked.isEmpty ? false : null),
+              tristate: true,
+              onChanged: rows.isEmpty
+                  ? null
+                  : (_) => setState(() {
+                        if (allTicked) {
+                          for (final u in rows) {
+                            _checkedUsers.remove(_userKey(u));
+                          }
+                        } else {
+                          for (final u in rows) {
+                            _checkedUsers.add(_userKey(u));
+                          }
+                        }
+                      }),
+            ),
+            Text(picked.isEmpty ? 'Select all ${rows.length}' : '${picked.length} selected', style: GText.label(c.textPrimary)),
+          ]),
+          if (picked.isNotEmpty) ...[
+            OutlinedButton.icon(
+              onPressed: _bulkBusy ? null : () => _bulkRevoke(picked, branchId, t),
+              icon: const Icon(GIcons.lock, size: 16),
+              label: const Text('Revoke access'),
+            ),
+            OutlinedButton.icon(
+              onPressed: _bulkBusy ? null : () => _bulkRestore(picked, branchId, t),
+              icon: const Icon(GIcons.checkCircle, size: 16),
+              label: const Text('Restore access'),
+            ),
+            OutlinedButton.icon(
+              onPressed: _bulkBusy ? null : () => _changeBranch(picked, branchId),
+              icon: const Icon(GIcons.branch, size: 16),
+              label: const Text('Change branch'),
+            ),
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(foregroundColor: c.danger),
+              onPressed: _bulkBusy ? null : () => _bulkDelete(picked, branchId, t),
+              icon: const Icon(GIcons.delete, size: 16),
+              label: const Text('Delete'),
+            ),
+            TextButton(onPressed: () => setState(_checkedUsers.clear), child: const Text('Clear')),
+            if (_bulkBusy) const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// Accounts of [picked] this user may change (others are skipped and counted).
+  (List<Map<String, dynamic>>, int) _manageable(List<Map<String, dynamic>> picked, {bool employeesOk = false}) {
+    final ok = picked.where((u) => !_isChairmanAccount(u) && !_isOwnAccount(u) && (u['isEmployeeRecord'] == true ? employeesOk : _canManageUserAccess(u))).toList();
+    return (ok, picked.length - ok.length);
+  }
+
+  Future<bool> _confirmBulk(String title, String body, {bool danger = false, Widget? extra}) async {
+    final r = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => _dialogShell(
+        ctx,
+        icon: danger ? GIcons.delete : GIcons.users,
+        tone: danger ? ctx.comfort.danger : ctx.comfort.brand,
+        title: title,
+        onClose: () => Navigator.pop(ctx, false),
+        body: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(body, style: GText.body2(ctx.comfort.textSecondary)),
+          if (extra != null) ...[const SizedBox(height: Gsp.sp3), extra],
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(
+            style: danger ? FilledButton.styleFrom(backgroundColor: ctx.comfort.danger, foregroundColor: ctx.comfort.onBrand) : null,
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(title),
+          ),
+        ],
+      ),
+    );
+    return r == true;
+  }
+
+  Future<void> _runBulk(String doneLabel, List<Map<String, dynamic>> list, int skipped, Future<void> Function(Map<String, dynamic>) one) async {
+    setState(() => _bulkBusy = true);
+    var done = 0, failed = 0;
+    for (final u in list) {
+      try {
+        await one(u);
+        done++;
+      } catch (e) {
+        failed++;
+        debugPrint('[Users] bulk $doneLabel failed for ${_userKey(u)}: $e');
+      }
+    }
+    if (!mounted) return;
+    setState(() {
+      _bulkBusy = false;
+      _checkedUsers.clear();
+    });
+    final parts = ['$doneLabel: $done', if (skipped > 0) 'skipped (no permission / employee record): $skipped', if (failed > 0) 'failed: $failed'];
+    AppToast.showSnackBar(context, SnackBar(content: Text(parts.join(' · ')), backgroundColor: failed > 0 ? context.comfort.warning : context.comfort.success));
+  }
+
+  Future<void> _bulkRevoke(List<Map<String, dynamic>> picked, String branchId, RoleThemeData t) async {
+    final (list, skipped) = _manageable(picked.where((u) => !_isOffboardedOrArchived(u)).toList());
+    if (list.isEmpty) return _nothingToDo();
+    final reasonCtrl = TextEditingController(text: 'Administrative Revocation');
+    final ok = await _confirmBulk('Revoke access', 'Revoke app access for ${list.length} account(s)? They can be restored later.',
+        extra: TextField(controller: reasonCtrl, decoration: const InputDecoration(labelText: 'Reason', isDense: true)));
+    if (!ok) return;
+    final reason = reasonCtrl.text.trim().isEmpty ? 'Administrative Revocation' : reasonCtrl.text.trim();
+    await _runBulk('Revoked', list, skipped, (u) => _showRevokeAccessDialog(u, branchId, t, bulkReason: reason));
+  }
+
+  Future<void> _bulkRestore(List<Map<String, dynamic>> picked, String branchId, RoleThemeData t) async {
+    final (list, skipped) = _manageable(picked.where(_isOffboardedOrArchived).toList());
+    if (list.isEmpty) return _nothingToDo();
+    if (!await _confirmBulk('Restore access', 'Restore app access for ${list.length} account(s)?')) return;
+    await _runBulk('Restored', list, skipped, (u) => _allowUserAccess(u, branchId, t, bulk: true));
+  }
+
+  Future<void> _bulkDelete(List<Map<String, dynamic>> picked, String branchId, RoleThemeData t) async {
+    final (list, skipped) = _manageable(picked, employeesOk: true);
+    if (list.isEmpty) return _nothingToDo();
+    final names = list.take(6).map(_displayName).join(', ');
+    if (!await _confirmBulk('Delete', 'Delete ${list.length} account(s)? $names${list.length > 6 ? '…' : ''}\n\n'
+        'The accounts are marked deleted (offboarded employee records are removed). An account can be brought back with "Restore a deleted user" in the maintenance menu.',
+        danger: true)) {
+      return;
+    }
+    await _runBulk('Deleted', list, skipped, (u) => _showQuickDeleteUserDialog(u, (u['branchId'] ?? branchId).toString(), t, bulk: true));
+  }
+
+  void _nothingToDo() => AppToast.showSnackBar(context, const SnackBar(content: Text('None of the selected accounts can take this action.')));
+
+  /// Moves accounts to another branch. Saved through saveUserOffline, which
+  /// dates the edit and removes the copy kept under the old branch (staleBranchIds).
+  Future<void> _changeBranch(List<Map<String, dynamic>> picked, String branchId) async {
+    final (list, skipped) = _manageable(picked);
+    if (list.isEmpty) return _nothingToDo();
+    final targets = _branches.where((b) => !OfficeErp.isAllBranches((b['id'] ?? '').toString())).toList();
+    String? target;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) => _dialogShell(
+          ctx,
+          icon: GIcons.branch,
+          tone: ctx.comfort.brand,
+          title: 'Change branch',
+          onClose: () => Navigator.pop(ctx, false),
+          body: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(list.length == 1 ? 'Move ${_displayName(list.first)} (now: ${_branchLabel(list.first, branchId)}) to:' : 'Move ${list.length} accounts to:',
+                style: GText.body2(ctx.comfort.textSecondary)),
+            const SizedBox(height: Gsp.sp3),
+            Wrap(spacing: Gsp.sp2, runSpacing: Gsp.sp2, children: [
+              for (final b in targets)
+                ChoiceChip(
+                  label: Text((b['name'] ?? b['id']).toString()),
+                  selected: target == b['id'],
+                  onSelected: (_) => setS(() => target = b['id'] as String),
+                ),
+            ]),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            FilledButton(onPressed: target == null ? null : () => Navigator.pop(ctx, true), child: const Text('Move')),
+          ],
+        ),
+      ),
+    );
+    if (ok != true || target == null) return;
+    final to = target!;
+    final toName = (targets.firstWhere((b) => b['id'] == to)['name'] ?? to).toString();
+    await _runBulk('Moved to $toName', list, skipped, (u) async {
+      final uid = (u['uid'] ?? u['id'] ?? u['docId'] ?? '').toString();
+      if (uid.isEmpty) throw StateError('account has no id');
+      final data = Map<String, dynamic>.from(u)
+        ..['branchId'] = to
+        ..['branch'] = to
+        ..['branchName'] = toName
+        ..['updatedAt'] = DateTime.now().toUtc().toIso8601String();
+      final saved = await LocalStorageService.saveUserOffline(uid: uid, branchId: to, userData: data);
+      if (!saved) throw StateError('not saved');
+    });
   }
 
   Widget _buildStaffErp(BuildContext context, RoleThemeData t) {
@@ -2445,12 +2738,23 @@ class _UsersScreenState extends State<UsersScreen>
           ),
           columns: [
             OfficeErpColumn(
+              label: '',
+              width: 40,
+              cell: (u) => _isChairmanAccount(u)
+                  ? Tooltip(message: 'Protected: the Chairman account', child: Icon(GIcons.lock, size: 16, color: c.accent))
+                  : Checkbox(
+                value: _checkedUsers.contains(_userKey(u)),
+                onChanged: (v) => setState(() => v == true ? _checkedUsers.add(_userKey(u)) : _checkedUsers.remove(_userKey(u))),
+              ),
+            ),
+            OfficeErpColumn(
               label: 'Name',
               flex: 4,
               sortValue: (u) => resolveUserDisplayName(u, fallback: '').toLowerCase(),
               cell: (u) {
                 final username = (u['username'] ?? '').toString().trim();
-                return OfficeErpCell.primary(context, resolveUserDisplayName(u, fallback: 'Unknown'),
+                if (_isChairmanAccount(u)) return _chairmanNameCell(u, t);
+                return OfficeErpCell.primary(context, _displayName(u),
                     sub: username.isEmpty ? null : '@$username', leading: _erpAvatar(u, 28, t));
               },
             ),
@@ -2499,7 +2803,7 @@ class _UsersScreenState extends State<UsersScreen>
         );
 
         final body = OfficeErpCard(
-          toolbar: toolbar,
+          toolbar: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [toolbar, _bulkBar(rows, branchId, t)]),
           child: table,
         );
 
@@ -2811,6 +3115,15 @@ class _UsersScreenState extends State<UsersScreen>
             onRowTap: openPanel,
             empty: const AppEmptyState(icon: GIcons.searchOff, title: 'No patients found', subtitle: 'Try adjusting your search or filters', compact: true),
             columns: [
+              if (_canEditPatients)
+                OfficeErpColumn(
+                  label: '',
+                  width: 40,
+                  cell: (p) => Checkbox(
+                    value: _checkedPatients.contains(_patientKey(p)),
+                    onChanged: (v) => setState(() => v == true ? _checkedPatients.add(_patientKey(p)) : _checkedPatients.remove(_patientKey(p))),
+                  ),
+                ),
               OfficeErpColumn(
                 label: 'Name',
                 flex: 4,
@@ -2900,7 +3213,12 @@ class _UsersScreenState extends State<UsersScreen>
           ],
           stats: stats,
           child: OfficeErpMasterDetail(
-            master: OfficeErpCard(toolbar: toolbar, child: content),
+            master: OfficeErpCard(
+              toolbar: _canEditPatients && !_familyView
+                  ? Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [toolbar, _patientBulkBar(filtered, branchOf)])
+                  : toolbar,
+              child: content,
+            ),
             detail: (wide && selected != null)
                 ? _patientPanel(selected, branchOf(selected), t, onClose: () => setState(() => _selectedPatientKey = null))
                 : null,
@@ -2935,6 +3253,25 @@ class _UsersScreenState extends State<UsersScreen>
           icon: const Icon(GIcons.profile, size: 16),
           label: const Text('Open patient file'),
         ),
+        if (_canEditPatients) ...[
+          OutlinedButton.icon(
+            onPressed: _patientBusy ? null : () => _editPatient(p, branchId),
+            icon: const Icon(GIcons.edit, size: 16),
+            label: const Text('Edit details'),
+          ),
+          if (p['isAdult'] != false && !_patientIdOf(p).contains('_child_') && _clean(p['cnic']).isNotEmpty)
+            OutlinedButton.icon(
+              onPressed: _patientBusy ? null : () => _editPatient(const {}, branchId, newChildOf: p),
+              icon: const Icon(GIcons.add, size: 16),
+              label: const Text('Add child'),
+            ),
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(foregroundColor: c.danger),
+            onPressed: _patientBusy ? null : () => _deletePatients([p], (_) => branchId),
+            icon: const Icon(GIcons.delete, size: 16),
+            label: Text(p['isAdult'] == false ? 'Remove from family' : 'Delete'),
+          ),
+        ],
       ],
       children: [
         OfficeErpFacts(title: 'Patient', facts: [
@@ -2950,6 +3287,261 @@ class _UsersScreenState extends State<UsersScreen>
           ('Guardian CNIC', _clean(p['guardianCnic'])),
         ]),
       ],
+    );
+  }
+
+  // ── Patient management for senior roles (user, 2026-12-03): edit details, delete
+  //    (one or many), add a child to a guardian's family, move / remove a family
+  //    member. Saves go through updatePatientWithCnicMigration (handles a changed
+  //    CNIC / child key, LAN message, upload queue, audit); deletes through
+  //    deletePatientRegistrationPreservingHistory (registration removed, medical
+  //    history kept, shared deleted list so it does not come back).
+
+  bool get _canEditPatients {
+    final r = (widget.currentUserRole ?? '').toLowerCase().trim();
+    return _isGlobalExec || r.contains('branch manager') || r.contains('branch_manager');
+  }
+
+  final Set<String> _checkedPatients = <String>{};
+  bool _patientBusy = false;
+
+  static const Map<String, String> _patientCategories = {'zakat': 'Zakat', 'non-zakat': 'Non-Zakat', 'gmwf': 'GMWF'};
+
+  String _patientIdOf(Map<String, dynamic> p) => (p['patientId'] ?? p['id'] ?? _patientKey(p)).toString();
+
+  Future<void> _editPatient(Map<String, dynamic> p, String branchId, {Map<String, dynamic>? newChildOf}) async {
+    final c = context.comfort;
+    final isNew = newChildOf != null;
+    final isChild = isNew || p['isAdult'] == false || _patientIdOf(p).contains('_child_');
+    final nameC = TextEditingController(text: isNew ? '' : _patientName(p));
+    final ageC = TextEditingController(text: isNew ? '' : (p['age']?.toString() ?? ''));
+    final phoneC = TextEditingController(text: isNew ? _clean(newChildOf['phone']) : _clean(p['phone']));
+    final cnicC = TextEditingController(text: isNew ? '' : _clean(p['cnic']));
+    final gCnicC = TextEditingController(text: isNew ? _clean(newChildOf['cnic']) : _clean(p['guardianCnic']));
+    String gender = (isNew ? '' : (p['gender'] ?? '').toString());
+    String blood = isNew ? '' : _patientBlood(p);
+    String category = (isNew ? (newChildOf['status'] ?? '') : (p['status'] ?? '')).toString().toLowerCase().trim();
+    final reasonC = TextEditingController();
+    String? error;
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setS) {
+        InputDecoration dec(String label, IconData icon) => InputDecoration(isDense: true, labelText: label, prefixIcon: Icon(icon, size: 18));
+        Widget chips(List<String> opts, String value, ValueChanged<String> on) => Wrap(spacing: Gsp.sp2, runSpacing: Gsp.sp2, children: [
+              for (final o in opts) ChoiceChip(label: Text(o.isEmpty ? '—' : o), selected: value.toLowerCase() == o.toLowerCase(), onSelected: (_) => setS(() => on(o))),
+            ]);
+        return _dialogShell(
+          ctx,
+          icon: isNew ? GIcons.add : GIcons.edit,
+          tone: ctx.comfort.brand,
+          title: isNew ? 'Add child to ${_patientName(newChildOf)}' : 'Edit patient',
+          onClose: () => Navigator.pop(ctx, false),
+          body: SizedBox(
+            width: 520,
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              TextField(controller: nameC, decoration: dec('Name *', GIcons.profile)),
+              const SizedBox(height: Gsp.sp3),
+              Row(children: [
+                Expanded(child: TextField(controller: ageC, keyboardType: TextInputType.number, decoration: dec('Age (years)', GIcons.calendar))),
+                const SizedBox(width: Gsp.sp3),
+                Expanded(child: TextField(controller: phoneC, keyboardType: TextInputType.phone, decoration: dec('Phone', GIcons.phone))),
+              ]),
+              const SizedBox(height: Gsp.sp3),
+              if (!isChild) TextField(controller: cnicC, decoration: dec('CNIC', GIcons.fingerprint)),
+              if (isChild)
+                TextField(controller: gCnicC, enabled: !isNew, decoration: dec('Guardian CNIC (changing it moves the child to that family)', GIcons.guardian)),
+              const SizedBox(height: Gsp.sp3),
+              Text('Gender', style: GText.caption(ctx.comfort.textMuted)),
+              const SizedBox(height: Gsp.sp1),
+              chips(const ['Male', 'Female'], gender, (v) => gender = v),
+              const SizedBox(height: Gsp.sp3),
+              Text('Blood group', style: GText.caption(ctx.comfort.textMuted)),
+              const SizedBox(height: Gsp.sp1),
+              chips(const ['', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'], blood, (v) => blood = v),
+              const SizedBox(height: Gsp.sp3),
+              Text('Category', style: GText.caption(ctx.comfort.textMuted)),
+              const SizedBox(height: Gsp.sp1),
+              Wrap(spacing: Gsp.sp2, runSpacing: Gsp.sp2, children: [
+                for (final e in {..._patientCategories, if (category.isNotEmpty && !_patientCategories.containsKey(category)) category: BranchLabels.text(category, branchId)}.entries)
+                  ChoiceChip(label: Text(e.value), selected: category == e.key, onSelected: (_) => setS(() => category = e.key)),
+              ]),
+              const SizedBox(height: Gsp.sp3),
+              TextField(controller: reasonC, maxLines: 2, decoration: dec('Reason *', Icons.notes_rounded)),
+              if (error != null) ...[
+                const SizedBox(height: Gsp.sp3),
+                Text(error!, style: GText.caption(ctx.comfort.danger)),
+              ],
+            ]),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            FilledButton.icon(
+              onPressed: () {
+                if (nameC.text.trim().isEmpty) return setS(() => error = 'Name is required.');
+                if (reasonC.text.trim().length < 3) return setS(() => error = 'Please write the reason.');
+                final cn = (isChild ? gCnicC.text : cnicC.text).replaceAll(RegExp(r'\D'), '');
+                if (cn.isNotEmpty && cn.length != 13) return setS(() => error = 'A CNIC has 13 digits.');
+                Navigator.pop(ctx, true);
+              },
+              icon: const Icon(GIcons.save, size: 16),
+              label: Text(isNew ? 'Add child' : 'Save'),
+            ),
+          ],
+        );
+      }),
+    );
+    if (ok != true || !mounted) return;
+
+    final now = DateTime.now().toUtc().toIso8601String();
+    final name = nameC.text.trim();
+    final age = int.tryParse(ageC.text.trim());
+    final bId = isNew ? (newChildOf['branchId'] ?? branchId).toString() : (p['branchId'] ?? branchId).toString();
+    final changes = <String, dynamic>{
+      'name': name,
+      'patientName': name,
+      'fullName': name,
+      'age': ?age,
+      'phone': phoneC.text.trim(),
+      'gender': gender,
+      'bloodGroup': blood,
+      'status': category,
+      'branchId': bId,
+      'updatedAt': now,
+      'editedBy': widget.currentUserRole ?? 'HQ',
+      'editReason': reasonC.text.trim(),
+      if (!isChild) 'cnic': cnicC.text.trim(),
+      if (isChild) 'guardianCnic': gCnicC.text.trim(),
+      if (isChild) 'isAdult': false,
+    };
+    setState(() => _patientBusy = true);
+    try {
+      if (isNew) {
+        final g = gCnicC.text.trim();
+        final newId = '${g}_child_${LocalStorageService.normalizeNameKey(name)}';
+        await LocalStorageService.updatePatientWithCnicMigration(
+          oldPatientId: newId,
+          updatedPatient: {...changes, 'patientId': newId, 'id': newId, 'registeredAt': now, 'createdAt': now},
+        );
+      } else {
+        final oldId = _patientIdOf(p);
+        await LocalStorageService.updatePatientWithCnicMigration(
+          oldPatientId: oldId,
+          oldCnic: (p['cnic'] ?? '').toString(),
+          updatedPatient: changes,
+        );
+      }
+      if (mounted) AppToast.showSnackBar(context, SnackBar(content: Text(isNew ? 'Child added to the family' : 'Patient saved'), backgroundColor: c.success));
+    } catch (e) {
+      if (mounted) AppToast.showSnackBar(context, SnackBar(content: Text('Not saved: $e'), backgroundColor: c.danger));
+    } finally {
+      if (mounted) setState(() => _patientBusy = false);
+    }
+  }
+
+  Future<void> _deletePatients(List<Map<String, dynamic>> list, String Function(Map<String, dynamic>) branchOf) async {
+    if (list.isEmpty) return;
+    final c = context.comfort;
+    final names = list.take(6).map(_patientName).join(', ');
+    final reasonC = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => _dialogShell(
+        ctx,
+        icon: GIcons.delete,
+        tone: ctx.comfort.danger,
+        title: list.length == 1 ? 'Delete patient' : 'Delete ${list.length} patients',
+        onClose: () => Navigator.pop(ctx, false),
+        body: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text(
+            '$names${list.length > 6 ? '…' : ''}\n\nThe registration is removed on every PC. Visits, tokens and prescriptions '
+            'are kept in the medical history. Deleting a guardian does not delete their children.',
+            style: GText.body2(ctx.comfort.textSecondary),
+          ),
+          const SizedBox(height: Gsp.sp3),
+          TextField(
+            controller: reasonC,
+            maxLines: 2,
+            decoration: const InputDecoration(isDense: true, labelText: 'Reason * (at least 3 letters)', prefixIcon: Icon(Icons.notes_rounded, size: 18)),
+          ),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: ctx.comfort.danger, foregroundColor: ctx.comfort.onBrand),
+            onPressed: () {
+              if (reasonC.text.trim().length >= 3) Navigator.pop(ctx, true);
+            },
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() => _patientBusy = true);
+    var done = 0, failed = 0;
+    for (final p in list) {
+      try {
+        await LocalStorageService.deletePatientRegistrationPreservingHistory(
+          _patientIdOf(p),
+          branchId: branchOf(p),
+          reason: '${reasonC.text.trim()} (by ${widget.currentUserRole ?? 'HQ'}, Patients screen)',
+        );
+        done++;
+      } catch (e) {
+        failed++;
+        debugPrint('[Users] patient delete failed for ${_patientIdOf(p)}: $e');
+      }
+    }
+    if (!mounted) return;
+    setState(() {
+      _patientBusy = false;
+      _checkedPatients.clear();
+      _selectedPatientKey = null;
+    });
+    AppToast.showSnackBar(context, SnackBar(content: Text('Deleted: $done${failed > 0 ? ' · failed: $failed' : ''}'), backgroundColor: failed > 0 ? c.warning : c.success));
+  }
+
+  Widget _patientBulkBar(List<Map<String, dynamic>> rows, String Function(Map<String, dynamic>) branchOf) {
+    final c = context.comfort;
+    final picked = rows.where((p) => _checkedPatients.contains(_patientKey(p))).toList();
+    final all = rows.isNotEmpty && picked.length == rows.length;
+    return Container(
+      margin: const EdgeInsets.only(top: Gsp.sp2),
+      padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: Gsp.sp1),
+      decoration: BoxDecoration(
+        color: picked.isEmpty ? c.surfaceSunken : c.danger.withValues(alpha: 0.06),
+        borderRadius: OfficeErp.radius,
+        border: Border.all(color: picked.isEmpty ? c.border : c.danger.withValues(alpha: 0.3)),
+      ),
+      child: Wrap(spacing: Gsp.sp2, runSpacing: Gsp.sp1, crossAxisAlignment: WrapCrossAlignment.center, children: [
+        Row(mainAxisSize: MainAxisSize.min, children: [
+          Checkbox(
+            tristate: true,
+            value: all ? true : (picked.isEmpty ? false : null),
+            onChanged: rows.isEmpty
+                ? null
+                : (_) => setState(() {
+                      if (all) {
+                        _checkedPatients.removeAll(rows.map(_patientKey));
+                      } else {
+                        _checkedPatients.addAll(rows.map(_patientKey));
+                      }
+                    }),
+          ),
+          Text(picked.isEmpty ? 'Select all ${rows.length}' : '${picked.length} selected', style: GText.label(c.textPrimary)),
+        ]),
+        if (picked.isNotEmpty) ...[
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(foregroundColor: c.danger),
+            onPressed: _patientBusy ? null : () => _deletePatients(picked, branchOf),
+            icon: const Icon(GIcons.delete, size: 16),
+            label: const Text('Delete'),
+          ),
+          TextButton(onPressed: () => setState(_checkedPatients.clear), child: const Text('Clear')),
+        ],
+        if (_patientBusy) const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+      ]),
     );
   }
 
@@ -2977,6 +3569,11 @@ class _UsersScreenState extends State<UsersScreen>
       adultsWithoutChildren.removeWhere((a) => a['cnic'] == gc);
     }
 
+    String famBranch(Map<String, dynamic> d) {
+      final own = (d['branchId'] ?? '').toString().trim();
+      return const {'all', 'global'}.contains(branchId.toLowerCase().trim()) && own.isNotEmpty ? own : branchId;
+    }
+
     Widget memberRow(Map<String, dynamic> data, IconData icon, {bool isGuardian = false}) {
       return InkWell(
         onTap: () => onOpen(data),
@@ -3001,6 +3598,28 @@ class _UsersScreenState extends State<UsersScreen>
               ),
               child: const Text('View'),
             ),
+            if (_canEditPatients) ...[
+              if (isGuardian && _clean(data['cnic']).isNotEmpty)
+                IconButton(
+                  tooltip: 'Add child to this family',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: _patientBusy ? null : () => _editPatient(const {}, famBranch(data), newChildOf: data),
+                  icon: Icon(GIcons.add, size: 18, color: c.brand),
+                ),
+              IconButton(
+                tooltip: 'Edit details',
+                visualDensity: VisualDensity.compact,
+                onPressed: _patientBusy ? null : () => _editPatient(data, famBranch(data)),
+                icon: Icon(GIcons.edit, size: 18, color: c.textSecondary),
+              ),
+              if (!isGuardian)
+                IconButton(
+                  tooltip: data['isAdult'] == false ? 'Remove from family' : 'Delete',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: _patientBusy ? null : () => _deletePatients([data], famBranch),
+                  icon: Icon(GIcons.delete, size: 18, color: c.danger),
+                ),
+            ],
           ]),
         ),
       );
@@ -3137,7 +3756,7 @@ class _UsersScreenState extends State<UsersScreen>
   Widget _staffPanel(Map<String, dynamic> u, String branchId, RoleThemeData t, {VoidCallback? onClose}) {
     final c = context.comfort;
     final itemId = (u['uid'] ?? u['id'] ?? u['docId'] ?? u['patientId'] ?? '').toString();
-    final name = resolveUserDisplayName(u, fallback: 'Unknown');
+    final name = _displayName(u);
     final username = (u['username'] ?? '').toString().trim();
     final status = _statusOf(u);
     final pendingRestore = _isPendingRestore(u);
@@ -3190,6 +3809,20 @@ class _UsersScreenState extends State<UsersScreen>
             icon: Icon(revoked ? GIcons.checkCircle : GIcons.lock, size: 16),
             label: Text(revoked ? 'Restore access' : 'Revoke access'),
           ),
+        if (u['isEmployeeRecord'] != true)
+          OutlinedButton.icon(
+            onPressed: () => _changeBranch([u], branchId),
+            icon: const Icon(GIcons.branch, size: 16),
+            label: const Text('Change branch'),
+          ),
+        if (!_isChairmanAccount(u) && !_isOwnAccount(u)) ...[
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(foregroundColor: c.danger),
+            onPressed: () => _showQuickDeleteUserDialog(u, branchId, t),
+            icon: const Icon(GIcons.delete, size: 16),
+            label: const Text('Delete'),
+          ),
+        ],
         if (_isKashifUser(u) || _isCorrupted(u))
           OutlinedButton.icon(
             onPressed: () => _isKashifUser(u) ? _triggerHealKashif() : _healSingleAccount(u),
@@ -3344,12 +3977,14 @@ class _UsersScreenState extends State<UsersScreen>
 
     final isGlobalRole = uRole == 'chairman' ||
         uRole == 'global admin' ||
-        uRole == 'admin' ||
         uRole == 'ceo' ||
-        uRole == 'global accounts' ||
-        uRole == 'hq manager';
+        uRole == 'global accounts';
+    // Admin / HQ Manager accounts tied to one branch (e.g. a Karachi admin) show
+    // only there (2026-12-03: they were listed under every branch); with no
+    // branch, or branch all / global / hq, they still show everywhere.
+    final hqBranch = uBranch == 'hq' || uBranch == 'headquarters';
 
-    if (isGlobalRole || uBranch.isEmpty || uBranch == 'all' || uBranch == 'global') {
+    if (isGlobalRole || hqBranch || uBranch.isEmpty || uBranch == 'all' || uBranch == 'global') {
       return true;
     }
     return uBranch == targetBranch || uBranchName == targetBranch || uBranch.contains(targetBranch) || targetBranch.contains(uBranch);

@@ -14,6 +14,7 @@ import 'package:gmwf_ui/gmwf_ui.dart' show GIcons;
 
 import '../../../design/design_system.dart';
 import '../../../services/image_upload_service.dart';
+import '../../../widgets/photo_viewer.dart';
 import '../../../services/offline_auth_service.dart';
 import '../../../services/local_storage_service.dart';
 import '../madrassa_strings.dart';
@@ -293,7 +294,7 @@ class _MadrassaEditTeacherDialogState extends State<MadrassaEditTeacherDialog> {
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
       clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 540, maxHeight: 780),
+        constraints: const BoxConstraints(maxWidth: 820, maxHeight: 820),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -301,39 +302,35 @@ class _MadrassaEditTeacherDialogState extends State<MadrassaEditTeacherDialog> {
             _buildHeader(c),
             Flexible(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(Gsp.sp5, Gsp.sp4, Gsp.sp5, Gsp.sp4),
+                padding: const EdgeInsets.all(Gsp.sp4),
                 child: Form(
                   key: _formKey,
                   child: LayoutBuilder(builder: (context, box) {
-                    final wide = box.maxWidth >= 420;
-                    Widget pair(Widget a, Widget b) => wide
+                    final wide = box.maxWidth >= 640;
+                    final pairWide = box.maxWidth >= 420;
+                    Widget pair(Widget a, Widget b) => pairWide && !wide
                         ? Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                             Expanded(child: a),
                             const SizedBox(width: Gsp.sp3),
                             Expanded(child: b),
                           ])
                         : Column(children: [a, const SizedBox(height: Gsp.sp3), b]);
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        _buildPhotoSection(c),
-                        const SizedBox(height: Gsp.sp4),
-                        _sectionTitle(c, GIcons.lock, _t('Basic info & credentials', 'بنیادی معلومات اور لاگ اِن')),
-                        pair(
-                          _field(
-                            ctrl: _nameCtrl,
-                            label: _t('Full name *', 'پورا نام *'),
-                            icon: GIcons.profile,
-                            validator: (v) => (v?.trim().isEmpty ?? true) ? 'Required' : null,
-                          ),
-                          _field(
-                            ctrl: _usernameCtrl,
-                            label: _t('Username *', 'یوزرنیم *'),
-                            icon: GIcons.contact,
-                            validator: (v) => (v?.trim().isEmpty ?? true) ? 'Required' : null,
-                          ),
+                    const gap = SizedBox(height: Gsp.sp3);
+                    final account = _group(c, GIcons.lock, _t('Sign-in', 'لاگ اِن'), [
+                      _field(
+                        ctrl: _nameCtrl,
+                        label: _t('Full name *', 'پورا نام *'),
+                        icon: GIcons.profile,
+                        validator: (v) => (v?.trim().isEmpty ?? true) ? 'Required' : null,
+                      ),
+                      gap,
+                      pair(
+                        _field(
+                          ctrl: _usernameCtrl,
+                          label: _t('Username *', 'یوزرنیم *'),
+                          icon: GIcons.contact,
+                          validator: (v) => (v?.trim().isEmpty ?? true) ? 'Required' : null,
                         ),
-                        const SizedBox(height: Gsp.sp3),
                         _field(
                           ctrl: _emailCtrl,
                           label: _t('Email *', 'ای میل *'),
@@ -345,48 +342,56 @@ class _MadrassaEditTeacherDialogState extends State<MadrassaEditTeacherDialog> {
                             return null;
                           },
                         ),
-                        const SizedBox(height: Gsp.sp3),
-                        _passwordField(c),
-                        const SizedBox(height: Gsp.sp4),
-                        _sectionTitle(c, GIcons.phone, _t('Personal details & contact', 'ذاتی تفصیلات اور رابطہ')),
-                        pair(
-                          _field(
-                            ctrl: _cnicCtrl,
-                            label: _t('CNIC / National ID', 'شناختی کارڈ'),
-                            icon: GIcons.fingerprint,
-                            hint: '42101-1234567-8',
-                            keyboardType: TextInputType.number,
-                            inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[\d-]'))],
-                          ),
-                          _field(
-                            ctrl: _phoneCtrl,
-                            label: _t('Phone number', 'فون نمبر'),
-                            icon: GIcons.phone,
-                            hint: '03001234567',
-                            keyboardType: TextInputType.phone,
-                          ),
-                        ),
-                        const SizedBox(height: Gsp.sp3),
+                      ),
+                      gap,
+                      _passwordField(c),
+                    ]);
+                    final contact = _group(c, GIcons.phone, _t('Contact & ID', 'رابطہ اور شناخت'), [
+                      pair(
                         _field(
-                          ctrl: _addressCtrl,
-                          label: _t('Residential address', 'رہائشی پتہ'),
-                          icon: GIcons.location,
-                          maxLines: 2,
+                          ctrl: _cnicCtrl,
+                          label: _t('CNIC / National ID', 'شناختی کارڈ'),
+                          icon: GIcons.fingerprint,
+                          hint: '42101-1234567-8',
+                          keyboardType: TextInputType.number,
+                          inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[\d-]'))],
                         ),
-                        const SizedBox(height: Gsp.sp4),
-                        _sectionTitle(c, GIcons.quran, _t('Teaching specialization', 'تدریسی شعبہ')),
-                        _teachingTypeSelector(c),
-                        const SizedBox(height: Gsp.sp4),
-                        _sectionTitle(c, GIcons.time, _t('Teaching shift', 'شفٹ')),
-                        _sessionSelector(c),
-                        const SizedBox(height: Gsp.sp4),
-                        _sectionTitle(c, GIcons.shield, _t('Account status', 'اکاؤنٹ کی حالت')),
-                        _statusTile(c),
-                        const SizedBox(height: Gsp.sp4),
-                        _sectionTitle(c, GIcons.upload, _t('Documents & CNIC attachment', 'دستاویزات اور شناختی کارڈ')),
-                        _docTile(c),
-                      ],
-                    );
+                        _field(
+                          ctrl: _phoneCtrl,
+                          label: _t('Phone number', 'فون نمبر'),
+                          icon: GIcons.phone,
+                          hint: '03001234567',
+                          keyboardType: TextInputType.phone,
+                        ),
+                      ),
+                      gap,
+                      _field(
+                        ctrl: _addressCtrl,
+                        label: _t('Residential address', 'رہائشی پتہ'),
+                        icon: GIcons.location,
+                        maxLines: 2,
+                      ),
+                      gap,
+                      _docTile(c),
+                    ]);
+                    final teaching = _group(c, GIcons.quran, _t('Teaching', 'تدریس'), [
+                      _miniLabel(c, _t('Specialization', 'تدریسی شعبہ')),
+                      _teachingTypeSelector(c),
+                      const SizedBox(height: Gsp.sp3),
+                      _miniLabel(c, _t('Shift', 'شفٹ')),
+                      _sessionSelector(c),
+                    ]);
+                    final status = _group(c, GIcons.shield, _t('Account status', 'اکاؤنٹ کی حالت'), [_statusTile(c)]);
+                    if (!wide) {
+                      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                        account, gap, contact, gap, teaching, gap, status,
+                      ]);
+                    }
+                    return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Expanded(flex: 11, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [account, gap, contact])),
+                      const SizedBox(width: Gsp.sp3),
+                      Expanded(flex: 9, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [teaching, gap, status])),
+                    ]);
                   }),
                 ),
               ),
@@ -399,29 +404,33 @@ class _MadrassaEditTeacherDialogState extends State<MadrassaEditTeacherDialog> {
   }
 
   Widget _buildHeader(GComfortColors c) {
+    final name = _nameCtrl.text.trim();
+    final branch = widget.branchId.trim();
+    final branchLabel = branch.isEmpty ? '' : '${branch[0].toUpperCase()}${branch.substring(1)}';
     return Container(
-      padding: const EdgeInsetsDirectional.fromSTEB(Gsp.sp5, Gsp.sp3, Gsp.sp2, Gsp.sp3),
-      decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border))),
+      padding: const EdgeInsetsDirectional.fromSTEB(Gsp.sp4, Gsp.sp4, Gsp.sp2, Gsp.sp4),
+      decoration: BoxDecoration(color: c.surfaceSunken, border: Border(bottom: BorderSide(color: c.border))),
       child: Row(
         children: [
-          Container(
-            width: 34,
-            height: 34,
-            decoration: BoxDecoration(color: c.brandSoft, borderRadius: BorderRadius.circular(8)),
-            child: Icon(GIcons.edit, color: c.brand, size: 18),
-          ),
-          const SizedBox(width: Gsp.sp3),
+          _buildPhotoSection(c),
+          const SizedBox(width: Gsp.sp4),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(_t('Edit teacher details', 'استاد کی تفصیلات میں ترمیم'), style: GText.body1Bold(c.textPrimary)),
+                Text(_t('Edit teacher', 'استاد میں ترمیم'), style: GText.caption(c.textMuted)),
                 Text(
-                  '${_t('Branch', 'برانچ')}: ${widget.branchId.toUpperCase()} • ${_t('Edit profile & settings', 'پروفائل اور ترتیبات')}',
+                  name.isEmpty ? _t('Teacher', 'استاد') : name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: GText.caption(c.textMuted),
+                  style: GText.h3(c.textPrimary).copyWith(fontFamilyFallback: const ['Noori']),
                 ),
+                const SizedBox(height: Gsp.sp1),
+                Wrap(spacing: Gsp.sp2, runSpacing: Gsp.sp1, children: [
+                  if (branchLabel.isNotEmpty) _pill(c, GIcons.branch, branchLabel, c.brand),
+                  _pill(c, _isActive ? GIcons.checkCircle : GIcons.block, _isActive ? _t('Active', 'فعال') : _t('Suspended', 'معطل'),
+                      _isActive ? c.success : c.danger),
+                ]),
               ],
             ),
           ),
@@ -434,6 +443,35 @@ class _MadrassaEditTeacherDialogState extends State<MadrassaEditTeacherDialog> {
       ),
     );
   }
+
+  Widget _pill(GComfortColors c, IconData icon, String text, Color tone) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: Gsp.sp2, vertical: 2),
+        decoration: BoxDecoration(color: tone.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(20)),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(icon, size: 12, color: tone),
+          const SizedBox(width: 4),
+          Text(text, style: GText.caption(tone).copyWith(fontWeight: FontWeight.w600)),
+        ]),
+      );
+
+  /// One titled group of fields on a soft card.
+  Widget _group(GComfortColors c, IconData icon, String title, List<Widget> children) => Container(
+        padding: const EdgeInsets.all(Gsp.sp3),
+        decoration: BoxDecoration(
+          color: c.surface,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: c.border),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          _sectionTitle(c, icon, title),
+          ...children,
+        ]),
+      );
+
+  Widget _miniLabel(GComfortColors c, String text) => Padding(
+        padding: const EdgeInsets.only(bottom: Gsp.sp1),
+        child: Text(text, style: GText.caption(c.textMuted)),
+      );
 
   Widget _buildActions(GComfortColors c) {
     return Container(
@@ -477,9 +515,16 @@ class _MadrassaEditTeacherDialogState extends State<MadrassaEditTeacherDialog> {
         children: [
           InkWell(
             customBorder: const CircleBorder(),
-            onTap: _pickPhoto,
+            onTap: () {
+              final raw = _profileBase64?.trim();
+              if (_profileBytes == null && raw != null && raw.isNotEmpty) {
+                GmwfPhotoViewer.show(context, source: raw, title: _nameCtrl.text.trim(), urdu: context.isUrdu, onChange: _pickPhoto);
+              } else {
+                _pickPhoto();
+              }
+            },
             child: CircleAvatar(
-              radius: 36,
+              radius: 32,
               backgroundColor: c.brandSoft,
               backgroundImage: image,
               child: image == null ? Icon(Icons.person_rounded, size: 34, color: c.brand) : null,
@@ -498,7 +543,7 @@ class _MadrassaEditTeacherDialogState extends State<MadrassaEditTeacherDialog> {
                   shape: BoxShape.circle,
                   border: Border.all(color: c.surface, width: 2),
                 ),
-                child: Icon(GIcons.image, size: 13, color: c.onBrand),
+                child: Icon(GIcons.edit, size: 13, color: c.onBrand),
               ),
             ),
           ),

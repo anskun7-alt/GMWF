@@ -6,6 +6,7 @@
 // the app theme (`context.comfort`: GMWF / Nexus / Twilight, light or dark).
 // Fields, duty options, validation and the save path are unchanged.
 
+import 'package:gmwf/widgets/person_match_suggest.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
@@ -118,6 +119,10 @@ void openEmployeeFormSheet(
   final biometricPinController = TextEditingController(text: initialPin);
 
   String selectedBranchId = existing['branchId']?.toString() ?? activeBranchId;
+  // A user account the person picked from the suggestions (never automatic).
+  String? pickedUserId;
+  String pickedUserLabel = '';
+  bool linkPickedUser = true;
   String compensationType = existing['compensationType'] ?? 'monthly';
   String maritalStatus = existing['maritalStatus'] ?? 'Single';
   String role = existing['role'] ?? 'Office Boy';
@@ -365,6 +370,37 @@ void openEmployeeFormSheet(
                             ],
                           ),
                         ),
+
+                        if (!isEdit)
+                          PersonMatchSuggest(
+                            side: PersonSide.user,
+                            name: nameController,
+                            cnic: cnicController,
+                            phone: phoneController,
+                            onPick: (m) => setState(() {
+                              if (m.name.isNotEmpty) nameController.text = m.name;
+                              if (m.cnic.isNotEmpty) cnicController.text = m.cnic;
+                              if (m.phone.isNotEmpty) phoneController.text = m.phone;
+                              if (m.gender == 'Male' || m.gender == 'Female') gender = m.gender;
+                              if (m.branch.isNotEmpty) selectedBranchId = m.branch;
+                              if (m.department.isNotEmpty) department = FinanceLocalStorage.normalizeDepartment(m.department);
+                              if (m.role.isNotEmpty) role = m.role;
+                              if (m.photo.isNotEmpty && existingProfileUrl == null) existingProfileUrl = m.photo;
+                              pickedUserId = m.id;
+                              pickedUserLabel = m.username.isNotEmpty ? '@${m.username}' : m.name;
+                              linkPickedUser = true;
+                            }),
+                          ),
+                        if (!isEdit && pickedUserId != null)
+                          CheckboxListTile(
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            controlAffinity: ListTileControlAffinity.leading,
+                            value: linkPickedUser,
+                            onChanged: (v) => setState(() => linkPickedUser = v ?? false),
+                            title: Text('Link this employee to the login $pickedUserLabel'),
+                            subtitle: const Text('Untick to keep them as separate records (details stay filled in).'),
+                          ),
 
                         // Name & Gender Row
                         _fieldRow(
@@ -2011,6 +2047,15 @@ void openEmployeeFormSheet(
                   data: employeeData,
                   performedBy: curUser,
                 );
+
+                // Linked only when the person picked a user account and left the box ticked.
+                if (!isEdit && pickedUserId != null && linkPickedUser && empLocalId.isNotEmpty) {
+                  try {
+                    await FinanceLocalStorage.linkUserToEmployee(userId: pickedUserId!, employeeId: empLocalId);
+                  } catch (e) {
+                    debugPrint('[EmployeeForm] link to user failed: $e');
+                  }
+                }
 
                 // Uploaded by the queued item above. The direct write that was here was a second
                 // write of the same document, left in the SDK's hidden queue whenever Firestore

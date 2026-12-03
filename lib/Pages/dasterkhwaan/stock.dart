@@ -94,12 +94,19 @@ class _DasterkhwaanStockState extends State<DasterkhwaanStock> {
   Future<void> _loadStockItems() async {
     if (_branchId == null) return;
     setState(() => _loading = true);
-    final snapshot = await FirebaseFirestore.instance
-        .collection('branches')
-        .doc(_branchId)
-        .collection('dasterkhwaan_stock')
-        .orderBy('name')
-        .get();
+    final QuerySnapshot<Map<String, dynamic>> snapshot;
+    try {
+      snapshot = await FirebaseFirestore.instance
+          .collection('branches')
+          .doc(_branchId)
+          .collection('dasterkhwaan_stock')
+          .orderBy('name')
+          .get();
+    } catch (_) {
+      if (mounted) setState(() => _loading = false);
+      return;
+    }
+    if (!mounted) return;
     setState(() {
       _allStockItems =
           snapshot.docs.map((e) => StockItem.fromMap(e.data(), e.id)).toList();

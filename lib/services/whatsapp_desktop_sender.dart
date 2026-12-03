@@ -225,11 +225,18 @@ class WhatsAppDesktopSender {
       'Add-Type -AssemblyName UIAutomationTypes',
       // The note (shown before WhatsApp opens, so WhatsApp gets the keyboard afterwards).
       r'$note = $null; $lbl = $null',
-      r'function Pump { try { [System.Windows.Forms.Application]::DoEvents() } catch {} }',
+      // Keeps the note above every window, also after the user switches app or tab, without
+      // taking the keyboard (SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE on HWND_TOPMOST).
+      r'''try { Add-Type -Namespace GmwfNote -Name W -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetWindowPos(System.IntPtr h, System.IntPtr after, int x, int y, int cx, int cy, uint flags);' } catch {}''',
+      r'function KeepTop { try { if ($script:note -and -not $script:note.IsDisposed) { [void][GmwfNote.W]::SetWindowPos($script:note.Handle, [System.IntPtr](-1), 0, 0, 0, 0, 0x13) } } catch {} }',
+      r'function Pump { KeepTop; try { [System.Windows.Forms.Application]::DoEvents() } catch {} }',
       r'function Nap($ms) { $end = (Get-Date).AddMilliseconds($ms); while ((Get-Date) -lt $end) { Pump; Start-Sleep -Milliseconds 40 } }',
-      r'function Say($t, $warn) { try { $script:lbl.Text = $t; if ($warn) { $script:note.BackColor = [System.Drawing.Color]::FromArgb(133, 98, 14) }; Pump } catch {} }',
+      r'function Say($t, $warn) { try { $script:lbl.Text = $t; if ($warn) { $script:note.BackColor = [System.Drawing.Color]::FromArgb(122, 84, 10); $script:stp.Text = "Action needed" }; Pump } catch {} }',
+      r'function Step($n) { try { $script:stp.Text = "Step $n of 3"; Pump } catch {} }',
       r'function Done($r, $hold) { if ($hold -gt 0) { Nap $hold }; try { $script:note.Close() } catch {}; Write-Output $r; exit }',
-      r'try { $note = New-Object System.Windows.Forms.Form; $note.FormBorderStyle = "None"; $note.TopMost = $true; $note.ShowInTaskbar = $false; $note.StartPosition = "Manual"; $note.Size = New-Object System.Drawing.Size(520, 76); $wa0 = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea; $note.Location = New-Object System.Drawing.Point([int]($wa0.Left + ($wa0.Width - 520) / 2), ($wa0.Top + 14)); $note.BackColor = [System.Drawing.Color]::FromArgb(19, 82, 58); $lbl = New-Object System.Windows.Forms.Label; $lbl.Dock = "Fill"; $lbl.TextAlign = "MiddleCenter"; $lbl.ForeColor = [System.Drawing.Color]::White; $lbl.Font = New-Object System.Drawing.Font("Segoe UI", 11, [System.Drawing.FontStyle]::Bold); $lbl.Text = "GMWF: opening the WhatsApp chat..."; $note.Controls.Add($lbl); $note.Show(); Pump } catch {}',
+      // The note: a rounded GMWF card (emerald, gold edge) at the top centre of the screen.
+      r'$stp = $null',
+      r'try { $W = 560; $H = 92; $note = New-Object System.Windows.Forms.Form; $note.FormBorderStyle = "None"; $note.TopMost = $true; $note.ShowInTaskbar = $false; $note.StartPosition = "Manual"; $note.Size = New-Object System.Drawing.Size($W, $H); $wa0 = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea; $note.Location = New-Object System.Drawing.Point([int]($wa0.Left + ($wa0.Width - $W) / 2), ($wa0.Top + 16)); $note.BackColor = [System.Drawing.Color]::FromArgb(17, 77, 55); $gp = New-Object System.Drawing.Drawing2D.GraphicsPath; $r = 18; $gp.AddArc(0, 0, $r, $r, 180, 90); $gp.AddArc($W - $r, 0, $r, $r, 270, 90); $gp.AddArc($W - $r, $H - $r, $r, $r, 0, 90); $gp.AddArc(0, $H - $r, $r, $r, 90, 90); $gp.CloseFigure(); $note.Region = New-Object System.Drawing.Region($gp); $edge = New-Object System.Windows.Forms.Panel; $edge.BackColor = [System.Drawing.Color]::FromArgb(201, 162, 39); $edge.Dock = "Left"; $edge.Width = 7; $ttl = New-Object System.Windows.Forms.Label; $ttl.AutoSize = $false; $ttl.Location = New-Object System.Drawing.Point(24, 12); $ttl.Size = New-Object System.Drawing.Size(300, 20); $ttl.ForeColor = [System.Drawing.Color]::FromArgb(201, 226, 212); $ttl.Font = New-Object System.Drawing.Font("Segoe UI", 9, [System.Drawing.FontStyle]::Bold); $ttl.Text = "GMWF  -  sending on WhatsApp"; $stp = New-Object System.Windows.Forms.Label; $stp.AutoSize = $false; $stp.TextAlign = "MiddleRight"; $stp.Location = New-Object System.Drawing.Point(($W - 190), 12); $stp.Size = New-Object System.Drawing.Size(170, 20); $stp.ForeColor = [System.Drawing.Color]::FromArgb(233, 205, 120); $stp.Font = New-Object System.Drawing.Font("Segoe UI", 9, [System.Drawing.FontStyle]::Bold); $stp.Text = "Step 1 of 3"; $lbl = New-Object System.Windows.Forms.Label; $lbl.AutoSize = $false; $lbl.Location = New-Object System.Drawing.Point(24, 34); $lbl.Size = New-Object System.Drawing.Size(($W - 44), 50); $lbl.ForeColor = [System.Drawing.Color]::White; $lbl.Font = New-Object System.Drawing.Font("Segoe UI Semibold", 12); $lbl.Text = "Opening the WhatsApp chat..."; $note.Controls.Add($lbl); $note.Controls.Add($stp); $note.Controls.Add($ttl); $note.Controls.Add($edge); $note.Show(); Pump } catch {}',
       // Does a WhatsApp message box hold the greeting?
       r'function BoxHas($h, $p) { try { $r = [System.Windows.Automation.AutomationElement]::FromHandle($h); $c = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Edit); foreach ($e in $r.FindAll([System.Windows.Automation.TreeScope]::Descendants, $c)) { $t = ""; try { $t = $e.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value } catch {}; if (-not $t) { try { $t = $e.GetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern).DocumentRange.GetText(400) } catch {} }; if ($t -like $p) { return $true } } } catch {}; return $false }',
       '\$hint = ${q(hint.isEmpty ? '' : '*$hint*')}',
@@ -246,7 +253,7 @@ class WhatsAppDesktopSender {
       r'$wa = $null',
       r'for ($i = 0; $i -lt 50; $i++) { Nap 200; $wa = Get-Process | Where-Object { $_.ProcessName -like "WhatsApp*" -and $_.MainWindowHandle -ne 0 } | Select-Object -First 1; if ($wa -and $ws.AppActivate($wa.Id)) { $ok = $true; break } }',
       r'if (-not $ok) { Done "NOWINDOW" 0 }',
-      r'Say "GMWF: attaching the PDF - please wait, do not click or type" $false',
+      r'Step 2; Say "Attaching the PDF - please wait, do not click or type" $false',
       // Let the chat open: until its message box holds the greeting, else the fixed time
       // (longer when WhatsApp was just started).
       r'$max = 5000; if ($was) { $max = 2500 }',
@@ -269,7 +276,7 @@ class WhatsAppDesktopSender {
       // Auto-send: Enter sends the PDF. If WhatsApp left the pre-filled text in the box,
       // a second Enter sends it; on an empty box Enter does nothing.
       if (autoSend)
-        r'if ($ws.AppActivate($wa.Id)) { Say "GMWF: sending..." $false; [System.Windows.Forms.SendKeys]::SendWait("{ENTER}"); Nap 1500; if ($ws.AppActivate($wa.Id)) { [System.Windows.Forms.SendKeys]::SendWait("{ENTER}") }; Say "Sent on WhatsApp" $false; Done "SENT" 1500 } else { Say "PDF attached - press Send in WhatsApp" $false; Done "PASTED" 2500 }',
+        r'if ($ws.AppActivate($wa.Id)) { Step 3; Say "Sending..." $false; [System.Windows.Forms.SendKeys]::SendWait("{ENTER}"); Nap 1500; if ($ws.AppActivate($wa.Id)) { [System.Windows.Forms.SendKeys]::SendWait("{ENTER}") }; Say "Sent on WhatsApp" $false; Done "SENT" 1500 } else { Say "PDF attached - press Send in WhatsApp" $false; Done "PASTED" 2500 }',
     ].join('; ');
   }
   static Future<String> _clipboardOpenPaste(String path, String appUri, {bool autoSend = false, String hint = ''}) async {

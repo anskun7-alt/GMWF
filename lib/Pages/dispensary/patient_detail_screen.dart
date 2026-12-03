@@ -275,6 +275,13 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
     );
   }
 
+  /// Senior roles edit directly (no approval request); same list as Users' global exec.
+  bool get _directEdit {
+    final r = LocalStorageService.getActiveUserRole().toLowerCase().trim();
+    const senior = ['chairman', 'ceo', 'admin', 'administrator', 'super admin', 'global admin', 'hq manager', 'hq_manager', 'president', 'founder', 'director'];
+    return senior.contains(r) || r.contains('chairman') || r.contains('hq manager') || r.contains('hq_manager');
+  }
+
   void _showEditDialog(Map<String, dynamic> data, RoleThemeData t) async {
     if (!mounted) return;
     final editKey = GlobalKey<FormState>();
@@ -304,7 +311,7 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
             constraints: const BoxConstraints(maxWidth: 560),
             child: Column(mainAxisSize: MainAxisSize.min, children: [
             _dialogHeader(ctx, icon: Icons.edit_note_rounded, tone: ctx.comfort.brand,
-                title: 'Request Patient Details Edit', onClose: () => Navigator.pop(ctx)),
+                title: _directEdit ? 'Edit Patient Details' : 'Request Patient Details Edit', onClose: () => Navigator.pop(ctx)),
             Flexible(
               child: SingleChildScrollView(
                 padding: const EdgeInsets.all(20),
@@ -368,7 +375,7 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
                   _editDropdown(t: t, value: _selectedStatus, label: 'Status', icon: Icons.mosque_rounded,
                       items: const ['Zakat', 'Non-Zakat', 'GMWF'], onChanged: (v) => setS(() => _selectedStatus = v),
                       labelOf: (s) => BranchLabels.text(s, widget.branchId)),
-                  _editField(t, _reasonController, 'Reason for Edit Request (Required)', Icons.notes_rounded,
+                  _editField(t, _reasonController, _directEdit ? 'Reason for this change (Required)' : 'Reason for Edit Request (Required)', Icons.notes_rounded,
                       validator: (v) => (v == null || v.trim().isEmpty) ? 'Please enter reason for edit request' : null),
                 ])),
               ),
@@ -379,8 +386,8 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
                 child: const Text('Cancel'),
               ),
               FilledButton.icon(
-                icon: const Icon(Icons.send_rounded, size: 17),
-                label: const Text('Submit Edit Request'),
+                icon: Icon(_directEdit ? Icons.save_rounded : Icons.send_rounded, size: 17),
+                label: Text(_directEdit ? 'Save changes' : 'Submit Edit Request'),
                 onPressed: () async => _savePatient(ctx, editKey, isAdult),
               ),
             ]),
@@ -468,6 +475,32 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
     );
     final currentDisplayName = LocalStorageService.resolveCanonicalPatientName(origData);
     final activeUser = LocalStorageService.getActiveUsername();
+
+    // HQ Manager / Chairman / senior roles change the record at once, no approval
+    // (user, 2026-12-03); the reason is still required and kept on the record.
+    if (_directEdit) {
+      final ownBranch = (origData['branchId'] ?? '').toString().trim().toLowerCase();
+      final pageBranch = widget.branchId.trim().toLowerCase();
+      updates['branchId'] = (pageBranch.isEmpty || pageBranch == 'all' || pageBranch == 'global') && ownBranch.isNotEmpty ? ownBranch : pageBranch;
+      updates.remove('reason');
+      updates['editReason'] = reasonText;
+      updates['editedBy'] = activeUser.isNotEmpty ? activeUser : LocalStorageService.getActiveUserRole();
+      updates['updatedAt'] = DateTime.now().toUtc().toIso8601String();
+      try {
+        final newId = await LocalStorageService.updatePatientWithCnicMigration(
+          oldPatientId: _currentPatientId,
+          oldCnic: (origData['cnic'] ?? '').toString(),
+          updatedPatient: updates,
+        );
+        if (newId.isNotEmpty) _currentPatientId = newId;
+        if (mounted) setState(_loadLocalPatientData);
+        _snack('Patient details saved', success: true);
+        if (ctx.mounted) Navigator.pop(ctx);
+      } catch (e) {
+        _snack('Not saved: $e', error: true);
+      }
+      return;
+    }
     final requesterId = widget.doctorId.isNotEmpty ? widget.doctorId : activeUser;
     final effBranch = (widget.branchId.isNotEmpty && widget.branchId.toLowerCase() != 'all')
         ? widget.branchId.toLowerCase()

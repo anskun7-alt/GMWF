@@ -1625,6 +1625,7 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
         SizedBox(
           height: 38,
           child: TextButton.icon(
+            style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 10), minimumSize: const Size(0, 38), visualDensity: VisualDensity.compact),
             onPressed: () => ref.read(donationPaginationFamily(_fetchConfig).notifier).fetchNextPage(),
             icon: const Icon(Icons.expand_more_rounded, size: 16),
             label: const Text('Load more'),
@@ -1634,7 +1635,12 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
           if (primaryLabels.contains(a.label))
             SizedBox(
               height: 38,
-              child: OutlinedButton.icon(onPressed: a.onTap, icon: Icon(a.icon, size: 16), label: Text(a.label)),
+              child: OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 12), minimumSize: const Size(0, 38), visualDensity: VisualDensity.compact),
+                onPressed: a.onTap,
+                icon: Icon(a.icon, size: 16),
+                label: Text(a.label, maxLines: 1),
+              ),
             ),
         if (actions.any((a) => !primaryLabels.contains(a.label)))
           PopupMenuButton<int>(

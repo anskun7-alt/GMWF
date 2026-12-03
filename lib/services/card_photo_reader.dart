@@ -34,6 +34,13 @@ class CardPhotoReader {
   /// Photo reading needs Windows (the desktop app).
   static bool get isAvailable => !kIsWeb && Platform.isWindows;
 
+  /// Barcode / QR reading (flutter_zxing) also works on phones (2026-12-03: on a
+  /// phone the scan box only offered typing). Text reading stays Windows-only.
+  static bool get canReadCode => !kIsWeb && (Platform.isWindows || Platform.isAndroid || Platform.isIOS);
+
+  /// A phone / tablet: the camera reads the code on the BACK of the card.
+  static bool get isPhone => !kIsWeb && (Platform.isAndroid || Platform.isIOS);
+
   /// Picture types Windows can open for reading.
   static const imageExtensions = ['jpg', 'jpeg', 'png', 'bmp', 'gif', 'tif', 'tiff', 'heic', 'webp'];
 
@@ -165,7 +172,7 @@ try {
   /// CNIC when the code carries a readable one (some codes are encrypted).
   static Future<({bool codeFound, CnicParsedResult read})> readCode(String imagePath) async {
     const none = (codeFound: false, read: CnicParsedResult(cnic: '', name: ''));
-    if (!isAvailable) return none;
+    if (!canReadCode) return none;
     try {
       final code = await zx.readBarcodeImagePathString(
         imagePath,

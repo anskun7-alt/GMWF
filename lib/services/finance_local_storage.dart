@@ -347,15 +347,8 @@ class FinanceLocalStorage {
       }
     }
 
-    // Automatic CNIC-based linking between Employee and Registered User
-    if (cnic.isNotEmpty) {
-      await linkEmployeeWithUserByCnic(
-        employeeId: localId,
-        employeeName: sanitized['name']?.toString() ?? '',
-        cnic: cnic,
-        department: sanitized['department']?.toString(),
-      );
-    }
+    // No automatic employee <-> user linking (user, 2026-12-03): the same CNIC can
+    // be two different records; a link is made only when a person picks it.
 
     // Register Biometric PIN if present
     final empPin = (sanitized['biometricPin'] ?? sanitized['pin'])?.toString().trim() ?? '';

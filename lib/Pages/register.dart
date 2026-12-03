@@ -21,6 +21,7 @@ import '../services/local_storage_service.dart';
 import '../services/image_upload_service.dart';
 import '../services/zkteco_network_service.dart';
 import '../widgets/media_upload_tile.dart';
+import '../widgets/person_match_suggest.dart';
 import '../widgets/global_module_wrapper.dart';
 import '../services/sync_service.dart';
 
@@ -51,6 +52,10 @@ class _RegisterState extends State<Register>
   String _selectedMadrassaTeachingType = 'hifz'; // 'nazra', 'hifz', 'both'
   final Set<String> _selectedMadrassaSessions = {'morning'};
   String? _selectedDegree;
+  // An employee record the person picked from the suggestions (never automatic).
+  String? _pickedEmployeeId;
+  String _pickedEmployeeLabel = '';
+  bool _linkPickedEmployee = true;
 
   final TextEditingController _usernameController     = TextEditingController();
   final TextEditingController _emailController        = TextEditingController();
@@ -856,6 +861,7 @@ class _RegisterState extends State<Register>
         branchName:         branchName,
         phone:              _phoneController.text.trim().isNotEmpty ? _phoneController.text.trim() : null,
         cnic:               cnicValue.isNotEmpty ? _cnicController.text.trim() : '',
+        linkedEmployeeId:   _pickedEmployeeId != null && _linkPickedEmployee ? _pickedEmployeeId : null,
         degree:             degree.isNotEmpty ? degree : null,
         studentId:          _selectedStudentId,
         dispensaryId:       _selectedDispensary,
@@ -1501,6 +1507,37 @@ class _RegisterState extends State<Register>
         // Profile Avatar
         _buildAvatarUploader(),
         const SizedBox(height: Gsp.sp3),
+
+        PersonMatchSuggest(
+          side: PersonSide.employee,
+          name: _usernameController,
+          cnic: _cnicController,
+          phone: _phoneController,
+          onPick: (m) => setState(() {
+            if (m.name.isNotEmpty) _usernameController.text = m.name;
+            if (m.cnic.isNotEmpty) _cnicController.text = m.cnic;
+            if (m.phone.isNotEmpty) _phoneController.text = m.phone;
+            final b = _branches.where((x) => x['id'].toString().toLowerCase() == m.branch.toLowerCase()).firstOrNull;
+            if (b != null) {
+              _selectedBranch = b['name'] as String;
+              _branchManuallySelected = true;
+            }
+            if (m.photo.isNotEmpty && !m.photo.startsWith('http') && _profilePictureBase64 == null) _profilePictureBase64 = m.photo;
+            _pickedEmployeeId = m.id;
+            _pickedEmployeeLabel = m.role.isNotEmpty ? '${m.name} (${m.role})' : m.name;
+            _linkPickedEmployee = true;
+          }),
+        ),
+        if (_pickedEmployeeId != null)
+          CheckboxListTile(
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+            controlAffinity: ListTileControlAffinity.leading,
+            value: _linkPickedEmployee,
+            onChanged: (v) => setState(() => _linkPickedEmployee = v ?? false),
+            title: Text('Link this login to the employee $_pickedEmployeeLabel'),
+            subtitle: const Text('Untick to keep them as separate records (details stay filled in). Role and department are chosen below.'),
+          ),
 
         // Credential Details
         _buildCard(

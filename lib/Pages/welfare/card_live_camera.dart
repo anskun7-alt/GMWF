@@ -81,7 +81,7 @@ class _CardLiveCameraDialogState extends State<_CardLiveCameraDialog> {
     });
     await old?.dispose();
     // Highest resolution: small card text needs every pixel.
-    final ctrl = CameraController(cam, ResolutionPreset.max, enableAudio: false);
+    final ctrl = CameraController(cam, CardPhotoReader.isPhone ? ResolutionPreset.high : ResolutionPreset.max, enableAudio: false);
     try {
       await ctrl.initialize();
     } catch (e) {
@@ -99,7 +99,7 @@ class _CardLiveCameraDialogState extends State<_CardLiveCameraDialog> {
     });
     // Live: give the camera a moment to focus, then read about every 1.5 s.
     if (widget.auto) {
-      _loop = Timer.periodic(const Duration(milliseconds: 1500), (_) => _readOnce());
+      _loop = Timer.periodic(Duration(milliseconds: CardPhotoReader.isPhone ? 900 : 1500), (_) => _readOnce());
     }
   }
 
@@ -128,6 +128,13 @@ class _CardLiveCameraDialogState extends State<_CardLiveCameraDialog> {
         }
       }
       if (!mounted || _closing) return;
+      // Phones have no text reader: the CNIC from the code is the result.
+      if (CardPhotoReader.isPhone) {
+        _tries++;
+        setState(() => _lastNote = manual && !gotSomething ? 'No code found. Hold the BACK of the card closer, flat and still, in good light.' : null);
+        if (_found.cnic.isNotEmpty) _finish();
+        return;
+      }
       final res = await CardPhotoReader.readText(path);
       if (!mounted || _closing) return;
       _tries++;
@@ -180,6 +187,7 @@ class _CardLiveCameraDialogState extends State<_CardLiveCameraDialog> {
   Widget build(BuildContext context) {
     final c = context.comfort;
     final ctrl = _ctrl;
+    final phone = CardPhotoReader.isPhone;
     final hasSome = _found.cnic.isNotEmpty || _found.name.isNotEmpty;
 
     Widget row(String label, String value) => Padding(
@@ -250,7 +258,9 @@ class _CardLiveCameraDialogState extends State<_CardLiveCameraDialog> {
               padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: 6),
               decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.55), borderRadius: BorderRadius.circular(20)),
               child: Text(
-                'Hold the FRONT of the card inside the frame, flat and still',
+                CardPhotoReader.isPhone
+                    ? 'Hold the barcode / QR on the BACK of the card inside the frame'
+                    : 'Hold the FRONT of the card inside the frame, flat and still',
                 style: GText.caption(Colors.white),
               ),
             ),
@@ -260,7 +270,7 @@ class _CardLiveCameraDialogState extends State<_CardLiveCameraDialog> {
     }
 
     return Dialog(
-      insetPadding: const EdgeInsets.all(Gsp.sp4),
+      insetPadding: EdgeInsets.all(phone ? Gsp.sp2 : Gsp.sp4),
       clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 760, maxHeight: 760),
@@ -292,7 +302,7 @@ class _CardLiveCameraDialogState extends State<_CardLiveCameraDialog> {
                 IconButton(tooltip: 'Close', onPressed: () => _finish(cancel: true), icon: Icon(GIcons.close, color: c.textSecondary)),
               ]),
             ),
-            AspectRatio(aspectRatio: 16 / 9, child: ColoredBox(color: Colors.black, child: preview)),
+            Flexible(child: AspectRatio(aspectRatio: phone ? 3 / 4 : 16 / 9, child: ColoredBox(color: Colors.black, child: preview))),
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -303,7 +313,9 @@ class _CardLiveCameraDialogState extends State<_CardLiveCameraDialog> {
                           ? 'Hold the card in the frame and press "Take photo". Take more photos to fill missing fields.'
                           : _tries == 0
                               ? 'Reading starts in a moment…'
-                              : 'Reading… (try $_tries). Closes by itself when the CNIC and name are found.',
+                              : CardPhotoReader.isPhone
+                                  ? 'Looking for the code… (try $_tries). Closes by itself when the CNIC is read.'
+                                  : 'Reading… (try $_tries). Closes by itself when the CNIC and name are found.',
                   style: GText.caption(c.textSecondary),
                 ),
                 if (_codeNote != null) ...[
@@ -320,7 +332,8 @@ class _CardLiveCameraDialogState extends State<_CardLiveCameraDialog> {
                 row('Father / husband', _found.fatherName),
                 row('Date of birth', _found.dob),
                 const SizedBox(height: Gsp.sp1),
-                Text('English text only: Urdu is not read by Windows.', style: GText.caption(c.textMuted)),
+                Text(CardPhotoReader.isPhone ? 'On a phone only the card code is read (CNIC number). Type the name yourself.' : 'English text only: Urdu is not read by Windows.',
+                    style: GText.caption(c.textMuted)),
               ]),
             ),
             Padding(
