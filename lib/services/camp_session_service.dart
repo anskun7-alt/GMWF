@@ -10,6 +10,7 @@ import 'package:gmwf/realtime/realtime_manager.dart';
 import 'package:gmwf/realtime/realtime_events.dart';
 import 'package:gmwf/services/finance_local_storage.dart';
 import 'package:gmwf/services/cloud/lan_firestore_gate.dart';
+import 'package:gmwf/services/branch_create_permission.dart';
 
 class CampSessionService {
   static const String _activeCampKey = 'active_camp_id';
@@ -241,6 +242,27 @@ class CampSessionService {
   static Future<void> saveBranchCamps(String branchId, List<Map<String, dynamic>> camps) async {
     final b = branchId.toLowerCase().trim();
     if (b.isEmpty) return;
+
+    // User rule 2026-12-04: a NEW camp only by the Chairman (or an HQ Manager the Chairman
+    // allowed). Edits / closing of existing camps are unchanged. Checked against this PC's copy.
+    if (!BranchCreatePermission.canCreate()) {
+      try {
+        if (Hive.isBoxOpen('local_branches')) {
+          final box = Hive.box('local_branches');
+          final raw = box.get('branch:$b') ?? box.get(b);
+          if (raw is Map && raw['camps'] is List) {
+            final known = (raw['camps'] as List)
+                .whereType<Map>()
+                .map((c) => (c['id'] ?? '').toString().toLowerCase().trim())
+                .toSet();
+            final added = camps.any((c) => !known.contains((c['id'] ?? '').toString().toLowerCase().trim()));
+            if (added) throw StateError(BranchCreatePermission.deniedMessage);
+          }
+        }
+      } on StateError {
+        rethrow;
+      } catch (_) {}
+    }
 
     try {
       if (Hive.isBoxOpen('local_branches')) {

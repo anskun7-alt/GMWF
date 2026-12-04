@@ -13,12 +13,15 @@ import 'package:hive_flutter/hive_flutter.dart';
 
 import '../services/branch_directory.dart';
 import '../services/local_storage_service.dart';
+import '../services/dispensary_archive.dart';
 import '../services/serials_service.dart';
 import '../services/camp_session_service.dart';
 import '../services/quota_service.dart';
 import '../services/network_health_service.dart';
 import '../services/firestore_rest_service.dart';
 import 'branch_records_day_index.dart';
+import '../services/branch_lock.dart';
+import '../services/branch_scope.dart';
 
 import 'package:rxdart/rxdart.dart';
 import 'package:flutter/foundation.dart';
@@ -43,6 +46,12 @@ List<Map<String, dynamic>> _getLocalBranchesList(String? singleId) {
   final merged = <Map<String, dynamic>>[
     for (final b in BranchDirectory.list()) Map<String, dynamic>.from(b),
   ];
+
+  // Branch lock (user, 2026-12-04): non-HQ users only ever get their own branch.
+  if (singleId == null && !BranchLock.canPickOtherBranches()) {
+    final own = BranchScope.homeBranch();
+    if (own != null && own.isNotEmpty) singleId = own;
+  }
 
   if (singleId != null) {
     final want = BranchDirectory.canonical(singleId) ?? singleId.toLowerCase();
@@ -611,6 +620,9 @@ class DispensaryNotifier
     return _dispBranchIds = ids;
   }
 
+  static Set<String> _cloudBranchIds = const {};
+  static DateTime? _cloudBranchIdsAt;
+
   /// [localOnly]: Hive on this PC only — no Firestore, no REST (instant snapshot).
   Future<List<Map<String, dynamic>>> _fetchDispensaryDocsForDay(
       String dayKey, {bool localOnly = false}) async {
@@ -632,12 +644,21 @@ class DispensaryNotifier
       try {
         final isDesktop = !kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS);
         final hasNet = isDesktop || !NetworkHealthService().isOffline;
-        if (hasNet) {
+        // Quota (2026-12-04): the branch list was read from the cloud once per
+        // day shown (8+ per refresh, on every LAN message). Kept for 6 h now;
+        // branches are added rarely and the local list is merged in anyway.
+        final fresh = _cloudBranchIdsAt != null &&
+            DateTime.now().difference(_cloudBranchIdsAt!) < const Duration(hours: 6);
+        if (fresh) {
+          branchIds.addAll(_cloudBranchIds);
+        } else if (hasNet) {
           final snap = await FirebaseFirestore.instance
               .collection('branches')
               .get()
               .timeout(const Duration(seconds: 4));
-          branchIds.addAll(snap.docs.map((d) => d.id.toLowerCase().trim()));
+          _cloudBranchIds = snap.docs.map((d) => d.id.toLowerCase().trim()).toSet();
+          _cloudBranchIdsAt = DateTime.now();
+          branchIds.addAll(_cloudBranchIds);
         }
       } catch (_) {}
     }
@@ -838,9 +859,9 @@ class DispensaryNotifier
     // 2. Local entriesBox (receptionist registered patient entries with full patient data)
     try {
       if (Hive.isBoxOpen(LocalStorageService.entriesBox)) {
-        final eBox = Hive.box(LocalStorageService.entriesBox);
-        for (final k in entriesIdx.keysForOrAll(dayKey, ready: ready[0])) {
-          final val = eBox.get(k);
+        // + visits of that day moved to the archive (dispensary_archive.dart).
+        for (final k in [...entriesIdx.keysForOrAll(dayKey, ready: ready[0]), ...DispensaryArchive.archivedKeysForDay(LocalStorageService.entriesBox, dayKey)]) {
+          final val = DispensaryArchive.historyGet(LocalStorageService.entriesBox, k);
           if (val is Map) {
             final d = Map<String, dynamic>.from(val);
             final b = (d['branchId'] ?? '').toString().toLowerCase().trim();
@@ -880,9 +901,8 @@ class DispensaryNotifier
     // 4. Local prescriptionsBox (clinical consultation records & vitals)
     try {
       if (Hive.isBoxOpen(LocalStorageService.prescriptionsBox)) {
-        final pBox = Hive.box(LocalStorageService.prescriptionsBox);
-        for (final k in presIdx.keysForOrAll(dayKey, ready: ready[2], includeEmptyDay: true)) {
-          final val = pBox.get(k);
+        for (final k in [...presIdx.keysForOrAll(dayKey, ready: ready[2], includeEmptyDay: true), ...DispensaryArchive.archivedKeysForDay(LocalStorageService.prescriptionsBox, dayKey)]) {
+          final val = DispensaryArchive.historyGet(LocalStorageService.prescriptionsBox, k);
           if (val is Map) {
             final d = Map<String, dynamic>.from(val);
             final b = (d['branchId'] ?? '').toString().toLowerCase().trim();

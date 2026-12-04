@@ -27,9 +27,23 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   // Prevents a second release instance from launching and fighting over Hive
   // lock files (which causes the PathAccessException / errno=32 startup crash).
   // If an instance is already running with an active window, bring it to front.
-  hMutex = ::CreateMutex(nullptr, FALSE, L"GmwfSingleInstanceMutex");
+  //
+  // The mutex is OWNED by the running copy (bInitialOwner TRUE / WaitForSingleObject) and
+  // released at exit; Windows also releases it (WAIT_ABANDONED) if the copy dies. A second
+  // copy never runs while another holds it: it brings the old window forward, or — when
+  // the old copy is still closing / hung with no window — waits up to 15 s for it to let
+  // go, then gives up with a message. (Before, a second copy ran whenever FindWindow found
+  // nothing and opened Hive with the core boxes locked: Haji Camp PCs, 2026-12-04.)
+  hMutex = ::CreateMutex(nullptr, TRUE, L"GmwfSingleInstanceMutex");
+  if (hMutex == nullptr) {
+    ::MessageBox(nullptr,
+                 L"GMWF could not start its single-copy check. Please try again.",
+                 L"GMWF", MB_OK | MB_ICONWARNING);
+    ::CoUninitialize();
+    return EXIT_FAILURE;
+  }
   if (::GetLastError() == ERROR_ALREADY_EXISTS) {
-    // Another instance is running — find its window by class name or title.
+    // We got a handle but not ownership. Another copy holds it.
     HWND existing = ::FindWindow(L"FLUTTER_RUNNER_WIN32_WINDOW", nullptr);
     if (!existing) {
       existing = ::FindWindow(nullptr, L"Gulzar Madina Dispensary");
@@ -37,19 +51,31 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
     if (!existing) {
       existing = ::FindWindow(nullptr, L"GMWF");
     }
-    if (existing) {
-      ::ShowWindow(existing, SW_SHOW);
+    if (!existing) {
+      existing = ::FindWindow(nullptr, L"Gulzar Madina Welfare Foundation");
+    }
+    if (existing && ::IsWindowVisible(existing)) {
       if (::IsIconic(existing)) {
         ::ShowWindow(existing, SW_RESTORE);
+      } else {
+        ::ShowWindow(existing, SW_SHOW);
       }
       ::SetForegroundWindow(existing);
-      if (hMutex) {
-        ::CloseHandle(hMutex);
-        hMutex = nullptr;
-      }
+      ::CloseHandle(hMutex);
       ::CoUninitialize();
       return 0;
     }
+    // No visible window: the old copy is still shutting down (or hung). Wait for it.
+    const DWORD wait = ::WaitForSingleObject(hMutex, 15000);
+    if (wait != WAIT_OBJECT_0 && wait != WAIT_ABANDONED) {
+      ::MessageBox(nullptr,
+                   L"GMWF is still closing (or already open). Please wait a few seconds and try again.",
+                   L"GMWF", MB_OK | MB_ICONINFORMATION);
+      ::CloseHandle(hMutex);
+      ::CoUninitialize();
+      return 0;
+    }
+    // Now owned by this copy.
   }
   // ─────────────────────────────────────────────────────────────────────────
 #endif
@@ -61,22 +87,24 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 
   project.set_dart_entrypoint_arguments(std::move(command_line_arguments));
 
-  FlutterWindow window(project);
-  Win32Window::Point origin(10, 10);
-  Win32Window::Size size(1280, 720);
-  if (!window.Create(L"GMWF", origin, size)) {
-    if (hMutex) {
-      ::CloseHandle(hMutex);
-      hMutex = nullptr;
-    }
-    return EXIT_FAILURE;
-  }
-  window.SetQuitOnClose(true);
+  int exit_code = EXIT_SUCCESS;
+  {
+    // Scoped so the Flutter engine (and the Dart isolate holding the Hive files) is shut
+    // down BEFORE the single-instance mutex is released below.
+    FlutterWindow window(project);
+    Win32Window::Point origin(10, 10);
+    Win32Window::Size size(1280, 720);
+    if (!window.Create(L"GMWF", origin, size)) {
+      exit_code = EXIT_FAILURE;
+    } else {
+      window.SetQuitOnClose(true);
 
-  ::MSG msg;
-  while (::GetMessage(&msg, nullptr, 0, 0)) {
-    ::TranslateMessage(&msg);
-    ::DispatchMessage(&msg);
+      ::MSG msg;
+      while (::GetMessage(&msg, nullptr, 0, 0)) {
+        ::TranslateMessage(&msg);
+        ::DispatchMessage(&msg);
+      }
+    }
   }
 
   if (hMutex) {
@@ -86,5 +114,5 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   }
 
   ::CoUninitialize();
-  return EXIT_SUCCESS;
+  return exit_code;
 }

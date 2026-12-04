@@ -18,6 +18,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../services/local_storage_service.dart';
 import '../services/offline_auth_service.dart';
+import '../services/branch_create_permission.dart';
 import '../services/auth_service.dart';
 import '../services/finance_local_storage.dart';
 import '../services/image_upload_service.dart';
@@ -2067,6 +2068,7 @@ class _UserDetailScreenState extends State<UserDetailScreen>
                 _buildActiveDeviceSection(data, t),
                 gap,
                 _buildRevokeAccessCard(data, t),
+                if (_showBranchCreateGrant(data)) ...[gap, _buildBranchCreateGrantCard(data, t)],
               ],
             ),
           ),
@@ -2132,8 +2134,82 @@ class _UserDetailScreenState extends State<UserDetailScreen>
         _buildMetaSection(data, t),
         gap,
         _buildRevokeAccessCard(data, t),
+        if (_showBranchCreateGrant(data)) ...[gap, _buildBranchCreateGrantCard(data, t)],
       ],
     );
+  }
+
+  // ── Branch / camp creation grant (user rule 2026-12-04) ──────────────────
+  // Only the Chairman sees and changes it, and only on HQ Manager accounts.
+  bool _showBranchCreateGrant(Map<String, dynamic> data) =>
+      BranchCreatePermission.canGrant() && BranchCreatePermission.canReceiveGrant(data);
+
+  Widget _buildBranchCreateGrantCard(Map<String, dynamic> data, RoleThemeData t) {
+    final c = context.comfort;
+    final granted = BranchCreatePermission.isGranted(data);
+    final by = (data[BranchCreatePermission.grantedByField] ?? '').toString();
+    final at = DateTime.tryParse((data[BranchCreatePermission.grantedAtField] ?? '').toString());
+    final when = at == null ? '' : DateFormat('dd MMM yyyy, hh:mm a').format(at.toLocal());
+    return _card(t, 'Branch creation', Icons.add_business_rounded, [
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: Text('May create branches and camps', style: GText.body1(c.textPrimary)),
+        subtitle: Text(
+          by.isEmpty
+              ? 'Only the Chairman can change this.'
+              : '${granted ? 'Allowed' : 'Taken back'} by $by${when.isEmpty ? '' : ' · $when'}',
+          style: GText.caption(c.textSecondary),
+        ),
+        value: granted,
+        onChanged: (v) => _setBranchCreateGrant(data, v),
+      ),
+    ]);
+  }
+
+  Future<void> _setBranchCreateGrant(Map<String, dynamic> data, bool allow) async {
+    if (!BranchCreatePermission.canGrant() || !BranchCreatePermission.canReceiveGrant(data)) {
+      _snack('Only the Chairman can change this.', error: true);
+      return;
+    }
+    final me = LocalStorageService.getActiveUserData();
+    final byName = (me['name'] ?? me['displayName'] ?? me['email'] ?? 'Chairman').toString();
+    final nowIso = DateTime.now().toUtc().toIso8601String();
+    final history = <dynamic>[
+      ...((data['canCreateBranchesHistory'] as List?) ?? const []),
+      {'allowed': allow, 'by': byName, 'byUid': (me['uid'] ?? '').toString(), 'at': nowIso},
+    ];
+    final updates = <String, dynamic>{
+      BranchCreatePermission.grantField: allow,
+      BranchCreatePermission.grantedByField: byName,
+      BranchCreatePermission.grantedAtField: nowIso,
+      'canCreateBranchesHistory': history,
+    };
+    try {
+      await LocalStorageService.saveUserOffline(
+        uid: widget.userId,
+        branchId: widget.branchId,
+        userData: {...data, ...updates, 'uid': widget.userId, 'branchId': widget.branchId},
+      );
+      try {
+        await FinanceLocalStorage.logAction(
+          branchId: widget.branchId,
+          entityType: 'user',
+          entityId: widget.userId,
+          action: allow ? 'grant_branch_create' : 'revoke_branch_create',
+          performedBy: byName,
+          reason: allow
+              ? 'Allowed to create branches and camps'
+              : 'No longer allowed to create branches and camps',
+        );
+      } catch (_) {}
+      if (mounted) {
+        setState(() {});
+        _snack(allow ? 'Allowed to create branches and camps.' : 'No longer allowed to create branches and camps.',
+            success: true);
+      }
+    } catch (e) {
+      if (mounted) _snack('Could not save: $e', error: true);
+    }
   }
 
   bool _hasDispensaryOrCamps(Map<String, dynamic> data) {
@@ -2934,7 +3010,7 @@ class _UserDetailScreenState extends State<UserDetailScreen>
                     'bankName': bankCtrl.text.trim(),
                     'bankAccount': accountCtrl.text.trim(),
                     'isActive': true,
-                    'joiningDate': DateTime.now().toIso8601String(),
+                    'joiningDate': DateFormat('yyyy-MM-dd').format(DateTime.now()),
                     'userId': widget.userId,
                     'linkedUserId': widget.userId,
                   };

@@ -53,11 +53,13 @@ import 'package:hive_flutter/hive_flutter.dart';
 import 'package:intl/intl.dart';
 
 import '../services/local_storage_service.dart';
+import '../services/queue_rx_compact.dart';
 import '../services/camp_session_service.dart';
 import '../services/quota_service.dart';
 import '../services/cloud/cloud_db.dart';
 import '../services/cloud/sync_log.dart';
 import '../services/stock_floor.dart';
+import '../services/sync_service.dart';
 import 'lan_server.dart';
 import 'realtime_events.dart';
 
@@ -1421,6 +1423,16 @@ class ServerSyncManager {
     }
   }
 
+  /// Shape stored in server_sync_queue: one medicine list per token item (see QueueRxCompact).
+  @visibleForTesting
+  static Map<String, dynamic> queueShape(Map op) =>
+      QueueRxCompact.compact(Map<String, dynamic>.from(op));
+
+  /// Shape sent to the cloud: copies put back. Old items without the marker pass unchanged.
+  @visibleForTesting
+  static Map<String, dynamic> uploadShape(Map raw) =>
+      QueueRxCompact.expand(Map<String, dynamic>.from(raw));
+
   void _enqueue(Map<String, dynamic> op) {
     try {
       final box = Hive.box(_serverQueueBox);
@@ -1441,7 +1453,7 @@ class ServerSyncManager {
           : 'ssync_${DateTime.now().microsecondsSinceEpoch}';
 
       opCopy['createdAt'] = DateTime.now().toIso8601String();
-      box.put(key, LocalStorageService.sanitize(opCopy));
+      box.put(key, queueShape(LocalStorageService.sanitize(opCopy)));
       if (_running) {
         _uploadQueue().ignore();
       }
@@ -1618,7 +1630,7 @@ class ServerSyncManager {
           continue;
         }
 
-        final op       = Map<String, dynamic>.from(raw)..remove('_handedOffAt');
+        final op       = uploadShape(raw)..remove('_handedOffAt');
         final attempts = (op['_attempts'] as int?) ?? 0;
 
         // Token and prescription writes are durable until Firestore accepts
@@ -1637,20 +1649,21 @@ class ServerSyncManager {
               .timeout(const Duration(seconds: 120));
           await box.delete(key);
           uploaded++;
+          SyncService.lastUploadOkAt = DateTime.now();
           networkFailures = 0;
         } catch (e) {
           final err = e.toString().substring(0, e.toString().length.clamp(0, 200));
           op['_err'] = err;
           if (QuotaService.isQuotaError(e) && QuotaService.isPausedForDailyReset) {
             // Daily quota used up: the op waits for the reset, it is not a failure.
-            await box.put(key, op);
+            await box.put(key, queueShape(op));
             stop = true;
             break;
           }
           if (_isTransientCloudError(e)) {
             // No network / no answer: retry later without counting toward quarantine.
             op['_nextRetryAt'] = DateTime.now().add(const Duration(seconds: 30)).toIso8601String();
-            await box.put(key, op);
+            await box.put(key, queueShape(op));
             if (++networkFailures >= 3) {
               _stalledUntil = DateTime.now().add(const Duration(minutes: 2));
               SyncLog.write('[Server] ⏸️ Cloud not reachable ($err) — server uploads retry in 2 minutes');
@@ -1663,7 +1676,7 @@ class ServerSyncManager {
           op['_nextRetryAt'] = DateTime.now()
               .add(Duration(seconds: min(1800, pow(2, min(attempts + 5, 11)).toInt())))
               .toIso8601String();
-          await box.put(key, op);
+          await box.put(key, queueShape(op));
           SyncLog.write('[Server] Upload failed for ${op['type']} (attempt ${attempts + 1}/5): $err');
         }
 

@@ -1,5 +1,5 @@
 ; ══════════════════════════════════════════════════════════════
-; GMWF Installer — Premium Edition v1.6.6 (x86 / 32-bit)
+; GMWF Installer — Premium Edition v1.6.7 (x86 / 32-bit)
 ; ──────────────────────────────────────────────────────────────
 ; Features:
 ;   • Premium dark-themed modern UI with GMWF emerald/gold branding
@@ -12,7 +12,7 @@
 ;   • Professional finish page with launch option
 ; ══════════════════════════════════════════════════════════════
 
-#define MyAppVersion "1.6.6"
+#define MyAppVersion "1.6.7"
 #define MyAppIdRaw "B7E4D2A1-5C38-4F6E-9A10-2D8F6C3B9E47"
 #define MyArchLabel "32-bit"
 

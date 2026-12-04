@@ -224,10 +224,23 @@ class ProformaBranchAccess {
   static String? barcodeOf(Map item) {
     final direct = MasterProformaService.normalizeProformaBarcode((item['barcode'] ?? item['rollNo'] ?? '').toString());
     if (direct != null) return direct;
+    // Exact matches only (2026-12-04): a loose name match (alignStockItemWithProforma) could
+    // give a look-alike the hidden medicine's barcode, so hiding one hid the other too.
+    if (item['isCustom'] == true || item['custom'] == true) return null;
     try {
       final probe = Map<String, dynamic>.from(item);
-      MasterProformaService.alignStockItemWithProforma(probe);
-      return MasterProformaService.normalizeProformaBarcode((probe['barcode'] ?? probe['rollNo'] ?? '').toString());
+      if (MasterProformaService.alignStockItemByCode(probe)) {
+        return MasterProformaService.normalizeProformaBarcode((probe['barcode'] ?? probe['rollNo'] ?? '').toString());
+      }
+      final name = (item['formula'] ?? item['name'] ?? '').toString();
+      final form = (item['type'] ?? item['dosageForm'] ?? '').toString();
+      final dose = (item['dose'] ?? item['strength'] ?? '').toString();
+      if (name.trim().isEmpty || form.trim().isEmpty || dose.trim().isEmpty) return null;
+      final m = MasterProformaService.findExactNameDoseTypeMatch(name, form, dose);
+      if (m == null) return null;
+      final mDose = (m['dose'] ?? '').toString().toLowerCase().replaceAll(RegExp(r'\s+'), '');
+      if (mDose != dose.toLowerCase().replaceAll(RegExp(r'\s+'), '')) return null;
+      return MasterProformaService.normalizeProformaBarcode((m['barcode'] ?? m['rollNo'] ?? '').toString());
     } catch (_) {
       return null;
     }
@@ -585,6 +598,21 @@ class ProformaBranchAccess {
     const consumable = {'dressing item', 'consumables', 'others'};
     return consumable.contains(form.trim().toLowerCase()) ? (800, 899) : (1, 799);
   }
+
+  /// The barcodes [count] new rows of [form] will get (same rule as [addMedicine]).
+  static List<String> previewBarcodes(String form, int count) {
+    final out = <String>[];
+    try {
+      for (var i = 0; i < count; i++) {
+        out.add(_nextBarcode(form: form, taken: out.toSet()));
+      }
+    } catch (_) {}
+    return out;
+  }
+
+  /// The kind a form belongs to.
+  static String kindOfForm(String form) =>
+      formsByKind.entries.firstWhere((e) => e.value.contains(form), orElse: () => formsByKind.entries.last).key;
 
   static String _nextBarcode({required String form, Set<String> taken = const {}}) {
     final (lo, hi) = barcodeRange(form);

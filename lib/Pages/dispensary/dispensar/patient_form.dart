@@ -2,6 +2,7 @@
 
 import 'package:gmwf/design/components/app_toast.dart';
 import 'package:gmwf/services/cloud/cloud_db.dart';
+import 'package:gmwf/services/cloud/sync_log.dart';
 import 'package:gmwf/services/cloud/lan_firestore_gate.dart';
 import 'dart:async';
 import 'dart:typed_data';
@@ -976,6 +977,22 @@ class _PatientFormState extends State<PatientForm> {
       medMap['_units'] = _lineUnits(medMap, days);
       lines.add(medMap);
     }
+    // Form / strength check (2026-12-04): a line pointing at a batch of another form or
+    // strength is not silently given from it; only an exact match is taken.
+    final mismatched = StockReader.mismatchedLines(pool, lines);
+    if (mismatched.isNotEmpty && mounted) {
+      final what = mismatched
+          .map((i) => '${lines[i]['name'] ?? ''} ${lines[i]['dose'] ?? ''} ${lines[i]['type'] ?? ''}'.trim())
+          .join(', ');
+      AppToast.show(
+        title: 'Check strength / form',
+        message: '$what: the stock it points to is a different strength or form. '
+            'Only the exact prescribed medicine was taken from stock.',
+        kind: GToastKind.warning,
+        duration: const Duration(seconds: 8),
+      );
+      SyncLog.write('[dispense] $serial strength/form mismatch: $what');
+    }
     final res = await StockActions.dispense(
       pool: pool,
       serial: patientSerial,
@@ -1847,7 +1864,7 @@ class _PatientFormState extends State<PatientForm> {
       if (displayName.isNotEmpty) displayName,
       if (!isInj && dose.isNotEmpty) 'Dose: $dose',
       if (formula.isNotEmpty && formula.toLowerCase() != rawName.toLowerCase()) 'Formula: $formula',
-      if (displayBarcode.isNotEmpty && displayBarcode != '---') 'Barcode: $displayBarcode',
+      if (displayBarcode.isNotEmpty && displayBarcode != '---') 'Barcode: ${MasterProformaService.displayBarcodeFor(displayBarcode)}',
       if (!isInj) ...[
         if (showUrduTiming) ...[
           if (urduInstructions.isNotEmpty) 'Instructions: $urduInstructions',

@@ -17,6 +17,7 @@
 //
 //   4. All other logic is identical to the previous revision.
 
+import 'package:gmwf/services/branch_scope.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hive_flutter/hive_flutter.dart';
@@ -1111,6 +1112,7 @@ class DonationsLocalStorage {
 
   static Future<int> downloadAllDonations(String branchId,
       {int days = 90, bool force = false, bool allTime = false}) async {
+    if (!BranchScope.mayDownload(branchId)) return 0; // branch scope (user, 2026-12-04)
     int saved = 0;
     try {
       final rawBranch = branchId.toLowerCase().trim();
@@ -1413,6 +1415,7 @@ class DonationsLocalStorage {
       downloadAllDonations(branchId, days: 1);
 
   static Future<void> downloadDonors(String branchId, {bool force = false}) async {
+    if (!BranchScope.mayDownload(branchId)) return; // branch scope (user, 2026-12-04)
     try {
       // ── 30-minute cooldown guard ──────────────────────────────────────────
       if (!force) {

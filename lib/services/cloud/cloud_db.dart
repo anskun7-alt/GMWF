@@ -15,6 +15,7 @@ import '../quota_service.dart';
 import '../firebase_session_guard.dart';
 import 'sync_log.dart';
 import 'lan_firestore_gate.dart';
+import 'cloud_usage_meter.dart';
 
 /// Upload transport for the sync queues (SyncService and the LAN server's ServerSyncManager).
 ///
@@ -410,6 +411,7 @@ class CloudDb {
 
   void _recordSuccess(List<_Write> writes, CloudWriteContext ctx) {
     QuotaService.recordWrites(writes.length, backlog: ctx.backlog);
+    CloudUsageMeter.recordWrites(writes.map((w) => w.path));
     QuotaService.recordSuccess();
     lastSuccessAt.value = DateTime.now();
   }
@@ -461,6 +463,35 @@ class CloudDb {
         final values = arr is Map && arr['arrayValue'] is Map ? (arr['arrayValue'] as Map)['values'] : null;
         if (values is! List) return false;
         return values.any((v) => v is Map && v['stringValue']?.toString() == id);
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  /// Reads one string [field] of the document at [path] over REST. Returns null when REST
+  /// cannot answer; otherwise `(exists, value)` (value null when the field is missing).
+  Future<(bool, String?)?> _restFieldString(String path, String field) async {
+    if (kIsWeb || _restDisabledReason != null) return null;
+    try {
+      for (var attempt = 0; attempt < 2; attempt++) {
+        final headers = await _authHeaders(forceRefresh: attempt > 0);
+        final query = <String>[
+          'mask.fieldPaths=${Uri.encodeQueryComponent(field)}',
+          if (headers.isEmpty) 'key=${Uri.encodeQueryComponent(sdk.app.options.apiKey)}',
+        ].join('&');
+        final docPath = path.split('/').map(Uri.encodeComponent).join('/');
+        final uri = Uri.parse('https://firestore.googleapis.com/v1/$_documentsRoot/$docPath?$query');
+        final req = await _http.getUrl(uri).timeout(const Duration(seconds: 15));
+        headers.forEach(req.headers.set);
+        final resp = await req.close().timeout(const Duration(seconds: 20));
+        final body = await resp.transform(utf8.decoder).join().timeout(const Duration(seconds: 20));
+        if (resp.statusCode == 404) return (false, null);
+        if (resp.statusCode == 401 && attempt == 0 && headers.isNotEmpty) continue;
+        if (resp.statusCode != 200) return null;
+        final decoded = jsonDecode(body);
+        final fields = decoded is Map ? decoded['fields'] : null;
+        final v = fields is Map ? fields[field] : null;
+        return (true, v is Map ? v['stringValue']?.toString() : null);
       }
     } catch (_) {}
     return null;
@@ -656,6 +687,9 @@ class CloudDoc {
 
   /// See [CloudDb._restListHas]. null = REST could not answer; use [get] instead.
   Future<bool?> restListHas(String field, String id) => _db._restListHas(path, field, id);
+
+  /// See [CloudDb._restFieldString]. null = REST could not answer; else (exists, value).
+  Future<(bool, String?)?> restFieldString(String field) => _db._restFieldString(path, field);
 
   Future<void> set(Map<String, dynamic> data, [SetOptions? options]) =>
       _db._send([_Write.fromSet(path, data, options)], fingerprint: true);

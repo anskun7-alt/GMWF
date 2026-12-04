@@ -3,6 +3,9 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 
+import 'quota_service.dart';
+import 'stock/stock_cloud.dart';
+
 /// Keeps cloud stock quantities at zero or above.
 ///
 /// Stock deductions are uploaded as `FieldValue.increment(-n)` so that two counters
@@ -28,13 +31,15 @@ class StockFloor {
   /// Sets the stock document at [docPath] to 0 if its quantity is negative. Never throws.
   static Future<void> repair(String docPath) async {
     if (docPath.isEmpty) return;
+    // Daily quota used up: no write can land; the next deduction or download repairs it.
+    if (QuotaService.isPausedForDailyReset) return;
     if (!_inFlight.add(docPath)) {
       _again.add(docPath);
       return;
     }
     try {
       final ref = FirebaseFirestore.instance.doc(docPath);
-      await FirebaseFirestore.instance.runTransaction((tx) async {
+      final txFuture = FirebaseFirestore.instance.runTransaction((tx) async {
         final snap = await tx.get(ref);
         if (!snap.exists) return;
         final raw = snap.data()?['quantity'];
@@ -48,9 +53,18 @@ class StockFloor {
           'updatedAt': FieldValue.serverTimestamp(),
         });
         debugPrint('[StockFloor] $docPath was $qty — set to 0');
-      }).timeout(_timeout);
+      });
+      // A late failure after the time limit must not land in gmwf_crash.log.
+      StockCloud.guardLateError(txFuture);
+      await txFuture.timeout(_timeout);
     } catch (e) {
       // Offline or quota: left as is; the next deduction or inventory download repairs it.
+      if (QuotaService.isQuotaError(e) || e.toString().contains('429')) {
+        QuotaService.pauseUntilDailyReset(reason: 'Firestore quota used up (stock floor)');
+        StockCloud.noteCloudFailure('stock floor repair skipped: daily quota used up ($docPath)');
+      } else if (e is TimeoutException) {
+        StockCloud.noteCloudFailure('stock floor repair timed out ($docPath)');
+      }
       debugPrint('[StockFloor] repair skipped for $docPath: $e');
     } finally {
       _inFlight.remove(docPath);

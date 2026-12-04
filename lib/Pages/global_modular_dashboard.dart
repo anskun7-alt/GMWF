@@ -1,6 +1,7 @@
 // lib/pages/global_modular_dashboard.dart
 // ─────────────────────────────────────────────────────────────────────────────
 
+import 'package:gmwf/services/branch_scope.dart';
 import 'package:gmwf/services/cloud/cloud_db.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf/widgets/photo_viewer.dart';
@@ -814,7 +815,10 @@ class _GlobalModularDashboardState extends State<GlobalModularDashboard>
   /// The REAL branch an executive is looking at: their pick, else their own branch, else
   /// the first real branch. Never 'all' (sync and desks always need one branch).
   String get _execRealBranch {
-    final picked = BranchDirectory.canonical(_selectedExecutiveBranch);
+    // Branch scope (user, 2026-12-04): only HQ Manager / Chairman / CEO may look at another branch.
+    final picked = BranchScope.canAccessOtherBranches(_role)
+        ? BranchDirectory.canonical(_selectedExecutiveBranch)
+        : null;
     if (picked != null) return picked;
     final own = BranchDirectory.canonical(widget.userData['realBranchId']?.toString()) ??
         BranchDirectory.canonical(widget.userData['branchId']?.toString()) ??
@@ -825,9 +829,10 @@ class _GlobalModularDashboardState extends State<GlobalModularDashboard>
   }
 
   /// What the top-bar picker shows: 'all' when "All Branches" is picked.
-  String get _execBranch => _execAllBranches ? 'all' : _execRealBranch;
+  String get _execBranch => (_execAllBranches && BranchScope.canAccessOtherBranches(_role)) ? 'all' : _execRealBranch;
 
   void _onExecutiveBranchChanged(String newBranchId) async {
+    if (!BranchScope.canAccessOtherBranches(_role)) return; // branch scope (user, 2026-12-04)
     if (newBranchId.trim().toLowerCase() == 'all') {
       // Consolidated view: office pages show every branch (they get 'all' through
       // _moduleDestination). userData keeps the real branch, because sync, desks and
@@ -886,7 +891,7 @@ class _GlobalModularDashboardState extends State<GlobalModularDashboard>
         legacyTheme: Theme.of(ctx),
         showNotifications: _showNotifications,
         moduleBuilder: _moduleDestination,
-        availableBranches: (_isFullExecutive || _isGlobalExecutive) ? _availableBranchesForExecutive : null,
+        availableBranches: BranchScope.canAccessOtherBranches(_role) ? _availableBranchesForExecutive : null,
         selectedBranchId: (_isFullExecutive || _isGlobalExecutive)
             ? _execBranch
             : (_branchId.isNotEmpty && _branchId != 'all' ? _branchId : 'all'),

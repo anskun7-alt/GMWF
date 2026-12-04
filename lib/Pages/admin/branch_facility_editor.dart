@@ -7,7 +7,7 @@
 
 import 'dart:async';
 import 'dart:convert';
-import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
+import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast, GToastKind;
 import 'package:flutter/material.dart';
 import 'package:gmwf/design/components/app_toast.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -16,6 +16,7 @@ import '../../services/local_storage_service.dart';
 import '../../services/camp_session_service.dart';
 import '../../widgets/erp/office_erp.dart';
 import '../../services/branch_desk_settings.dart';
+import '../../services/branch_create_permission.dart';
 
 class BranchFacilityEditorDialog extends StatefulWidget {
   final String branchId;
@@ -304,6 +305,10 @@ class _BranchFacilityEditorDialogState
   }
 
   void _addCamp() {
+    if (!BranchCreatePermission.canCreate()) {
+      AppToast.show(message: BranchCreatePermission.deniedMessage, kind: GToastKind.error);
+      return;
+    }
     final text = _campInputCtrl.text.trim();
     if (text.isEmpty) return;
     final id = text.toLowerCase().replaceAll(RegExp(r'[^a-z0-9_]'), '_');
@@ -1366,9 +1371,11 @@ class _BranchFacilityEditorDialogState
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _heading('New camp'),
-        _addLine(ctrl: _campInputCtrl, hint: 'e.g. Model Town Camp', onAdd: _addCamp, buttonLabel: 'Add camp'),
-        const SizedBox(height: Gsp.sp2),
+        if (BranchCreatePermission.canCreate()) ...[
+          _heading('New camp'),
+          _addLine(ctrl: _campInputCtrl, hint: 'e.g. Model Town Camp', onAdd: _addCamp, buttonLabel: 'Add camp'),
+          const SizedBox(height: Gsp.sp2),
+        ],
         Wrap(
           spacing: 6,
           runSpacing: 6,

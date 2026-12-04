@@ -10,6 +10,7 @@
 // layout (build() → _buildList): they are not part of the Users redesign.
 // The staff view itself is _buildStaffErp / _staffPanel.
 
+import 'package:gmwf/services/branch_scope.dart';
 import 'package:gmwf/services/cloud/cloud_db.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
@@ -109,6 +110,18 @@ class _UsersScreenState extends State<UsersScreen>
     ].contains(roleLower);
   }
 
+  /// Branch scope (user, 2026-12-04): only HQ Manager / Chairman / CEO see other branches.
+  bool get _canSeeOtherBranches => BranchScope.canAccessOtherBranches(widget.currentUserRole);
+
+  /// The branch a non-HQ user is locked to (this PC's branch), else the screen's branch.
+  String get _scopeBranch {
+    final b = (widget.branchId ?? '').toLowerCase().trim();
+    if (!_canSeeOtherBranches) {
+      final home = BranchScope.homeBranch();
+      if (home != null && (b.isEmpty || b == 'all' || b == 'global' || !BranchScope.isHomeBranch(b))) return home;
+    }
+    return b;
+  }
   Future<void> _loadBranches() async {
     // 1. Instant load from local cache if available
     try {
@@ -116,11 +129,11 @@ class _UsersScreenState extends State<UsersScreen>
         final cached = _localBox!.get('cached_branches_list');
         if (cached is List && cached.isNotEmpty) {
           var list = cached.map((e) => Map<String, dynamic>.from(e as Map)).toList();
-          final userBranch = (widget.branchId ?? '').toLowerCase().trim();
-          if (!_isGlobalExec && userBranch.isNotEmpty && userBranch != 'all' && userBranch != 'global' && userBranch != 'unknown') {
+          final userBranch = _scopeBranch;
+          if (!_canSeeOtherBranches && userBranch.isNotEmpty && userBranch != 'all' && userBranch != 'global' && userBranch != 'unknown') {
             list = list.where((b) {
               final bId = (b['id'] as String).toLowerCase().trim();
-              return bId == userBranch || bId.contains(userBranch) || userBranch.contains(bId);
+              return bId == userBranch || bId.contains(userBranch) || userBranch.contains(bId) || BranchScope.isHomeBranch(bId, home: userBranch);
             }).toList();
           } else {
             // Ensure All Branches is at index 0 for executives
@@ -168,12 +181,12 @@ class _UsersScreenState extends State<UsersScreen>
         _localBox?.put('cached_branches_list', rawBranches);
       } catch (_) {}
 
-      final userBranch = (widget.branchId ?? '').toLowerCase().trim();
+      final userBranch = _scopeBranch;
       var branches = rawBranches;
-      if (!_isGlobalExec && userBranch.isNotEmpty && userBranch != 'all' && userBranch != 'global' && userBranch != 'unknown') {
+      if (!_canSeeOtherBranches && userBranch.isNotEmpty && userBranch != 'all' && userBranch != 'global' && userBranch != 'unknown') {
         branches = branches.where((b) {
           final bId = (b['id'] as String).toLowerCase().trim();
-          return bId == userBranch || bId.contains(userBranch) || userBranch.contains(bId);
+          return bId == userBranch || bId.contains(userBranch) || userBranch.contains(bId) || BranchScope.isHomeBranch(bId, home: userBranch);
         }).toList();
       } else {
         branches = [
@@ -212,7 +225,7 @@ class _UsersScreenState extends State<UsersScreen>
         final fallbackBranch = widget.branchId ?? 'main';
         setState(() {
           _branches = [
-            if (_isGlobalExec || fallbackBranch == 'all') {'id': 'all', 'name': 'All Branches'},
+            if (_canSeeOtherBranches) {'id': 'all', 'name': 'All Branches'},
             {'id': fallbackBranch, 'name': fallbackBranch.toUpperCase()}
           ];
           _tabController = TabController(length: _branches.length, vsync: this);

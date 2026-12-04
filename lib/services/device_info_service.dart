@@ -5,7 +5,9 @@ import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:hive/hive.dart';
 import 'auto_update_service.dart';
+import 'quota_service.dart';
 
 class DeviceInfoService {
   static final DeviceInfoPlugin _deviceInfoPlugin = DeviceInfoPlugin();
@@ -176,12 +178,49 @@ class DeviceInfoService {
   }
 
   /// Records active session details for the given user in Firestore.
+  /// uid → when this app run last recorded its session. One login used to
+  /// call [recordUserSession] from 3–4 places (login page, auth service,
+  /// home router), each 3 writes + 1 read: ~10–15 cloud operations per login.
+  static final Map<String, DateTime> _sessionRecordedAt = {};
+
+  /// True when a session for [uid] was already recorded within [window]
+  /// in this app run (marks it as recorded otherwise).
+  @visibleForTesting
+  static bool sessionAlreadyRecorded(String uid,
+      {DateTime? now, Duration window = const Duration(hours: 6)}) {
+    final t = now ?? DateTime.now();
+    final last = _sessionRecordedAt[uid];
+    if (last != null && t.difference(last) < window) return true;
+    _sessionRecordedAt[uid] = t;
+    return false;
+  }
+
+  /// Key that changes once a day, or when the device / app version changes.
+  @visibleForTesting
+  static String sessionDayKey(
+          String uid, String device, String version, DateTime now) =>
+      '$uid|$device|$version|${now.year}-${now.month}-${now.day}';
+
   static Future<void> recordUserSession({String? userId, String? email}) async {
     try {
       final uid = userId ?? FirebaseAuth.instance.currentUser?.uid;
       if (uid == null || uid.isEmpty) return;
+      if (QuotaService.isPausedForDailyReset) return;
+      if (sessionAlreadyRecorded(uid)) {
+        startPresenceHeartbeat();
+        return;
+      }
 
       final info = await getDeviceInfo();
+      // Quota (2026-12-04): one session record per user + device + app
+      // version per day, kept across app restarts (desks restart often).
+      final dayKey = sessionDayKey(uid, info['deviceSummary']?.toString() ?? '',
+          AutoUpdateService.currentVersion, DateTime.now());
+      final flags = Hive.isBoxOpen('app_flags') ? Hive.box('app_flags') : null;
+      if (flags != null && flags.get('session_recorded_$uid') == dayKey) {
+        startPresenceHeartbeat();
+        return;
+      }
       final sessionData = {
         'platform': info['platform'],
         'browser': info['browser'],
@@ -204,21 +243,18 @@ class DeviceInfoService {
       final firestore = FirebaseFirestore.instance;
 
       // 1. Update primary user document with last device info & multi-device map
+      // A dotted key in a merge-set becomes a literal top-level field, so
+      // the device map is written nested.
       await firestore.collection('users').doc(uid).set({
         'lastDeviceInfo': sessionData,
-        'devices.$deviceKey': sessionData,
+        'devices': {deviceKey: sessionData},
         'appVersion': AutoUpdateService.currentVersion,
         'lastSeen': FieldValue.serverTimestamp(),
         'isOnline': true,
-      }, SetOptions(merge: true));
+      }, SetOptions(merge: true)).timeout(const Duration(seconds: 8));
 
-      // 2. Also keep a user session record in user_sessions collection
-      await firestore.collection('user_sessions').doc(uid).set({
-        'userId': uid,
-        if (email != null && email.isNotEmpty) 'email': email,
-        'appVersion': AutoUpdateService.currentVersion,
-        ...sessionData,
-      }, SetOptions(merge: true));
+      // 2. user_sessions/<uid> is no longer written here: its only reader
+      //    (user detail) reads users/<uid>.lastDeviceInfo first, written above.
 
       // 3. Also sync to branch collection doc if branchId is present
       try {
@@ -228,7 +264,7 @@ class DeviceInfoService {
           if (bId != null && bId.isNotEmpty && bId != 'all' && bId != 'global') {
             await firestore.collection('branches').doc(bId).collection('users').doc(uid).set({
               'lastDeviceInfo': sessionData,
-              'devices.$deviceKey': sessionData,
+              'devices': {deviceKey: sessionData},
               'appVersion': AutoUpdateService.currentVersion,
               'lastSeen': FieldValue.serverTimestamp(),
               'isOnline': true,
@@ -239,6 +275,9 @@ class DeviceInfoService {
         debugPrint('[DeviceInfoService] Branch sync warning: $e');
       }
 
+      try {
+        await flags?.put('session_recorded_$uid', dayKey);
+      } catch (_) {}
       startPresenceHeartbeat();
       debugPrint('[DeviceInfoService] Recorded session for user $uid: ${info['deviceSummary']}');
     } catch (e) {

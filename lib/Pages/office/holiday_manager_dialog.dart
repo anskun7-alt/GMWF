@@ -1,5 +1,6 @@
 // lib/pages/office/holiday_manager_dialog.dart
 
+import 'package:gmwf/services/branch_lock.dart';
 import 'package:gmwf/utils/debounced_box_listenable.dart';
 import 'package:flutter/material.dart';
 import 'package:hive_flutter/hive_flutter.dart';
@@ -162,7 +163,9 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
 
   bool get _isExecutive {
     final role = widget.userRole.toLowerCase();
-    return ['admin', 'ceo', 'chairman', 'hq manager', 'global admin'].contains(role);
+    // Branch lock (user, 2026-12-04): only HQ roles may target other / all branches.
+    return ['admin', 'ceo', 'chairman', 'hq manager', 'global admin'].contains(role) &&
+        BranchLock.canPickOtherBranches();
   }
 
   String _getBranchName(String id) {
@@ -1924,7 +1927,7 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
     // Resolve branch selection
     final List<String> branches = [];
     if (!_isExecutive) {
-      branches.add(widget.branchId);
+      branches.add(BranchLock.scopeBranch(widget.branchId));
     } else {
       if (_allBranchesScope) {
         branches.add('all');

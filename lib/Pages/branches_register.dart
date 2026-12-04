@@ -9,6 +9,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 
 import '../services/local_storage_service.dart';
+import '../services/branch_create_permission.dart';
 import '../services/finance_local_storage.dart';
 import '../services/cloud_messaging_service.dart';
 import 'admin/branch_facility_editor.dart';
@@ -264,6 +265,10 @@ class _BranchesRegisterState extends State<BranchesRegister>
 
   // ── Register Branch & Notify HQ Manager ──────────────────────────────────
   Future<void> _registerBranch() async {
+    if (!BranchCreatePermission.canCreate()) {
+      _snack(BranchCreatePermission.deniedMessage, error: true);
+      return;
+    }
     if (!_formKey.currentState!.validate()) {
       _snack('Please provide a valid branch name.', error: true);
       return;
@@ -698,6 +703,23 @@ class _BranchesRegisterState extends State<BranchesRegister>
     final hosted = HomeModuleHost.isModuleRoot(context);
     final branchName = _branchController.text.trim();
     final branchId = _sanitizeBranchId(branchName);
+
+    if (!BranchCreatePermission.canCreate()) {
+      return Scaffold(
+        backgroundColor: c.background,
+        appBar: hosted ? null : AppBar(title: const Text('Register Branch')),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Icon(Icons.lock_rounded, size: 40, color: c.textSecondary),
+              const SizedBox(height: 12),
+              Text(BranchCreatePermission.deniedMessage, textAlign: TextAlign.center),
+            ]),
+          ),
+        ),
+      );
+    }
 
     return Scaffold(
       backgroundColor: c.background,

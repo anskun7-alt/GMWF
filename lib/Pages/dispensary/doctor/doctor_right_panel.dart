@@ -386,6 +386,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
   static bool _isSyringeItem(Map<String, dynamic> m) {
     final type = (m['type'] ?? '').toString().toLowerCase().trim();
     final name = (m['name'] ?? '').toString().toLowerCase().trim();
+    // App convention (user, 2026-12-04): "syr" = syringe, "syp" = syrup.
     return type.contains('syringe') || type == 'syr' || type == 'syr.' || name.contains('syringe');
   }
 
@@ -600,6 +601,12 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
         match = realStock.where((inv) =>
             inv['id']?.toString() == oldId ||
             ((inv['_batchIds'] as List?)?.any((b) => b.toString() == oldId) ?? false)).firstOrNull;
+        // The old batch id now reads as another strength: match by name + strength instead.
+        final oldDose = cleanDose(_getMedicineDose(med));
+        if (match != null && oldDose.isNotEmpty) {
+          final d = cleanDose(_getMedicineDose(match));
+          if (d.isNotEmpty && d != oldDose) match = null;
+        }
       }
 
       // 2. Same medicine by name/formula, form and strength; then by name and form.
@@ -618,8 +625,10 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
         bool sameType(Map<String, dynamic> inv) =>
             type.isEmpty || _getMedicineType(inv).toLowerCase().trim() == type || (inv['type'] ?? '').toString().toLowerCase().trim() == type;
         bool sameDose(Map<String, dynamic> inv) => dose.isEmpty || cleanDose(_getMedicineDose(inv)) == dose;
+        // Name + form alone only when the old line had no strength (2026-12-04): a repeat
+        // must never silently change 500 mg into 250 mg.
         match = single(byName.where((inv) => sameType(inv) && sameDose(inv))) ??
-            single(byName.where(sameType));
+            (dose.isEmpty ? single(byName.where(sameType)) : null);
       }
 
       if (match == null) {
@@ -5113,8 +5122,14 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
           if (mCode.isNotEmpty) 'code': mCode,
           if (mCode.isNotEmpty) 'itemCode': mCode,
           if (mPack.isNotEmpty) 'packBarcode': mPack,
+          // Bought outside (out of stock when prescribed): the dispenser takes no stock for it.
+          if (m['isExternal'] == true) 'isExternal': true,
+          if (m['outOfStock'] == true) 'outOfStock': true,
         };
       }).toList();
+      // The doctor removed every medicine from a prescription saved before: an explicit
+      // update with an empty list (other desks replace the old list instead of keeping it).
+      final medicinesCleared = medicineList.isEmpty && prevRevision > 0;
 
       final labList = widget.labResults.map((l) => {'name': l['name']}).toList();
 
@@ -5153,6 +5168,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
         'diagnosis':       diagnosis,
         'prescriptions':   medicineList,
         'medicines':       medicineList,
+        if (medicinesCleared) 'medicinesCleared': true,
         'labResults':      labList,
         'patientName':     resolvedPatientName,
         'name':            resolvedPatientName,
@@ -5187,6 +5203,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
         'diagnosis':       diagnosis,
         'prescriptions':   medicineList,
         'medicines':       medicineList,
+        if (medicinesCleared) 'medicinesCleared': true,
         'labResults':      labList,
         'vitals':          vitalsMap,
         'daysOfMedicine':  days,

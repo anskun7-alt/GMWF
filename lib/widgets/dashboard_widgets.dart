@@ -4,6 +4,7 @@
 // Design system: 8pt grid · Blue=primary · Green=money · Purple=donations
 // All Material Icons (rounded) · Consistent stroke · No random colors
 // ════════════════════════════════════════════════════════════════════════════════
+import 'package:gmwf/services/branch_lock.dart';
 import 'dart:math';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
@@ -16,6 +17,7 @@ import 'package:rxdart/rxdart.dart';
 import '../theme/app_theme.dart';
 import '../services/donations_local_storage.dart';
 import '../services/local_storage_service.dart';
+import '../services/dispensary_archive.dart';
 import '../services/home_dashboard_service.dart';
 import '../services/branch_record_service.dart';
 import '../pages/donations/donations_shared.dart' as don;
@@ -282,15 +284,14 @@ Future<BranchStats> fetchBranchStats(String originalBranchId, {DashboardFilter? 
 
     // 1. Tokens & dispensary revenue from LocalStorageService.entriesBox
     if (Hive.isBoxOpen(LocalStorageService.entriesBox)) {
-      final box = Hive.box(LocalStorageService.entriesBox);
       final Map<String, Map<String, dynamic>> entryMap = {};
 
       int processedEntries = 0;
-      for (final k in box.keys) {
+      for (final k in DispensaryArchive.historyKeys(LocalStorageService.entriesBox).toList()) {
         if (++processedEntries % 120 == 0) {
           await Future.delayed(Duration.zero);
         }
-        final val = box.get(k);
+        final val = DispensaryArchive.historyGet(LocalStorageService.entriesBox, k);
         if (val is! Map) continue;
         final e = Map<String, dynamic>.from(val);
         final status = e['status']?.toString().toLowerCase();
@@ -3310,7 +3311,8 @@ class DashboardFilterDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = RoleThemeScope.dataOf(context);
     final c = context.comfort;
-    final showBranchSelector = branches.length > 1;
+    // Branch lock (user, 2026-12-04): only HQ roles switch branches here.
+    final showBranchSelector = branches.length > 1 && BranchLock.canPickOtherBranches();
 
     return Dialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),

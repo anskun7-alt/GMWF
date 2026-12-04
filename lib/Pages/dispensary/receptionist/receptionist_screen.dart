@@ -1,6 +1,7 @@
 // lib/pages/dispensary/receptionist/receptionist_screen.dart
 
 import 'package:gmwf/utils/perf_trace.dart';
+import 'package:gmwf/utils/quiet_log.dart';
 import 'package:gmwf/utils/debounced_box_listenable.dart';
 import 'package:gmwf/pages/dispensary/widgets/tab_visibility.dart';
 import 'package:gmwf/utils/token_order.dart';
@@ -182,7 +183,7 @@ class _ReceptionistScreenState extends State<ReceptionistScreen>
       final rawData = event['data'];
       final data = (rawData is Map) ? Map<String, dynamic>.from(rawData) : null;
 
-      debugPrint('[Receptionist] 📨 Got event: $type');
+      vprint('[Receptionist] 📨 Got event: $type'); // per LAN message: off unless GMWF_VERBOSE
 
       // TOKEN REVERSAL APPROVED
       if (type == 'token_reversal_approved') {
@@ -197,7 +198,7 @@ class _ReceptionistScreenState extends State<ReceptionistScreen>
         if (tokenSerial != null && tokenSerial.isNotEmpty) {
           _pendingReversalSerials.remove(tokenSerial.trim().toUpperCase());
           await lss.LocalStorageService.deleteLocalEntry(widget.branchId, tokenSerial);
-          debugPrint('[Receptionist] ✅ Token reversal processed for $tokenSerial');
+          vprint('[Receptionist] ✅ Token reversal processed for $tokenSerial');
         }
 
         // Force UI refresh
@@ -264,10 +265,12 @@ class _ReceptionistScreenState extends State<ReceptionistScreen>
               final existing = eBox.get(key) ?? eBox.get('$normB-${serial.toUpperCase()}');
               if (existing is Map) {
                 final updated = Map<String, dynamic>.from(existing);
+                var changed = existing['status'] != 'completed';
                 updated['status'] = 'completed';
                 // Not an older or medicine-less copy over the stored prescription (a replay of
                 // it was then pushed to every desk as this desk's token on reconnect).
                 if (data != null && LocalStorageService.mayReplacePrescription(data, existing['prescription'])) {
+                  changed = true;
                   updated['prescription'] = LocalStorageService.prescriptionForEmbedding(data);
                   updated['prescriptionId'] = data['id'] ?? serial;
                   updated['completedAt'] ??= data['completedAt'] ?? DateTime.now().toIso8601String();
@@ -276,7 +279,9 @@ class _ReceptionistScreenState extends State<ReceptionistScreen>
                 final writeKey = (existing == eBox.get('$normB-${serial.toUpperCase()}'))
                     ? '$normB-${serial.toUpperCase()}'
                     : key;
-                eBox.put(writeKey, updated);
+                // Unchanged (catch-up replay, router already stored it): no write. Every write
+                // woke all token-box watchers and rebuilt TodayTokensCache per LAN message.
+                if (changed) eBox.put(writeKey, updated);
               }
             } catch (_) {}
           }

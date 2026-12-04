@@ -3,6 +3,7 @@
 import '../utils/ui_stall_monitor.dart';
 import 'busy_status.dart';
 import 'branch_desk_settings.dart';
+import 'branch_scope.dart';
 import 'pre_login_security_service.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -11,6 +12,7 @@ import 'dart:isolate';
 import 'package:gmwf/services/sync_activity.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:gmwf/services/quota_service.dart';
+import 'package:gmwf/services/queue_rx_compact.dart';
 import 'package:gmwf/services/cloud/cloud_db.dart';
 import 'package:gmwf/services/cloud/lan_firestore_gate.dart';
 import 'package:gmwf/services/cloud/sync_log.dart';
@@ -24,6 +26,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart' as p;
 import 'package:gmwf/services/sync_service.dart';
 import 'camp_session_service.dart';
+import 'dispensary_archive.dart';
 import 'master_proforma_service.dart';
 import 'serials_service.dart';
 import '../utils/cnic_parser_util.dart';
@@ -37,6 +40,7 @@ import 'finance_local_storage.dart';
 import 'deleted_records.dart';
 import 'user_record_rules.dart';
 import 'patient_record_rules.dart';
+import 'patient_fields.dart';
 import 'network_health_service.dart';
 import '../tools/legacy_data_migration_adapter.dart';
 import '../realtime/realtime_manager.dart';
@@ -985,7 +989,78 @@ class LocalStorageService {
     }
   }
 
+  /// Boxes the clinic cannot run without. If one of these is locked by another copy of the
+  /// app (Hive "lock failed … another process has locked a portion of the file"), the app
+  /// must not run half-open: main.dart shows a blocking "already open / still closing"
+  /// screen with Retry.
+  static const Set<String> coreLockSensitiveBoxes = {
+    entriesBox,
+    prescriptionsBox,
+    patientsBox,
+    syncBox,
+    stockBox,
+    dispensaryBox,
+    'realtime_outbox',
+    'realtime_outbox_meta',
+    'stock_moves_v1',
+    'stock_month_book_v1',
+  };
+
+  static bool isCoreLockSensitiveBox(String name) =>
+      coreLockSensitiveBoxes.contains(name.toLowerCase().trim());
+
+  /// True when [error] says another process holds the box file.
+  static bool isLockContentionError(Object error) {
+    final s = error.toString().toLowerCase();
+    return s.contains('lock') ||
+        s.contains('already open') ||
+        s.contains('errno = 32') ||
+        s.contains('errno = 33') ||
+        s.contains('another process');
+  }
+
+  /// Core boxes that could not be opened because another app copy holds them.
+  static final Set<String> coreBoxesLocked = <String>{};
+  static bool get coreStorageLocked => coreBoxesLocked.isNotEmpty;
+
+  /// Number of locked core boxes; the blocking screen listens to it.
+  static final ValueNotifier<int> coreLockRevision = ValueNotifier<int>(0);
+
+  static void _noteLockFailure(String name, Object error) {
+    if (isCoreLockSensitiveBox(name) && isLockContentionError(error)) {
+      coreBoxesLocked.add(name);
+      coreLockRevision.value = coreBoxesLocked.length;
+    }
+  }
+
+  static void _noteOpened(String name) {
+    if (coreBoxesLocked.remove(name)) coreLockRevision.value = coreBoxesLocked.length;
+  }
+
+  /// Retries opening every locked core box (the blocking screen's Retry). Returns true when
+  /// all of them are open now.
+  static Future<bool> retryLockedCoreBoxes() async {
+    for (final name in coreBoxesLocked.toList()) {
+      try {
+        await ensureBoxOpen<dynamic>(name);
+        if (Hive.isBoxOpen(name)) _noteOpened(name);
+      } catch (_) {}
+    }
+    return !coreStorageLocked;
+  }
+
   static Future<Box<T>> openBoxSafe<T>(String name) async {
+    try {
+      final box = await _openBoxSafeInner<T>(name);
+      _noteOpened(name);
+      return box;
+    } catch (e) {
+      _noteLockFailure(name, e);
+      rethrow;
+    }
+  }
+
+  static Future<Box<T>> _openBoxSafeInner<T>(String name) async {
     await _waitForQueueRepair(name);
     markBoxAccessed(name);
     // Opening reads and decodes the whole box file on the UI thread.
@@ -1297,6 +1372,18 @@ class LocalStorageService {
 
   static bool _hasNonEmptyList(Object? v) => v is List && v.isNotEmpty;
 
+  /// A doctor's update that removed every medicine: flagged `medicinesCleared`, carries an
+  /// empty `medicines` / `prescriptions` list and a revision above [existing]'s. A partial or
+  /// wrapper message (no flag, no list, no higher revision) never counts.
+  static bool isExplicitMedicineClear(Map incoming, Map? existing) {
+    if (incoming['medicinesCleared'] != true) return false;
+    final list = incoming['medicines'] ?? incoming['prescriptions'];
+    if (list is! List || list.isNotEmpty) return false;
+    final inRev = intOf(incoming['revision'] ?? incoming['prescriptionRevision']);
+    final exRev = existing == null ? 0 : intOf(existing['revision'] ?? existing['prescriptionRevision']);
+    return inRev > 0 && inRev > exRev;
+  }
+
   /// Which copy of a token's prescription to keep when [incoming] would replace [existing]:
   /// the incoming one, unless it is older (isOlderPrescription) or has no medicines while the
   /// stored one has. An empty or wrapper copy must never replace medicines the doctor
@@ -1536,6 +1623,9 @@ class LocalStorageService {
     // 2. Medicine Presence Protection: Never replace medicines with an empty or medicine-less list
     final exHasMeds = _hasMedicines(ex);
     final incHasMeds = _hasMedicines(inc);
+    // Exception (2026-12-04): the doctor removed every medicine. Only an explicit update
+    // (medicinesCleared + a higher revision than the stored copy) may empty the list.
+    if (exHasMeds && !incHasMeds && isExplicitMedicineClear(inc, ex)) return true;
     if (exHasMeds && !incHasMeds) return false;
     if (!exHasMeds && incHasMeds) return true;
 
@@ -3441,6 +3531,15 @@ class LocalStorageService {
     final actionCopy = Map<String, dynamic>.from(action);
     String type = (actionCopy['type'] ?? 'unknown').toString();
 
+    // Branch scope (user, 2026-12-04): a background sweep never queues another branch's
+    // record. A direct save keeps going; it records the role so the one-time queue cleanup
+    // can tell an HQ edit made here from a swept copy.
+    if (!BranchScope.allowEnqueue(actionCopy)) return;
+    if (!BranchScope.allowDirectSave(actionCopy)) return; // non-HQ save for another branch
+    if (!BranchScope.inSweep && actionCopy['byRole'] == null) {
+      actionCopy['byRole'] = getActiveUserRole();
+    }
+
     // ── DISPENSARY GATEWAY RULE ──────────────────────────
     // Dispensary accounts/actions should talk to server when server is available, NOT Firestore!
     if (isDispensaryActionType(type)) {
@@ -3605,7 +3704,7 @@ class LocalStorageService {
     // clear the item's hand-off mark, so writes already waiting in Firestore were sent again.
     if (existing is Map && actionCopy['backlog'] == true) return;
     if (existing is Map) {
-      final existingMap = Map<String, dynamic>.from(existing);
+      final existingMap = QueueRxCompact.expand(Map<String, dynamic>.from(existing));
       final eType = (existingMap['type'] ?? '').toString();
       final isBothSerialAction = serialActionTypes.contains(type) && serialActionTypes.contains(eType);
 
@@ -3660,7 +3759,12 @@ class LocalStorageService {
       if (!isUserEdit && prior?['nextRetryAt'] != null) 'nextRetryAt': prior!['nextRetryAt'],
       'status':      'pending',
     };
-    await box.put(key, sanitize(enriched));
+    // One medicine list per token item, not three (expanded again before upload).
+    await box.put(
+        key,
+        sanitize(serialActionTypes.contains(enriched['type']?.toString())
+            ? QueueRxCompact.compact(Map<String, dynamic>.from(enriched))
+            : enriched));
     if (prior == null) {
       debugPrint('[SyncQueue] Enqueued: ${actionCopy['type']} | key: $key | entityId: $entityId | total: ${box.length}');
     }
@@ -3887,6 +3991,7 @@ class LocalStorageService {
   }
 
   static Future<void> downloadDonations(String branchId) async {
+    if (!BranchScope.mayDownload(branchId)) return; // branch scope (user, 2026-12-04)
     // FIX 2: normalize branchId before it's used to build the Hive key
     // (_donationKey) below — saveDonation() always lowercases, so a
     // differently-cased caller here would otherwise create a parallel,
@@ -3968,6 +4073,7 @@ class LocalStorageService {
       SyncActivity.download('user accounts', () => _downloadUsers(branchId, force));
 
   static Future<void> _downloadUsers([String? branchId, bool force = false]) async {
+    if (branchId != null && !BranchScope.mayDownload(branchId)) return; // branch scope (user, 2026-12-04)
     if (LanFirestoreGate.isLanDesk) return; // a dispensary desk on the LAN gets this from the LAN server
     UiStallMonitor.mark('sync: downloadUsers');
     try {
@@ -5769,6 +5875,7 @@ class LocalStorageService {
   /// to repair or restore cloud databases if Firestore records were deleted or wiped.
   static Future<int> pushLocalUsersToFirestore() async {
     if (LanFirestoreGate.isLanDesk) return 0; // a dispensary desk on the LAN gets this from the LAN server
+    if (QuotaService.isPausedForDailyReset) return 0; // nothing can upload until the reset
     UiStallMonitor.mark('sync: pushLocalUsersToFirestore');
     int syncedCount = 0;
     try {
@@ -6367,6 +6474,13 @@ class LocalStorageService {
       }
     }
 
+    // One value per alias group (cnic / dob / age / gender / phone): an alias the caller
+    // changed wins over the stale other aliases it still carries (PatientFields).
+    PatientFields.alignIncoming(
+      existingPre is Map ? Map<String, dynamic>.from(existingPre.map((k, v) => MapEntry(k.toString(), v))) : null,
+      sanitized,
+    );
+
     // Normalize DOB & recalculate age when DOB is provided
     final rawDob = sanitized['dob'] ?? sanitized['dateOfBirth'];
     if (rawDob != null) {
@@ -6395,6 +6509,7 @@ class LocalStorageService {
     }
 
     // Repair adult/child CNIC segregation & keep `name` / `patientName` in lockstep
+    PatientFields.fillAliases(sanitized);
     normalizePatientRecordIdentity(sanitized);
 
     final key          = getPatientKey(sanitized);
@@ -6438,6 +6553,7 @@ class LocalStorageService {
           }
         });
         sanitized = merged;
+        PatientFields.fillAliases(sanitized);
         normalizePatientRecordIdentity(sanitized);
         sanitized['patientId'] = key;
       }
@@ -6530,9 +6646,12 @@ class LocalStorageService {
           (oldCnicDashed.isNotEmpty ? box.get(oldCnicDashed) : null) ??
           (cleanOldCnic.isNotEmpty ? box.get(cleanOldCnic) : null);
     }
-    final mergedInput = oldRecord is Map
-        ? <String, dynamic>{...Map<String, dynamic>.from(oldRecord), ...updatedPatient}
-        : Map<String, dynamic>.from(updatedPatient);
+    // PatientFields.applyEdit: an alias set in the edit wins for its whole group, so the
+    // old record's other aliases (e.g. a stale `patientAge`) cannot survive next to it.
+    final mergedInput = PatientFields.applyEdit(
+      oldRecord is Map ? Map<String, dynamic>.from(oldRecord.map((k, v) => MapEntry(k.toString(), v))) : null,
+      updatedPatient,
+    );
 
     final bool isChild = updatedPatient['isAdult'] is bool
         ? !(updatedPatient['isAdult'] as bool)
@@ -9351,7 +9470,17 @@ class LocalStorageService {
 
   static Map<String, dynamic>? getLocalEntry(
       String branchId, String serial) {
-    if (!Hive.isBoxOpen(entriesBox)) return null;
+    final hit = _getLocalEntryFrom(entriesBox, branchId, serial);
+    if (hit != null) return hit;
+    // Visits older than ~6 months are in the archive (dispensary_archive.dart). Only looked
+    // at for an old serial, so a live serial that is not saved yet never scans the archive.
+    if (!DispensaryArchive.mayBeArchived(serial)) return null;
+    return _getLocalEntryFrom(DispensaryArchive.entriesArchiveBox, branchId, serial);
+  }
+
+  static Map<String, dynamic>? _getLocalEntryFrom(
+      String boxName, String branchId, String serial) {
+    if (!Hive.isBoxOpen(boxName)) return null;
     final normBranch = branchId.toLowerCase().trim();
     final normSerial = serial.trim();
     // (replaceFirst would insert a literal "$1"; the group needs replaceFirstMapped.)
@@ -9375,7 +9504,7 @@ class LocalStorageService {
       return data;
     }
 
-    final box = Hive.box(entriesBox);
+    final box = Hive.box(boxName);
     for (final v in variants) {
       final hit = accept(
           box.get('$normBranch-$v') ??
@@ -10791,6 +10920,30 @@ class LocalStorageService {
     String? queueType,
     String? campId,
   }) {
+    Map<String, dynamic>? from(String e, String p) => _getLocalPrescriptionFrom(e, p, serial,
+        cnic: cnic, patientName: patientName, patientId: patientId, branchId: branchId,
+        dateKey: dateKey, queueType: queueType, campId: campId);
+    final hit = from(entriesBox, prescriptionsBox);
+    if (hit != null && _hasMedicines(hit)) return hit;
+    // Visits older than ~6 months are in the archive (dispensary_archive.dart); looked at only
+    // for an old serial / day, so live lookups never scan it.
+    final dayHint = (dateKey != null && dateKey.trim().isNotEmpty) ? dateKey.trim() : serial.trim();
+    if (!DispensaryArchive.mayBeArchived(dayHint)) return hit;
+    return from(DispensaryArchive.entriesArchiveBox, DispensaryArchive.prescriptionsArchiveBox) ?? hit;
+  }
+
+  static Map<String, dynamic>? _getLocalPrescriptionFrom(
+    String eBoxName,
+    String pBoxName,
+    String serial, {
+    String? cnic,
+    String? patientName,
+    String? patientId,
+    String? branchId,
+    String? dateKey,
+    String? queueType,
+    String? campId,
+  }) {
     if (serial.trim().isEmpty) return null;
     final normBranch  = (branchId ?? '').trim().toLowerCase();
     final normCamp    = (campId ?? '').trim().toLowerCase();
@@ -10947,8 +11100,8 @@ class LocalStorageService {
 
     // 1. Check entriesBox strictly for this branch & scope (including archived date/queue keys)
     try {
-      if (Hive.isBoxOpen(entriesBox)) {
-        final eBox = Hive.box(entriesBox);
+      if (Hive.isBoxOpen(eBoxName)) {
+        final eBox = Hive.box(eBoxName);
         final entryKeyCandidates = <String>[];
         for (final v in serialVariants) {
           if (normBranch.isNotEmpty) {
@@ -10986,8 +11139,8 @@ class LocalStorageService {
     } catch (_) {}
 
     // 2. Scoped & direct key lookups in prescriptionsBox with strict branch/date/patient validation
-    if (Hive.isBoxOpen(prescriptionsBox)) {
-      final box = Hive.box(prescriptionsBox);
+    if (Hive.isBoxOpen(pBoxName)) {
+      final box = Hive.box(pBoxName);
       final keyCandidates = <String>[];
       final qNameSlug = (patientName != null && patientName.trim().isNotEmpty)
           ? _normalizeName(patientName).replaceAll(' ', '_')
@@ -11729,6 +11882,7 @@ class LocalStorageService {
       SyncActivity.download('patients', () => _downloadAllPatients(branchId));
 
   static Future<void> _downloadAllPatients(String branchId) async {
+    if (!BranchScope.mayDownload(branchId)) return; // branch scope (user, 2026-12-04)
     branchId = branchId.toLowerCase().trim();
     try {
       final snapshot = await FirebaseFirestore.instance
@@ -11761,6 +11915,7 @@ class LocalStorageService {
   static const Duration _tokensDownloadCooldown = Duration(minutes: 5);
 
   static Future<void> downloadTodayTokens(String branchId, [String? campId, bool force = false]) async {
+    if (!BranchScope.mayDownload(branchId)) return; // branch scope (user, 2026-12-04)
     if (LanFirestoreGate.isLanDesk) return; // a dispensary desk on the LAN gets this from the LAN server
     // FIX 2: normalize branchId FIRST — this is the primary method Fix 2
     // targets. Every Hive key built below ('$branchId-...') previously used
@@ -12001,7 +12156,9 @@ class LocalStorageService {
           }
         }
 
-        tokensToPut[hiveKey] = merged;
+        // Came from the cloud: stamped uploaded so no sweep / repair queues it again (an
+        // unsent local edit keeps its pending flags).
+        tokensToPut[hiveKey] = BranchScope.stampDownloaded(merged, existing: existing is Map ? existing : null);
       }
       if (tokensToPut.isNotEmpty) {
         await box.putAll(tokensToPut);
@@ -12024,6 +12181,7 @@ class LocalStorageService {
   /// sync log (they used to fail silently).
   static Future<void> downloadDasterkhwaanTokens(String branchId,
       {int days = 7, bool force = false, DateTime? endDate}) async {
+    if (!BranchScope.mayDownload(branchId)) return; // branch scope (user, 2026-12-04)
     if (LanFirestoreGate.isLanDesk) return; // a dispensary desk on the LAN gets this from the LAN server
     final sanitizedBranch = sanitizeBranchId(branchId);
     if (!isValidBranchId(sanitizedBranch)) return;
@@ -12125,6 +12283,7 @@ class LocalStorageService {
   /// Downloads recent Dasterkhwaan food logs for a branch from Firestore
   /// and caches them into Hive box `dasterkhwaan_food_logs`.
   static Future<void> downloadDasterkhwaanFoodLogs(String branchId, {int days = 14, bool force = false}) async {
+    if (!BranchScope.mayDownload(branchId)) return; // branch scope (user, 2026-12-04)
     final sanitizedBranch = sanitizeBranchId(branchId);
     if (!isValidBranchId(sanitizedBranch)) return;
 
@@ -12179,6 +12338,7 @@ class LocalStorageService {
   /// Only the pool's own collection is read and every document goes through the stock book,
   /// so nothing is double counted, overwritten or floored. Never throws.
   static Future<void> downloadInventory(String branchId, {bool forceFull = false, String? campId}) async {
+    if (!BranchScope.mayDownload(branchId)) return; // branch scope (user, 2026-12-04)
     branchId = branchId.toLowerCase().trim();
     if (branchId.isEmpty) return;
     try {
@@ -12962,6 +13122,7 @@ class LocalStorageService {
         }
 
         _standardizePatientCnicFields(merged);
+        PatientFields.fillAliases(merged);
         normalizePatientRecordIdentity(merged);
         merged['patientId'] = canonicalKey;
         merged['id'] = canonicalKey;
@@ -13186,6 +13347,7 @@ class LocalStorageService {
   }
 
   static Future<void> downloadMedicineRestrictions(String branchId) async {
+    if (!BranchScope.mayDownload(branchId)) return; // branch scope (user, 2026-12-04)
     // FIX 2: normalize branchId before it's used to build the Hive key prefix
     // (and cleared-stale-key logic) below.
     branchId = branchId.toLowerCase().trim();

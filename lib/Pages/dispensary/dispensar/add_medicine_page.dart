@@ -12,6 +12,7 @@
 //   so stock totals, batches, expiry alerts, low-stock counts, Medicine Ledger,
 //   and Log/History tabs behave identically to before.
 
+import 'package:gmwf/services/branch_lock.dart';
 import 'dart:async';
 
 import 'package:firebase_auth/firebase_auth.dart';
@@ -338,7 +339,8 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
 
   // ── Branch & Pool Helpers ─────────────────────────────────────────────────
   String _resolvedBranch() {
-    var b = widget.branchId.trim();
+    // Branch lock (user, 2026-12-04): non-HQ users only add stock to their own branch.
+    var b = BranchLock.scopeBranch(widget.branchId).trim();
     if (b.isEmpty || b.toLowerCase() == 'default' || b.toLowerCase() == 'all' || b.toLowerCase() == 'unknown') {
       b = LocalStorageService.getActiveBranchId() ?? 'karachi';
     }
@@ -1356,7 +1358,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _barcodeChip(barcode),
+                  _barcodeChip(MasterProformaService.displayBarcode(barcode, _itemType(item))),
                   const SizedBox(height: 14),
                   Text('Medicine Name / Formula *', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: c.brandStrong)),
                   const SizedBox(height: 6),
@@ -1489,7 +1491,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Remove "$name" (Barcode $barcode) permanently from the Master Medicine Catalog?',
+                'Remove "$name" (Barcode ${MasterProformaService.displayBarcode(barcode, _itemType(item))}) permanently from the Master Medicine Catalog?',
                 style: TextStyle(fontSize: 14, color: c.textPrimary),
               ),
               const SizedBox(height: 14),
@@ -1569,7 +1571,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
         icon: Icons.history_rounded,
         tone: c.brand,
         title: 'Catalog Audit Trail',
-        subtitle: '$name • Barcode $barcode',
+        subtitle: '$name • Barcode ${MasterProformaService.displayBarcode(barcode, _itemType(item))}',
         maxWidth: 540,
         body: SizedBox(
           width: 480,
@@ -2649,7 +2651,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
               children: [
                 Row(
                   children: [
-                    _barcodeChip(res.barcode),
+                    _barcodeChip(MasterProformaService.displayBarcodeFor(res.barcode, type: res.type)),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(
@@ -2760,7 +2762,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
               final r = _sessionAdded[i];
               return Row(
                 children: [
-                  _barcodeChip(r.barcode),
+                  _barcodeChip(MasterProformaService.displayBarcodeFor(r.barcode, type: r.type)),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(
@@ -3397,7 +3399,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
                       ),
                       child: Row(
                         children: [
-                          _barcodeChip(r.barcode),
+                          _barcodeChip(MasterProformaService.displayBarcodeFor(r.barcode, type: r.type)),
                           const SizedBox(width: 10),
                           Expanded(
                             child: Column(
@@ -3502,7 +3504,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
         decoration: InputDecoration(
           labelText: 'Barcode or medicine name',
           labelStyle: TextStyle(color: c.textSecondary, fontSize: 14, fontWeight: FontWeight.w600),
-          hintText: 'Scan barcode (e.g. 079) or type medicine name...',
+          hintText: 'Scan barcode (e.g. TAB-079 or 079) or type medicine name...',
           hintStyle: TextStyle(color: c.textMuted, fontSize: 14.5, fontWeight: FontWeight.w400),
           prefixIcon: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -3771,7 +3773,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
                 ),
                 SizedBox(
                   width: barW,
-                  child: Align(alignment: AlignmentDirectional.centerStart, child: _barcodeChip(barcode)),
+                  child: Align(alignment: AlignmentDirectional.centerStart, child: _barcodeChip(MasterProformaService.displayBarcode(barcode, _itemType(item)))),
                 ),
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
@@ -3933,7 +3935,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
           ),
           child: Row(
             children: [
-              _barcodeChip(barcode),
+              _barcodeChip(MasterProformaService.displayBarcode(barcode, _itemType(item))),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -4040,7 +4042,8 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
         border: Border.all(color: c.brand.withValues(alpha: 0.35)),
       ),
       child: Text(
-        barcode,
+        // TAB-001 / SYP-401: form code from the catalogue when the caller passed a bare number.
+        MasterProformaService.displayBarcodeFor(barcode),
         style: TextStyle(
           fontFamily: 'monospace',
           fontSize: large ? 14.5 : 13,

@@ -67,6 +67,7 @@ import 'package:web_socket_channel/status.dart' as ws_status;
 
 import '../services/auto_update_service.dart';
 import '../services/camp_session_service.dart';
+import '../services/cloud/sync_log.dart';
 import '../services/serials_service.dart';
 import 'realtime_events.dart';
 import 'realtime_router.dart';
@@ -626,11 +627,11 @@ class RealtimeManager {
         _onMessage,
         onError: (err) {
           debugPrint('[RealtimeManager] 🔴 Socket error: $err');
-          _handleDisconnect();
+          _handleDisconnect('socket error: $err');
         },
         onDone: () {
           debugPrint('[RealtimeManager] 🔴 Socket onDone: closeCode=${_channel?.closeCode} closeReason=${_channel?.closeReason}');
-          _handleDisconnect();
+          _handleDisconnect('closed by server/network (code ${_channel?.closeCode}${(_channel?.closeReason ?? '').isEmpty ? '' : ', ${_channel?.closeReason}'})');
         },
       );
 
@@ -1053,6 +1054,11 @@ class RealtimeManager {
   /// arriving later was then ignored).
   void _onServerIdentified() {
     versionRejectedNotifier.value = null; // accepted by this server
+    if (!_serverIdentified) {
+      try {
+        SyncLog.write('LAN connected to server ${_lastDisconnectReason == null ? '' : '(last drop: $_lastDisconnectReason)'}');
+      } catch (_) {}
+    }
     _serverIdentified = true;
     for (final cb in List<VoidCallback>.from(_identifiedListeners)) {
       try { cb(); } catch (_) {}
@@ -1231,7 +1237,17 @@ class RealtimeManager {
   // Back-off: 2, 4, 8, 16, 32 s, then holds at 5 s intervals.
   // This prevents the >60-second dead window that occurred when the old cap
   // of 5 was hit and ConnectionManager had to re-run full LAN discovery.
-  void _handleDisconnect() {
+  /// Why the link last dropped (written to gmwf_sync.log with the next connect).
+  String? _lastDisconnectReason;
+
+  void _handleDisconnect([String reason = 'connection lost']) {
+    // One gmwf_sync.log line per real drop (not per failed reconnect attempt).
+    if (_serverIdentified) {
+      _lastDisconnectReason = reason;
+      try {
+        SyncLog.write('LAN disconnected from server: $reason');
+      } catch (_) {}
+    }
     _connectGen++; // invalidate any pending handshake watchdog for the old socket
     _gotFirstFrame = false;
     _recordHealthFailure();

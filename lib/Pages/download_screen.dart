@@ -1,6 +1,8 @@
 // lib/pages/download_screen.dart — Enhanced with Date Range & Visualizations
 // Note: excel package aliased as 'xl' to avoid Border conflict with Flutter
 
+import 'package:gmwf/services/branch_lock.dart';
+import 'package:gmwf/services/branch_scope.dart';
 import 'dart:convert';
 import 'dart:io';
 
@@ -17,6 +19,7 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import '../services/local_storage_service.dart';
+import '../services/dispensary_archive.dart';
 import '../services/finance_local_storage.dart';
 import '../services/donations_local_storage.dart';
 import 'school/utils/school_local_storage.dart';
@@ -103,17 +106,27 @@ class _DownloadScreenState extends State<DownloadScreen>
     _cardController.forward();
 
     // Pre-select locked branch immediately.
-    if (widget.lockedBranchId != null && widget.lockedBranchId!.isNotEmpty) {
-      _selectedBranch = widget.lockedBranchId;
+    if (_lockedBranch != null) {
+      _selectedBranch = _lockedBranch;
     }
 
     _loadBranches();
   }
 
+  /// The branch this screen is locked to: the caller's lock, or (branch lock, user 2026-12-04)
+  /// the user's own branch for every non-HQ role.
+  String? get _lockedBranch {
+    final l = widget.lockedBranchId;
+    if (l != null && l.isNotEmpty) return l;
+    if (BranchLock.canPickOtherBranches()) return null;
+    final own = BranchScope.homeBranch();
+    return (own == null || own.isEmpty) ? null : own;
+  }
+
   Future<void> _loadBranches() async {
     // ── Branch-locked mode: only fetch the one assigned branch ────────────
-    if (widget.lockedBranchId != null && widget.lockedBranchId!.isNotEmpty) {
-      final bid = widget.lockedBranchId!;
+    if (_lockedBranch != null) {
+      final bid = _lockedBranch!;
       try {
         final doc = await FirebaseFirestore.instance
             .collection('branches')
@@ -499,7 +512,12 @@ class _DownloadScreenState extends State<DownloadScreen>
         }
 
         // C. Prescriptions: Local Hive first
-        final localPrescriptions = _getHiveData(LocalStorageService.prescriptionsBox, bid);
+        // + prescriptions older than ~6 months, kept in the archive (dispensary_archive.dart).
+        await DispensaryArchive.ensureOpen();
+        final localPrescriptions = [
+          ..._getHiveData(LocalStorageService.prescriptionsBox, bid),
+          ..._getHiveData(DispensaryArchive.prescriptionsArchiveBox, bid),
+        ];
         for (final p in localPrescriptions) {
           final sanitized = _sanitizeForJson(p);
           if (_isDateInRange(sanitized['date'] ?? sanitized['createdAt'])) {
@@ -1485,11 +1503,11 @@ class _DownloadScreenState extends State<DownloadScreen>
   Widget _buildBranchCard(bool isBusy) {
     final c = context.comfort;
     // ── Branch-locked mode: show read-only row, no dropdown ─────────────
-    final isLocked = widget.lockedBranchId != null && widget.lockedBranchId!.isNotEmpty;
+    final isLocked = _lockedBranch != null;
     if (isLocked) {
       final branchName = _availableBranches.isNotEmpty
-          ? (_availableBranches.first['name'] ?? widget.lockedBranchId!)
-          : widget.lockedBranchId!;
+          ? (_availableBranches.first['name'] ?? _lockedBranch!)
+          : _lockedBranch!;
       return _group(
         Icons.account_tree_outlined,
         'Branch',

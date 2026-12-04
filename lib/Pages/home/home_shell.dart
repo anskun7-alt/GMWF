@@ -15,6 +15,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:gmwf/services/branch_scope.dart';
 import 'package:gmwf_ui/gmwf_ui.dart';
 
 import '../../models/module_registry.dart';
@@ -491,7 +492,9 @@ class _HomeShellState extends State<HomeShell> {
     final c = context.comfort;
     final dark = UserThemeService.isDarkMode();
     return [
-      if (widget.availableBranches != null && widget.availableBranches!.isNotEmpty) ...[
+      // Branch scope (user, 2026-12-04): only HQ Manager / Chairman / CEO may switch branch.
+      if (BranchScope.canAccessOtherBranches() &&
+          widget.availableBranches != null && widget.availableBranches!.isNotEmpty) ...[
         _BranchSelectorPill(
           selectedBranchId: widget.selectedBranchId ?? 'all',
           availableBranches: widget.availableBranches!,

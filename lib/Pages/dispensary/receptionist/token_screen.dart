@@ -13,6 +13,7 @@ import 'package:hive_flutter/hive_flutter.dart';
 import 'package:intl/intl.dart';
 
 import 'package:gmwf/services/local_storage_service.dart';
+import 'package:gmwf/services/today_tokens_cache.dart';
 import 'package:gmwf/services/branch_desk_settings.dart';
 import 'package:gmwf/services/camp_session_service.dart';
 import 'package:gmwf/services/network_health_service.dart';
@@ -645,7 +646,9 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
       return null;
     }
 
-    final entries = LocalStorageService.getLocalEntries(widget.branchId);
+    // Tokens near today only (shared cache; the exact today check below is unchanged).
+    // Was the whole history, up to 4× per patient check while building the buttons.
+    final entries = TodayTokensCache.forBranch(widget.branchId);
     final matchingActive = <Map<String, dynamic>>[];
     final matchingSkipped = <Map<String, dynamic>>[];
 
@@ -788,7 +791,7 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
       return _getPatientTodayToken(pMap, isVitalsOnly: isVitalsOnly) != null;
     }
 
-    final entries = LocalStorageService.getLocalEntries(widget.branchId);
+    final entries = TodayTokensCache.forBranch(widget.branchId);
     int activeCount = 0;
     int skippedCount = 0;
     for (final e in entries) {
@@ -2418,18 +2421,8 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
                               // 2. Cloud upload & durable sync queue (when not on a LAN client desk)
                               final uploadsHere = !LanFirestoreGate.isLanDesk;
                               if (uploadsHere) {
-                                unawaited(CloudDb.instance
-                                    .collection('branches')
-                                    .doc(widget.branchId)
-                                    .collection('edit_requests')
-                                    .doc(reqId)
-                                    .set({
-                                  ...reqPayload,
-                                  'requestedAt': FieldValue.serverTimestamp(),
-                                }, SetOptions(merge: true)).then<void>((_) {}, onError: (Object e) {
-                                  debugPrint('[TokenScreen] Firestore offline — queued patient_edit: $reqId ($e)');
-                                }));
-
+                                // Only the queue uploads it (a direct 'pending' write could
+                                // undo a decision made meanwhile).
                                 await LocalStorageService.enqueueSync({
                                   'type': 'save_edit_request',
                                   'branchId': widget.branchId,
@@ -4025,7 +4018,18 @@ class _VitalsInputDialogState extends State<_VitalsInputDialog> {
       focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: context.comfort.brand, width: 1.8)),
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       isDense: true,
+      // maxLength stays on the fields; the "0/3" counter under them was noise.
+      counterText: '',
     );
+  }
+
+  /// Enter outside a text field: the main issue button (regular token, else vitals token).
+  void _submitPrimary() {
+    if (!widget.hasRegularToday) {
+      submitToken(isVitalsOnly: false);
+    } else if (!widget.hasVitalsToday && widget.allowVitalsToken) {
+      submitToken(isVitalsOnly: true);
+    }
   }
 
   void submitToken({required bool isVitalsOnly}) {
@@ -4099,7 +4103,13 @@ class _VitalsInputDialogState extends State<_VitalsInputDialog> {
         ? rawGuardianName
         : null;
 
-    return Dialog(
+    // Enter (focus outside a field) = the main issue button; Esc closes (Dialog default).
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.enter): _submitPrimary,
+        const SingleActivator(LogicalKeyboardKey.numpadEnter): _submitPrimary,
+      },
+      child: Dialog(
       backgroundColor: dialogBg,
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
       clipBehavior: Clip.antiAlias,
@@ -4309,13 +4319,7 @@ class _VitalsInputDialogState extends State<_VitalsInputDialog> {
                 focusNode: weightFocus,
                 maxLength: 3,
                 textInputAction: TextInputAction.done,
-                onSubmitted: (_) {
-                  if (!widget.hasRegularToday) {
-                    submitToken(isVitalsOnly: false);
-                  } else if (!widget.hasVitalsToday && widget.allowVitalsToken) {
-                    submitToken(isVitalsOnly: true);
-                  }
-                },
+                onSubmitted: (_) => _submitPrimary(),
                 keyboardType: TextInputType.number,
                 inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                 style: TextStyle(color: textColor, fontSize: 14, fontWeight: FontWeight.w600),
@@ -4404,118 +4408,115 @@ class _VitalsInputDialogState extends State<_VitalsInputDialog> {
                   ),
                 ]),
               ),
-            // Cancel at the start, issue buttons at the end. The buttons wrap to a
-            // second line (or stack on a narrow dialog) instead of overflowing.
+            // Footer (user, 2026-12-04): Cancel is a quiet outlined button, the issue button(s)
+            // fill the rest at the same 46 px height. With the vitals token on, both issue
+            // buttons are always exactly the same width (user, 2026-12-03).
             LayoutBuilder(builder: (context, footerBox) {
-            final cancelButton = TextButton(
+            const btnH = 46.0, gap = 10.0;
+            final btnShape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(10));
+            final cancelButton = SizedBox(
+              height: btnH,
+              child: OutlinedButton(
                 onPressed: () {
                   if (Navigator.of(context).canPop()) Navigator.of(context).pop();
                 },
-                style: TextButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: c.textSecondary,
+                  side: BorderSide(color: c.border),
+                  padding: const EdgeInsets.symmetric(horizontal: 22),
+                  shape: btnShape,
                 ),
-                child: Text('Cancel',
-                    style: TextStyle(
-                        color: context.comfort.textSecondary,
-                        fontWeight: FontWeight.w500)),
-              );
+                child: const Text('Cancel', style: TextStyle(fontWeight: FontWeight.w600)),
+              ),
+            );
+            Widget issueButton({
+              required bool done,
+              required VoidCallback onPressed,
+              required IconData icon,
+              required String label,
+              required Color color,
+            }) =>
+                SizedBox(
+                  height: btnH,
+                  child: ElevatedButton.icon(
+                    onPressed: (isIssuingInDialog || done) ? null : onPressed,
+                    icon: Icon(done ? Icons.check_circle_outline : icon, size: 18),
+                    label: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(label, maxLines: 1, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                    ),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: color,
+                      foregroundColor: c.onBrand,
+                      disabledBackgroundColor: c.surfaceSunken,
+                      disabledForegroundColor: c.textMuted,
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      shape: btnShape,
+                      elevation: 0,
+                    ),
+                  ),
+                );
             final issueButtons = <Widget>[
               if (widget.allowVitalsToken)
-                ElevatedButton.icon(
-                  onPressed: (isIssuingInDialog || widget.hasVitalsToday) ? null : () => submitToken(isVitalsOnly: true),
-                  icon: Icon(widget.hasVitalsToday ? Icons.check_circle_outline : Icons.monitor_heart, size: 18),
-                  label: FittedBox(fit: BoxFit.scaleDown, child: Text(
-                    widget.hasVitalsToday ? 'Vitals Token Issued Today' : 'Issue Vitals Only Token',
-                    maxLines: 1,
-                    style: const TextStyle(fontWeight: FontWeight.w600),
-                  )),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: widget.hasVitalsToday ? context.comfort.surfaceSunken : context.comfort.info,
-                    foregroundColor: context.comfort.onBrand,
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(8)),
-                    elevation: widget.hasVitalsToday ? 0 : 2,
-                  ),
+                issueButton(
+                  done: widget.hasVitalsToday,
+                  onPressed: () => submitToken(isVitalsOnly: true),
+                  icon: Icons.monitor_heart,
+                  label: widget.hasVitalsToday ? 'Vitals Token Issued Today' : 'Issue Vitals Only Token',
+                  color: c.info,
                 ),
-              ElevatedButton.icon(
-                onPressed: (isIssuingInDialog || widget.hasRegularToday) ? null : () => submitToken(isVitalsOnly: false),
-                icon: Icon(widget.hasRegularToday ? Icons.check_circle_outline : Icons.local_hospital, size: 18),
-                label: FittedBox(fit: BoxFit.scaleDown, child: Text(
-                  widget.hasRegularToday
-                      ? (widget.allowVitalsToken ? 'Regular Token Issued Today' : 'Token Issued Today')
-                      : (widget.allowVitalsToken ? 'Issue Regular Token' : 'Issue Token'),
-                  maxLines: 1,
-                  style: const TextStyle(fontWeight: FontWeight.w600),
-                )),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: widget.hasRegularToday ? c.surfaceSunken : context.comfort.brand,
-                  foregroundColor: widget.hasRegularToday ? c.textMuted : c.onBrand,
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8)),
-                  elevation: 0,
-                ),
+              issueButton(
+                done: widget.hasRegularToday,
+                onPressed: () => submitToken(isVitalsOnly: false),
+                icon: Icons.local_hospital,
+                label: widget.hasRegularToday
+                    ? (widget.allowVitalsToken ? 'Regular Token Issued Today' : 'Token Issued Today')
+                    : (widget.allowVitalsToken ? 'Issue Regular Token' : 'Issue Token'),
+                color: c.brand,
               ),
             ];
-            // Both issue buttons always have exactly the same width (user, 2026-12-03):
-            // two equal halves when they fit side by side, else stacked at full width.
-            if (issueButtons.length == 2) {
-              // Side by side down to 150 px per button (user, 2026-12-03); labels shrink a little to fit.
-              const cancelW = 84.0, gap = 8.0, minButton = 150.0;
-              final sideBySide = footerBox.maxWidth - cancelW - 12 >= minButton * 2 + gap;
-              final buttons = sideBySide
-                  ? Row(children: [
-                      Expanded(child: issueButtons[0]),
-                      const SizedBox(width: gap),
-                      Expanded(child: issueButtons[1]),
-                    ])
-                  : Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [issueButtons[0], const SizedBox(height: gap), issueButtons[1]],
-                    );
-              if (footerBox.maxWidth < 440) {
+            final narrow = footerBox.maxWidth < 440;
+            if (issueButtons.length == 1) {
+              // Vitals token off: Cancel one third, "Issue Token" two thirds.
+              if (narrow) {
                 return Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [buttons, const SizedBox(height: gap), cancelButton],
+                  children: [issueButtons.single, const SizedBox(height: gap), cancelButton],
                 );
               }
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [cancelButton, const SizedBox(width: 12), Expanded(child: buttons)],
-              );
+              return Row(children: [
+                Expanded(child: cancelButton),
+                const SizedBox(width: gap),
+                Expanded(flex: 2, child: issueButtons.single),
+              ]);
             }
-            if (footerBox.maxWidth < 440) {
-              // Narrow dialog: one button per line, same order (primary last).
+            // Side by side down to 150 px per button; else stacked at full width.
+            const cancelW = 110.0, minButton = 150.0;
+            final sideBySide = footerBox.maxWidth - cancelW - gap >= minButton * 2 + gap;
+            final buttons = sideBySide
+                ? Row(children: [
+                    Expanded(child: issueButtons[0]),
+                    const SizedBox(width: gap),
+                    Expanded(child: issueButtons[1]),
+                  ])
+                : Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [issueButtons[0], const SizedBox(height: gap), issueButtons[1]],
+                  );
+            if (narrow || !sideBySide) {
               return Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (final b in issueButtons) ...[b, const SizedBox(height: 8)],
-                  cancelButton,
-                ],
+                children: [buttons, const SizedBox(height: gap), cancelButton],
               );
             }
-            return Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                cancelButton,
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Wrap(
-                    alignment: WrapAlignment.end,
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: issueButtons,
-                  ),
-                ),
-              ],
-            );
+            return Row(children: [
+              SizedBox(width: cancelW, child: cancelButton),
+              const SizedBox(width: gap),
+              Expanded(child: buttons),
+            ]);
           }),
           ],
           ),
@@ -4523,6 +4524,7 @@ class _VitalsInputDialogState extends State<_VitalsInputDialog> {
           ],
         ),
       ),
+    ),
     );
   }
 }

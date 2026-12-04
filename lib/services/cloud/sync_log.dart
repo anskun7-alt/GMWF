@@ -27,6 +27,13 @@ class SyncLog {
     _flushTimer ??= Timer(const Duration(seconds: 3), _flush);
   }
 
+  /// Writes buffered lines now (e.g. just before the app closes).
+  static Future<void> flushNow() {
+    _flushTimer?.cancel();
+    _flushTimer = null;
+    return _flush();
+  }
+
   static Future<void> _flush() async {
     _flushTimer = null;
     if (_flushing || _buffer.isEmpty) return;

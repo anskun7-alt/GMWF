@@ -31,6 +31,7 @@ import 'widgets/transaction_card.dart';
 import '../../models/donation_models.dart';
 import '../../services/donations_local_storage.dart';
 import '../../services/local_storage_service.dart';
+import '../../services/branch_lock.dart';
 import 'package:file_picker/file_picker.dart';
 import '../../services/sync_service.dart';
 import 'widgets/dashboard_premium_overview.dart';
@@ -237,10 +238,12 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
 
   List<DonationRecord> _applyFiltersUncached(List<DonationRecord> raw) {
     final q = _searchCtrl.text.toLowerCase();
+    // Non-HQ users only ever see their own branch (BranchLock), even when 'all' is passed in.
+    final scopedBranch = BranchLock.scopeBranch(widget.branchId);
     return raw.where((d) {
       // Branch scoping: when a specific branch is selected, strictly exclude other branches
-      if (widget.branchId != 'all' && widget.branchId.isNotEmpty) {
-        final target = LocalStorageService.sanitizeBranchId(widget.branchId, fallback: widget.branchId.toLowerCase().trim());
+      if (scopedBranch != 'all' && scopedBranch.isNotEmpty) {
+        final target = LocalStorageService.sanitizeBranchId(scopedBranch, fallback: scopedBranch.toLowerCase().trim());
         final bId = d.branchId.toLowerCase().trim();
         final bName = d.branchName.toLowerCase().trim();
 
@@ -591,7 +594,7 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (widget.branchId == 'all') _buildBranchSummary(),
+        if (widget.branchId == 'all' && BranchLock.showAllBranchesOption()) _buildBranchSummary(),
         Expanded(
           child: OfficeErpMasterDetail(
             master: card,

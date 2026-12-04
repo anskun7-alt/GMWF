@@ -11,8 +11,8 @@ import 'finance_ledger_storage.dart';
 
 
 /// Tracks employee loans/advances completely separately from salary.
-/// A loan's balance never affects payroll math — repayments are their
-/// own transactions, logged whenever they actually happen.
+/// Repayments are their own entries: cash handed in (source 'manual') or taken
+/// from a salary payout (source 'payroll', voided again if that payout is reversed).
 class FinanceLoansStorage {
   static const Uuid _uuid = Uuid();
 
@@ -237,6 +237,10 @@ class FinanceLoansStorage {
     DateTime? date,
     String note = '',
     required String performedBy,
+    /// 'manual' (cash handed in) or 'payroll' (taken from salary; [payoutId] = the
+    /// salary payout, so reversing that payout undoes this repayment too).
+    String source = 'manual',
+    String? payoutId,
   }) async {
     if (amount <= 0) {
       throw Exception('Repayment amount must be greater than zero.');
@@ -281,6 +285,8 @@ class FinanceLoansStorage {
       'recordedBy': performedBy,
       'isVoided': false,
       'createdAt': now,
+      'source': source,
+      'payoutId': ?payoutId,
     });
 
     loan['payments'] = payments;
@@ -328,7 +334,12 @@ class FinanceLoansStorage {
         description: 'Loan Repayment from ${loan['employeeName']} ($note)',
         createdBy: performedBy,
         lines: [
-          JournalLine(accountCode: bankCoaCode, debit: amountMinor, credit: 0, memo: 'Receive Repayment to Org Account $bankCoaCode'),
+          // Taken from salary: no cash comes in, it is part of the salary cost
+          // (the payout itself posts only the net paid). Cash only for manual repayments.
+          if (source == 'payroll')
+            JournalLine(accountCode: '5010', debit: amountMinor, credit: 0, memo: 'Salary withheld for loan repayment')
+          else
+            JournalLine(accountCode: bankCoaCode, debit: amountMinor, credit: 0, memo: 'Receive Repayment to Org Account $bankCoaCode'),
           JournalLine(accountCode: '1040', debit: 0, credit: amountMinor, memo: 'Reduce Employee Loan Receivable'),
         ],
       );
@@ -483,6 +494,31 @@ class FinanceLoansStorage {
     }
     list.sort((a, b) => (b['dateIssued']?.toString() ?? '').compareTo(a['dateIssued']?.toString() ?? ''));
     return list;
+  }
+
+  /// Voids every loan repayment that was taken from the salary payout [payoutId]
+  /// (called when that payout is reversed). Returns how many were voided.
+  static Future<int> voidRepaymentsForPayout({
+    required String payoutId,
+    required String performedBy,
+    required String reason,
+  }) async {
+    if (payoutId.isEmpty || !Hive.isBoxOpen(LocalStorageService.financeLoansBox)) return 0;
+    var n = 0;
+    for (final raw in loansBox.values.toList()) {
+      if (raw is! Map) continue;
+      final loanId = (raw['id'] ?? '').toString();
+      for (final p in (raw['payments'] as List? ?? const [])) {
+        if (p is! Map || p['isVoided'] == true || p['payoutId'] != payoutId) continue;
+        try {
+          await voidPayment(loanId: loanId, paymentId: p['id'].toString(), performedBy: performedBy, reason: 'Salary payout reversed: $reason');
+          n++;
+        } catch (e) {
+          debugPrint('[Loans] could not void repayment ${p['id']} of payout $payoutId: $e');
+        }
+      }
+    }
+    return n;
   }
 
   static List<Map<String, dynamic>> getActiveLoansForEmployee(String employeeId) {

@@ -2,6 +2,10 @@
 import 'package:flutter/foundation.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 
+import 'branch_create_permission.dart';
+import 'branch_scope.dart';
+import 'local_storage_service.dart';
+
 class UserModuleAccessService {
   static final UserModuleAccessService _instance = UserModuleAccessService._internal();
   factory UserModuleAccessService() => _instance;
@@ -77,6 +81,22 @@ class UserModuleAccessService {
     required String moduleId,
   }) {
     final cleanRole = role.toLowerCase().trim();
+
+    // RULE 0 (user, 2026-12-04): creating branches / camps = Chairman, or an HQ Manager the
+    // Chairman allowed (grant flag on the signed-in user's record). Nobody else, CEO / admin included.
+    final modId = moduleId.toLowerCase().trim();
+    if (modId == 'register_branch' || modId == 'branches_register') {
+      if (BranchScope.normaliseRole(role) == 'chairman') return true;
+      final active = BranchCreatePermission.debugActiveUser ??
+          (() {
+            try {
+              return Map<String, dynamic>.from(LocalStorageService.getActiveUserData());
+            } catch (_) {
+              return <String, dynamic>{};
+            }
+          })();
+      return BranchCreatePermission.canCreate({...active, 'role': role});
+    }
 
     // RULE 1: Chairman, CEO, Admin and Global Admin have full executive authority
     if (cleanRole == 'chairman' || cleanRole == 'ceo' || cleanRole == 'global admin' || cleanRole == 'admin') {

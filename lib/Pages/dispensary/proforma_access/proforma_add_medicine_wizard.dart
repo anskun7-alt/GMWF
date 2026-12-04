@@ -44,12 +44,10 @@ class _ProformaAddMedicineWizard extends StatefulWidget {
 }
 
 class _ProformaAddMedicineWizardState extends State<_ProformaAddMedicineWizard> {
-  static const _steps = ['Medicine', 'Kind & form', 'Doses & price', 'Branches'];
+  static const _steps = ['Medicine', 'Type', 'Doses', 'Branches'];
 
   int _step = 0;
   late final TextEditingController _name = TextEditingController(text: widget.initialName);
-  final TextEditingController _price = TextEditingController();
-  final TextEditingController _pack = TextEditingController();
   String? _kind;
   String? _form;
   bool _noDose = false;
@@ -77,8 +75,6 @@ class _ProformaAddMedicineWizardState extends State<_ProformaAddMedicineWizard> 
   @override
   void dispose() {
     _name.dispose();
-    _price.dispose();
-    _pack.dispose();
     for (final d in _doses) {
       d.amount.dispose();
     }
@@ -133,8 +129,7 @@ class _ProformaAddMedicineWizardState extends State<_ProformaAddMedicineWizard> 
         if (_name.text.trim().length < 2) return 'Type the medicine name (generic formula).';
         return null;
       case 1:
-        if (_kind == null) return 'Choose what kind of item it is.';
-        if (_form == null) return 'Choose the form.';
+        if (_form == null) return 'Choose the type (tablet, syrup, injection…).';
         return null;
       case 2:
         if (!_noDose && _doseTexts.isEmpty) return 'Add at least one dose, or tick "No dose".';
@@ -176,8 +171,6 @@ class _ProformaAddMedicineWizardState extends State<_ProformaAddMedicineWizard> 
           kind: _kind!,
           form: _form!,
           doses: _doseTexts,
-          price: double.tryParse(_price.text.trim()) ?? 0,
-          packBarcode: _pack.text.trim(),
         ),
         visibleIn: _visible,
         by: LocalStorageService.getActiveUsername(),
@@ -311,8 +304,6 @@ class _ProformaAddMedicineWizardState extends State<_ProformaAddMedicineWizard> 
             ),
           ),
       ],
-      _label(c, 'Pack barcode (optional)', 'The printed barcode on the box, if you want to scan it later.'),
-      TextField(controller: _pack, decoration: const InputDecoration(hintText: 'Leave empty if none')),
     ]);
   }
 
@@ -325,36 +316,38 @@ class _ProformaAddMedicineWizardState extends State<_ProformaAddMedicineWizard> 
         side: BorderSide(color: selected ? c.brand : c.border),
       );
 
+  /// One question: the type. The kind (oral / injectable / …) follows from it.
   Widget _kindStep(GComfortColors c) {
-    final forms = _kind == null ? const <String>[] : ProformaBranchAccess.formsByKind[_kind]!;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      _label(c, 'What kind of item is it?'),
-      Wrap(spacing: Gsp.sp2, runSpacing: Gsp.sp2, children: [
-        for (final k in ProformaBranchAccess.kinds)
-          _choice(c, k, _kind == k, () => setState(() {
-                _kind = k;
-                final f = ProformaBranchAccess.formsByKind[k]!;
-                _form = f.length == 1 ? f.first : (f.contains(_form) ? _form : null);
-                for (final d in _doses) {
-                  d.unit = _defaultUnit(_form);
-                }
-              })),
-      ]),
-      if (_kind != null) ...[
-        _label(c, 'In what form?', _kind == 'Nebulization material' ? 'Nebulization materials are used through the nebulization kit.' : null),
+      _label(c, 'What type is it?', 'Pick one. The barcode is given automatically from this type.'),
+      for (final e in ProformaBranchAccess.formsByKind.entries) ...[
+        Padding(
+          padding: const EdgeInsets.only(top: Gsp.sp2, bottom: Gsp.sp1),
+          child: Text(e.key, style: GText.caption(c.textMuted)),
+        ),
         Wrap(spacing: Gsp.sp2, runSpacing: Gsp.sp2, children: [
-          for (final f in forms)
+          for (final f in e.value)
             _choice(c, f, _form == f, () => setState(() {
                   _form = f;
+                  _kind = e.key;
                   for (final d in _doses) {
                     d.unit = _defaultUnit(f);
                   }
                 })),
         ]),
       ],
+      if (_form != null) ...[
+        const SizedBox(height: Gsp.sp3),
+        Text(
+          'Barcode: ${() {
+            final b = ProformaBranchAccess.previewBarcodes(_form!, 1);
+            return b.isEmpty ? 'none free' : MasterProformaService.displayBarcode(b.first, _form);
+          }()} (next free for $_form)',
+          style: GText.body2Bold(c.brand),
+        ),
+      ],
     ]);
   }
-
   Widget _doseStep(GComfortColors c) {
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       _label(c, 'Doses', 'Each dose becomes its own row in the proforma with its own barcode.'),
@@ -409,22 +402,13 @@ class _ProformaAddMedicineWizardState extends State<_ProformaAddMedicineWizard> 
           ),
         ),
       ],
-      _label(c, 'Default price (Rs, per unit)', 'Used when stock is added without a price. Can be 0.'),
-      SizedBox(
-        width: 200,
-        child: TextField(
-          controller: _price,
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
-          decoration: const InputDecoration(prefixText: 'Rs ', hintText: '0'),
-        ),
-      ),
     ]);
   }
 
   Widget _branchStep(GComfortColors c) {
     final doses = _doseTexts;
-    final rows = doses.isEmpty ? ['Standard'] : doses;
+    final rows = doses.isEmpty ? ['—'] : doses;
+    final codes = ProformaBranchAccess.previewBarcodes(_form!, rows.length);
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       _label(
         c,
@@ -449,10 +433,10 @@ class _ProformaAddMedicineWizardState extends State<_ProformaAddMedicineWizard> 
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('WILL BE ADDED', style: GText.overline(c.textMuted)),
           const SizedBox(height: Gsp.sp1),
-          for (final d in rows)
-            Text('${_name.text.trim()}  ·  $_form  ·  $d', style: GText.body2(c.textPrimary)),
+          for (final (i, d) in rows.indexed)
+            Text('${i < codes.length ? MasterProformaService.displayBarcode(codes[i], _form) : '—'}  ·  ${_name.text.trim()}  ·  $_form  ·  $d', style: GText.body2(c.textPrimary)),
           const SizedBox(height: Gsp.sp1),
-          Text('Each row gets the next free barcode. Stock is added afterwards from Add Medicine.', style: GText.caption(c.textMuted)),
+          Text('Barcodes are given automatically. Stock is added afterwards from Add Medicine.', style: GText.caption(c.textMuted)),
         ]),
       ),
     ]);

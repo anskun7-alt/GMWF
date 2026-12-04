@@ -11,6 +11,7 @@ import 'package:flutter/services.dart';
 import 'package:gmwf/pages/dispensary/doctor/patient_history.dart';
 import 'dart:async';
 import 'package:gmwf/services/local_storage_service.dart';
+import 'package:gmwf/services/patient_fields.dart';
 import 'package:gmwf/theme/role_theme_provider.dart';
 import 'package:gmwf/theme/app_theme.dart';
 import 'package:gmwf/widgets/app_back_button.dart';
@@ -18,7 +19,6 @@ import 'package:gmwf/widgets/app_skeleton.dart';
 import 'package:gmwf/utils/formatters.dart';
 import 'package:gmwf/utils/branch_labels.dart';
 import 'package:gmwf/services/staff_patient_link_service.dart';
-import 'package:gmwf/services/cloud/cloud_db.dart';
 import 'package:gmwf/services/cloud/lan_firestore_gate.dart';
 import 'package:gmwf/services/sync_service.dart';
 import 'package:gmwf/realtime/realtime_manager.dart';
@@ -431,22 +431,18 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
 
     final trimmedName = _nameController.text.trim();
     final parsedAge = int.tryParse(_ageController.text.trim()) ?? 0;
+    // Every alias of a field gets the same value (PatientFields); keys kept as before.
     final updates = <String, dynamic>{
-      'name': trimmedName,
-      'patientName': trimmedName,
-      'fullName': trimmedName,
       'phone': _phoneController.text.trim(),
-      'gender': _selectedGender,
-      'patientGender': _selectedGender,
       'bloodGroup': _selectedBloodGroup ?? 'N/A',
       'status': _selectedStatus ?? 'Zakat',
-      'age': parsedAge,
-      'patientAge': parsedAge,
       'isAdult': isAdult,
     };
+    PatientFields.set(updates, PatientFields.name, trimmedName);
+    PatientFields.set(updates, PatientFields.gender, _selectedGender);
+    PatientFields.set(updates, PatientFields.age, parsedAge);
     if (isAdult) {
-      updates['cnic'] = newCnic;
-      updates['patientCnic'] = newCnic;
+      PatientFields.set(updates, PatientFields.cnic, newCnic);
       updates['guardianCnic'] = null;
     } else {
       updates['guardianCnic'] = newGuardianCnic;
@@ -535,18 +531,8 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
     // 2. Cloud upload & durable sync queue
     final uploadsHere = !LanFirestoreGate.isLanDesk;
     if (uploadsHere) {
-      unawaited(CloudDb.instance
-          .collection('branches')
-          .doc(effBranch)
-          .collection('edit_requests')
-          .doc(reqId)
-          .set({
-        ...reqPayload,
-        'requestedAt': FieldValue.serverTimestamp(),
-      }, SetOptions(merge: true)).then<void>((_) {}, onError: (Object e) {
-        debugPrint('[PatientDetail] Firestore offline — queued patient_edit: $reqId ($e)');
-      }));
-
+      // Only the queue uploads it: its upload never turns a decision made meanwhile back to
+      // pending (a direct write of status 'pending' could).
       await LocalStorageService.enqueueSync({
         'type': 'save_edit_request',
         'branchId': effBranch,

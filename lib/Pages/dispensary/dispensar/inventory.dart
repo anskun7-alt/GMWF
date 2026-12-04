@@ -1,5 +1,6 @@
 // lib/pages/dispensary/dispensar/inventory.dart
 
+import 'package:gmwf/services/branch_lock.dart';
 import 'package:gmwf/utils/formatters.dart' show ExpiryInputFormatter;
 import 'package:gmwf/utils/debounced_box_listenable.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
@@ -21,6 +22,8 @@ import '../widgets/medicine_icon_badge.dart';
 import 'package:gmwf/services/stock/nebulization_kit.dart';
 import 'package:gmwf/pages/request.dart';
 import 'package:gmwf/services/local_storage_service.dart';
+import 'package:gmwf/services/request_approval_rules.dart';
+import 'package:gmwf/services/request_decision_recorder.dart';
 import 'package:gmwf/services/camp_session_service.dart';
 import 'package:gmwf/services/master_proforma_service.dart';
 import 'package:gmwf/services/stock/stock_actions.dart';
@@ -31,6 +34,7 @@ import 'package:gmwf/services/stock/stock_month_book.dart';
 import 'expiry_page.dart';
 import 'package:gmwf/services/stock/stock_authority.dart';
 import 'package:gmwf/services/stock/stock_ledger.dart';
+import 'package:gmwf/services/stock/stock_movement.dart';
 import 'package:gmwf/services/stock/stock_log.dart';
 import 'package:gmwf/services/stock/stock_pool.dart';
 import 'package:gmwf/services/stock/stock_reader.dart';
@@ -343,6 +347,11 @@ class _InventoryPageState extends State<InventoryPage>
             : ((active != null && active.isNotEmpty)
                 ? active
                 : (availableOptions.isNotEmpty ? availableOptions.first['id'] : 'all')));
+    if (hasCamps && !_campAllowed(_selectedCampFilter ?? 'all')) {
+      _selectedCampFilter = BranchLock.lockCamp(
+          _selectedCampFilter, branchCamps.map((m) => (m['id'] ?? '').toString()),
+          assigned: BranchLock.myCamps(), active: active);
+    }
 
     CampSessionService.activeCampNotifier.addListener(_onActiveCampChanged);
     RealtimeManager.isLanHealthyNotifier.addListener(_onLanHealthChanged);
@@ -384,8 +393,20 @@ class _InventoryPageState extends State<InventoryPage>
   }
 
   /// True when the top-bar branch selector is set to "All Branches" (no single branch selected).
+  /// Branch lock (user, 2026-12-04): non-HQ users only ever see their own branch.
+  String get _scopedBranchId => BranchLock.scopeBranch(widget.branchId);
+
+  /// Branch lock: dispensary staff only see their own camp(s); HQ and other roles unchanged.
+  bool _campAllowed(String id) {
+    if (BranchLock.canPickOtherBranches() || !BranchLock.isCampBoundRole()) return true;
+    final camps = CampSessionService.getCampsForBranch(_effectiveBranchId).map((m) => (m['id'] ?? '').toString()).toList();
+    return BranchLock.lockCamp(id, camps,
+            assigned: BranchLock.myCamps(), active: CampSessionService.getActiveCamp(_effectiveBranchId)) ==
+        id;
+  }
+
   bool get _isAllBranchesMode {
-    final b = widget.branchId.trim().toLowerCase();
+    final b = _scopedBranchId.trim().toLowerCase();
     return b.isEmpty || b == 'all' || b == 'global' || b == 'unknown';
   }
 
@@ -437,6 +458,11 @@ class _InventoryPageState extends State<InventoryPage>
       _fireInvSub?.cancel();
       _logCombinedSub?.cancel();
       _selectedCampFilter = 'all';
+      if (!_campAllowed('all')) {
+        _selectedCampFilter = BranchLock.lockCamp(
+            'all', CampSessionService.getCampsForBranch(_effectiveBranchId).map((m) => (m['id'] ?? '').toString()),
+            assigned: BranchLock.myCamps(), active: CampSessionService.getActiveCamp(_effectiveBranchId));
+      }
       _selectedBatchKeys.clear();
       _isSelectMode = false;
       _rawItems.clear();
@@ -454,7 +480,7 @@ class _InventoryPageState extends State<InventoryPage>
   /// Strictly follows the branch passed by the top-bar branch selector (never silently
   /// substitutes another branch's data when a specific branch is selected).
   String get _effectiveBranchId {
-    final b = widget.branchId.trim().toLowerCase();
+    final b = _scopedBranchId.trim().toLowerCase();
     if (b.isEmpty || b == 'all' || b == 'global' || b == 'unknown') return 'all';
     return CampSessionService.isKarachiFamily(b) ? 'karachi' : b;
   }
@@ -2399,16 +2425,18 @@ class _InventoryPageState extends State<InventoryPage>
     final first = data.indexWhere(isNeb);
     if (first < 0) return data;
     final kids = data.where(isNeb).toList();
+    // Nebulization is ONE item (user, 2026-12-03): the header takes one number and its
+    // materials share it (35a, 35b), so opening / closing never shifts the numbers below.
     var no = 0;
-    Map<String, dynamic> numbered(Map<String, dynamic> b, {bool kid = false}) =>
-        {...b, '_no': ++no, if (kid) '_nebChild': true};
+    final before = [for (final b in data.take(first)) {...b, '_no': ++no}];
+    final nebNo = ++no;
     return [
-      for (final b in data.take(first)) numbered(b),
-      {'_nebHeader': true, '_nebCount': kids.length},
+      ...before,
+      {'_nebHeader': true, '_nebCount': kids.length, '_no': nebNo},
       if (_nebOpen)
-        for (final b in kids) numbered(b, kid: true),
+        for (final (i, b) in kids.indexed) {...b, '_no': '$nebNo${String.fromCharCode(97 + i)}', '_nebChild': true},
       for (final b in data.skip(first))
-        if (!isNeb(b)) numbered(b),
+        if (!isNeb(b)) {...b, '_no': ++no},
     ];
   }
 
@@ -2500,7 +2528,11 @@ class _InventoryPageState extends State<InventoryPage>
   }
 
   /// All batches behind [rows] (one medicine, or one merged formula): what each holds, when
-  /// and by whom it was added, the month-by-month book and the recent activity. Read-only.
+  /// and by whom it was added, the month-by-month book and every recorded change. Read-only.
+  /// Redesign 2026-12-03 (user: "confusing, some data missing"): the activity now comes
+  /// from the stock ledger's own movements (every add / dispense / correction / count,
+  /// with who, when and the token), not only from this PC's inventory log, whose batch
+  /// ids often differ; "added" falls back to the first stock-in movement.
   Future<void> _showBatchesDialog(List<Map<String, dynamic>> rows) async {
     final refs = <(StockPool, String)>[for (final r in rows) ..._batchRefs(r)];
     if (refs.isEmpty) return;
@@ -2527,19 +2559,70 @@ class _InventoryPageState extends State<InventoryPage>
     }
     StockReader.sortFefo(batches);
     final months = StockMonthBook.months(pools: pools, onlyMedicineIds: ids, nameOf: (_, _, _) => 'all');
+
+    // Every movement of these batches still kept on this PC (newest first).
+    final moves = <StockMovement>[];
+    try {
+      if (Hive.isBoxOpen(StockLedger.movesBoxName)) {
+        for (final raw in Hive.box(StockLedger.movesBoxName).values) {
+          final m = StockMovement.fromMap(raw);
+          if (m != null && ids.contains(m.medicineId) && pools.contains(m.pool)) moves.add(m);
+        }
+      }
+    } catch (_) {}
+    moves.sort((a, b) => b.at.compareTo(a.at));
+    final moveIds = {for (final m in moves) m.opId};
+
+    // The inventory log adds edits / requests the ledger does not hold.
     final logs = LocalStorageService.getLocalInventoryLogs(branchId: _effectiveBranchId).where((e) {
       final id = (e['medicineId'] ?? e['docId'] ?? '').toString();
-      return ids.contains(id);
+      if (id.isEmpty) return false;
+      if (moveIds.contains((e['opId'] ?? '').toString())) return false;
+      return ids.contains(id) || ids.any((x) => id.endsWith(x) || x.endsWith(id));
     }).toList()
       ..sort((a, b) => (_logTime(b) ?? DateTime(2000)).compareTo(_logTime(a) ?? DateTime(2000)));
 
     final title = (rows.first['name'] ?? 'Medicine').toString();
     final total = batches.fold<double>(0, (s, b) => s + (StockReader.qty(b) > 0 ? StockReader.qty(b) : 0));
     String f(num v) => v == v.roundToDouble() ? NumberFormat('#,###').format(v) : v.toStringAsFixed(1);
-    String when(Object? raw) {
-      final t = DateTime.tryParse((raw ?? '').toString())?.toLocal();
-      return t == null ? '—' : DateFormat('d MMM yyyy').format(t);
+    String day(DateTime? t) => t == null ? '—' : DateFormat('d MMM yyyy').format(t.toLocal());
+    DateTime? expiryOf(Map<String, dynamic> b) {
+      final raw = (b['expiryDate'] ?? '').toString().trim();
+      if (raw.isEmpty) return null;
+      try {
+        final d = _parseExpiry(raw);
+        return d.year >= 3000 ? null : d;
+      } catch (_) {
+        return null;
+      }
     }
+
+    String expiryText(Map<String, dynamic> b) {
+      final d = expiryOf(b);
+      if (d == null) return '—';
+      final monthsLeft = (d.year - DateTime.now().year) * 12 + d.month - DateTime.now().month;
+      final label = DateFormat('MMM yyyy').format(d);
+      if (monthsLeft < 0) return '$label (expired)';
+      if (monthsLeft <= 3) return '$label (in $monthsLeft mo)';
+      return label;
+    }
+
+    String addedText(Map<String, dynamic> b) {
+      final id = b['id'].toString();
+      final created = DateTime.tryParse((b['createdAt'] ?? b['addedAt'] ?? '').toString());
+      var by = (b['addedBy'] ?? b['performedByName'] ?? b['createdByName'] ?? '').toString().trim();
+      var when = created;
+      final firstIn = moves.where((m) => m.medicineId == id && m.delta > 0 && m.kind == StockMoveKind.restock).toList();
+      if (firstIn.isNotEmpty) {
+        final earliest = firstIn.last;
+        when ??= earliest.at;
+        if (by.isEmpty) by = earliest.by;
+      }
+      if (when == null) return 'Before this PC\'s records';
+      return [day(when), if (by.isNotEmpty) by].join(' · ');
+    }
+
+    final next = batches.where((b) => StockReader.qty(b) > 0).firstOrNull;
 
     await showDialog<void>(
       context: context,
@@ -2547,109 +2630,198 @@ class _InventoryPageState extends State<InventoryPage>
         final c = ctx.comfort;
         final head = TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: c.textMuted, letterSpacing: 0.4);
         final cell = TextStyle(fontSize: 12.5, color: c.textPrimary, fontFeatures: const [FontFeature.tabularFigures()]);
-        Widget section(String t) => Padding(
-              padding: const EdgeInsets.only(top: 16, bottom: 6),
-              child: Text(t, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: c.textSecondary)),
-            );
-        Widget line(List<(int, String)> cols, TextStyle style, {Color? bg}) => Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-              decoration: BoxDecoration(color: bg, border: Border(bottom: BorderSide(color: c.border))),
-              child: Row(children: [
-                for (final (flex, text) in cols)
-                  Expanded(
-                      flex: flex,
-                      child: Text(text, style: style, maxLines: 2, overflow: TextOverflow.ellipsis)),
+        Widget section(String t, {String? hint, IconData? icon}) => Padding(
+              padding: const EdgeInsets.only(top: 18, bottom: 6),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                if (icon != null) ...[Icon(icon, size: 16, color: c.brand), const SizedBox(width: 6)],
+                Text(t, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: c.textPrimary)),
+                if (hint != null) ...[
+                  const SizedBox(width: 8),
+                  Expanded(child: Text(hint, style: TextStyle(fontSize: 11, color: c.textMuted))),
+                ],
               ]),
             );
+        Widget line(List<(int, Widget)> cols, {Color? bg}) => Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+              decoration: BoxDecoration(color: bg, border: Border(bottom: BorderSide(color: c.border))),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                for (final (n, (flex, w)) in cols.indexed) ...[
+                  if (n > 0) const SizedBox(width: 10),
+                  Expanded(flex: flex, child: w),
+                ],
+              ]),
+            );
+        Widget txt(String s, [TextStyle? st]) => Text(s, style: st ?? cell, maxLines: 2, overflow: TextOverflow.ellipsis);
+        Widget hd(String s) => Text(s, style: head, maxLines: 1);
         Widget none(String t) => Padding(
               padding: const EdgeInsets.symmetric(vertical: 6),
               child: Text(t, style: TextStyle(fontSize: 12, color: c.textMuted)),
             );
+        Widget stat(IconData icon, String label, String value, Color tone) => Expanded(
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                decoration: BoxDecoration(
+                  color: tone.withValues(alpha: 0.07),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: tone.withValues(alpha: 0.25)),
+                ),
+                child: Row(children: [
+                  Icon(icon, size: 18, color: tone),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(label, style: TextStyle(fontSize: 11, color: c.textMuted)),
+                      Text(value, maxLines: 1, overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: tone)),
+                    ]),
+                  ),
+                ]),
+              ),
+            );
+
+        (String, IconData, Color) kindLabel(StockMovement m) => switch (m.kind) {
+              StockMoveKind.restock => ('Stock added', Icons.add_box_rounded, c.success),
+              StockMoveKind.dispense => ('Given to patient', Icons.medication_rounded, c.info),
+              StockMoveKind.returned => ('Returned', Icons.undo_rounded, c.success),
+              StockMoveKind.count => ('Counted (set to count)', Icons.fact_check_rounded, c.warning),
+              StockMoveKind.adjust => (m.delta >= 0 ? 'Corrected up' : 'Corrected down', Icons.tune_rounded, c.warning),
+            };
+
+        final batchById = {for (final b in batches) b['id'].toString(): b};
 
         return _InvDialogShell(
           icon: GIcons.inventory,
-          title: '$title — ${batches.length} batch${batches.length == 1 ? '' : 'es'}, ${f(total)} in stock',
-          maxWidth: 760,
+          title: title,
+          maxWidth: 860,
           actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close'))],
           body: SizedBox(
-            width: 720,
+            width: 820,
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-              Text('Earliest expiry first — that batch is dispensed first.',
-                  style: TextStyle(fontSize: 12, color: c.textSecondary)),
-              section('Batches'),
-              line(const [(5, 'MEDICINE'), (3, 'FORM / DOSE'), (2, 'EXPIRY'), (2, 'IN STOCK'), (4, 'FIRST ADDED')], head,
-                  bg: c.surfaceSunken),
-              for (final b in batches)
+              Row(children: [
+                stat(Icons.inventory_2_rounded, 'In stock now', f(total), total > 0 ? c.brand : c.danger),
+                const SizedBox(width: 8),
+                stat(Icons.layers_rounded, 'Batches', '${batches.length}', c.textSecondary),
+                const SizedBox(width: 8),
+                stat(Icons.event_rounded, 'Given out next', next == null ? '—' : expiryText(next), c.warning),
+              ]),
+
+              section('Batches', icon: Icons.layers_rounded, hint: 'The batch that expires first is given out first.'),
+              line([
+                (5, hd('NAME ON BATCH')),
+                (3, hd('FORM · DOSE')),
+                (3, hd('EXPIRES')),
+                (2, hd('IN STOCK')),
+                (4, hd('ADDED')),
+              ], bg: c.surfaceSunken),
+              for (final (i, b) in batches.indexed)
                 line([
-                  (5, (b['name'] ?? '—').toString()),
-                  (3, [(b['type'] ?? '').toString(), (b['dose'] ?? '').toString()].where((s) => s.trim().isNotEmpty).join(' · ')),
-                  (2, _formatDate(b['expiryDate']?.toString())),
-                  (2, f(StockReader.qty(b) < 0 ? 0 : StockReader.qty(b))),
                   (
-                    4,
-                    [
-                      when(b['createdAt'] ?? b['addedAt']),
-                      (b['addedBy'] ?? b['performedByName'] ?? b['createdByName'] ?? '').toString(),
-                    ].where((s) => s.trim().isNotEmpty && s != '—').join(' · ')
+                    5,
+                    Row(children: [
+                      if (i == 0 && StockReader.qty(b) > 0)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: Tooltip(message: 'Given out next', child: Icon(Icons.arrow_right_alt_rounded, size: 16, color: c.warning)),
+                        ),
+                      Expanded(child: txt((b['name'] ?? '—').toString())),
+                    ])
                   ),
-                ], cell),
-              section('Month by month'),
+                  (3, txt([(b['type'] ?? '').toString(), (b['dose'] ?? '').toString()].where((s) => s.trim().isNotEmpty).join(' · '))),
+                  (3, txt(expiryText(b))),
+                  (
+                    2,
+                    txt(f(StockReader.qty(b) < 0 ? 0 : StockReader.qty(b)),
+                        cell.copyWith(fontWeight: FontWeight.w700, color: StockReader.qty(b) > 0 ? c.textPrimary : c.textMuted))
+                  ),
+                  (4, txt(addedText(b), cell.copyWith(color: c.textSecondary))),
+                ]),
+
+              section('Month by month', icon: Icons.calendar_month_rounded, hint: 'All batches together.'),
               if (months.isEmpty)
-                none('No month figures on this PC yet for these batches.')
+                none('No month figures on this PC yet.')
               else ...[
-                line(const [(4, 'MONTH'), (3, 'ADDED'), (3, 'DISPENSED'), (3, 'CORRECTED')], head, bg: c.surfaceSunken),
+                line([(4, hd('MONTH')), (3, hd('ADDED')), (3, hd('GIVEN OUT')), (3, hd('CORRECTIONS'))], bg: c.surfaceSunken),
                 for (final e in months.entries)
                   for (final r in e.value)
                     line([
-                      (4, () {
+                      (4, txt(() {
                         final p = e.key.split('-');
                         final y = int.tryParse(p.first), mo = p.length > 1 ? int.tryParse(p[1]) : null;
                         return y == null || mo == null ? e.key : DateFormat('MMMM yyyy').format(DateTime(y, mo));
-                      }()),
-                      (3, r.added == 0 ? '—' : '+${f(r.added)}'),
-                      (3, r.dispensed == 0 ? '—' : '−${f(r.dispensed)}'),
-                      (3, r.adjusted == 0 ? '—' : '${r.adjusted > 0 ? '+' : '−'}${f(r.adjusted.abs())}'),
-                    ], cell),
+                      }())),
+                      (3, txt(r.added == 0 ? '—' : '+${f(r.added)}', cell.copyWith(color: r.added == 0 ? c.textMuted : c.success))),
+                      (3, txt(r.dispensed == 0 ? '—' : '−${f(r.dispensed)}', cell.copyWith(color: r.dispensed == 0 ? c.textMuted : c.info))),
+                      (3, txt(r.adjusted == 0 ? '—' : '${r.adjusted > 0 ? '+' : '−'}${f(r.adjusted.abs())}')),
+                    ]),
               ],
-              section('Activity (newest first)'),
-              if (logs.isEmpty)
-                none('No activity recorded on this PC for these batches.')
+
+              section('What happened', icon: Icons.history_rounded, hint: 'Newest first. Every change with who made it.'),
+              if (moves.isEmpty && logs.isEmpty)
+                none('No changes kept on this PC for these batches (changes older than 3 weeks are summed up in the month table).')
               else ...[
-                line(const [(3, 'DATE'), (3, 'WHAT'), (2, 'QUANTITY'), (2, 'EXPIRY'), (3, 'BY')], head, bg: c.surfaceSunken),
-                for (final e in logs.take(40))
+                line([(3, hd('WHEN')), (4, hd('WHAT')), (2, hd('QUANTITY')), (3, hd('BATCH')), (3, hd('BY / TOKEN'))], bg: c.surfaceSunken),
+                for (final m in moves.take(60))
+                  () {
+                    final (label, icon, tone) = kindLabel(m);
+                    final b = batchById[m.medicineId];
+                    return line([
+                      (3, txt(DateFormat('d MMM, h:mm a').format(m.at.toLocal()))),
+                      (
+                        4,
+                        Row(children: [
+                          Icon(icon, size: 15, color: tone),
+                          const SizedBox(width: 6),
+                          Expanded(child: txt(label)),
+                        ])
+                      ),
+                      (2, txt('${m.delta >= 0 ? '+' : '−'}${f(m.delta.abs())}', cell.copyWith(fontWeight: FontWeight.w700, color: m.delta >= 0 ? c.success : c.danger))),
+                      (3, txt(b == null ? '—' : expiryText(b), cell.copyWith(color: c.textSecondary))),
+                      (3, txt([if (m.by.isNotEmpty) m.by, if (m.ref.isNotEmpty) m.ref.split('|').first].join(' · ').replaceFirst(RegExp(r'^$'), '—'), cell.copyWith(color: c.textSecondary))),
+                    ]);
+                  }(),
+                for (final e in logs.take(30))
                   line([
-                    (3, () {
+                    (3, txt(() {
                       final t = _logTime(e);
-                      return t == null ? '—' : DateFormat('d MMM yyyy, h:mm a').format(t);
-                    }()),
-                    (3, switch (_logGroup((e['action'] ?? '').toString())) {
+                      return t == null ? '—' : DateFormat('d MMM, h:mm a').format(t);
+                    }())),
+                    (4, txt(switch (_logGroup((e['action'] ?? '').toString())) {
                       'added' => 'Stock added',
                       'removed' => 'Removed',
                       'counted' => 'Counted',
-                      'dispensed' => 'Dispensed',
+                      'dispensed' => 'Given to patient',
                       'requests' => 'Request',
-                      _ => 'Edited',
-                    }),
-                    (2, () {
+                      _ => 'Details edited',
+                    })),
+                    (2, txt(() {
                       final before = _logNum(e['quantityBefore']), after = _logNum(e['quantityAfter']);
                       final added = _logNum(e['quantityAdded']), removed = _logNum(e['quantityRemoved']);
                       if (before != null && after != null && before != after) return '${f(before)} → ${f(after)}';
                       if (added != null && added > 0) return '+${f(added)}';
                       if (removed != null && removed > 0) return '−${f(removed)}';
                       return '—';
-                    }()),
-                    (2, () {
+                    }())),
+                    (3, txt(() {
                       final was = (e['expiryBefore'] ?? '').toString().trim();
                       final now = (e['expiryDate'] ?? '').toString().trim();
                       if (was.isNotEmpty && now.isNotEmpty && was != now) return '${_formatDate(was)} → ${_formatDate(now)}';
                       return now.isEmpty ? '—' : _formatDate(now);
-                    }()),
-                    (3, (e['performedByName'] ?? e['createdByName'] ?? '—').toString()),
-                  ], cell),
+                    }(), cell.copyWith(color: c.textSecondary))),
+                    (3, txt((e['performedByName'] ?? e['createdByName'] ?? '—').toString(), cell.copyWith(color: c.textSecondary))),
+                  ]),
               ],
               const SizedBox(height: 10),
-              Text('Month figures and activity are what this PC has received; the server PC has the fullest record.',
-                  style: TextStyle(fontSize: 11, color: c.textMuted)),
+              Row(children: [
+                Icon(Icons.info_outline_rounded, size: 14, color: c.textMuted),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    'Shows what this PC has received. The server PC holds the fullest record; '
+                    'single changes are kept for 3 weeks, the month table keeps the totals.',
+                    style: TextStyle(fontSize: 11, color: c.textMuted),
+                  ),
+                ),
+              ]),
             ]),
           ),
         );
@@ -2657,7 +2829,7 @@ class _InventoryPageState extends State<InventoryPage>
     );
   }
 
-  Widget _nebulizationRow(double w, int products) {
+  Widget _nebulizationRow(double w, int products, {Object? no}) {
     final c = context.comfort;
     final s = NebulizationKit.summary(_singleViewPool!);
     final ok = s.count > 0;
@@ -2678,6 +2850,7 @@ class _InventoryPageState extends State<InventoryPage>
           ),
         ),
         child: Row(children: [
+          if (no != null) SizedBox(width: 30, child: Text('$no', style: TextStyle(color: c.textSecondary, fontSize: 12.5, fontWeight: FontWeight.w700))),
           Icon(_nebOpen ? Icons.expand_more_rounded : Icons.chevron_right_rounded, size: 18, color: c.textSecondary),
           const SizedBox(width: 6),
           MedicineTypeIcon(type: 'Nebulization', size: 18, color: accent),
@@ -2923,8 +3096,8 @@ class _InventoryPageState extends State<InventoryPage>
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                _buildCampFilterChip('all', 'All Camps'),
-                for (final camp in branchCamps) ...[
+                if (_campAllowed('all')) _buildCampFilterChip('all', 'All Camps'),
+                for (final camp in branchCamps.where((m) => _campAllowed((m['id'] ?? '').toString()))) ...[
                   const SizedBox(width: 2),
                   _buildCampFilterChip(
                     (camp['id'] ?? '').toString(),
@@ -3539,6 +3712,7 @@ class _InventoryPageState extends State<InventoryPage>
                     spacing: 8,
                     runSpacing: 8,
                     children: [
+                      if (BranchLock.canPickOtherBranches())
                       ChoiceChip(
                         label: const Text('All Branches & Camps (All Inventories)'),
                         selected: allInventories,
@@ -3894,7 +4068,7 @@ class _InventoryPageState extends State<InventoryPage>
                 : null,
             hintText: isCompact
                 ? 'Search formula or barcode...'
-                : 'Search medicine, formula, or barcode...',
+                : 'Search medicine, formula, or barcode (SYP-401)...',
             hintStyle: TextStyle(color: c.textMuted, fontSize: 12),
             border: InputBorder.none,
             isDense: true,
@@ -3961,8 +4135,8 @@ class _InventoryPageState extends State<InventoryPage>
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            _buildCampFilterChip('all', isCompact ? '🏥 All' : '🏥 All Camps'),
-            for (final camp in branchCamps) ...[
+            if (_campAllowed('all')) _buildCampFilterChip('all', isCompact ? '🏥 All' : '🏥 All Camps'),
+            for (final camp in branchCamps.where((m) => _campAllowed((m['id'] ?? '').toString()))) ...[
               const SizedBox(width: 2),
               _buildCampFilterChip(
                 (camp['id'] ?? '').toString(),
@@ -4760,15 +4934,15 @@ class _InventoryPageState extends State<InventoryPage>
       'status': 'pending',
       'createdAt': DateTime.now().toIso8601String(),
       'timestamp': DateTime.now().toIso8601String(),
-      'branchId': widget.branchId,
+      'branchId': _scopedBranchId,
     };
 
     // 1. Save locally in Hive so it is immediately persisted and available offline
-    await LocalStorageService.saveRestockRequest(widget.branchId, reqData);
+    await LocalStorageService.saveRestockRequest(_scopedBranchId, reqData);
 
     final payload = RealtimeEvents.payload(
       type: RealtimeEvents.restockRequest,
-      branchId: widget.branchId,
+      branchId: _scopedBranchId,
       data: reqData,
     );
 
@@ -4780,7 +4954,7 @@ class _InventoryPageState extends State<InventoryPage>
     // neither completes nor fails), so the request only sat in the SDK's hidden queue.
     unawaited(LocalStorageService.enqueueSync({
       'type': 'save_restock_request',
-      'branchId': widget.branchId,
+      'branchId': _scopedBranchId,
       'id': reqId,
       'data': reqData,
     }));
@@ -4879,7 +5053,7 @@ class _InventoryPageState extends State<InventoryPage>
         );
       }
       final b = data[i];
-      if (b['_nebHeader'] == true) return _nebulizationRow(w, b['_nebCount'] as int);
+      if (b['_nebHeader'] == true) return _nebulizationRow(w, b['_nebCount'] as int, no: b['_no']);
       final isNebChild = b['_nebChild'] == true;
       final batchKey = (b['batchKey'] ?? b['id'] ?? b['name'] ?? '$i').toString();
       final isSelected = _selectedBatchKeys.contains(batchKey);
@@ -5055,7 +5229,7 @@ class _InventoryPageState extends State<InventoryPage>
                 ],
               ),
             ),
-            _dCell(cols[2].w, _barcodeCell(barcode, itemCode: itemCode, packBarcode: packBarcode)),
+            _dCell(cols[2].w, _barcodeCell(barcode, itemCode: itemCode, packBarcode: packBarcode, type: type)),
             _dCell(cols[3].w, _typePill(type)),
             _dCell(
               cols[4].w,
@@ -5424,7 +5598,7 @@ class _InventoryPageState extends State<InventoryPage>
                     if ((b['dose'] ?? '').toString().isNotEmpty)
                       _infoBadge(b['dose'].toString(), c.textSecondary),
                     if (barcode.isNotEmpty)
-                      _infoBadge(barcode, c.brandStrong, icon: Icons.qr_code_rounded),
+                      _infoBadge(MasterProformaService.displayBarcodeFor(barcode, type: type), c.brandStrong, icon: Icons.qr_code_rounded),
                     if (packBarcode.isNotEmpty)
                       _infoBadge(packBarcode, c.brand, icon: Icons.qr_code_scanner_rounded),
                     _priceBadge(price),
@@ -5484,7 +5658,7 @@ class _InventoryPageState extends State<InventoryPage>
       );
 
   // Small pill showing the 3-digit Proforma barcode (and optional packBarcode)
-  Widget _barcodeCell(String barcode, {String itemCode = '', String packBarcode = ''}) {
+  Widget _barcodeCell(String barcode, {String itemCode = '', String packBarcode = '', String? type}) {
     final c = context.comfort;
     if (barcode.isEmpty && packBarcode.isEmpty) {
       if (_isHigherAuthority) {
@@ -5531,7 +5705,7 @@ class _InventoryPageState extends State<InventoryPage>
               const SizedBox(width: 4),
               Flexible(
                 child: Text(
-                  barcode,
+                  MasterProformaService.displayBarcodeFor(barcode, type: type), // SYP-401
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: c.brandStrong,
@@ -6307,31 +6481,23 @@ class _InventoryPageState extends State<InventoryPage>
 
   Future<void> _handleApproval(
       String docId, Map<String, dynamic> data, String newStatus) async {
+    // The request's own branch (not the screen's, which may differ or be 'all').
+    final reqBranch = RequestApprovalRules.requestBranchOf(data, _effectiveBranchId);
     final db = FirebaseFirestore.instance;
-    final branchRef = db.collection('branches').doc(widget.branchId);
-    final reqRef =
-        branchRef.collection('edit_requests').doc(docId);
+    final branchRef = db.collection('branches').doc(reqBranch);
 
     try {
-      String? reviewerName;
-      final reviewerUid = FirebaseAuth.instance.currentUser?.uid;
-      if (reviewerUid != null) {
-        final userDoc = await FirebaseFirestore.instance
-            .collection('branches')
-            .doc(widget.branchId)
-            .collection('users')
-            .doc(reviewerUid)
-            .get();
-        reviewerName = userDoc.data()?['username']?.toString();
+      // Reviewer from this PC; the cloud users/<uid> read hung with no internet / quota.
+      final activeName = LocalStorageService.getActiveUsername().trim();
+      final String? reviewerName = activeName.isEmpty ? null : activeName;
+      final reviewerUid = FirebaseAuth.instance.currentUser?.uid ?? reviewerName;
+
+      if (LocalStorageService.isLocalRequestDecided(docId)) {
+        throw 'This request was already decided on another PC.';
       }
 
-      await reqRef.update({
-        'status': newStatus,
-        'reviewedAt': FieldValue.serverTimestamp(),
-        'reviewedBy': reviewerUid,
-        if (reviewerName != null) 'reviewedByName': reviewerName,
-      });
-
+      // 1. Apply the approved change FIRST (this PC's stock book; movements reach the LAN
+      //    and the cloud by themselves). If it throws, the request stays pending.
       if (newStatus == 'approved') {
         final requestType = data['requestType']?.toString() ?? '';
 
@@ -6395,19 +6561,32 @@ class _InventoryPageState extends State<InventoryPage>
           final type = item['type'] ?? '';
           final dose = item['dose'] ?? '';
           final oldId = originalDocId ?? item['oldId']?.toString();
-          
-          await branchRef.collection('inventory_log').add({
+          // Local + LAN + cloud once by id (was an awaited direct cloud add).
+          unawaited(StockLog.record({
+            'id': 'log_edit_${docId}_${oldId ?? ''}',
             'action': 'medicine_edited',
             'medicineName': name,
             'medicineType': type,
             'dose': dose,
             'oldId': oldId,
+            'approvedRequestId': docId,
             'performedBy': reviewerUid,
             'performedByName': reviewerName ?? 'Supervisor',
-            'timestamp': FieldValue.serverTimestamp(),
-          });
+            'branchId': reqBranch,
+          }));
         }
       }
+
+      // 2. Record the decision: this PC's boxes, the upload queue (the LAN server uploads
+      //    for a LAN desk) and the LAN event, so it reaches every Requests page.
+      await RequestDecisionRecorder.record(
+        requestId: docId,
+        status: newStatus,
+        branchId: reqBranch,
+        collection: (data['collection'] ?? 'edit_requests').toString(),
+        reviewerUid: reviewerUid,
+        reviewerName: reviewerName,
+      );
 
       if (mounted) {
         AppToast.showSnackBar(context, SnackBar(
@@ -6490,7 +6669,12 @@ class _InventoryPageState extends State<InventoryPage>
       }
 
       final targetDocId = cleanDocId(originalDocId ?? item['oldId']);
-      final newId = RequestUtils.generateDocId(
+      // Same medicine (name / form / strength) keeps its batch id; only details change.
+      final keepId = targetDocId.isNotEmpty &&
+          StockLedger.item(pool.key, targetDocId) != null &&
+          RequestApprovalRules.editKeepsBatchId(StockLedger.item(pool.key, targetDocId),
+              name: name, type: type, dose: type == 'Nebulization' ? '' : dose);
+      final newId = keepId ? targetDocId : RequestUtils.generateDocId(
         name,
         type,
         type == 'Nebulization' ? '' : dose,
@@ -6531,7 +6715,8 @@ class _InventoryPageState extends State<InventoryPage>
   /// Pool of an edit/registration request: its camp, else this PC's active camp.
   StockPool? _requestPool(Map requestData) {
     final camp = (requestData['dispensaryId'] ?? requestData['campId'])?.toString();
-    return StockPool.of(_effectiveBranchId, camp, fallbackCamp: CampSessionService.getActiveCamp(_effectiveBranchId));
+    final branch = RequestApprovalRules.requestBranchOf(requestData, _effectiveBranchId);
+    return StockPool.of(branch, camp, fallbackCamp: CampSessionService.getActiveCamp(branch));
   }
 
   /// Item details without quantity / server-only fields (the stock book keeps quantity).
@@ -6583,7 +6768,6 @@ class _InventoryPageState extends State<InventoryPage>
       {'key': 'dose', 'label': 'Dose'},
       {'key': 'barcode', 'label': 'Barcode'},
       {'key': 'quantity', 'label': 'Qty'},
-      {'key': 'price', 'label': 'Price'},
       {'key': 'expiryDate', 'label': 'Expiry'},
     ];
 
@@ -6591,6 +6775,9 @@ class _InventoryPageState extends State<InventoryPage>
       final v = m[key];
       if (key == 'price' && v != null && v.toString().isNotEmpty) {
         return 'PKR ${v.toString()}';
+      }
+      if (key == 'barcode' && v != null && v.toString().isNotEmpty) {
+        return MasterProformaService.displayBarcodeFor(v.toString(), type: m['type']?.toString());
       }
       return v?.toString() ?? '—';
     }
@@ -6741,16 +6928,11 @@ class _InventoryPageState extends State<InventoryPage>
                   style: TextStyle(
                       fontWeight: FontWeight.bold, fontSize: 12))),
           DataColumn(
-              label: Text('Price',
-                  style: TextStyle(
-                      fontWeight: FontWeight.bold, fontSize: 12))),
-          DataColumn(
               label: Text('Expiry',
                   style: TextStyle(
                       fontWeight: FontWeight.bold, fontSize: 12))),
         ],
         rows: items.map((m) {
-          final p = _parsePrice(m['price']);
           final campId = (m['dispensaryId'] ?? m['campId'] ?? 'all').toString();
           final campLabel = CampSessionService.getCampLabel(campId);
           return DataRow(cells: [
@@ -6783,11 +6965,6 @@ class _InventoryPageState extends State<InventoryPage>
                 style: const TextStyle(fontSize: 12))),
             DataCell(Text('${m['quantity'] ?? 0}',
                 style: const TextStyle(fontSize: 12))),
-            DataCell(Text('PKR ${_fmtPrice(p)}',
-                style: TextStyle(
-                    fontSize: 12,
-                    color: _green600,
-                    fontWeight: FontWeight.w600))),
             DataCell(Text(
                 _formatDate(m['expiryDate']?.toString()),
                 style: const TextStyle(fontSize: 12))),
@@ -6842,7 +7019,7 @@ class _InventoryPageState extends State<InventoryPage>
                 _miniChip('Camp: $campLabel', _teal),
                 if (barcode.isNotEmpty) ...[
                   const SizedBox(width: 6),
-                  _miniChip(barcode, _indigo),
+                  _miniChip(MasterProformaService.displayBarcodeFor(barcode, type: type), _indigo),
                 ],
               ]),
             ])),
@@ -7451,22 +7628,15 @@ class _EditMedicineSheetState extends State<_EditMedicineSheet> {
                 Expanded(
                   child: _field(
                     controller: _barcodeCtrl,
-                    label: 'Barcode (001–999)',
+                    label: 'Barcode',
+                    enabled: false,
+                    helperText: 'Shown as ${MasterProformaService.displayBarcodeFor(_barcodeCtrl.text, type: widget.initial['type']?.toString())} · given automatically from the type',
                     icon: Icons.qr_code_rounded,
                     keyboardType: TextInputType.number,
                     inputFormatters: [
                       FilteringTextInputFormatter.digitsOnly,
                       LengthLimitingTextInputFormatter(3),
                     ],
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: _field(
-                    controller: _packBarcodeCtrl,
-                    label: 'Pack Barcode (Optional)',
-                    icon: Icons.qr_code_scanner_rounded,
-                    keyboardType: TextInputType.text,
                   ),
                 ),
               ]),
@@ -7483,26 +7653,6 @@ class _EditMedicineSheetState extends State<_EditMedicineSheet> {
                   ],
                   validator: (v) =>
                       (v == null || v.trim().isEmpty) ? 'Required' : null,
-                )),
-                const SizedBox(width: 12),
-                Expanded(
-                    child: _field(
-                  controller: _priceCtrl,
-                  label: 'Price (PKR)',
-                  icon: Icons.payments_rounded,
-                  keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true),
-                  inputFormatters: [
-                    FilteringTextInputFormatter.allow(
-                        RegExp(r'^\d*\.?\d*')),
-                  ],
-                  validator: (v) {
-                    if (v == null || v.trim().isEmpty) return 'Required';
-                    if (double.tryParse(v.trim()) == null) {
-                      return 'Invalid price';
-                    }
-                    return null;
-                  },
                 )),
               ]),
               const SizedBox(height: 12),

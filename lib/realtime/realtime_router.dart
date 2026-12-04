@@ -32,6 +32,8 @@ import 'package:intl/intl.dart';
 
 import '../services/local_storage_service.dart';
 import '../services/master_proforma_service.dart';
+import '../services/cloud/sync_log.dart';
+import '../services/prescription_token_match.dart';
 import '../services/stock/proforma_branch_access.dart';
 import '../services/branch_desk_settings.dart';
 import '../services/pre_login_security_service.dart';
@@ -417,9 +419,12 @@ Serial: ${data['serial'] ?? 'N/A'}
           final poolKey = (payload['pool'] ?? message['pool'] ?? '').toString().trim().toLowerCase();
           final wipeId = (payload['wipeId'] ?? message['wipeId'] ?? '').toString().trim();
           if (poolKey.isNotEmpty) {
+            // Ordered: purges only when this wipe is newer than the one held here.
             final res = await StockWipeService.applyRemoteWipe(
               poolKey,
               wipeId: wipeId.isEmpty ? null : wipeId,
+              wipedAtMs: payload['wipedAtMs'],
+              source: 'lan stock_wipe',
             );
             debugPrint('[RealtimeRouter] stock_wipe applied for pool $poolKey '
                 '(removed ${res.itemsRemoved} items, ${res.movesRemoved} moves, ${res.queuePurged} queued, wipeId=$wipeId)');
@@ -896,7 +901,27 @@ Serial: ${data['serial'] ?? 'N/A'}
       // [PERF] Direct key lookups. This used to lower-case and compare every key of the whole
       // token history for each prescription message; a catch-up re-sends hundreds of them and
       // froze the desk for seconds.
-      for (final k in _entryKeysForSerial(box, normBranch, normSerial)) {
+      var keys = _entryKeysForSerial(box, normBranch, normSerial);
+      // No token with this serial here (2026-12-04): fall back to the ONE token of the same
+      // patient on the same visit day, and note it in the sync log. Never more than one.
+      if (keys.isEmpty) {
+        final day = PrescriptionTokenMatch.visitDateOf(data);
+        final pick = day.isEmpty
+            ? null
+            : PrescriptionTokenMatch.pick(
+                data, LocalStorageService.getLocalEntries(branchId, onlyDateKeys: {day}));
+        final pickSerial = (pick?['serial'] ?? pick?['id'] ?? '').toString().trim();
+        if (pickSerial.isNotEmpty) {
+          keys = _entryKeysForSerial(box, normBranch, pickSerial.toLowerCase());
+          data = {...data, 'serial': pickSerial, 'id': data['id'] ?? pickSerial, 'rxSerialSent': serial};
+          SyncLog.write('[rx] prescription $serial matched no token; attached to $pickSerial '
+              '(same patient ${PrescriptionTokenMatch.patientIdOf(data)}, day $day)');
+        } else {
+          SyncLog.write('[rx] prescription $serial matched no token in $branchId '
+              '(patient ${PrescriptionTokenMatch.patientIdOf(data)}); kept in prescriptions only');
+        }
+      }
+      for (final k in keys) {
         {
           final entry = box.get(k);
           if (entry is Map && LocalStorageService.mayReplacePrescription(data, entry['prescription'])) {
@@ -909,7 +934,10 @@ Serial: ${data['serial'] ?? 'N/A'}
                 data['completedAt'] ?? DateTime.now().toIso8601String();
             if (data['updatedAt'] != null) updated['updatedAt'] = data['updatedAt'];
             final rxMeds = embeddedRx['medicines'] ?? embeddedRx['prescriptions'] ?? data['medicines'] ?? data['prescriptions'];
-            if (rxMeds is List && rxMeds.isNotEmpty) {
+            if (rxMeds is List &&
+                (rxMeds.isNotEmpty ||
+                    LocalStorageService.isExplicitMedicineClear(embeddedRx,
+                        entry['prescription'] is Map ? entry['prescription'] as Map : null))) {
               updated['medicines'] = rxMeds;
               updated['prescriptions'] = rxMeds;
             }
@@ -1961,6 +1989,61 @@ List<dynamic> _entryKeysForSerial(Box box, String normBranch, String normSerial)
     if (box.containsKey(k) && isCopy(k)) out.add(k);
   }
   return out.toList();
+}
+
+/// Public form for the LAN server (server.dart, 2026-12-04): the keys of token [normSerial],
+/// SORTED the way Hive orders string keys, so `.first` is the key the old full walk
+/// (`for (k in box.keys) if (rule) {…; break;}`) stopped at.
+List<dynamic> entryKeysForSerialInKeyOrder(Box box, String normBranch, String normSerial) {
+  final keys = _entryKeysForSerial(box, normBranch, normSerial);
+  keys.sort((a, b) => a.toString().compareTo(b.toString()));
+  return keys;
+}
+
+// ── Entries-box keys by entryUid (2026-12-04) ──────────────────────────────────
+// The LAN server looked a token up by `entryUid` with a walk over the WHOLE token history
+// per prescription / dispense message (server freeze log 2026-12-04: a desk re-sending
+// ~2,600 prescriptions → 50–75 s freezes). The index maps uid → keys and is kept current
+// from the box's change events; every hit is checked against the CURRENT value.
+
+Box? _uidIdxBox;
+final Map<String, Set<dynamic>> _uidIdx = {};
+final Map<dynamic, String> _uidOfKey = {};
+StreamSubscription<BoxEvent>? _uidIdxSub;
+
+String _uidOf(dynamic v) => v is Map ? (v['entryUid']?.toString().trim() ?? '') : '';
+
+void _indexUid(dynamic key, dynamic value) {
+  final old = _uidOfKey.remove(key);
+  if (old != null) _uidIdx[old]?.remove(key);
+  final uid = _uidOf(value);
+  if (uid.isEmpty) return;
+  _uidOfKey[key] = uid;
+  _uidIdx.putIfAbsent(uid, () => <dynamic>{}).add(key);
+}
+
+void _ensureUidIndex(Box box) {
+  if (identical(_uidIdxBox, box)) return;
+  _uidIdxSub?.cancel();
+  _uidIdxBox = box;
+  _uidIdx.clear();
+  _uidOfKey.clear();
+  for (final k in box.keys) {
+    _indexUid(k, box.get(k));
+  }
+  _uidIdxSub = box.watch().listen((e) => _indexUid(e.key, e.deleted ? null : e.value), onError: (_) {});
+}
+
+/// The first key (Hive key order) whose CURRENT value has `entryUid == uid`, or null —
+/// the same answer as the old full walk.
+dynamic entryKeyForUid(Box box, String uid) {
+  if (uid.isEmpty) return null;
+  _ensureUidIndex(box);
+  final hits = [
+    for (final k in _uidIdx[uid] ?? const <dynamic>{})
+      if (_uidOf(box.get(k)) == uid) k
+  ]..sort((a, b) => a.toString().compareTo(b.toString()));
+  return hits.isEmpty ? null : hits.first;
 }
 
 /// For the tests: the plain full scan the index replaces.

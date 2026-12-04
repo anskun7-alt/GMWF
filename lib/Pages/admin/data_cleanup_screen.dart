@@ -7,6 +7,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:intl/intl.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:gmwf/services/local_storage_service.dart';
+import 'package:gmwf/services/dispensary_archive.dart';
+import 'package:gmwf/services/branch_lock.dart';
 import 'package:gmwf/services/sync_service.dart';
 import 'package:gmwf/utils/branch_labels.dart';
 import 'package:gmwf/tools/firestore_structure_sanitizer.dart';
@@ -1438,8 +1440,11 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
       // Repoint in local entriesBox
       if (Hive.isBoxOpen(LocalStorageService.entriesBox)) {
         final eBox = Hive.box(LocalStorageService.entriesBox);
-        for (final ek in eBox.keys.toList()) {
-          final ev = eBox.get(ek);
+        // Archived visits too (dispensary_archive.dart); a repointed one is written back to the main box.
+        await DispensaryArchive.ensureOpen();
+        for (final ekv in DispensaryArchive.historyEntries(LocalStorageService.entriesBox).toList()) {
+          final ek = ekv.key;
+          final ev = ekv.value;
           if (ev is Map) {
             final eMap = Map<String, dynamic>.from(ev);
             final pId = (eMap['patientId'] ?? '').toString();
@@ -1464,8 +1469,9 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
       // Repoint in local prescriptionsBox
       if (Hive.isBoxOpen(LocalStorageService.prescriptionsBox)) {
         final prBox = Hive.box(LocalStorageService.prescriptionsBox);
-        for (final pk in prBox.keys.toList()) {
-          final pv = prBox.get(pk);
+        for (final pkv in DispensaryArchive.historyEntries(LocalStorageService.prescriptionsBox).toList()) {
+          final pk = pkv.key;
+          final pv = pkv.value;
           if (pv is Map) {
             final prMap = Map<String, dynamic>.from(pv);
             final pId = (prMap['patientId'] ?? '').toString();
@@ -2276,6 +2282,11 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
   }
 
   Future<void> _unifyAllBranchesSerialsDispensary() async {
+    // All-branches work is for HQ Manager / CEO / Chairman only (BranchLock).
+    if (!BranchLock.canPickOtherBranches()) {
+      AppToast.showSnackBar(context, const SnackBar(content: Text('Only HQ can run this across all branches.')));
+      return;
+    }
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => _CleanupDialog(
@@ -2821,6 +2832,7 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
             label: const Text('Preview & Fix Serials/Dispensary'),
             style: _compactOutlined,
           ),
+          if (BranchLock.canPickOtherBranches())
           OutlinedButton.icon(
             onPressed: _isProcessing ? null : _unifyAllBranchesSerialsDispensary,
             icon: const Icon(Icons.hub_rounded, size: 16),
@@ -3826,6 +3838,7 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
       title: "Pending Cleanups: ${items.length} prescriptions",
       subtitle: BranchLabels.text("Zakat: $zakatCount | Non-Zakat: $nonZakatCount | Others: $otherCount"),
       actions: [
+        if (BranchLock.canPickOtherBranches())
         OutlinedButton.icon(
           onPressed: _isProcessing ? null : _unifyAllBranchesSerialsDispensary,
           icon: const Icon(Icons.hub_rounded, size: 16),

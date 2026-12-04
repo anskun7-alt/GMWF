@@ -66,7 +66,11 @@ class TodayTokensCache {
     if (hit != null && hit.stamp == stamp && now.difference(hit.at) < maxAge) return hit.rows;
     builds++;
     final rows = List<Map<String, dynamic>>.unmodifiable(
-      LocalStorageService.getLocalEntries(branchId).where((e) => mayBeNear(e, days, branchId)),
+      // onlyDateKeys skips old days from the index without touching each record (per LAN message
+      // this was a pass over the whole history: ~90 ms at 60,000 tokens). It keeps every token
+      // whose dateKey OR serial day is near, or with neither; mayBeNear then applies as before.
+      LocalStorageService.getLocalEntries(branchId, onlyDateKeys: days)
+          .where((e) => mayBeNear(e, days, branchId)),
     );
     _memo[norm] = _TodayMemo(stamp, now, rows);
     return rows;

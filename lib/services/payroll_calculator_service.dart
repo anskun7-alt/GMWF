@@ -3,6 +3,7 @@
 import 'package:flutter/foundation.dart';
 import 'finance_local_storage.dart';
 import 'finance_loans_storage.dart';
+import 'salary_security.dart';
 
 class PayrollCalculatorService {
   static final PayrollCalculatorService _instance = PayrollCalculatorService._internal();
@@ -47,9 +48,11 @@ class PayrollCalculatorService {
         final double fullMonthWeightedSalary = (summary['fullMonthWeightedSalary'] as num?)?.toDouble() ?? 0.0;
         final double workingDays = (summary['workingDays'] as num?)?.toDouble() ?? 0.0;
 
-        final double perDay = totalDays > 0 ? (fullMonthWeightedSalary / totalDays) : 0.0;
-        final double paidDays = (totalEmployedDays.toDouble() - absentDays - unpaidLeaves).clamp(0.0, double.infinity);
-        final double baseSalaryDouble = perDay * (paidDays + sundayOvertimeDays);
+        // Base = the summary's earned salary (already day-by-day with the salary of
+        // each day, joining / exit dates and forfeited off days). The old formula
+        // pro-rated it a second time, took absences off twice and counted Sunday
+        // overtime twice, so the board showed less than the payout dialog (2026-12-03).
+        final double baseSalaryDouble = (summary['baseSalaryEarned'] as num?)?.toDouble() ?? 0.0;
 
         // 2. Convert to minor units (paisa)
         final baseSalaryMinor = (baseSalaryDouble * 100).round();
@@ -64,8 +67,7 @@ class PayrollCalculatorService {
         final double outstandingLoansTotalDouble = outstandingBalances[employeeId] ?? 0.0;
         final outstandingLoansTotalMinor = (outstandingLoansTotalDouble * 100).round();
 
-        final double monthlyInstallmentDouble = (emp['monthlyAdvanceInstallment'] as num?)?.toDouble() ?? 0.0;
-        final monthlyInstallmentMinor = (monthlyInstallmentDouble * 100).round();
+        final monthlyInstallmentMinor = (expectedInstallment(employeeId, emp) * 100).round();
 
         int advanceInstallmentMinor = 0;
         if (outstandingLoansTotalMinor > 0) {
@@ -79,7 +81,19 @@ class PayrollCalculatorService {
         }
 
         // 5. Compute Net Salary
-        final netSalaryMinor = grossSalaryMinor - advanceInstallmentMinor;
+        // Salary security expected this month (same default the payout dialog fills).
+        int securityMinor = 0;
+        if (SalarySecurity.monthlyOf(emp) > 0) {
+          final s = SalarySecurity.summarize(
+            emp,
+            FinanceLocalStorage.getLedgerEntries(branchId, employeeId: employeeId).cast<Map>(),
+          );
+          securityMinor = (SalarySecurity.suggestedDeduction(s) * 100).round();
+          final room = grossSalaryMinor - advanceInstallmentMinor;
+          if (securityMinor > room) securityMinor = room < 0 ? 0 : room;
+        }
+
+        final netSalaryMinor = grossSalaryMinor - advanceInstallmentMinor - securityMinor;
 
         // 6. Check if has attendance data (for paid status detection)
         final hasAttData = FinanceLocalStorage.hasAttendanceDataForMonth(employeeId, monthKey);
@@ -102,6 +116,7 @@ class PayrollCalculatorService {
           'grossSalary': grossSalaryMinor / 100.0,
           'advanceInstallment': advanceInstallmentMinor / 100.0,
           'netSalary': netSalaryMinor / 100.0,
+          'securityDeduction': securityMinor / 100.0,
           'isCalculatedByServer': false,
           // Pre-computed attendance summary for UI (avoids re-fetching in build)
           'fullMonthWeightedSalary': fullMonthWeightedSalary,
@@ -122,6 +137,8 @@ class PayrollCalculatorService {
           'empCamp': FinanceLocalStorage.getEmployeeCampDisplay(emp).isNotEmpty ? FinanceLocalStorage.getEmployeeCampDisplay(emp) : (emp['camp']?.toString() ?? ''),
           'empBranchId': emp['branchId']?.toString() ?? branchId,
           'empIsActive': emp['isActive'] ?? true,
+          'empCurrentSalary': FinanceLocalStorage.currentSalaryOf(emp),
+          'daysElapsed': totalEmployedDays,
         });
       } catch (e, stack) {
         debugPrint('[PayrollCalculatorService] Error processing employee ${emp['localId']}: $e\n$stack');
@@ -129,5 +146,20 @@ class PayrollCalculatorService {
     }
 
     return results;
+  }
+
+  /// The loan instalment expected this month: the sum of each active fixed loan's
+  /// own instalment; the employee form's "monthly installment" only when no loan
+  /// carries one. The board and the payout dialog both use this (they disagreed).
+  static double expectedInstallment(String employeeId, Map<String, dynamic> emp) {
+    double sum = 0;
+    for (final loan in FinanceLoansStorage.getActiveLoansForEmployee(employeeId)) {
+      if ((loan['repaymentType'] ?? 'fixed').toString() != 'fixed') continue;
+      final inst = (loan['usualInstallment'] as num?)?.toDouble() ?? 0.0;
+      final bal = FinanceLoansStorage.getLoanBalance(loan);
+      sum += inst < bal ? inst : bal;
+    }
+    if (sum > 0) return sum;
+    return (emp['monthlyAdvanceInstallment'] as num?)?.toDouble() ?? 0.0;
   }
 }

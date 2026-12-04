@@ -17,6 +17,7 @@ import 'package:flutter/foundation.dart';
 import '../../realtime/realtime_manager.dart';
 import '../camp_session_service.dart';
 import '../cloud/cloud_db.dart';
+import '../cloud/sync_log.dart';
 import '../firebase_session_guard.dart';
 import '../local_storage_service.dart';
 import '../master_proforma_service.dart';
@@ -106,25 +107,32 @@ class StockWipeService {
   /// Applies a server-issued `stock_wipe` on a desk / Web / standalone PC.
   /// Hard-deletes all local items (including legacy keys), movements, quarantine entries,
   /// and pending inventory sync/outbox queue entries for [poolKey], and records [wipeId].
+  ///
+  /// Ordered (2026-12-04): the pool is purged only when this wipe is strictly NEWER than the
+  /// one held here ([StockLedger.decideWipe]); a different-but-older id, a missing id or an
+  /// unknown moment never purges. Movements made after the wipe moment are kept.
   static Future<({int itemsRemoved, int movesRemoved, int queuePurged})> applyRemoteWipe(
     String poolKey, {
     String? wipeId,
+    Object? wipedAtMs,
+    String source = 'lan stock_wipe',
   }) async {
     final cleanPool = poolKey.trim().toLowerCase();
-    if (cleanPool.isEmpty) {
+    final id = (wipeId ?? '').trim();
+    if (cleanPool.isEmpty || id.isEmpty) {
+      if (cleanPool.isNotEmpty) {
+        try {
+          SyncLog.write('stock wipe IGNORED (no wipe id) pool=$cleanPool source=$source');
+        } catch (_) {}
+      }
       return (itemsRemoved: 0, movesRemoved: 0, queuePurged: 0);
     }
-    final purged = await StockLedger.purgePool(cleanPool, wipeId: wipeId);
-    StockSync.clearPendingBaseBroadcasts(cleanPool);
-    var queuePurged = 0;
-    final parsed = StockPool.fromKey(cleanPool);
-    if (parsed != null) {
-      queuePurged = await StockLedger.purgeStockQueues(parsed);
-    }
+    final res = await StockLedger.applyOrderedWipe(cleanPool, id, wipedAtMs: wipedAtMs, source: source);
+    if (res.decision == StockWipeDecision.purge) StockSync.clearPendingBaseBroadcasts(cleanPool);
     return (
-      itemsRemoved: purged.itemsRemoved,
-      movesRemoved: purged.movesRemoved,
-      queuePurged: queuePurged,
+      itemsRemoved: res.itemsRemoved,
+      movesRemoved: res.movesRemoved,
+      queuePurged: res.queuePurged,
     );
   }
 
@@ -180,7 +188,11 @@ class StockWipeService {
       // 2. ── Hard-delete every local item & movement in Hive ─────────────────
       onProgress?.call('Hard-deleting all local items and movements for ${pool.key}…');
       try {
-        final purged = await StockLedger.purgePool(pool.key, wipeId: wipeId);
+        final purged = await StockLedger.purgePool(pool.key, wipeId: wipeId, wipedAtMs: wipedAtMs);
+        try {
+          SyncLog.write('stock wipe PURGED pool=${pool.key} wipeId=$wipeId wipedAtMs=$wipedAtMs '
+              'source=master wipe (this PC) items=${purged.itemsRemoved} moves=${purged.movesRemoved}');
+        } catch (_) {}
         itemsWiped = purged.itemsRemoved;
         movesWiped = purged.movesRemoved;
         onProgress?.call('Deleted $itemsWiped local medicine record(s) and $movesWiped ledger movement(s).');

@@ -19,6 +19,7 @@ import '../../theme/role_theme_provider.dart';
 import '../../theme/app_theme.dart';
 import '../../services/finance_local_storage.dart';
 import '../../services/local_storage_service.dart';
+import '../../services/salary_security.dart';
 import '../../services/zkteco_network_service.dart';
 import '../../services/staff_patient_link_service.dart';
 import '../home/home_module_host.dart';
@@ -443,6 +444,13 @@ class _EmployeeDetailPageState extends State<EmployeeDetailPage> {
     );
   }
 
+  /// "2026-09-03T17:44:19.743379" / "2026-09-03" → "03 Sep 2026".
+  static String _niceDate(String? raw, {String empty = ''}) {
+    if (raw == null || raw.trim().isEmpty) return empty;
+    final d = DateTime.tryParse(raw.trim());
+    return d == null ? raw : DateFormat('dd MMM yyyy').format(d.toLocal());
+  }
+
   String _calculateTenure(String? joiningDateStr) {
     if (joiningDateStr == null || joiningDateStr.isEmpty) return '';
     try {
@@ -783,7 +791,7 @@ class _EmployeeDetailPageState extends State<EmployeeDetailPage> {
             if (joiningDate.isNotEmpty)
               OfficeErpStat(
                 label: 'JOINED',
-                value: joiningDate,
+                value: _niceDate(joiningDate),
                 caption: tenure.isNotEmpty ? 'Tenure: $tenure' : null,
                 icon: GIcons.calendar,
               ),
@@ -829,6 +837,7 @@ class _EmployeeDetailPageState extends State<EmployeeDetailPage> {
                     Expanded(child: _buildBiometricCard(emp, t, pin, dept)),
                   ],
                 ),
+                _buildSecurityCard(emp),
               ],
             );
           }
@@ -837,6 +846,7 @@ class _EmployeeDetailPageState extends State<EmployeeDetailPage> {
             children: [
               _buildEmploymentCard(emp, t, branchName),
               _buildCompensationCard(emp, t, salary, bankName, iban),
+              _buildSecurityCard(emp),
               _buildPersonalCard(emp, t),
               _buildBiometricCard(emp, t, pin, dept),
             ],
@@ -854,7 +864,7 @@ class _EmployeeDetailPageState extends State<EmployeeDetailPage> {
         _buildFact(
           icon: GIcons.calendar,
           label: 'Joining Date',
-          value: emp['joiningDate']?.toString() ?? 'Not specified',
+          value: _niceDate(emp['joiningDate']?.toString(), empty: 'Not specified'),
         ),
         if (emp['exitDate'] != null && emp['exitDate'].toString().isNotEmpty)
           _buildFact(
@@ -933,6 +943,190 @@ class _EmployeeDetailPageState extends State<EmployeeDetailPage> {
         ),
       ],
     );
+  }
+
+  // ── Salary security (one salary kept, collected in chunks) ─────────────────
+  Widget _buildSecurityCard(Map<String, dynamic> emp) {
+    final c = context.comfort;
+    final fmt = NumberFormat('#,##0');
+    final branchId = emp['branchId']?.toString() ?? '';
+    final s = SalarySecurity.summarize(
+      emp,
+      FinanceLocalStorage.getLedgerEntries(branchId, employeeId: widget.employeeId).cast<Map>(),
+    );
+    final targetFixed = ((emp['securityTarget'] as num?) ?? 0) > 0;
+    String state;
+    Color tone;
+    if (s.settled) {
+      state = s.refunded > 0 && s.kept > 0
+          ? 'Settled: paid back PKR ${fmt.format(s.refunded)}, kept PKR ${fmt.format(s.kept)}'
+          : (s.refunded > 0 ? 'Paid back PKR ${fmt.format(s.refunded)}' : 'Kept PKR ${fmt.format(s.kept)} (left without notice)');
+      tone = c.textMuted;
+    } else if (s.complete) {
+      state = 'Complete: one salary held';
+      tone = c.success;
+    } else {
+      state = 'Collecting: PKR ${fmt.format((s.target - s.held).clamp(0, double.infinity))} still to collect';
+      tone = c.warning;
+    }
+    return _buildSection(
+      title: 'SALARY SECURITY',
+      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+        TextButton(onPressed: () => _editSecurityMonthly(emp), child: const Text('Monthly amount')),
+        if (s.held > 0)
+          TextButton(onPressed: () => _settleSecurity(emp, s), child: const Text('Settle on leaving')),
+      ]),
+      rows: [
+        _buildFact(
+          icon: GIcons.shield,
+          label: 'Held now',
+          value: 'PKR ${fmt.format(s.held)} of ${fmt.format(s.target)}${targetFixed ? '' : ' (target fixed at first collection)'}',
+          bold: true,
+        ),
+        _buildFact(icon: GIcons.salary, label: 'Taken each month', value: s.monthly > 0 ? 'PKR ${fmt.format(s.monthly)} (can be changed at payout)' : 'Nothing by default'),
+        _buildFact(icon: Icons.info_outline_rounded, label: 'Status', value: state, tone: tone),
+        for (final e in s.events.take(6))
+          _buildFact(
+            icon: e['type'] == 'payout' ? Icons.south_west_rounded : Icons.north_east_rounded,
+            label: _niceDate((e['date'] ?? e['createdAt'])?.toString(), empty: '—'),
+            value: e['type'] == 'payout'
+                ? 'Collected PKR ${fmt.format(SalarySecurity.collectedIn(e))} from salary ${e['monthKey'] ?? ''}'
+                : (e['type'] == 'security_refund'
+                    ? 'Paid back PKR ${fmt.format((e['amount'] as num?) ?? 0)}${e['note'] != null ? ' · ${e['note']}' : ''}'
+                    : 'Kept PKR ${fmt.format((e['amount'] as num?) ?? 0)}${e['note'] != null ? ' · ${e['note']}' : ''}'),
+          ),
+      ],
+    );
+  }
+
+  Future<void> _editSecurityMonthly(Map<String, dynamic> emp) async {
+    final ctrl = TextEditingController(text: SalarySecurity.monthlyOf(emp).toStringAsFixed(0));
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Security taken each month'),
+        content: TextField(
+          controller: ctrl,
+          keyboardType: TextInputType.number,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          decoration: const InputDecoration(labelText: 'Amount (PKR, 0 = none)', helperText: 'Filled in at each payout; you can change it that month.'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await FinanceLocalStorage.setEmployeeFields(widget.employeeId, {'securityMonthly': double.tryParse(ctrl.text) ?? 0.0});
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _settleSecurity(Map<String, dynamic> emp, SecuritySummary s) async {
+    final fmt = NumberFormat('#,##0');
+    DateTime lastDay = DateTime.tryParse(emp['exitDate']?.toString() ?? '') ?? DateTime.now();
+    DateTime? noticeDate;
+    final reasonCtrl = TextEditingController();
+    bool refund = false;
+    final amountCtrl = TextEditingController(text: '0');
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setD) {
+        final suggest = SalarySecurity.suggestRefund(noticeDate: noticeDate, lastDay: lastDay);
+        Future<DateTime?> pick(DateTime init) => showDatePicker(
+              context: ctx, initialDate: init, firstDate: DateTime(2020), lastDate: DateTime(2100));
+        return AlertDialog(
+          title: Text('Settle security · PKR ${fmt.format(s.held)} held'),
+          content: SizedBox(
+            width: 420,
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Last working day'),
+                subtitle: Text(DateFormat('dd MMM yyyy').format(lastDay)),
+                trailing: const Icon(Icons.edit_calendar_rounded),
+                onTap: () async { final d = await pick(lastDay); if (d != null) setD(() => lastDay = d); },
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Notice given on'),
+                subtitle: Text(noticeDate == null ? 'No notice (left without telling)' : DateFormat('dd MMM yyyy').format(noticeDate!)),
+                trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                  if (noticeDate != null) IconButton(icon: const Icon(Icons.close_rounded), onPressed: () => setD(() => noticeDate = null)),
+                  const Icon(Icons.edit_calendar_rounded),
+                ]),
+                onTap: () async { final d = await pick(noticeDate ?? lastDay); if (d != null) setD(() => noticeDate = d); },
+              ),
+              const SizedBox(height: 6),
+              Text(
+                suggest
+                    ? 'Suggested: pay back (notice was ${SalarySecurity.noticeDaysForRefund}+ days before the last day).'
+                    : 'Suggested: keep (no notice, or less than ${SalarySecurity.noticeDaysForRefund} days).',
+                style: TextStyle(fontWeight: FontWeight.w600, color: suggest ? ctx.comfort.success : ctx.comfort.warning),
+              ),
+              const SizedBox(height: 10),
+              SegmentedButton<bool>(
+                segments: const [
+                  ButtonSegment(value: true, label: Text('Pay back')),
+                  ButtonSegment(value: false, label: Text('Keep')),
+                ],
+                selected: {refund},
+                onSelectionChanged: (v) => setD(() {
+                  refund = v.first;
+                  amountCtrl.text = refund ? s.held.toStringAsFixed(0) : '0';
+                }),
+              ),
+              if (refund) ...[
+                const SizedBox(height: 10),
+                TextField(
+                  controller: amountCtrl,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  decoration: const InputDecoration(labelText: 'Amount paid back (rest is kept)'),
+                ),
+              ],
+              const SizedBox(height: 10),
+              TextField(controller: reasonCtrl, decoration: const InputDecoration(labelText: 'Reason (required)')),
+            ]),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: () {
+                if (reasonCtrl.text.trim().isEmpty) return;
+                Navigator.pop(ctx, true);
+              },
+              child: const Text('Confirm'),
+            ),
+          ],
+        );
+      }),
+    );
+    if (ok != true) return;
+
+    final paid = refund ? (double.tryParse(amountCtrl.text) ?? 0.0).clamp(0.0, s.held) : 0.0;
+    final kept = s.held - paid;
+    final by = LocalStorageService.getActiveUsername();
+    final branchId = emp['branchId']?.toString() ?? '';
+    final common = {
+      'employeeId': widget.employeeId,
+      'employeeName': emp['name'],
+      'date': DateTime.now().toIso8601String(),
+      'lastWorkingDay': DateFormat('yyyy-MM-dd').format(lastDay),
+      'noticeDate': noticeDate == null ? null : DateFormat('yyyy-MM-dd').format(noticeDate!),
+      'note': reasonCtrl.text.trim(),
+    };
+    if (paid > 0) {
+      await FinanceLocalStorage.saveLedgerEntry(branchId: branchId, data: {...common, 'type': 'security_refund', 'amount': paid}, performedBy: by);
+    }
+    if (kept > 0.5) {
+      await FinanceLocalStorage.saveLedgerEntry(branchId: branchId, data: {...common, 'type': 'security_forfeit', 'amount': kept}, performedBy: by);
+    }
+    if (mounted) {
+      setState(() {});
+      AppToast.showSnackBar(context, SnackBar(content: Text('Security settled: paid back PKR ${fmt.format(paid)}, kept PKR ${fmt.format(kept)}.')));
+    }
   }
 
   Widget _buildPersonalCard(Map<String, dynamic> emp, RoleThemeData t) {
@@ -1459,17 +1653,40 @@ class _EmployeeDetailPageState extends State<EmployeeDetailPage> {
                           label: 'Effective Date',
                           flex: 2,
                           sortValue: (r) => r.$2['effectiveDate']?.toString() ?? 'N/A',
-                          cell: (r) => OfficeErpCell.text(context, r.$2['effectiveDate']?.toString() ?? 'N/A'),
+                          cell: (r) => OfficeErpCell.text(context, _niceDate(r.$2['effectiveDate']?.toString(), empty: 'N/A')),
                         ),
                         OfficeErpColumn(
-                          label: 'Amount',
-                          flex: 2,
+                          label: 'Old → New',
+                          flex: 3,
                           numeric: true,
                           sortValue: (r) => (r.$2['amount'] as num?)?.toDouble() ?? 0.0,
                           cell: (r) {
+                            final f = NumberFormat('#,##0');
                             final amt = (r.$2['amount'] as num?)?.toDouble() ?? 0.0;
-                            return OfficeErpCell.mono(context, 'PKR ${NumberFormat('#,##0').format(amt.toInt())}');
+                            final old = (r.$2['oldAmount'] as num?)?.toDouble();
+                            return OfficeErpCell.mono(context, old == null || r.$2['changeType'] == 'initial'
+                                ? 'PKR ${f.format(amt)}'
+                                : '${f.format(old)} → ${f.format(amt)}');
                           },
+                        ),
+                        OfficeErpColumn(
+                          label: 'Change',
+                          flex: 2,
+                          cell: (r) {
+                            final c = context.comfort;
+                            final type = (r.$2['changeType'] ?? '').toString();
+                            final diff = (r.$2['changeAmount'] as num?)?.toDouble();
+                            if (type == 'initial') return OfficeErpChip('Starting salary', color: c.info);
+                            if (diff == null || type.isEmpty) return OfficeErpCell.text(context, '—');
+                            final up = diff > 0;
+                            return OfficeErpChip('${up ? '+' : '−'}${NumberFormat('#,##0').format(diff.abs())}', color: up ? c.success : c.danger);
+                          },
+                        ),
+                        OfficeErpColumn(
+                          label: 'By',
+                          flex: 2,
+                          hideBelow: 900,
+                          cell: (r) => OfficeErpCell.text(context, (r.$2['performedBy'] ?? r.$2['approvedBy'] ?? '').toString()),
                         ),
                       ],
                     ),

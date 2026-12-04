@@ -10,6 +10,7 @@ import 'package:hive_flutter/hive_flutter.dart';
 import 'package:intl/intl.dart';
 
 import 'package:gmwf/services/local_storage_service.dart';
+import 'package:gmwf/services/dispensary_archive.dart';
 import 'package:gmwf/services/camp_session_service.dart';
 import 'package:gmwf/services/staff_patient_link_service.dart';
 import 'package:gmwf/widgets/app_skeleton.dart';
@@ -550,8 +551,12 @@ class _PatientHistoryPanelState extends State<PatientHistoryPanel> {
     }
 
     // Scan all local Hive caches
+    // Visits older than ~6 months live in the archive boxes (dispensary_archive.dart).
+    await DispensaryArchive.ensureOpen();
     scanLocalBox(LocalStorageService.prescriptionsBox, 'Prescriptions');
     scanLocalBox(LocalStorageService.entriesBox, 'Token History');
+    scanLocalBox(DispensaryArchive.prescriptionsArchiveBox, 'Prescriptions');
+    scanLocalBox(DispensaryArchive.entriesArchiveBox, 'Token History');
     scanLocalBox(LocalStorageService.dispensaryBox, 'Dispensary');
     scanLocalBox(LocalStorageService.reportsCacheBox, 'Reports Cache');
 
@@ -1414,8 +1419,12 @@ class _PatientHistoryPageState extends State<PatientHistoryPage> {
       }
     }
 
+    // Visits older than ~6 months live in the archive boxes (dispensary_archive.dart).
+    await DispensaryArchive.ensureOpen();
     scanLocalBox(LocalStorageService.prescriptionsBox, 'Prescriptions');
     scanLocalBox(LocalStorageService.entriesBox, 'Token History');
+    scanLocalBox(DispensaryArchive.prescriptionsArchiveBox, 'Prescriptions');
+    scanLocalBox(DispensaryArchive.entriesArchiveBox, 'Token History');
     scanLocalBox(LocalStorageService.dispensaryBox, 'Dispensary');
     scanLocalBox(LocalStorageService.reportsCacheBox, 'Reports Cache');
 
@@ -3481,7 +3490,7 @@ class _HistoryEntry {
         }
         if ((meds.isEmpty || extractedDiagnosis.isEmpty) && Hive.isBoxOpen(LocalStorageService.prescriptionsBox)) {
           final prBox = Hive.box(LocalStorageService.prescriptionsBox);
-          final prRaw = lookupSerialInBox(prBox, serial);
+          final prRaw = lookupSerialInBox(prBox, serial) ?? (Hive.isBoxOpen(DispensaryArchive.prescriptionsArchiveBox) ? lookupSerialInBox(Hive.box(DispensaryArchive.prescriptionsArchiveBox), serial) : null);
           if (prRaw is Map) {
             final uprRaw = PatientHistoryPanel.unwrapPrescriptionData(Map<String, dynamic>.from(prRaw));
             addMedList(uprRaw['medicines']);
@@ -3497,7 +3506,7 @@ class _HistoryEntry {
         }
         if ((meds.isEmpty || extractedDiagnosis.isEmpty) && Hive.isBoxOpen(LocalStorageService.entriesBox)) {
           final eBox = Hive.box(LocalStorageService.entriesBox);
-          final eRaw = lookupSerialInBox(eBox, serial);
+          final eRaw = lookupSerialInBox(eBox, serial) ?? (Hive.isBoxOpen(DispensaryArchive.entriesArchiveBox) ? lookupSerialInBox(Hive.box(DispensaryArchive.entriesArchiveBox), serial) : null);
           if (eRaw is Map) {
             final ueRaw = PatientHistoryPanel.unwrapPrescriptionData(Map<String, dynamic>.from(eRaw));
             addMedList(ueRaw['medicines']);
@@ -3588,10 +3597,11 @@ class _HistoryEntry {
     if (extractedVitals.isEmpty) {
       try {
         if (Hive.isBoxOpen(LocalStorageService.entriesBox)) {
-          final entriesBox = Hive.box(LocalStorageService.entriesBox);
-          for (final k in entriesBox.keys) {
+          // Main box first, then the archive (visits older than ~6 months).
+          for (final kv in DispensaryArchive.historyEntries(LocalStorageService.entriesBox)) {
+            final k = kv.key;
             if (k.toString().toLowerCase().contains(serial.toLowerCase())) {
-              final entryMap = entriesBox.get(k);
+              final entryMap = kv.value;
               if (entryMap is Map) {
                 final ev = entryMap['vitals'] ?? entryMap['receptionistVitals'];
                 if (ev is Map && ev.isNotEmpty) {

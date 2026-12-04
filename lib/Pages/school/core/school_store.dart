@@ -231,6 +231,58 @@ abstract final class SchoolStore {
     return v.toString();
   }
 
+  // ── Read caches (caching pass 2026-12-04, L5) ─────────────────────────────
+  // `get` used to walk every key of the box per record (screens call it per row) and
+  // `all` re-parsed every key on every call and every box event.
+  // Now: one key index (id → keys, in box key order) per collection + branch, dropped
+  // on any change to that box (box.watch, a bump right after the store's own writes,
+  // and the box size in the stamp). VALUES are always read live from Hive (other
+  // School services write the boxes directly and Hive's change events arrive later),
+  // so a read never shows an old value; `watchAll` reads once per burst.
+
+  static final Map<String, int> _gen = {};
+  static final Map<String, Box> _watchedBox = {};
+  static final Map<String, StreamSubscription> _watchSubs = {};
+  static final Map<String, (String, Map<String, List<dynamic>>)> _keyIndex = {};
+
+  /// Index / list builds (tests).
+  static int indexBuilds = 0;
+
+  static String _stamp(Box box) {
+    final name = box.name;
+    if (!identical(_watchedBox[name], box)) {
+      _watchSubs[name]?.cancel();
+      _watchedBox[name] = box;
+      _gen[name] = (_gen[name] ?? 0) + 1;
+      _watchSubs[name] = box.watch().listen((_) => _bump(name));
+    }
+    return '${_gen[name]}|${box.length}';
+  }
+
+  static void _bump(String boxName) => _gen[boxName] = (_gen[boxName] ?? 0) + 1;
+
+  static String _memoKey(SchoolCollection c, String branchId) => '${c.box}|${c.name}|$branchId';
+
+  /// id (or "branch|id" for "all") → keys holding a copy, in box key order.
+  static Map<String, List<dynamic>> _keysById(SchoolCollection c, String branchId, Box box) {
+    final stamp = _stamp(box);
+    final mk = _memoKey(c, branchId);
+    final hit = _keyIndex[mk];
+    if (hit != null && hit.$1 == stamp) return hit.$2;
+    indexBuilds++;
+    final isAll = SchoolBranchId.isAll(branchId);
+    final out = <String, List<dynamic>>{};
+    for (final k in box.keys) {
+      final id = c.idOfKey(k, branchId);
+      if (id == null) continue;
+      // With "all", the same id in two real branches are two records.
+      final group = isAll ? '${SchoolBranchId.normalize(SchoolBranchId.branchOfKey(k))}|$id' : id;
+      (out[group] ??= <dynamic>[]).add(k);
+    }
+    _keyIndex[mk] = (stamp, out);
+    return out;
+  }
+
   // ── Reads ─────────────────────────────────────────────────────────────────
 
   /// All copies of one record across branch-alias keys.
@@ -238,11 +290,13 @@ abstract final class SchoolStore {
     final box = _boxIfOpen(c.box);
     if (box == null) return const [];
     final out = <Map<String, dynamic>>[];
-    for (final k in box.keys) {
-      if (c.idOfKey(k, branchId) == id) {
-        final v = box.get(k);
-        if (v is Map) out.add(Map<String, dynamic>.from(v));
-      }
+    // "all" (HQ, rare) keeps the old full walk so copies come in the same key order.
+    final keys = SchoolBranchId.isAll(branchId)
+        ? [for (final k in box.keys) if (c.idOfKey(k, branchId) == id) k]
+        : (_keysById(c, branchId, box)[id] ?? const []);
+    for (final k in keys) {
+      final v = box.get(k);
+      if (v is Map) out.add(Map<String, dynamic>.from(v));
     }
     return out;
   }
@@ -263,17 +317,15 @@ abstract final class SchoolStore {
   static List<Map<String, dynamic>> all(SchoolCollection c, String branchId) {
     final box = _boxIfOpen(c.box);
     if (box == null) return const [];
+    final isAll = SchoolBranchId.isAll(branchId);
     final byId = <String, List<Map<String, dynamic>>>{};
-    for (final k in box.keys) {
-      final id = c.idOfKey(k, branchId);
-      if (id == null) continue;
-      final v = box.get(k);
-      if (v is! Map) continue;
-      // With "all", the same id in two real branches are two records.
-      final group = SchoolBranchId.isAll(branchId)
-          ? '${SchoolBranchId.normalize(SchoolBranchId.branchOfKey(k))}|$id'
-          : id;
-      (byId[group] ??= []).add(Map<String, dynamic>.from(v)..['id'] ??= id);
+    for (final entry in _keysById(c, branchId, box).entries) {
+      for (final k in entry.value) {
+        final v = box.get(k);
+        if (v is! Map) continue;
+        final id = isAll ? entry.key.substring(entry.key.indexOf('|') + 1) : entry.key;
+        (byId[entry.key] ??= []).add(Map<String, dynamic>.from(v)..['id'] ??= id);
+      }
     }
     return byId.values.map((copies) {
       final rec = c.isDayLog ? SchoolMerge.combineDayLogs(copies)! : _newest(copies);
@@ -281,10 +333,30 @@ abstract final class SchoolStore {
     }).toList();
   }
 
-  static Stream<List<Map<String, dynamic>>> watchAll(SchoolCollection c, String branchId) async* {
-    final box = await openBox(c.box);
-    yield all(c, branchId);
-    yield* box.watch().map((_) => all(c, branchId));
+  /// Emits the list now and after each burst of box changes (one read per burst,
+  /// 250 ms after the last change; a download used to rebuild it per record).
+  static Stream<List<Map<String, dynamic>>> watchAll(SchoolCollection c, String branchId) {
+    late StreamController<List<Map<String, dynamic>>> ctrl;
+    StreamSubscription? sub;
+    Timer? settle;
+    ctrl = StreamController<List<Map<String, dynamic>>>(
+      onListen: () async {
+        final box = await openBox(c.box);
+        if (ctrl.isClosed) return;
+        ctrl.add(all(c, branchId));
+        sub = box.watch().listen((_) {
+          settle?.cancel();
+          settle = Timer(const Duration(milliseconds: 250), () {
+            if (!ctrl.isClosed) ctrl.add(all(c, branchId));
+          });
+        });
+      },
+      onCancel: () async {
+        settle?.cancel();
+        await sub?.cancel();
+      },
+    );
+    return ctrl.stream;
   }
 
   static Map<String, dynamic> _newest(List<Map<String, dynamic>> copies) {
@@ -336,11 +408,13 @@ abstract final class SchoolStore {
 
     final key = c.key(branch, id);
     await box.put(key, record);
+    _bump(box.name);
     // Day logs keep alias copies (the biometric service writes there); reads merge them.
     if (!c.isDayLog) {
       for (final k in box.keys.toList()) {
         if (k != key && c.idOfKey(k, branch) == id) await box.delete(k);
       }
+      _bump(box.name);
     }
 
     await _enqueue(c, branch, id, record, key);
@@ -377,6 +451,7 @@ abstract final class SchoolStore {
   static Future<void> putFromCloud(SchoolCollection c, String branchId, String id, Map<String, dynamic> record) async {
     final box = await openBox(c.box);
     await box.put(c.key(branchId, id), sanitize(record));
+    _bump(box.name);
   }
 
   // ── Audit ─────────────────────────────────────────────────────────────────

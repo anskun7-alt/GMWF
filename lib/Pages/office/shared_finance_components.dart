@@ -5,6 +5,7 @@
 // theme tokens only (gmwf_ui), so they follow GMWF / Nexus / Twilight, light
 // or dark. Public names and constructors are unchanged.
 
+import 'package:gmwf/services/branch_lock.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf_ui/gmwf_ui.dart';
 import 'package:intl/intl.dart';
@@ -137,14 +138,20 @@ class GlobalFilterBar extends StatelessWidget {
         uniqueBranches[id] = b;
       }
     }
+    // Branch lock (user, 2026-12-04): non-HQ users get only their own branch, no "All Branches".
+    final canPickAll = BranchLock.canPickOtherBranches();
+    final allowedBranches = BranchLock.filterBranches<Map<String, dynamic>>(
+        uniqueBranches.values, (b) => b['id']?.toString() ?? '');
     final branchItems = [
-      const DropdownMenuItem(value: 'all', child: Text('All Branches')),
-      ...uniqueBranches.values.map((b) => DropdownMenuItem(
+      if (canPickAll) const DropdownMenuItem(value: 'all', child: Text('All Branches')),
+      ...allowedBranches.map((b) => DropdownMenuItem(
             value: b['id']?.toString() ?? '',
             child: Text(b['name']?.toString() ?? b['id']?.toString() ?? '', overflow: TextOverflow.ellipsis),
           )),
     ];
-    final safeBranchValue = branchItems.any((it) => it.value == selectedBranchId) ? selectedBranchId : 'all';
+    final safeBranchValue = branchItems.any((it) => it.value == selectedBranchId)
+        ? selectedBranchId
+        : (branchItems.isNotEmpty ? branchItems.first.value! : 'all');
 
     final uniqueDepts = <String, Map<String, dynamic>>{};
     for (final d in depts) {
@@ -178,7 +185,7 @@ class GlobalFilterBar extends StatelessWidget {
             const SizedBox(width: Gsp.sp2),
             Text('Filters', style: GText.label(c.textSecondary)),
           ]),
-          if (branches.isNotEmpty)
+          if (branches.isNotEmpty && branchItems.isNotEmpty)
             _buildDropdown<String>(
               context: context,
               label: 'Branch',

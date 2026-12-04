@@ -1827,6 +1827,18 @@ void openEmployeeFormSheet(
                 return;
               }
 
+              // A salary change on an existing employee is an increment / decrement:
+              // ask for the reason and the date it applies from (user, 2026-12-03).
+              final double oldSalaryForTrail = FinanceLocalStorage.currentSalaryOf(existing);
+              String salaryReason = '';
+              DateTime salaryEffective = DateTime.now();
+              if (isEdit && (parsedSalary - oldSalaryForTrail).abs() >= 0.5) {
+                final picked = await showSalaryChangeDialog(ctx, oldSalary: oldSalaryForTrail, newSalary: parsedSalary);
+                if (picked == null) return;
+                salaryReason = picked.$1;
+                salaryEffective = picked.$2;
+              }
+
               setState(() => isSaving = true);
 
               try {
@@ -2073,15 +2085,16 @@ void openEmployeeFormSheet(
                       approvedBy: curUser,
                       performedBy: curUser,
                     );
-                  } else if (existing['currentSalary'] != parsedSalary) {
+                  } else if ((parsedSalary - oldSalaryForTrail).abs() >= 0.5) {
                     await FinanceLocalStorage.saveSalaryHistory(
-                      branchId: activeBranchId,
+                      branchId: targetBranchId,
                       employeeId: empLocalId,
                       amount: parsedSalary,
-                      effectiveDate: DateTime.now(),
-                      reason: 'Updated during employee profile modification',
+                      effectiveDate: salaryEffective,
+                      reason: salaryReason.isEmpty ? 'Salary changed in the employee profile' : salaryReason,
                       approvedBy: curUser,
                       performedBy: curUser,
+                      oldAmount: oldSalaryForTrail,
                     );
                   }
                 } catch (e) {
@@ -2707,5 +2720,57 @@ void _showBranchTransferDialog({
         );
       },
     ),
+  );
+}
+
+/// Asks why the salary changes and from which date. Null = cancelled.
+Future<(String, DateTime)?> showSalaryChangeDialog(BuildContext context, {required double oldSalary, required double newSalary}) {
+  final reasonC = TextEditingController();
+  DateTime effective = DateTime.now();
+  final up = newSalary > oldSalary;
+  final diff = (newSalary - oldSalary).abs();
+  final fmt = NumberFormat('#,##0');
+  return showDialog<(String, DateTime)>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(builder: (ctx, setS) {
+      final c = ctx.comfort;
+      return AlertDialog(
+        title: Text(up ? 'Salary increment' : 'Salary decrement'),
+        content: SizedBox(
+          width: 420,
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text('Rs ${fmt.format(oldSalary)}  →  Rs ${fmt.format(newSalary)}', style: GText.h3(c.textPrimary)),
+            Text('${up ? '+' : '−'} Rs ${fmt.format(diff)} per month', style: GText.body2(up ? c.success : c.danger)),
+            const SizedBox(height: 16),
+            Row(children: [
+              Expanded(child: Text('Applies from ${DateFormat('dd MMM yyyy').format(effective)}', style: GText.body2(c.textSecondary))),
+              TextButton(
+                onPressed: () async {
+                  final d = await showDatePicker(
+                    context: ctx,
+                    initialDate: effective,
+                    firstDate: DateTime(2020),
+                    lastDate: DateTime.now().add(const Duration(days: 730)),
+                  );
+                  if (d != null) setS(() => effective = d);
+                },
+                child: const Text('Change date'),
+              ),
+            ]),
+            const SizedBox(height: 8),
+            TextField(controller: reasonC, maxLines: 2, decoration: const InputDecoration(isDense: true, labelText: 'Reason * (kept in the salary trail)')),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          FilledButton(
+            onPressed: () {
+              if (reasonC.text.trim().length >= 3) Navigator.pop(ctx, (reasonC.text.trim(), effective));
+            },
+            child: const Text('Save change'),
+          ),
+        ],
+      );
+    }),
   );
 }

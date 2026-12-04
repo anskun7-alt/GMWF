@@ -20,8 +20,10 @@ import '../theme/app_theme.dart';
 import '../theme/role_theme_provider.dart';
 
 import 'branches_register.dart';
+import '../services/branch_create_permission.dart';
 import 'dispensary/patient_detail_screen.dart';
 import '../services/local_storage_service.dart';
+import '../services/dispensary_archive.dart';
 import '../services/branch_record_service.dart';
 import '../utils/branch_labels.dart';
 import '../widgets/erp/office_erp.dart';
@@ -408,9 +410,8 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
 
     try {
       if (Hive.isBoxOpen(LocalStorageService.entriesBox)) {
-        final box = Hive.box(LocalStorageService.entriesBox);
         // Same records in the same order as before; a turn for the screen every ~6 ms.
-        final values = box.values.toList(growable: false);
+        final values = DispensaryArchive.historyValues(LocalStorageService.entriesBox).toList(growable: false);
         final slice = Stopwatch()..start();
         for (var i = 0; i < values.length; i++) {
           final val = values[i];
@@ -705,10 +706,8 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                     Icon(Icons.store_rounded, size: 48, color: c.border),
                     const SizedBox(height: 16),
                     Text("No branches found", style: TextStyle(color: c.textMuted, fontSize: 16)),
-                    // Creating a branch: Chairman, CEO and Admin only (not the HQ Manager).
-                    if (widget.showRegisterButton &&
-                        const {'chairman', 'ceo', 'admin', 'global admin', 'super admin'}.contains(
-                            (LocalStorageService.getActiveUserData()['role'] ?? '').toString().toLowerCase().trim())) ...[
+                    // Creating a branch: Chairman, or an HQ Manager the Chairman allowed (2026-12-04).
+                    if (widget.showRegisterButton && BranchCreatePermission.canCreate()) ...[
                       const SizedBox(height: 16),
                       ElevatedButton.icon(
                         onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => BranchesRegister())),
@@ -1982,9 +1981,8 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
       return;
     }
     if (mounted) setState(() => _deepSearching = true);
-    final eBox = Hive.box(LocalStorageService.entriesBox);
-    final keys = eBox.keys.toList(growable: false);
-    final values = eBox.values.toList(growable: false);
+    final keys = DispensaryArchive.historyKeys(LocalStorageService.entriesBox).toList(growable: false);
+    final values = DispensaryArchive.historyValues(LocalStorageService.entriesBox).toList(growable: false);
     final q = query.toLowerCase().trim();
     final qClean = q.replaceAll('-', '').replaceAll(' ', '');
     final normBranch = branchId.toLowerCase().trim();

@@ -1,5 +1,6 @@
 // lib/services/finance_expenses_storage.dart
 
+import 'package:gmwf/services/branch_scope.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hive_flutter/hive_flutter.dart';
@@ -372,6 +373,7 @@ class FinanceExpensesStorage {
   }
 
   static Future<void> downloadExpenses(String branchId, {bool force = false}) async {
+    if (!BranchScope.mayDownload(branchId)) return; // branch scope (user, 2026-12-04)
     if (branchId == 'all' || branchId.isEmpty) return;
 
     if (!force && !_shouldRefresh(branchId)) {

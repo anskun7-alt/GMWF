@@ -13,6 +13,7 @@
 //   best branch                | recent activity | quick actions
 //   recent donations           | recent patients
 
+import 'package:gmwf/services/branch_lock.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -120,7 +121,9 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
   String get _userBranch => _branchOf(widget.userData);
   bool get _isBranchManager => _role.contains('branch manager') || _role == 'branch_manager';
   bool get _isExecutive => const ['chairman', 'ceo', 'hq manager', 'hq_manager', 'super_admin', 'admin'].contains(_role);
-  bool get _branchLocked => _userBranch.isNotEmpty && _userBranch != 'all' && _userBranch != 'global' && !_isExecutive;
+  // Branch lock (user, 2026-12-04): plain 'admin' is not HQ (BranchScope).
+  bool get _branchLocked => _userBranch.isNotEmpty && _userBranch != 'all' && _userBranch != 'global' &&
+      (!_isExecutive || !BranchLock.canPickOtherBranches());
 
   @override
   void initState() {

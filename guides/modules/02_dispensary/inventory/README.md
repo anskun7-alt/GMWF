@@ -3,7 +3,7 @@
 
 | Document Ref | Version & Date | Department | Official Status |
 | :--- | :--- | :--- | :--- |
-| **GMWF-SOP-MED-01** | Version 1.6.6 · Effective Nov 2026 | Healthcare & Medical Operations | **OFFICIAL OPERATIONAL GUIDE** |
+| **GMWF-SOP-MED-01** | Version 1.6.7 · Effective Nov 2026 | Healthcare & Medical Operations | **OFFICIAL OPERATIONAL GUIDE** |
 
 > **Urdu Edition Available:** [GMWF_Dispensary_Inventory_Guide_UR.pdf](file:///d:/Dev/Projects/GMWF/gmwf/guides/pdf/GMWF_Dispensary_Inventory_Guide_UR.pdf)  
 > **English Edition Available:** [GMWF_Dispensary_Inventory_Guide_EN.pdf](file:///d:/Dev/Projects/GMWF/gmwf/guides/pdf/GMWF_Dispensary_Inventory_Guide_EN.pdf)

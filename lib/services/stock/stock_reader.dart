@@ -11,6 +11,7 @@
 import 'package:hive_flutter/hive_flutter.dart';
 
 import '../../pages/dispensary/dispensar/patient_form_helper.dart';
+import '../../utils/perf_trace.dart';
 import '../camp_session_service.dart';
 import '../local_storage_service.dart';
 import '../master_proforma_service.dart';
@@ -169,6 +170,68 @@ class StockReader {
     return '$name|${_type(b)}|${_cleanDose(b['dose'] ?? b['dosage'])}';
   }
 
+  /// One spelling per form: "tab" = tablet, "syp" = syrup, "syr" = syringe, …
+  static String canonicalForm(Object? v) {
+    final t = (v ?? '').toString().toLowerCase().replaceAll(RegExp(r'[^a-z]'), '');
+    if (t.isEmpty) return '';
+    if (t.startsWith('tab')) return 'tablet';
+    if (t.startsWith('cap')) return 'capsule';
+    if (t == 'syp' || t.startsWith('syrup')) return 'syrup';
+    if (t == 'syr' || t.startsWith('syring')) return 'syringe';
+    if (t.startsWith('inj')) return 'injection';
+    if (t.startsWith('inf') || t.startsWith('drip')) return 'infusion';
+    if (t.startsWith('susp')) return 'suspension';
+    if (t.startsWith('drop')) return 'drops';
+    return t;
+  }
+
+  /// True unless the line's form or strength is known AND differs from the group's.
+  static bool lineFitsGroup(Map line, StockGroup g) {
+    final parts = g.key.split('|');
+    if (parts.length < 3) return true;
+    final lf = canonicalForm(line['type'] ?? line['dosageForm'] ?? line['form']);
+    final gf = canonicalForm(parts[parts.length - 2]);
+    if (lf.isNotEmpty && gf.isNotEmpty && lf != gf) return false;
+    final ld = _cleanDose(line['dose']);
+    final gd = parts.last;
+    if (ld.isNotEmpty && gd.isNotEmpty && ld != gd) return false;
+    return true;
+  }
+
+  /// Lines whose prescribed form / strength is not what the batch they point at holds.
+  /// The dispenser is warned; [StockActions.dispense] then takes only an exact match.
+  static List<int> mismatchedLines(StockPool pool, List<Map> lines, {List<StockGroup>? within}) {
+    final all = within ?? groups(pool);
+    final out = <int>[];
+    for (var i = 0; i < lines.length; i++) {
+      final id = (lines[i]['inventoryId'] ?? lines[i]['medicineId'] ?? '').toString().trim();
+      if (id.isEmpty) continue;
+      for (final g in all) {
+        if (g.batchIds.contains(id)) {
+          if (!lineFitsGroup(lines[i], g)) out.add(i);
+          break;
+        }
+      }
+    }
+    return out;
+  }
+
+  /// False for lines that never take stock: bought outside / out of stock when prescribed,
+  /// and custom lines typed by the doctor (no inventory id and no catalogue code).
+  static bool lineTakesStock(Map line) {
+    bool yes(Object? v) => v == true || v?.toString().toLowerCase() == 'true';
+    if (yes(line['isExternal']) || yes(line['outOfStock']) || yes(line['buyOutside']) || yes(line['isCustom'])) {
+      return false;
+    }
+    String s(Object? v) {
+      final t = (v ?? '').toString().trim().toLowerCase();
+      return (t == 'null' || t == 'undefined' || t == '0') ? '' : t;
+    }
+    final hasId = s(line['inventoryId'] ?? line['medicineId']).isNotEmpty;
+    final hasCode = s(line['code'] ?? line['itemCode']).isNotEmpty || s(line['barcode'] ?? line['rollNo']).isNotEmpty;
+    return hasId || hasCode;
+  }
+
   static bool hasUsableName(Map b) {
     final n = (b['name'] ?? b['formula'] ?? '').toString().trim().toLowerCase();
     return n.isNotEmpty && n != 'null' && n != 'unknown';
@@ -222,6 +285,50 @@ class StockReader {
   /// real bottles.
   static List<StockGroup> groups(StockPool pool,
       {String? excludeSerial, bool withReserved = true, bool forPrescribing = false}) {
+    // [PERF 2026-12-04] Same answer until a batch, the catalogue, a token / prescription /
+    // movement (reservations) or the day changes. A LAN burst of ~40 stock messages woke every
+    // stock screen once per message and each rebuilt this from scratch (~5 ms per pool, more
+    // in debug): seconds of blocked UI per burst on the Hybrid desk.
+    _watchGroupInputs();
+    final movesLen = Hive.isBoxOpen(StockLedger.movesBoxName) ? Hive.box(StockLedger.movesBoxName).length : -1;
+    final now = DateTime.now();
+    final key = '${pool.key}|$excludeSerial|$withReserved|$forPrescribing|${now.year}-${now.month}-${now.day}';
+    final proformaLen = Hive.isBoxOpen(LocalStorageService.masterProformaBox) ? Hive.box(LocalStorageService.masterProformaBox).length : -1;
+    final stockLen = Hive.isBoxOpen(LocalStorageService.stockBox) ? Hive.box(LocalStorageService.stockBox).length : -1;
+    // StockLedger.revision is bumped synchronously on its writes (the box watch only a turn later).
+    final stamp = '$_groupInputsVersion|${StockLedger.revision}|$_resVersion|$movesLen|$stockLen|$proformaLen';
+    final hit = _groupsCache[key];
+    if (hit != null && hit.stamp == stamp && now.difference(hit.at) < const Duration(seconds: 30)) {
+      return List.of(hit.out);
+    }
+    final built = PerfTrace.measure('stock: groups ${pool.key}',
+        () => _groupsUncached(pool, excludeSerial: excludeSerial, withReserved: withReserved, forPrescribing: forPrescribing),
+        thresholdMs: 30);
+    if (_groupsCache.length > 60) _groupsCache.clear();
+    _groupsCache[key] = (stamp: stamp, at: now, out: built);
+    return List.of(built);
+  }
+
+  static int _groupInputsVersion = 0;
+  static final Map<String, ({String stamp, DateTime at, List<StockGroup> out})> _groupsCache = {};
+  static final Map<String, Box> _groupWatched = {};
+
+  /// Clears the groups cache (tests).
+  static void clearGroupsCache() => _groupsCache.clear();
+
+  static void _watchGroupInputs() {
+    for (final name in [LocalStorageService.stockBox, LocalStorageService.masterProformaBox]) {
+      if (!Hive.isBoxOpen(name)) continue;
+      final box = Hive.box(name);
+      if (identical(_groupWatched[name], box)) continue;
+      _groupWatched[name] = box;
+      _groupInputsVersion++;
+      box.watch().listen((_) => _groupInputsVersion++, onError: (_) {});
+    }
+  }
+
+  static List<StockGroup> _groupsUncached(StockPool pool,
+      {String? excludeSerial, bool withReserved = true, bool forPrescribing = false}) {
     if (forPrescribing) {
       final out = groups(pool, excludeSerial: excludeSerial, withReserved: withReserved)
           // Every product of type Nebulization sits inside the one item (user, 2026-12-02).
@@ -271,7 +378,10 @@ class StockReader {
     final id = (line['inventoryId'] ?? line['medicineId'] ?? '').toString().trim();
     if (id.isNotEmpty) {
       for (final g in all) {
-        if (g.batchIds.contains(id)) return g;
+        // The batch the line points at is used only when its form AND strength are the
+        // prescribed ones (2026-12-04): a stale id (repeat prescription, edited line) must not
+        // silently give another strength. Otherwise the exact name|form|strength match below.
+        if (g.batchIds.contains(id) && lineFitsGroup(line, g)) return g;
       }
     }
     final key = groupKey({

@@ -18,6 +18,7 @@ import '../services/sync_service.dart';
 import '../services/local_storage_service.dart';
 import '../services/patient_record_rules.dart';
 import '../services/request_cloud_feed.dart';
+import '../services/request_approval_rules.dart';
 import '../services/camp_session_service.dart';
 import '../services/stock/expiry_service.dart';
 import '../services/stock/stock_actions.dart';
@@ -1008,21 +1009,10 @@ class _StableRequestTabState extends State<_StableRequestTab>
       listenable: tabListenable,
       builder: (context, _) {
         final targetBranch = widget.branchId.toLowerCase().trim();
-    bool isBranchMatch(Map<String, dynamic> data) {
-      if (targetBranch.isEmpty || targetBranch == 'all' || targetBranch == 'global') return true;
-      final docBranch = (data['branchId'] ?? '').toString().toLowerCase().trim();
-      if (docBranch.isEmpty) return true; // keep unspecified so requests are not hidden
-      if (docBranch == targetBranch) return true;
-      if (targetBranch.contains('gujrat') && (docBranch == 'grt' || docBranch == 'gjt' || docBranch.contains('gujrat'))) return true;
-      if (targetBranch == 'grt' && (docBranch.contains('gujrat') || docBranch == 'gjt')) return true;
-      if (targetBranch.contains('sialkot') && (docBranch == 'skt' || docBranch.contains('sialkot'))) return true;
-      if (targetBranch == 'skt' && (docBranch.contains('sialkot'))) return true;
-      if (targetBranch.contains('rawalpindi') && (docBranch == 'rwp' || docBranch.contains('rawalpindi'))) return true;
-      if (targetBranch == 'rwp' && (docBranch.contains('rawalpindi'))) return true;
-      // 'jalalpur_jattan' on screen, 'jalalpurjattan' in the cloud.
-      if ((targetBranch.contains('jalalpur') || targetBranch == 'jlj') && (docBranch.contains('jalalpur') || docBranch == 'jlj')) return true;
-      return false;
-    }
+    // One alias rule for all request branches (gujrat/grt, jalalpur_jattan/jalalpurjattan,
+    // karachi/saddar/haji_camp…); an unspecified branch is kept so requests are not hidden.
+    bool isBranchMatch(Map<String, dynamic> data) =>
+        RequestCloudFeed.sameBranch((data['branchId'] ?? '').toString(), targetBranch);
 
     final allDocs = <LocalRequestDoc>[];
     final seenIds = <String>{};
@@ -1751,20 +1741,47 @@ class _StableRequestTabState extends State<_StableRequestTab>
       'proposedData', 'originalData', 'dispensaryId', 'campId', 'facility',
       'requestedAt', 'requestedBy', 'requestedByName', 'reviewedAt',
       'reviewedBy', 'reviewedByName', 'requestType', 'type', 'reason',
-      'doctorReason', 'status_request', 'vitals',
+      'doctorReason', 'status_request', 'vitals', 'patientId',
     };
+
+    // One fact = one row (user, 2026-12-04): the same patient detail is stored under several
+    // names (name / fullName / patientName, dob / dateOfBirth …). Fold every alias into its
+    // main field — the first filled value wins — and never list the alias as its own row.
+    const aliases = <String, List<String>>{
+      'name': ['fullName', 'patientName'],
+      'cnic': ['patientCnic', 'patientCNIC'],
+      'dob': ['dateOfBirth', 'patientDob'],
+      'age': ['patientAge'],
+      'gender': ['patientGender'],
+      'phone': ['patientPhone', 'phoneNumber', 'mobile'],
+      'bloodGroup': ['patientBloodGroup'],
+    };
+    // Display copies only: the request data itself (and the edit dialog) keep every field.
+    final shownOriginal = Map<String, dynamic>.from(originalData);
+    final shownProposed = Map<String, dynamic>.from(proposedData);
+    void fold(Map<String, dynamic> m) {
+      bool filled(Object? v) => v != null && v.toString().trim().isNotEmpty && v.toString().trim() != 'null';
+      aliases.forEach((main, others) {
+        for (final a in others) {
+          if (!filled(m[main]) && filled(m[a])) m[main] = m[a];
+          m.remove(a);
+        }
+      });
+    }
+    fold(shownOriginal);
+    fold(shownProposed);
 
     final allKeysSet = <String>{};
     for (final k in standardKeys) {
-      if (originalData.containsKey(k) || proposedData.containsKey(k)) {
+      if (shownOriginal.containsKey(k) || shownProposed.containsKey(k)) {
         allKeysSet.add(k);
       }
     }
     // Also include other keys in proposedData or originalData
-    for (final k in proposedData.keys) {
+    for (final k in shownProposed.keys) {
       if (!ignoredKeys.contains(k)) allKeysSet.add(k);
     }
-    for (final k in originalData.keys) {
+    for (final k in shownOriginal.keys) {
       if (!ignoredKeys.contains(k)) allKeysSet.add(k);
     }
 
@@ -1780,6 +1797,9 @@ class _StableRequestTabState extends State<_StableRequestTab>
       }
       if (key == 'dob') {
         return _formatDate(v);
+      }
+      if (key == 'bloodGroup' && v.toString().trim().toUpperCase() == 'N/A') {
+        return '—';
       }
       if (key == 'isAdult') {
         if (v == true || v.toString().toLowerCase() == 'true') return 'Adult';
@@ -1802,7 +1822,9 @@ class _StableRequestTabState extends State<_StableRequestTab>
     return _section(
       'Patient Data Comparison',
       _compareRows([
-        for (final f in fields) (getLabel(f), getValue(originalData, f), getValue(proposedData, f)),
+        for (final f in fields)
+          if (getValue(shownOriginal, f) != '—' || getValue(shownProposed, f) != '—')
+            (getLabel(f), getValue(shownOriginal, f), getValue(shownProposed, f)),
       ]),
       trailing: widget.status == 'pending'
           ? TextButton.icon(
@@ -2305,19 +2327,9 @@ class _StableRequestTabState extends State<_StableRequestTab>
     int approvedCount = 0;
     int errorCount = 0;
 
-    String? reviewerName = widget.username;
-    final reviewerUid = FirebaseAuth.instance.currentUser?.uid;
-    if (reviewerName == null && reviewerUid != null) {
-      try {
-        final userDoc = await FirebaseFirestore.instance
-            .collection('branches')
-            .doc(widget.branchId)
-            .collection('users')
-            .doc(reviewerUid)
-            .get();
-        reviewerName = userDoc.data()?['username']?.toString();
-      } catch (_) {}
-    }
+    // Reviewer from this PC's own sign-in (a cloud read here hung with no internet / quota).
+    final String? reviewerName = _localReviewerName();
+    final reviewerUid = FirebaseAuth.instance.currentUser?.uid ?? _localReviewerId();
 
     for (final doc in eligibleDocs) {
       try {
@@ -2385,6 +2397,16 @@ class _StableRequestTabState extends State<_StableRequestTab>
   /// Why a token reversal may not be approved now, or null. Only a token still waiting for
   /// the doctor can be reversed: a late approval used to delete a prescribed or dispensed
   /// token on every PC (stock not returned, prescription left in the cloud).
+  /// The approver's name from this PC (screen user, else the signed-in local user). No cloud read.
+  String? _localReviewerName() {
+    final w = widget.username?.trim() ?? '';
+    if (w.isNotEmpty) return w;
+    final a = LocalStorageService.getActiveUsername().trim();
+    return a.isEmpty ? null : a;
+  }
+
+  String? _localReviewerId() => _localReviewerName();
+
   String? _reversalBlockedReason(Map<String, dynamic> data) {
     final serial = (data['tokenSerial'] ?? data['tokenId'])?.toString() ?? '';
     if (serial.isEmpty) return null;
@@ -2413,7 +2435,33 @@ class _StableRequestTabState extends State<_StableRequestTab>
     required String? reviewerName,
     String? docReason,
   }) async {
-    // 1. Update local Hive request immediately
+    // The request's own branch (this page can be open for "all" branches).
+    final targetBranch = requestBranchOf(data, widget.branchId);
+    final reqCampId = data['dispensaryId']?.toString() ??
+        data['campId']?.toString() ??
+        data['dispensaryTag']?.toString();
+
+    // A restock ALERT (no items): nothing to apply. It is acknowledged, never "approved".
+    if (isRestockAlert(data, requestType, collection)) {
+      await LocalStorageService.acknowledgeRestockRequest(targetBranch, docId);
+      return;
+    }
+
+    // 1. Apply the change FIRST. If it throws, the request stays pending (nothing below runs)
+    //    and the approver sees what failed. Before, the request was marked approved
+    //    everywhere and then the change could fail silently.
+    await _applyApprovedChange(
+      docId: docId,
+      data: data,
+      requestType: requestType,
+      branch: targetBranch,
+      reqCampId: reqCampId,
+      reviewerUid: reviewerUid,
+      reviewerName: reviewerName,
+      docReason: docReason,
+    );
+
+    // 2. Record the decision: local box, cloud, queue, LAN event.
     if (Hive.isBoxOpen('local_edit_requests')) {
       final box = Hive.box('local_edit_requests');
       final current = box.get(docId) ?? data;
@@ -2444,10 +2492,6 @@ class _StableRequestTabState extends State<_StableRequestTab>
         await box.put(docId, updated);
       }
     }
-
-    final targetBranch = (data['branchId']?.toString().isNotEmpty == true && data['branchId'] != 'all' && data['branchId'] != 'global')
-        ? data['branchId'].toString()
-        : ((widget.branchId.isNotEmpty && widget.branchId != 'all' && widget.branchId != 'global') ? widget.branchId : 'gujrat');
 
     // A desk linked to the LAN does not upload: the LAN server uploads the decision once from
     // the request_approved message below (kept in the outbox until the server confirms).
@@ -2510,11 +2554,20 @@ class _StableRequestTabState extends State<_StableRequestTab>
     } catch (e) {
       debugPrint('[RequestPage] Failed to broadcast request_approved: $e');
     }
+  }
 
-    final reqCampId = data['dispensaryId']?.toString() ??
-        data['campId']?.toString() ??
-        data['dispensaryTag']?.toString();
-
+  /// Applies an approved request to the data, in the request's own [branch]. Throws when the
+  /// change could not be made (the caller then leaves the request pending).
+  Future<void> _applyApprovedChange({
+    required String docId,
+    required Map<String, dynamic> data,
+    required String requestType,
+    required String branch,
+    required String? reqCampId,
+    required String? reviewerUid,
+    required String? reviewerName,
+    String? docReason,
+  }) async {
     if (requestType == 'patient_edit') {
       final patientId = data['patientId'] as String?;
       final toApplyRaw = data['draftData'] ?? data['proposedData'];
@@ -2528,8 +2581,7 @@ class _StableRequestTabState extends State<_StableRequestTab>
       }
 
       // The request's own branch (this page can be open for "all" branches).
-      final rb = data['branchId']?.toString().trim() ?? '';
-      final peBranch = (rb.isNotEmpty && rb != 'all' && rb != 'global') ? rb : widget.branchId;
+      final peBranch = branch;
       final patientsRef = FirebaseFirestore.instance
           .collection('branches')
           .doc(peBranch)
@@ -2551,6 +2603,7 @@ class _StableRequestTabState extends State<_StableRequestTab>
         appliedPatient = LocalStorageService.getLocalPatient(migratedKey) ?? appliedPatient;
       } catch (e) {
         debugPrint('Hive patient update error: $e');
+        throw StateError('The patient record could not be updated on this PC ($e).');
       }
 
       // On a LAN desk the server applies and uploads it (from the message below).
@@ -2601,9 +2654,9 @@ class _StableRequestTabState extends State<_StableRequestTab>
       // tokens under serials/{date}_{camp} in camp branches. Deleting serials/{201126M} hit no
       // document, so the server downloaded the reversed token back as "waiting".
       final dateKey = CampSessionService.getDateKeyFromSerial(tokenSerial);
-      final tokenEntry = LocalStorageService.getLocalEntry(widget.branchId, tokenSerial);
+      final tokenEntry = LocalStorageService.getLocalEntry(branch, tokenSerial);
       final campDocKey = CampSessionService.getCampDateDocId(
-        branchId: widget.branchId,
+        branchId: branch,
         dateKey: dateKey,
         campId: (tokenEntry?['campId'] ?? tokenEntry?['dispensaryId'] ?? data['campId'] ?? data['dispensaryId'])?.toString(),
         dispensaryTag: (tokenEntry?['dispensaryTag'] ?? data['dispensaryTag'])?.toString(),
@@ -2611,11 +2664,11 @@ class _StableRequestTabState extends State<_StableRequestTab>
       );
 
       // Local delete + LAN broadcast FIRST so the token reverses instantly everywhere.
-      await LocalStorageService.markSerialReversed(widget.branchId, tokenSerial);
-      await LocalStorageService.deleteLocalEntry(widget.branchId, tokenSerial);
+      await LocalStorageService.markSerialReversed(branch, tokenSerial);
+      await LocalStorageService.deleteLocalEntry(branch, tokenSerial);
       await LocalStorageService.enqueueSync({
         'type': 'token_reversal',
-        'branchId': widget.branchId,
+        'branchId': branch,
         'serial': tokenSerial,
         'dateKey': dateKey,
         'data': {
@@ -2628,7 +2681,7 @@ class _StableRequestTabState extends State<_StableRequestTab>
       });
       unawaited(_bestEffort(FirebaseFirestore.instance
           .collection('branches')
-          .doc(widget.branchId)
+          .doc(branch)
           .collection('serials')
           .doc(campDocKey)
           .collection(queueCollection)
@@ -2639,7 +2692,7 @@ class _StableRequestTabState extends State<_StableRequestTab>
         RealtimeManager().sendMessage({
           'event_type': 'token_reversal_approved',
           'data': {
-            'branchId':    widget.branchId,
+            'branchId':    branch,
             'tokenSerial': tokenSerial,
             'serial':      tokenSerial,
             'queueType':   queueCollection,
@@ -2658,7 +2711,7 @@ class _StableRequestTabState extends State<_StableRequestTab>
           : _safeItemList(data['items']);
 
       if (itemsToUse.isNotEmpty) {
-        await _handleAddStock(itemsToUse, campId: reqCampId, requestId: docId);
+        await _handleAddStock(itemsToUse, branch: branch, campId: reqCampId, requestId: docId);
       }
     }
     else if (requestType == 'edit_medicine') {
@@ -2668,6 +2721,7 @@ class _StableRequestTabState extends State<_StableRequestTab>
       if (itemsToUse.isNotEmpty) {
         final orig = data['originalData'];
         final skipped = await _handleEditMedicine(itemsToUse, reviewerUid ?? '', reviewerName,
+            branch: branch,
             campId: reqCampId,
             requestId: docId,
             originalQty: orig is Map ? orig['quantity'] : null);
@@ -2685,7 +2739,7 @@ class _StableRequestTabState extends State<_StableRequestTab>
           ? _safeItemList(data['draftItems'])
           : _safeItemList(data['items']);
       if (itemsToUse.isNotEmpty) {
-        await _handleDeleteMedicine(itemsToUse, campId: reqCampId);
+        await _handleDeleteMedicine(itemsToUse, branch: branch, campId: reqCampId);
       }
     }
     else if (requestType == ExpiryService.requestType) {
@@ -2698,7 +2752,7 @@ class _StableRequestTabState extends State<_StableRequestTab>
           ? _safeItemList(data['draftItems'])
           : _safeItemList(data['items']);
       if (itemsToUse.isNotEmpty) {
-        await _handleChangePrescription(data, itemsToUse);
+        await _handleChangePrescription(data, itemsToUse, branch: branch);
       }
     }
     else if (requestType == 'token_exception') {
@@ -2708,13 +2762,13 @@ class _StableRequestTabState extends State<_StableRequestTab>
       if (patientId != null) {
         final restrictionsRef = FirebaseFirestore.instance
             .collection('branches')
-            .doc(widget.branchId)
+            .doc(branch)
             .collection('medicine_restrictions');
         
         unawaited(_bestEffort(restrictionsRef.doc(patientId).delete(), 'restriction delete'));
 
         await LocalStorageService.grantTokenException(
-          widget.branchId,
+          branch,
           patientId,
           reason: docReason ?? 'Approved by Doctor/Supervisor',
           approvedBy: reviewerName ?? 'Doctor',
@@ -2724,7 +2778,7 @@ class _StableRequestTabState extends State<_StableRequestTab>
         RealtimeManager().sendMessage({
           ...RealtimeEvents.payload(
             type: RealtimeEvents.tokenExceptionApproved,
-            branchId: widget.branchId,
+            branchId: branch,
             data: {
               'requestId': docId,
               'patientId': patientId,
@@ -2746,8 +2800,8 @@ class _StableRequestTabState extends State<_StableRequestTab>
         // stock is one movement whose id comes from this request, so approving it twice (or
         // on two PCs) adds the stock once. It used to write the full quantity straight into
         // the branch-wide 'inventory' collection, even for a branch with camps.
-        final regPool = StockPool.of(widget.branchId, reqCampId,
-            fallbackCamp: CampSessionService.getActiveCamp(widget.branchId));
+        final regPool = StockPool.of(branch, reqCampId,
+            fallbackCamp: CampSessionService.getActiveCamp(branch));
 
         for (final item in itemsToUse) {
           final name = item['name']?.toString() ?? '';
@@ -2793,7 +2847,7 @@ class _StableRequestTabState extends State<_StableRequestTab>
             'medicineId': id,
             'pool': regPool?.key ?? '',
             'approvedRequestId': docId,
-            'branchId': widget.branchId,
+            'branchId': branch,
             if (reqCampId != null) 'dispensaryId': reqCampId,
           }));
         }
@@ -2851,9 +2905,7 @@ class _StableRequestTabState extends State<_StableRequestTab>
       }
     }
 
-    final targetBranch = (data['branchId']?.toString().isNotEmpty == true && data['branchId'] != 'all' && data['branchId'] != 'global')
-        ? data['branchId'].toString()
-        : ((widget.branchId.isNotEmpty && widget.branchId != 'all' && widget.branchId != 'global') ? widget.branchId : 'gujrat');
+    final targetBranch = requestBranchOf(data, widget.branchId);
 
     final ref = FirebaseFirestore.instance
         .collection('branches')
@@ -2862,17 +2914,10 @@ class _StableRequestTabState extends State<_StableRequestTab>
         .doc(docId);
 
     try {
-      String? reviewerName;
-      final reviewerUid = FirebaseAuth.instance.currentUser?.uid;
-      if (reviewerUid != null) {
-        final userDoc = await FirebaseFirestore.instance
-            .collection('branches')
-            .doc(targetBranch)
-            .collection('users')
-            .doc(reviewerUid)
-            .get();
-        reviewerName = userDoc.data()?['username']?.toString();
-      }
+      // Reviewer from this PC (a cloud users/<uid> read with no time limit hung the approval
+      // with no internet or the daily limit used up).
+      final String? reviewerName = _localReviewerName();
+      final reviewerUid = FirebaseAuth.instance.currentUser?.uid ?? _localReviewerId();
 
       if (data.isEmpty) {
         try {
@@ -2918,7 +2963,7 @@ class _StableRequestTabState extends State<_StableRequestTab>
           docReason: docReason,
         );
 
-        await SyncService().forceFullRefresh(targetBranch);
+        unawaited(SyncService().forceFullRefresh(targetBranch).catchError((_) {}));
       } else {
         // Update local Hive box immediately
         if (Hive.isBoxOpen('local_edit_requests')) {
@@ -3034,7 +3079,7 @@ class _StableRequestTabState extends State<_StableRequestTab>
     }
   }
 
-  Future<void> _handleAddStock(List<Map<String, dynamic>> items, {String? campId, String? requestId}) async {
+  Future<void> _handleAddStock(List<Map<String, dynamic>> items, {required String branch, String? campId, String? requestId}) async {
     debugPrint('handleAddStock started with ${items.length} items (Target Camp: $campId)');
 
     if (items.isEmpty) {
@@ -3044,7 +3089,7 @@ class _StableRequestTabState extends State<_StableRequestTab>
 
     final branchRef = FirebaseFirestore.instance
         .collection('branches')
-        .doc(widget.branchId);
+        .doc(branch);
     // Dispensary stock goes through the stock book below (the camp's own pool); only the
     // warehouse record is written here.
     final warehouse  = branchRef.collection('warehouse');
@@ -3136,8 +3181,8 @@ class _StableRequestTabState extends State<_StableRequestTab>
       // from the request, so approving it twice (or on two PCs) adds the stock once. The
       // record itself only gets details; a quantity is never written as a figure. (This used
       // to write into the branch-wide 'inventory' collection even for a branch with camps.)
-      final addPool = StockPool.of(widget.branchId, campId,
-          fallbackCamp: CampSessionService.getActiveCamp(widget.branchId));
+      final addPool = StockPool.of(branch, campId,
+          fallbackCamp: CampSessionService.getActiveCamp(branch));
       if (addPool == null) {
         debugPrint('Skipping item "$name" - no camp/pool for this branch');
         continue;
@@ -3192,7 +3237,7 @@ class _StableRequestTabState extends State<_StableRequestTab>
   /// to open a new EMPTY batch under the new details (e.g. "Multivitamin 300 mg 06-2029 · 0").
   Future<List<String>> _handleEditMedicine(
       List<Map<String, dynamic>> items, String reviewerUid, String? reviewerName,
-      {String? campId, String? requestId, Object? originalQty}) async {
+      {required String branch, String? campId, String? requestId, Object? originalQty}) async {
     final skipped = <String>[];
     if (items.isEmpty) return skipped;
 
@@ -3254,7 +3299,7 @@ class _StableRequestTabState extends State<_StableRequestTab>
       }
       var cleanOldId = cleanDocId(oldId);
 
-      final newId = RequestUtils.generateDocId(
+      var newId = RequestUtils.generateDocId(
         name, type, type == 'Nebulization' ? '' : dose, expiry,
         distilledWater: distilledWater, drops: drops, campId: effCamp,
       );
@@ -3263,8 +3308,8 @@ class _StableRequestTabState extends State<_StableRequestTab>
       // difference from what this PC shows (so dispenses made meanwhile on other PCs are kept).
       // A changed id (name/strength/expiry edited) hides the old batch and opens the new one
       // with the approved quantity, once per request.
-      final editPool = StockPool.of(widget.branchId, effCamp,
-          fallbackCamp: CampSessionService.getActiveCamp(widget.branchId));
+      final editPool = StockPool.of(branch, effCamp,
+          fallbackCamp: CampSessionService.getActiveCamp(branch));
       if (editPool == null) continue;
 
       // The batch being edited must still exist here. Old ids may carry a "null--" camp
@@ -3284,6 +3329,12 @@ class _StableRequestTabState extends State<_StableRequestTab>
           continue;
         }
         cleanOldId = live;
+        // Same medicine (name / form / strength): keep the batch id; quantity, expiry and
+        // details are saved on it. The rebuilt id (camp, expiry in it) replaced the batch.
+        if (RequestApprovalRules.editKeepsBatchId(StockLedger.item(editPool.key, cleanOldId),
+            name: name, type: type, dose: type == 'Nebulization' ? '' : dose)) {
+          newId = cleanOldId;
+        }
       }
       final details = Map<String, dynamic>.from(newData)
         ..remove('quantity')
@@ -3333,7 +3384,7 @@ class _StableRequestTabState extends State<_StableRequestTab>
         'approvedRequestId': requestId,
         'performedBy': reviewerUid,
         'performedByName': reviewerName ?? 'Supervisor',
-        'branchId': widget.branchId,
+        'branchId': branch,
         if (campId != null) 'dispensaryId': campId,
       }));
     }
@@ -3341,7 +3392,7 @@ class _StableRequestTabState extends State<_StableRequestTab>
   }
 
   Future<void> _handleDeleteMedicine(
-      List<Map<String, dynamic>> items, {String? campId}) async {
+      List<Map<String, dynamic>> items, {required String branch, String? campId}) async {
     if (items.isEmpty) return;
 
     for (final item in items) {
@@ -3353,13 +3404,16 @@ class _StableRequestTabState extends State<_StableRequestTab>
       final distilledWater = (item['distilledWater'] as num?)?.toInt();
       final drops          = (item['drops']          as num?)?.toInt();
 
-      final id = RequestUtils.generateDocId(
-        name, type, dose, expiry,
-        distilledWater: distilledWater, drops: drops, campId: campId,
-      );
+      // The batch the requester picked. Rebuilding the id from name/expiry/camp missed it
+      // whenever the stored id was made differently (camp, expiry format).
+      final id = RequestApprovalRules.deleteBatchIdOf(item) ??
+          RequestUtils.generateDocId(
+            name, type, dose, expiry,
+            distilledWater: distilledWater, drops: drops, campId: campId,
+          );
       // Hidden everywhere (this PC, LAN, cloud) through the stock book; history is kept.
-      final delPool = StockPool.of(widget.branchId, campId,
-          fallbackCamp: CampSessionService.getActiveCamp(widget.branchId));
+      final delPool = StockPool.of(branch, campId,
+          fallbackCamp: CampSessionService.getActiveCamp(branch));
       if (delPool != null) {
         await StockActions.deleteBatch(delPool, id);
         unawaited(StockLog.record({
@@ -3372,7 +3426,7 @@ class _StableRequestTabState extends State<_StableRequestTab>
           'medicineId': id,
           'pool': delPool.key,
           'reason': (item['reason'] ?? 'approved delete request').toString(),
-          'branchId': widget.branchId,
+          'branchId': branch,
           if (campId != null) 'dispensaryId': campId,
         }));
       }
@@ -3380,13 +3434,13 @@ class _StableRequestTabState extends State<_StableRequestTab>
   }
 
   Future<void> _handleChangePrescription(Map<String, dynamic> data,
-      List<Map<String, dynamic>> items) async {
+      List<Map<String, dynamic>> items, {required String branch}) async {
     final patientId = data['patientId']?.toString();
     if (patientId == null) return;
 
     await FirebaseFirestore.instance
         .collection('branches')
-        .doc(widget.branchId)
+        .doc(branch)
         .collection('patients')
         .doc(patientId)
         .update({'prescription': items});

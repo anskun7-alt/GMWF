@@ -23,6 +23,7 @@ import '../pages/office/finance_page.dart';
 import '../pages/madrassa/madrassa_dashboard.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import '../services/local_storage_service.dart';
+import '../services/branch_scope.dart';
 import '../pages/school/utils/school_local_storage.dart';
 import '../pages/school/school_dashboard.dart';
 import '../pages/madrassa/utils/madrassa_local_storage.dart';
@@ -4745,13 +4746,8 @@ Future<SnapshotDashboardData> fetchSnapshotDashboardData(Map<String, dynamic> us
   final role = (userData['role'] as String? ?? 'unknown').toLowerCase().trim();
   final String userBranchId = (userData['branchId'] as String? ?? '').toLowerCase().trim();
 
-  final isExecutiveOrGlobal = ['ceo', 'chairman', 'global user', 'global', 'global admin', 'hq manager', 'hqmanager', 'hq_manager', 'hq', 'admin', 'director', 'head office'].contains(role) ||
-      role.contains('ceo') ||
-      role.contains('chairman') ||
-      role.contains('hq') ||
-      role.contains('global') ||
-      role.contains('director') ||
-      role.contains('executive');
+  // Only HQ Manager / CEO / Chairman (and super / global admin) see all branches (BranchScope).
+  final isExecutiveOrGlobal = BranchScope.canAccessOtherBranches(role);
 
   final isBranchScoped = !isExecutiveOrGlobal && (
       (userBranchId.isNotEmpty && userBranchId != 'all' && userBranchId != 'global') ||
@@ -5048,13 +5044,8 @@ Future<SnapshotDashboardData> buildLocalSnapshotDashboardData(Map<String, dynami
 Future<SnapshotDashboardData> _doBuildLocalSnapshotDashboardData(
     Map<String, dynamic> userData, String role, String userBranchId) async {
 
-  final isExecutiveOrGlobal = ['ceo', 'chairman', 'global user', 'global', 'global admin', 'hq manager', 'hqmanager', 'hq_manager', 'hq', 'admin', 'director', 'head office'].contains(role) ||
-      role.contains('ceo') ||
-      role.contains('chairman') ||
-      role.contains('hq') ||
-      role.contains('global') ||
-      role.contains('director') ||
-      role.contains('executive');
+  // Only HQ Manager / CEO / Chairman (and super / global admin) see all branches (BranchScope).
+  final isExecutiveOrGlobal = BranchScope.canAccessOtherBranches(role);
 
   final isBranchScoped = !isExecutiveOrGlobal && (
       (userBranchId.isNotEmpty && userBranchId != 'all' && userBranchId != 'global') ||
@@ -5862,12 +5853,7 @@ class _HomeSnapshotDashboardState extends ConsumerState<HomeSnapshotDashboard> {
         final isHqManager = userRoleStr == 'hq manager' || userRoleStr == 'hq_manager';
         final isBranchManager = userRoleStr == 'branch manager' || userRoleStr == 'branch_manager' || userRoleStr.contains('branch manager');
         final userBranchId = (widget.userData['branchId'] as String? ?? '').toLowerCase().trim();
-        final isExecutive = userRoleStr == 'chairman' ||
-            userRoleStr == 'ceo' ||
-            userRoleStr == 'hq manager' ||
-            userRoleStr == 'hq_manager' ||
-            userRoleStr == 'super_admin' ||
-            userRoleStr == 'admin';
+        final isExecutive = BranchScope.canAccessOtherBranches(userRoleStr);
 
         // Display all branches and camps, sorting active ones to the top
         final sortedBranchRows = List<HomeBranchRow>.from(data.branchRows)

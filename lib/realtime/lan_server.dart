@@ -24,6 +24,8 @@ import '../services/local_storage_service.dart';
 import '../services/python_runner_service.dart';
 import '../utils/network_utils.dart';
 import '../services/auto_update_service.dart';
+import '../services/cloud/sync_log.dart';
+import 'lan_ack_rules.dart';
 
 class LanServer {
   static bool _isRunning = false;
@@ -74,9 +76,10 @@ class LanServer {
   static const int _maxRoutedTracked = 3000;
 
   /// Save failures per message id. A message that keeps failing is parked in
-  /// [unsavedMessagesBox] and ACKed after [_maxSaveFailures], so it does not loop forever.
+  /// [unsavedMessagesBox] after [_maxSaveFailures]; only non-patient events are then ACKed
+  /// (see [LanAckRules]). Parked messages are retried every 60 s.
   final Map<String, int> _saveFailures = {};
-  static const int _maxSaveFailures = 5;
+  static const int _maxSaveFailures = LanAckRules.maxSaveFailures;
   /// Longest a desk message's local save may take before it counts as failed.
   static const Duration _saveTimeout = Duration(seconds: 25);
   static const String unsavedMessagesBox = 'lan_unsaved_messages';
@@ -117,9 +120,11 @@ class LanServer {
         t.startsWith('token_exception') || t.startsWith('token_reversal') ||
         t.startsWith('approve_') || t.startsWith('reject_') || t.startsWith('migrate_') ||
         t.startsWith('restriction') || t.startsWith('workflow_') || t.startsWith('offboard_') ||
-        // Restock alerts and their dismissals, supervisor-approved patient edits, and pool wipes:
+        // Restock alerts and their dismissals and supervisor-approved patient edits:
         // a desk that was off when they were sent gets them on reconnect.
-        t.startsWith('restock_') || t == 'patient_edit_approved' || t == 'stock_wipe';
+        // 'stock_wipe' is NOT logged (2026-12-04): an old wipe re-sent on reconnect would
+        // wipe a pool again after it was recounted.
+        t.startsWith('restock_') || t == 'patient_edit_approved';
   }
 
   Future<void> _openEventLog() async {
@@ -665,6 +670,52 @@ class LanServer {
     _dedupPurgeTimer = Timer.periodic(const Duration(minutes: 10), (_) {
       _purgeOldMessageIds();
     });
+    _unsavedRetryTimer?.cancel();
+    _unsavedRetryTimer = Timer.periodic(const Duration(seconds: 60), (_) {
+      unawaited(_retryUnsavedMessages());
+    });
+  }
+
+  Timer? _unsavedRetryTimer;
+  bool _retryingUnsaved = false;
+
+  /// Replays parked messages ([unsavedMessagesBox]) through the normal handler; each one
+  /// that saves is removed. Runs every 60 s while the server runs.
+  Future<void> _retryUnsavedMessages() async {
+    if (_retryingUnsaved || !persistenceReady || onMessageReceived == null) return;
+    _retryingUnsaved = true;
+    try {
+      final box = Hive.isBoxOpen(unsavedMessagesBox)
+          ? Hive.box(unsavedMessagesBox)
+          : await Hive.openBox(unsavedMessagesBox);
+      if (box.isEmpty) return;
+      var saved = 0, failed = 0;
+      for (final key in box.keys.toList()) {
+        if (_inFlightMessageIds.contains(key.toString())) continue;
+        final raw = box.get(key);
+        final msg = raw is Map ? raw['message'] : null;
+        if (msg is! Map) continue;
+        try {
+          final message = Map<String, dynamic>.from(jsonDecode(jsonEncode(msg)) as Map);
+          final pending = onMessageReceived?.call(message);
+          if (pending is Future) await pending.timeout(_saveTimeout);
+          await box.delete(key);
+          _saveFailures.remove(key.toString());
+          saved++;
+        } catch (e) {
+          failed++;
+        }
+        await Future<void>.delayed(Duration.zero);
+      }
+      if (saved > 0 || failed > 0) {
+        SyncLog.write('LAN server: retried parked messages — $saved saved, $failed still failing, '
+            '${box.length} left in $unsavedMessagesBox');
+      }
+    } catch (e) {
+      SyncLog.write('LAN server: parked-message retry error: $e');
+    } finally {
+      _retryingUnsaved = false;
+    }
   }
 
   void _purgeOldMessageIds() {
@@ -1113,16 +1164,29 @@ class LanServer {
       if (tracked) {
         _inFlightMessageIds.remove(messageId);
         final failures = (_saveFailures[messageId] ?? 0) + 1;
-        if (failures < _maxSaveFailures) {
-          _saveFailures[messageId] = failures;
-          _processedMessageIds.remove(messageId); // not ACKed: the desk resends it
-          return;
+        final eventType = message['event_type']?.toString() ?? message['type']?.toString();
+        switch (LanAckRules.onSaveFailed(eventType, failures)) {
+          case LanSaveFailureAction.retry:
+            _saveFailures[messageId] = failures;
+            _processedMessageIds.remove(messageId); // not ACKed: the desk resends it
+            return;
+          case LanSaveFailureAction.parkNoAck:
+            // Patient data: never ACK an unsaved token / prescription / patient / dispense
+            // (an ACK makes the desk delete its only copy). Park a copy for the periodic
+            // retry and keep waiting for the desk's resends.
+            _saveFailures[messageId] = 0;
+            _processedMessageIds.remove(messageId);
+            await _parkUnsaved(message, e);
+            SyncLog.write('LAN server: $eventType $messageId not saved after $failures tries — '
+                'NOT acknowledged (desk keeps it), parked for retry');
+            return;
+          case LanSaveFailureAction.parkAndAck:
+            // Keeps failing (bad data, broken box): park a copy for recovery and ACK it, so the
+            // desk stops resending it every 30 s. Non-patient events only.
+            _saveFailures.remove(messageId);
+            await _parkUnsaved(message, e);
+            _sendAck(socket, messageId);
         }
-        // Keeps failing (bad data, broken box): park a copy for recovery and ACK it, so the
-        // desk stops resending it every 30 s.
-        _saveFailures.remove(messageId);
-        await _parkUnsaved(message, e);
-        _sendAck(socket, messageId);
       }
       return;
     }
@@ -1393,6 +1457,8 @@ class LanServer {
     vprint('[LanServer] Shutting down (${_clients.length} clients)...');
     try { _peerWatchSocket?.close(); } catch (_) {}
     _peerWatchSocket = null;
+    _unsavedRetryTimer?.cancel();
+    _unsavedRetryTimer = null;
     _heartbeatTimer?.cancel();
     _heartbeatTimer = null;
     _lastActiveTimes.clear();

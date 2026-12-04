@@ -3,7 +3,7 @@
 
 | Document Ref | Branch & Pool | Version | Category |
 | :--- | :--- | :--- | :--- |
-| **GMWF-DATA-JJ-01** | `jalalpur_jattan` | Version 2.0 (1.6.6) | **SAMPLE DATA & STATE GUIDE** |
+| **GMWF-DATA-JJ-01** | `jalalpur_jattan` | Version 2.0 (1.6.7) | **SAMPLE DATA & STATE GUIDE** |
 
 > **Official PDF Edition:** [GMWF_Jalalpur_Jattan_Demo_Data.pdf](file:///d:/Dev/Projects/GMWF/gmwf/guides/pdf/GMWF_Jalalpur_Jattan_Demo_Data.pdf)
 

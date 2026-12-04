@@ -6,13 +6,14 @@ import 'package:gmwf/design/components/app_toast.dart';
 import 'package:gmwf/widgets/erp/office_erp.dart';
 import 'package:gmwf/services/whatsapp_desktop_sender.dart';
 import 'package:gmwf/widgets/whatsapp_send_confirm.dart';
-import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
+import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast, GToastKind;
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import '../admin/branch_facility_editor.dart';
 import '../branches_register.dart';
 import '../../services/local_storage_service.dart';
+import '../../services/branch_create_permission.dart';
 import '../../services/offline_auth_service.dart';
 import '../../services/finance_local_storage.dart';
 import '../../services/camp_session_service.dart';
@@ -83,11 +84,8 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
 
   /// Creating a branch: Chairman, CEO and Admin only (user, 2026-11-19: hidden from the HQ
   /// Manager; managers, supervisors and coordinators never had a reason to see it either).
-  bool get _canRegisterBranch {
-    final activeData = LocalStorageService.getActiveUserData();
-    final role = (widget.currentUserRole ?? activeData['role'] ?? '').toString().toLowerCase().trim();
-    return role == 'chairman' || role == 'ceo' || role == 'admin' || role == 'global admin' || role == 'super admin';
-  }
+  // User rule 2026-12-04: Chairman only, or an HQ Manager the Chairman allowed.
+  bool get _canRegisterBranch => BranchCreatePermission.canCreate();
 
   // ── Admin Password Verification Modal ──────────────────────────────────────
   Future<bool> _verifyAdminPassword(BuildContext context, String actionTitle) async {
@@ -346,6 +344,10 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
     Map<String, dynamic>? existingCamp,
   }) async {
     final isEditing = existingCamp != null;
+    if (!isEditing && !BranchCreatePermission.canCreate()) {
+      AppToast.show(message: BranchCreatePermission.deniedMessage, kind: GToastKind.error);
+      return;
+    }
     final nameCtrl = TextEditingController(text: existingCamp != null ? (existingCamp['name'] ?? '') : '');
 
     final rawDepts = existingCamp != null ? (existingCamp['departments'] as List? ?? ['dispensary']) : ['dispensary'];
@@ -1935,6 +1937,7 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
           icon: const Icon(GIcons.edit, size: 16),
           label: const Text('Edit facilities'),
         ),
+        if (BranchCreatePermission.canCreate())
         OutlinedButton.icon(
           onPressed: () => _openAddOrEditCampDialog(context, branchId, branchName),
           icon: const Icon(GIcons.location, size: 16),

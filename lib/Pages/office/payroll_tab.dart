@@ -27,6 +27,7 @@ import '../../services/local_storage_service.dart';
 
 import '../../services/permission_service.dart';
 import '../../services/payroll_calculator_service.dart';
+import '../../services/salary_security.dart';
 import 'package:collection/collection.dart';
 import 'shared_widgets.dart';
 
@@ -389,8 +390,7 @@ class _PayrollTabState extends State<PayrollTab> {
           final netSalary = _asNumDouble(item['netSalary']);
           final payouts = payoutsByEmp[empId] ?? [];
 
-          final hasAttData = item['hasAttendanceData'] == true;
-          final isPaid = payouts.isNotEmpty || (isPreviousMonth && hasAttData);
+          final isPaid = payouts.any((p) => p['isVoided'] != true && p['status'] != 'voided');
 
           if (isPaid) {
             paidCount++;
@@ -487,12 +487,14 @@ class _PayrollTabState extends State<PayrollTab> {
               'localId': empId,
               'isActive': item['empIsActive'] ?? true,
               'branchId': item['empBranchId'] ?? branchId,
+              'currentSalary': item['empCurrentSalary'],
             };
 
             final payouts = payoutsByEmp[empId] ?? [];
             // Use pre-computed hasAttendanceData flag
-            final hasAttData = item['hasAttendanceData'] == true;
-            final isPaid = payouts.isNotEmpty || (isPreviousMonth && hasAttData);
+            // Paid only when a payout (not reversed) exists. A past month with
+            // attendance but no payout used to show PAID and hid Process (2026-12-03).
+            final isPaid = payouts.any((p) => p['isVoided'] != true && p['status'] != 'voided');
 
             // Use pre-computed values from payroll calculator (no re-fetching)
             final double baseSalary = _asNumDouble(item['fullMonthWeightedSalary']);
@@ -804,7 +806,7 @@ class _PayrollTabState extends State<PayrollTab> {
             ('Salary Rate', 'PKR ${_fmtCurrency((emp['currentSalary'] as num?)?.toDouble() ?? 0.0)}'),
         ]),
         OfficeErpFacts(title: 'Days', facts: [
-          ('Period', totalEmployedDays < totalDays ? 'Contract: $totalEmployedDays/$totalDays days' : 'Full Month ($totalDays days)'),
+          ('Period', totalEmployedDays < totalDays ? '$totalEmployedDays of $totalDays days counted so far' : 'Full month ($totalDays days)'),
           ('Pay for', '${r.paidDaysStr} days'),
           ('Worked', '${_formatDayCount(r.workingDays)} d'),
           ('Absent', '${_formatDayCount(r.absentDays)} abs'),
@@ -1258,7 +1260,7 @@ class _PayrollTabState extends State<PayrollTab> {
                   Align(
                     alignment: AlignmentDirectional.centerStart,
                     child: Text(
-                      'This loan is tracked separately and never reduces salary payouts.\nRepayments are logged on their own via "Log Repayment".',
+                      'A fixed loan''s monthly instalment is suggested as a deduction when salary is processed (you can change it there).\nCash repayments are logged with "Log Repayment".',
                       style: TextStyle(color: c.textMuted, fontSize: 11, fontStyle: FontStyle.italic),
                     ),
                   ),
@@ -1474,12 +1476,22 @@ class _PayrollTabState extends State<PayrollTab> {
 
     double defaultDeduction = 0.0;
     String defaultDeductionType = 'none';
-    if (fixedLoan != null) {
-      final balance = FinanceLoansStorage.getLoanBalance(fixedLoan);
-      final usual = (fixedLoan['usualInstallment'] as num?)?.toDouble() ?? 0.0;
-      defaultDeduction = usual.clamp(0.0, balance);
+    // Same instalment the board shows (PayrollCalculatorService.expectedInstallment),
+    // so the board's net estimate and the payout agree. With any active loan the
+    // deduction type starts as "loan", so an amount typed here repays the loan.
+    if (activeLoans.isNotEmpty) {
+      final outstanding = activeLoans.fold<double>(0.0, (s, l) => s + FinanceLoansStorage.getLoanBalance(l));
+      defaultDeduction = PayrollCalculatorService.expectedInstallment(employeeId, emp ?? const {}).clamp(0.0, outstanding);
       defaultDeductionType = 'loan';
     }
+
+    // Salary security: default monthly amount, never past the fixed target.
+    final securitySummary = SalarySecurity.summarize(
+      emp,
+      FinanceLocalStorage.getLedgerEntries(widget.branchId, employeeId: employeeId).cast<Map>(),
+    );
+    final defaultSecurity = SalarySecurity.suggestedDeduction(securitySummary);
+    final securityCtrl = TextEditingController(text: defaultSecurity.toStringAsFixed(0));
 
     // Controllers
     final otherDeductionsCtrl = TextEditingController(text: defaultDeduction > 0 ? defaultDeduction.toStringAsFixed(0) : '0');
@@ -1488,7 +1500,7 @@ class _PayrollTabState extends State<PayrollTab> {
     final noteCtrl = TextEditingController();
     String otherDeductionsType = defaultDeductionType;
 
-    double netPaid = baseSalaryEarned - absenceDeductions - defaultDeduction + overtimeBonusTotal;
+    double netPaid = (baseSalaryEarned - absenceDeductions - defaultDeduction - defaultSecurity + overtimeBonusTotal).clamp(0.0, double.infinity);
 
     showModalBottomSheet(
       context: context,
@@ -1503,9 +1515,10 @@ class _PayrollTabState extends State<PayrollTab> {
               final otherDed = double.tryParse(otherDeductionsCtrl.text) ?? 0.0;
               final arrs = double.tryParse(arrearsCtrl.text) ?? 0.0;
               final otBonus = double.tryParse(overtimeBonusCtrl.text) ?? 0.0;
+              final sec = double.tryParse(securityCtrl.text) ?? 0.0;
 
               setSheetState(() {
-                netPaid = (baseSalaryEarned - absenceDeductions - otherDed + arrs + otBonus).clamp(0.0, double.infinity);
+                netPaid = (baseSalaryEarned - absenceDeductions - otherDed - sec + arrs + otBonus).clamp(0.0, double.infinity);
               });
             }
 
@@ -1730,6 +1743,19 @@ class _PayrollTabState extends State<PayrollTab> {
                       }),
                       theme: t,
                     ),
+                    const SizedBox(height: 10),
+                    // Salary security (one salary kept as security, collected in chunks)
+                    buildFormField(
+                      controller: securityCtrl,
+                      label: securitySummary.settled
+                          ? 'Security this month (already settled)'
+                          : 'Security this month — held ${NumberFormat('#,###').format(securitySummary.held)} of ${NumberFormat('#,###').format(securitySummary.target)}',
+                      icon: Icons.shield_outlined,
+                      theme: t,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      onChanged: (_) => updateCalculations(),
+                    ),
 
                     // Input: Arrears adjustment
                     buildFormField(
@@ -1866,6 +1892,16 @@ class _PayrollTabState extends State<PayrollTab> {
                                             ],
                                           ),
                                         ],
+                                        if ((double.tryParse(securityCtrl.text) ?? 0) > 0) ...[
+                                          const SizedBox(height: 4),
+                                          Row(
+                                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                            children: [
+                                              Text('Salary Security:', style: TextStyle(color: cc.textMuted, fontSize: 11)),
+                                              Text('- PKR ${NumberFormat('#,###').format(double.tryParse(securityCtrl.text) ?? 0)}', style: TextStyle(color: cc.danger, fontSize: 11, fontWeight: FontWeight.bold)),
+                                            ],
+                                          ),
+                                        ],
                                         if (arrs > 0) ...[
                                           const SizedBox(height: 4),
                                           Row(
@@ -1928,7 +1964,7 @@ class _PayrollTabState extends State<PayrollTab> {
                             'amount': netPaid,
                             'monthKey': widget.monthKey,
                             'date': DateTime.now().toIso8601String(),
-                            'advanceDeductions': 0.0,
+                            'advanceDeductions': otherDeductionsType == 'loan' ? otherDed : 0.0,
                             'absenceDeductions': absenceDeductions,
                             'holidayBonus': otBonus,
                             'holidayWorkedDays': holidayWorkedDays,
@@ -1938,17 +1974,30 @@ class _PayrollTabState extends State<PayrollTab> {
                             'baseSalaryEarned': baseSalaryEarned,
                             'otherDeductions': otherDed,
                             'otherDeductionsType': otherDeductionsType,
+                            'securityDeduction': double.tryParse(securityCtrl.text) ?? 0.0,
                             'advanceAdded': 0.0,
                             'paymentMethod': paymentMethod,
                             'accountCode': selectedAccountCode,
                             'note': noteCtrl.text.trim().isNotEmpty ? noteCtrl.text.trim() : 'Monthly salary processed.',
                           };
 
-                          await FinanceLocalStorage.saveLedgerEntry(
+                          final payoutId = await FinanceLocalStorage.saveLedgerEntry(
                             branchId: widget.branchId,
                             data: ledgerData,
                             performedBy: curUser,
                           );
+                          // First security collected: fix the target at today's salary.
+                          final secTaken = double.tryParse(securityCtrl.text) ?? 0.0;
+                          if (secTaken > 0 && ((emp?['securityTarget'] as num?) ?? 0) <= 0) {
+                            await FinanceLocalStorage.setEmployeeFields(employeeId, {
+                              'securityTarget': SalarySecurity.targetOf(emp),
+                              'securityStartedAt': DateTime.now().toIso8601String(),
+                            });
+                          }
+                          // Repayments taken from this salary are dated in the payroll
+                          // month (last day, or today for the running month).
+                          final monthEnd = DateTime(int.parse(widget.monthKey.substring(0, 4)), int.parse(widget.monthKey.substring(5, 7)) + 1, 0);
+                          final repayDate = monthEnd.isAfter(DateTime.now()) ? DateTime.now() : monthEnd;
 
                           // Auto-apply loan repayment if type is loan and amount > 0
                           if (otherDeductionsType == 'loan' && otherDed > 0) {
@@ -1963,6 +2012,9 @@ class _PayrollTabState extends State<PayrollTab> {
                                   amount: deductFromThis,
                                   note: 'Salary Deduction for Period ${widget.monthKey}',
                                   performedBy: curUser,
+                                  date: repayDate,
+                                  source: 'payroll',
+                                  payoutId: payoutId,
                                 );
                                 remainingToDeduct -= deductFromThis;
                               }

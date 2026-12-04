@@ -6,6 +6,7 @@ import 'package:hive/hive.dart';
 
 import 'camp_session_service.dart';
 import 'local_storage_service.dart';
+import 'dispensary_archive.dart';
 import 'finance_local_storage.dart';
 import 'firestore_rest_service.dart';
 import '../realtime/realtime_manager.dart';
@@ -323,8 +324,8 @@ Future<Map<String, int>> _getDailySerialsSummary(String branchId, String ds, Str
   try {
     if (Hive.isBoxOpen(LocalStorageService.entriesBox)) {
       final eBox = Hive.box(LocalStorageService.entriesBox);
-      for (final k in eBox.keys.toList()) {
-        final val = eBox.get(k);
+      for (final k in DispensaryArchive.historyKeys(LocalStorageService.entriesBox).toList()) {
+        final val = DispensaryArchive.historyGet(LocalStorageService.entriesBox, k);
         if (val is! Map) continue;
         final d = Map<String, dynamic>.from(val);
         final b = (d['branchId'] ?? '').toString().toLowerCase().trim();
@@ -832,8 +833,7 @@ Stream<Map<String, Map<String, int>>> facilityShiftBreakdownStream(String branch
 
     try {
       if (Hive.isBoxOpen(LocalStorageService.entriesBox)) {
-        final box = Hive.box(LocalStorageService.entriesBox);
-        for (final val in box.values) {
+        for (final val in DispensaryArchive.historyValues(LocalStorageService.entriesBox)) {
           if (val is! Map) continue;
           final b = (val['branchId'] ?? '').toString().toLowerCase().trim();
           if (normBranchId != 'all' && b.isNotEmpty && !b.contains(normBranchId) && !normBranchId.contains(b)) {

@@ -2706,15 +2706,41 @@ class MadrassaLocalStorage {
     return list;
   }
 
+  /// Caching pass (user, 2026-12-04; madrassa caching allowed): it used to re-read and
+  /// deep-compare the whole month on EVERY change anywhere in the logs box (other months,
+  /// other branches, each entry of a month download), which froze the guardian portal.
+  /// Now only changes to this month's keys count, and a burst is read once
+  /// ([monthLogsSettle] after the last change). Same rows, same order as before.
+  static const Duration monthLogsSettle = Duration(milliseconds: 300);
+
+  /// True when a logs-box key belongs to [monthStr] ("2026-12").
+  @visibleForTesting
+  static bool isMonthLogKey(Object? key, String monthStr) =>
+      key != null && key.toString().contains('__log__$monthStr-');
+
   static Stream<List<Map<String, dynamic>>> streamLogsForMonthCached(String branchId, int year, int month) {
-    Stream<List<Map<String, dynamic>>> source() async* {
-      final box = await LocalStorageService.ensureBoxOpen(logsBox);
-      yield getLogsForMonthCached(branchId, year, month);
-      await for (final _ in box.watch()) {
-        yield getLogsForMonthCached(branchId, year, month);
-      }
-    }
-    return source().distinct((a, b) => _deepEq.equals(a, b));
+    final monthStr = '$year-${month.toString().padLeft(2, '0')}';
+    late StreamController<List<Map<String, dynamic>>> ctrl;
+    StreamSubscription? sub;
+    Timer? settle;
+    ctrl = StreamController<List<Map<String, dynamic>>>(
+      onListen: () async {
+        final box = await LocalStorageService.ensureBoxOpen(logsBox);
+        if (ctrl.isClosed) return;
+        ctrl.add(getLogsForMonthCached(branchId, year, month));
+        sub = box.watch().where((e) => isMonthLogKey(e.key, monthStr)).listen((_) {
+          settle?.cancel();
+          settle = Timer(monthLogsSettle, () {
+            if (!ctrl.isClosed) ctrl.add(getLogsForMonthCached(branchId, year, month));
+          });
+        });
+      },
+      onCancel: () async {
+        settle?.cancel();
+        await sub?.cancel();
+      },
+    );
+    return ctrl.stream.distinct((a, b) => _deepEq.equals(a, b));
   }
 
 

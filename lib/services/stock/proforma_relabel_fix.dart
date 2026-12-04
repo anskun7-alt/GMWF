@@ -59,7 +59,8 @@ class ProformaRelabelFix {
     final type = _s(b['type'] ?? b['dosageForm'] ?? b['form']);
     final bar = _s(b['barcode'] ?? b['rollNo']);
     final text = '${_s(b['name'])} ${_s(b['formula'])}';
-    final isSyrup = type.contains('syr') || type.contains('syp') || type.contains('susp');
+    // "syr" = syringe in this app, so only "syrup" / "syp" / "susp" mean syrup.
+    final isSyrup = type.contains('syrup') || type.contains('syp') || type.contains('susp');
     final isIt = bar == '421' || (bar == '403' && isSyrup) ||
         (isSyrup && (text.contains('antacid') || text.contains('similone')));
     if (!isIt) return false;

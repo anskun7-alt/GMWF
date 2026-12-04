@@ -152,6 +152,7 @@ class _ProformaAccessPageState extends State<ProformaAccessPage> {
       return _medName(m).toLowerCase().contains(q) ||
           (m['name'] ?? '').toString().toLowerCase().contains(q) ||
           code.contains(q) ||
+          MasterProformaService.barcodeMatchesQuery(code, q) || // SYP-401, syp 401
           (m['itemCode'] ?? '').toString().toLowerCase().contains(q);
     }).toList();
   }
@@ -195,7 +196,7 @@ class _ProformaAccessPageState extends State<ProformaAccessPage> {
             final rows = await showProformaAddMedicineWizard(context, branchId: widget.branchId ?? _ownBranch);
             if (rows != null && rows.isNotEmpty && mounted) {
               _reload();
-              _toast('Added ${rows.map((r) => r['barcode']).join(', ')} to the proforma.');
+              _toast('Added ${rows.map((r) => MasterProformaService.displayBarcodeFor(r['barcode']?.toString(), type: r['type']?.toString())).join(', ')} to the proforma.');
             }
           },
           icon: const Icon(GIcons.add, size: 18),
@@ -446,7 +447,7 @@ class _ProformaAccessPageState extends State<ProformaAccessPage> {
           title: _medName(m),
           subtitle: '${(m['dose'] ?? '').toString()} · ${(m['type'] ?? '').toString()}',
           chips: [
-            OfficeErpChip('Barcode $code', icon: GIcons.qr),
+            OfficeErpChip('Barcode ${MasterProformaService.displayBarcodeFor(code, type: m['type']?.toString())}', icon: GIcons.qr),
             if (m['addedFromProformaAccess'] == true) OfficeErpChip('Added by HQ', color: c.info),
           ],
           onClose: inSheet ? () => Navigator.of(context).pop() : () => setState(() => _selected = null),
@@ -568,7 +569,7 @@ class _ProformaAccessPageState extends State<ProformaAccessPage> {
 
     return OfficeErpDetailPanel(
       title: '${r['name']} ${r['dose'] ?? ''}'.trim(),
-      subtitle: '${_branchName(r['branch']?.toString())} · barcode ${r['barcode']}',
+      subtitle: '${_branchName(r['branch']?.toString())} · barcode ${MasterProformaService.displayBarcodeFor(r['barcode']?.toString(), type: r['type']?.toString())}',
       chips: [_statusChip(c, r['status']?.toString())],
       onClose: inSheet ? () => Navigator.of(context).pop() : () => setState(() => _selectedRequest = null),
       actions: can
@@ -627,7 +628,7 @@ class _ProformaAccessPageState extends State<ProformaAccessPage> {
     final log = ProformaBranchAccess.changeLog(branch: _hq ? null : _ownBranch);
     String medicine(Object? code) {
       final m = _item(code?.toString());
-      return m == null ? (code ?? '').toString() : '$code · ${_medName(m)} ${m['dose'] ?? ''}';
+      return m == null ? (code ?? '').toString() : '${MasterProformaService.displayBarcodeFor(code?.toString(), type: m['type']?.toString())} · ${_medName(m)} ${m['dose'] ?? ''}';
     }
 
     return OfficeErpCard(

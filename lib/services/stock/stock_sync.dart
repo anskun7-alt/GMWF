@@ -27,7 +27,9 @@ import 'package:hive_flutter/hive_flutter.dart';
 import '../../realtime/lan_host_manager.dart';
 import '../../realtime/lan_server.dart';
 import '../../realtime/realtime_manager.dart';
+import '../cloud/sync_log.dart';
 import '../local_storage_service.dart';
+import '../quota_service.dart';
 import 'stock_cloud.dart';
 import 'stock_ledger.dart';
 import 'stock_movement.dart';
@@ -71,15 +73,17 @@ class StockSync {
   static Map<String, dynamic> buildWipePayload(
     StockPool pool,
     String wipeId,
-    int wipedAtMs, {
+    int? wipedAtMs, {
     String? targetClientId,
   }) {
+    // [wipedAtMs] must be when the wipe HAPPENED (never "now" for an old wipe): receivers
+    // purge only for a strictly newer wipe. Null = unknown (the field is left out).
     final nonce = '${wipeId.isNotEmpty ? wipeId : 'wipe'}_${DateTime.now().microsecondsSinceEpoch}';
     return {
       'event_type': evWipe,
       '_messageId': 'stock_wipe_${pool.key}_$nonce',
       '_serverPush': true,
-      '_timestamp': wipedAtMs,
+      '_timestamp': wipedAtMs ?? DateTime.now().millisecondsSinceEpoch,
       'branchId': pool.branch,
       if (targetClientId != null && targetClientId.isNotEmpty) '_targetClientId': targetClientId,
       'data': {
@@ -87,8 +91,9 @@ class StockSync {
         'cloudBranch': pool.cloudBranch,
         'collection': pool.collection,
         'wipeId': wipeId,
-        'wipedAtMs': wipedAtMs,
-        'timestamp': DateTime.fromMillisecondsSinceEpoch(wipedAtMs, isUtc: true).toIso8601String(),
+        if (wipedAtMs != null) 'wipedAtMs': wipedAtMs,
+        if (wipedAtMs != null)
+          'timestamp': DateTime.fromMillisecondsSinceEpoch(wipedAtMs, isUtc: true).toIso8601String(),
       },
     };
   }
@@ -184,8 +189,11 @@ class StockSync {
       for (var i = 0; i < moves.length; i += 50) {
         final part = moves.sublist(i, i + 50 > moves.length ? moves.length : i + 50);
         final wipeEpochs = <String, String>{};
+        final wipeTimes = <String, int>{};
         for (final m in part) {
           wipeEpochs[m.pool] = StockLedger.poolWipeId(m.pool) ?? '';
+          final at = StockLedger.poolWipedAtMs(m.pool);
+          if (at != null) wipeTimes[m.pool] = at;
         }
         RealtimeManager().sendMessage({
           'event_type': evMoves,
@@ -193,6 +201,8 @@ class StockSync {
           'data': {
             'moves': part.map((m) => m.toMap()).toList(),
             'wipeEpochs': wipeEpochs,
+            // New optional field (2026-12-04), ignored by older builds.
+            if (wipeTimes.isNotEmpty) 'wipeTimes': wipeTimes,
           },
         });
       }
@@ -209,6 +219,9 @@ class StockSync {
   /// Uploads pending movements now (only on a PC that uploads). Never throws.
   static Future<int> uploadNow() async {
     if (!uploadsToCloud) return 0;
+    // Daily Firestore quota used up: nothing can upload until the pause ends (the
+    // movements stay queued in the ledger).
+    if (QuotaService.isPausedForDailyReset) return 0;
     try {
       return await StockCloud.uploadPending();
     } catch (e) {
@@ -246,30 +259,50 @@ class StockSync {
         final moves = _movesFrom(data['moves']);
         if (moves.isEmpty) return true;
         final rawEpochs = data['wipeEpochs'] is Map ? data['wipeEpochs'] as Map : const {};
+        final rawTimes = data['wipeTimes'] is Map ? data['wipeTimes'] as Map : const {};
         final allowed = <StockMovement>[];
         final stalePools = <String>{};
         var needDeskSync = false;
+        var droppedPreWipe = 0;
         for (final m in moves) {
           if (_wipingPools.contains(m.pool)) continue;
-          final myWipe = StockLedger.poolWipeId(m.pool);
-          final incomingWipe = (rawEpochs[m.pool] ?? data['wipeId'] ?? '').toString().trim();
-          if (myWipe != null && incomingWipe != myWipe) {
+          // A movement made before this pool's wipe never brings wiped stock back
+          // (movement ids already dedupe everything else).
+          if (StockLedger.isBeforeWipe(m)) {
+            droppedPreWipe++;
             stalePools.add(m.pool);
             continue;
           }
-          if (!isServer && incomingWipe.isNotEmpty && incomingWipe != (myWipe ?? '')) {
+          final myWipe = StockLedger.poolWipeId(m.pool);
+          final incomingWipe = (rawEpochs[m.pool] ?? data['wipeId'] ?? '').toString().trim();
+          // Wipes are ORDERED (2026-12-04). An empty incoming id is unknown: applied normally.
+          // A merely different id is never a reason to wipe anybody.
+          final order = incomingWipe.isEmpty
+              ? 0
+              : StockLedger.compareWipes(incomingWipe, rawTimes[m.pool] ?? data['wipedAtMs'], myWipe, null);
+          if (order < 0) {
+            // The sender is behind on wipes: this movement is not applied; the sender is
+            // brought up to date through the snapshot / checksum exchange.
+            stalePools.add(m.pool);
+            continue;
+          }
+          if (order > 0 && !isServer) {
+            // This desk is behind: ask the server to bring it up to date first.
             needDeskSync = true;
             continue;
           }
           allowed.add(m);
         }
-        if (stalePools.isNotEmpty && isServer && socketId.isNotEmpty && serverSendTo != null) {
-          final nowMs = DateTime.now().millisecondsSinceEpoch;
-          for (final pk in stalePools) {
-            final p = StockPool.fromKey(pk);
-            final wid = StockLedger.poolWipeId(pk);
-            if (p != null && wid != null) {
-              serverSendTo!(socketId, buildWipePayload(p, wid, nowMs, targetClientId: senderClientId));
+        if (stalePools.isNotEmpty) {
+          try {
+            SyncLog.write('stock moves from an older wipe NOT applied (pools: ${stalePools.join(', ')}, '
+                'pre-wipe moves: $droppedPreWipe, from ${senderClientId.isEmpty ? 'server' : senderClientId})');
+          } catch (_) {}
+          if (isServer && socketId.isNotEmpty) {
+            final b = (message['branchId'] ?? moves.first.branch).toString();
+            if (b.isNotEmpty) {
+              pushSnapshotTo(socketId, b,
+                  targetClientId: senderClientId.isEmpty ? null : senderClientId, pools: stalePools);
             }
           }
         }
@@ -293,26 +326,32 @@ class StockSync {
         if (pool.isEmpty || id.isEmpty || _wipingPools.contains(pool)) return true;
         final myWipe = StockLedger.poolWipeId(pool);
         final incomingWipe = (data['wipeId'] ?? '').toString().trim();
-        if (myWipe != null && incomingWipe != myWipe) {
-          if (isServer && socketId.isNotEmpty && serverSendTo != null) {
-            final p = StockPool.fromKey(pool);
-            if (p != null) {
-              serverSendTo!(
-                socketId,
-                buildWipePayload(p, myWipe, DateTime.now().millisecondsSinceEpoch, targetClientId: senderClientId),
-              );
+        // Ordered wipes: an empty id is unknown (applied); only an OLDER one is held back.
+        final order = incomingWipe.isEmpty
+            ? 0
+            : StockLedger.compareWipes(incomingWipe, data['wipedAtMs'], myWipe, null);
+        if (order < 0) {
+          try {
+            SyncLog.write('stock details from an older wipe NOT applied pool=$pool id=$id '
+                'wipeId=$incomingWipe local=$myWipe from ${senderClientId.isEmpty ? 'server' : senderClientId}');
+          } catch (_) {}
+          if (isServer && socketId.isNotEmpty) {
+            final b = (message['branchId'] ?? pool.split('/').first).toString();
+            if (b.isNotEmpty) {
+              pushSnapshotTo(socketId, b,
+                  targetClientId: senderClientId.isEmpty ? null : senderClientId, pools: {pool});
             }
           }
           return true;
         }
-        if (!isServer && incomingWipe.isNotEmpty && incomingWipe != (myWipe ?? '')) {
+        if (!isServer && order > 0) {
           final b = (message['branchId'] ?? pool.split('/').first).toString();
           if (b.isNotEmpty) sendChecksums(b, reason: 'wipe_sync');
           return true;
         }
         if (data['deleted'] == true) {
           if (data['hardDelete'] == true) {
-            await StockLedger.hardDeleteItem(pool, id);
+            await StockLedger.remoteHardDeleteItem(pool, id, byHq: data['byHq'] == true);
           } else {
             await StockLedger.markDeleted(pool, id);
             if (isServer) {
@@ -509,6 +548,7 @@ class StockSync {
                       'medicineId': ch.doc.id,
                       'deleted': true,
                       'hardDelete': true,
+                      'byHq': true,
                       'wipeId': StockLedger.poolWipeId(pool.key) ?? '',
                     },
                   });
@@ -517,7 +557,11 @@ class StockSync {
               }
               final d = ch.doc.data();
               if (d == null) continue;
-              await StockCloud.applyCloudDoc(pool, ch.doc.id, d);
+              try {
+                await StockCloud.applyCloudDoc(pool, ch.doc.id, d);
+              } catch (e) {
+                debugPrint('[StockSync] cloud doc ${pool.key}/${ch.doc.id} not applied: $e');
+              }
             }
           }, onError: (Object e) {
             debugPrint('[StockSync] cloud listener ${pool.key} stopped: $e');
@@ -533,15 +577,20 @@ class StockSync {
       if (!_wipeListeners.containsKey(pool.key)) {
         try {
           _wipeListeners[pool.key] = StockCloud.wipeMetaRef(pool).snapshots().listen((snap) async {
-            if (snap.metadata.isFromCache || !snap.exists || _wipingPools.contains(pool.key)) return;
-            final wid = (snap.data()?['wipeId'] ?? '').toString().trim();
-            if (wid.isEmpty || StockLedger.poolWipeId(pool.key) == wid) return;
-            await StockLedger.purgePool(pool.key, wipeId: wid);
-            await StockLedger.purgeStockQueues(pool);
-            clearPendingBaseBroadcasts(pool.key);
-            await LocalStorageService.setLastSyncedServerTimestamp(
-                'stock_v2_${pool.key.replaceAll('/', '_')}', DateTime.now().toUtc().toIso8601String());
-            debugPrint('[StockSync] Applied live cloud wipe marker $wid for ${pool.key}');
+            try {
+              if (snap.metadata.isFromCache || !snap.exists || _wipingPools.contains(pool.key)) return;
+              final wid = (snap.data()?['wipeId'] ?? '').toString().trim();
+              if (wid.isEmpty || StockLedger.poolWipeId(pool.key) == wid) return;
+              // Ordered: purges only for a wipe newer than the one held here.
+              final res = await StockLedger.applyOrderedWipe(pool.key, wid,
+                  wipedAtMs: snap.data()?['wipedAtMs'], source: 'cloud wipe marker (live)');
+              if (res.decision != StockWipeDecision.purge) return;
+              clearPendingBaseBroadcasts(pool.key);
+              await LocalStorageService.setLastSyncedServerTimestamp(
+                  'stock_v2_${pool.key.replaceAll('/', '_')}', DateTime.now().toUtc().toIso8601String());
+            } catch (e) {
+              debugPrint('[StockSync] wipe marker ${pool.key} not applied: $e');
+            }
           }, onError: (Object e) {
             debugPrint('[StockSync] wipe listener ${pool.key} stopped: $e');
             _wipeListeners.remove(pool.key);
@@ -593,10 +642,15 @@ class StockSync {
     }
     for (final e in byBranch.entries) {
       final wipeEpochs = <String, String>{};
+      final wipeTimes = <String, int>{};
       for (final it in e.value) {
         final p = (it['pool'] ?? '').toString();
         final wid = p.isEmpty ? null : StockLedger.poolWipeId(p);
-        if (wid != null) wipeEpochs[p] = wid;
+        if (wid != null) {
+          wipeEpochs[p] = wid;
+          final at = StockLedger.poolWipedAtMs(p);
+          if (at != null) wipeTimes[p] = at;
+        }
       }
       for (var i = 0; i < e.value.length; i += 100) {
         serverBroadcast!({
@@ -607,6 +661,7 @@ class StockSync {
             'items': e.value.sublist(i, i + 100 > e.value.length ? e.value.length : i + 100),
             'moves': const [],
             if (wipeEpochs.isNotEmpty) 'wipeEpochs': wipeEpochs,
+            if (wipeTimes.isNotEmpty) 'wipeTimes': wipeTimes,
           },
         });
       }
@@ -623,6 +678,7 @@ class StockSync {
     final items = (snap['items'] as List).cast<Map<String, dynamic>>();
     final moves = (snap['moves'] as List);
     final wipeEpochs = snap['wipeEpochs'] is Map ? Map<String, dynamic>.from(snap['wipeEpochs'] as Map) : const <String, dynamic>{};
+    final wipeTimes = snap['wipeTimes'] is Map ? Map<String, dynamic>.from(snap['wipeTimes'] as Map) : const <String, dynamic>{};
     var sent = 0;
     // Movements first, then the figures.
     for (var i = 0; i < moves.length || i == 0; i += 200) {
@@ -636,6 +692,7 @@ class StockSync {
           'items': const [],
           'moves': moves.sublist(i, i + 200 > moves.length ? moves.length : i + 200),
           if (wipeEpochs.isNotEmpty) 'wipeEpochs': wipeEpochs,
+          if (wipeTimes.isNotEmpty) 'wipeTimes': wipeTimes,
         },
       })) {
         sent++;
@@ -651,6 +708,7 @@ class StockSync {
           'items': items.sublist(i, i + 100 > items.length ? items.length : i + 100),
           'moves': const [],
           if (wipeEpochs.isNotEmpty) 'wipeEpochs': wipeEpochs,
+          if (wipeTimes.isNotEmpty) 'wipeTimes': wipeTimes,
         },
       })) {
         sent++;
@@ -664,7 +722,12 @@ class StockSync {
         'branchId': b,
         '_serverPush': true,
         if (targetClientId != null) '_targetClientId': targetClientId,
-        'data': {'items': const [], 'moves': const [], 'wipeEpochs': wipeEpochs},
+        'data': {
+          'items': const [],
+          'moves': const [],
+          'wipeEpochs': wipeEpochs,
+          if (wipeTimes.isNotEmpty) 'wipeTimes': wipeTimes,
+        },
       })) {
         sent++;
       }
@@ -713,9 +776,12 @@ class StockSync {
     final sums = <String, dynamic>{};
     final details = <String, dynamic>{};
     final wipeEpochs = <String, String>{};
+    final wipeTimes = <String, int>{};
     for (final p in pools) {
       sums[p.key] = forceAll ? 'force' : StockLedger.checksum(p.key);
       wipeEpochs[p.key] = StockLedger.poolWipeId(p.key) ?? '';
+      final at = StockLedger.poolWipedAtMs(p.key);
+      if (at != null) wipeTimes[p.key] = at;
       // Per-medicine figures let the server say exactly what differed.
       details[p.key] = {
         for (final it in StockLedger.items(pool: p.key))
@@ -730,6 +796,8 @@ class StockSync {
           'pools': sums,
           'figures': details,
           'wipeEpochs': wipeEpochs,
+          // New optional field (2026-12-04), ignored by older servers.
+          if (wipeTimes.isNotEmpty) 'wipeTimes': wipeTimes,
           'reason': reason,
           'clientId': RealtimeManager().clientId,
           'device': RealtimeManager().username ?? '',
@@ -744,6 +812,7 @@ class StockSync {
     final pools = data['pools'] is Map ? Map<String, dynamic>.from(data['pools'] as Map) : const <String, dynamic>{};
     final figures = data['figures'] is Map ? Map<String, dynamic>.from(data['figures'] as Map) : const <String, dynamic>{};
     final deskWipes = data['wipeEpochs'] is Map ? Map<String, dynamic>.from(data['wipeEpochs'] as Map) : const <String, dynamic>{};
+    final deskTimes = data['wipeTimes'] is Map ? Map<String, dynamic>.from(data['wipeTimes'] as Map) : const <String, dynamic>{};
     final differing = <String>{};
     final needsWipe = <String, String>{};
     for (final e in pools.entries) {
@@ -751,11 +820,22 @@ class StockSync {
       final deskWipe = (deskWipes[e.key] ?? '').toString().trim();
       final deskFigs = figures[e.key] is Map ? (figures[e.key] as Map) : const {};
       final serverItemsEmpty = StockLedger.items(pool: e.key).isEmpty;
-      if (serverWipe != null && deskWipe != serverWipe) {
-        needsWipe[e.key] = serverWipe;
+      // Ordered wipes (2026-12-04): the desk is told to wipe only when the server's wipe is
+      // strictly NEWER than the desk's. A merely different id, or an empty server pool,
+      // never wipes a desk (Haji Camp lost whole camps' stock that way).
+      final order = serverWipe == null
+          ? 0
+          : StockLedger.compareWipes(serverWipe, null, deskWipe, deskTimes[e.key]);
+      if (order > 0) {
+        needsWipe[e.key] = serverWipe!;
+        differing.add(e.key);
+      } else if (serverWipe != null && deskWipe != serverWipe) {
+        try {
+          SyncLog.write('stock wipe NOT sent to desk (server wipe not newer) pool=${e.key} '
+              'server=$serverWipe desk=${deskWipe.isEmpty ? '-' : deskWipe}');
+        } catch (_) {}
         differing.add(e.key);
       } else if (serverItemsEmpty && deskFigs.isNotEmpty) {
-        needsWipe[e.key] = serverWipe ?? '';
         differing.add(e.key);
       } else if (e.value == 'force' || e.value != StockLedger.checksum(e.key)) {
         differing.add(e.key);
@@ -782,22 +862,30 @@ class StockSync {
     if (socketId.isNotEmpty) {
       final targetCid = data['clientId']?.toString();
       if (needsWipe.isNotEmpty && serverSendTo != null) {
-        final nowMs = DateTime.now().millisecondsSinceEpoch;
         for (final entry in needsWipe.entries) {
           final p = StockPool.fromKey(entry.key);
           if (p != null) {
-            serverSendTo!(socketId, buildWipePayload(p, entry.value, nowMs, targetClientId: targetCid));
+            // The wipe's REAL moment (never "now"): receivers purge only for a newer wipe.
+            serverSendTo!(socketId,
+                buildWipePayload(p, entry.value, StockLedger.poolWipedAtMs(entry.key), targetClientId: targetCid));
           }
         }
       }
       // For differing pools that were NOT full-wiped, explicitly hard-delete any medicine ID
       // the desk still holds that no longer exists on the server (e.g. removed by HQ Manager).
+      // Never when the server holds nothing for the pool, or the desk knows a newer wipe:
+      // then the server is the one behind.
       if (serverSendTo != null) {
         final extraDeletes = <Map<String, dynamic>>[];
         for (final poolKey in differing) {
           if (needsWipe.containsKey(poolKey)) continue;
           final deskFigs = figures[poolKey] is Map ? (figures[poolKey] as Map) : const {};
           if (deskFigs.isEmpty) continue;
+          if (StockLedger.items(pool: poolKey).isEmpty) continue;
+          final deskWipe = (deskWipes[poolKey] ?? '').toString().trim();
+          if (StockLedger.compareWipes(StockLedger.poolWipeId(poolKey), null, deskWipe, deskTimes[poolKey]) < 0) {
+            continue;
+          }
           final serverIds = {
             for (final it in StockLedger.items(pool: poolKey))
               (it['medicineId'] ?? it['id'] ?? '').toString(),
@@ -805,7 +893,11 @@ class StockSync {
           for (final rawId in deskFigs.keys) {
             final id = rawId.toString().trim();
             if (id.isNotEmpty && !serverIds.contains(id)) {
-              extraDeletes.add({'pool': poolKey, 'medicineId': id, 'deleted': true, 'hardDelete': true});
+              extraDeletes.add({
+                'pool': poolKey, 'medicineId': id, 'deleted': true, 'hardDelete': true,
+                // Only a batch HQ deleted is removed from a desk that still holds stock on it.
+                if (StockLedger.wasHqDeleted(poolKey, id)) 'byHq': true,
+              });
             }
           }
         }

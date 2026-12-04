@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:gmwf/utils/ui_stall_monitor.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:hive_flutter/hive_flutter.dart';
@@ -183,6 +184,7 @@ class NotificationBellHelper {
     required String branchId,
     required String role,
   }) {
+    UiStallMonitor.mark('bell: pending requests');
     final results = <Map<String, dynamic>>[];
     final seenIds = <String>{};
     final cleanRole = role.trim().toLowerCase();
@@ -198,15 +200,17 @@ class NotificationBellHelper {
     void scanBox(String boxName, String defaultCol) {
       if (!Hive.isBoxOpen(boxName)) return;
       final box = Hive.box(boxName);
-      for (final entry in box.toMap().entries) {
-        final raw = entry.value;
+      // Status and branch are checked on the stored record BEFORE the deep copy (2026-12-04):
+      // the copy of every decided request (thousands) ran on each bell rebuild, i.e. after
+      // every LAN request / stock message.
+      for (final key in box.keys) {
+        final raw = box.get(key);
         if (raw is! Map) continue;
+        final rawStatus = (raw['status']?.toString() ?? 'pending').toLowerCase().trim();
+        if (rawStatus != 'pending') continue;
+        if (!matchesBranch(branchId, (raw['branchId'] ?? '').toString())) continue;
+        final entry = MapEntry<dynamic, dynamic>(key, raw);
         final data = _deepConvertMap(raw);
-        final status = (data['status']?.toString() ?? 'pending').toLowerCase().trim();
-        if (status != 'pending') continue;
-
-        final docBranch = (data['branchId'] ?? '').toString();
-        if (!matchesBranch(branchId, docBranch)) continue;
 
         final id = (data['requestId'] ?? data['id'] ?? entry.key).toString().trim();
         if (id.isEmpty || !seenIds.add(id)) continue;
@@ -235,11 +239,11 @@ class NotificationBellHelper {
     scanBox('local_edit_requests', 'edit_requests');
     scanBox(LocalStorageService.restockRequestsBox, 'restock_requests');
 
-    results.sort((a, b) {
-      final dtA = parseTimestamp(a['requestedAt'] ?? a['createdAt']);
-      final dtB = parseTimestamp(b['requestedAt'] ?? b['createdAt']);
-      return dtB.compareTo(dtA);
-    });
+    // Each time read once, not twice per comparison.
+    final at = <Map<String, dynamic>, DateTime>{
+      for (final r in results) r: parseTimestamp(r['requestedAt'] ?? r['createdAt']),
+    };
+    results.sort((a, b) => at[b]!.compareTo(at[a]!));
     return results;
   }
 

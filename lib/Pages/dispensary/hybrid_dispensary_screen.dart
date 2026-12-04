@@ -10,6 +10,7 @@ import 'package:hive_flutter/hive_flutter.dart';
 import 'package:gmwf/design/components/flushbar_compat.dart';
 
 import 'package:gmwf/services/local_storage_service.dart';
+import 'package:gmwf/services/today_tokens_cache.dart';
 import 'package:gmwf/services/sync_service.dart';
 import 'package:gmwf/services/auth_service.dart';
 import 'package:gmwf/realtime/connection_manager.dart';
@@ -123,7 +124,9 @@ class _HybridDispensaryScreenState extends State<HybridDispensaryScreen>
     final byCamp = camp != null && camp.isNotEmpty && camp != 'all';
     final seen = <String>{};
     var count = 0;
-    for (final e in LocalStorageService.getLocalEntries(widget.branchId, dispensaryId: camp, filterByCamp: byCamp)) {
+    // Only days near today are read from the index (exact today check below unchanged).
+    for (final e in LocalStorageService.getLocalEntries(widget.branchId,
+        dispensaryId: camp, filterByCamp: byCamp, onlyDateKeys: TodayTokensCache.nearDays(widget.branchId))) {
       final serial = (e['serial'] ?? e['id'] ?? '').toString().trim().toUpperCase();
       if (serial.isEmpty || !seen.add(serial)) continue;
       final dk = (e['dateKey'] ?? '').toString().trim();
@@ -482,12 +485,14 @@ class _HybridDispensaryScreenState extends State<HybridDispensaryScreen>
     final localName = LocalStorageService.getBranchName(widget.branchId);
     if (localName.isNotEmpty && localName != 'Free Dispensary') {
       if (mounted) setState(() => _branchName = localName);
+      return; // known on this PC: no cloud read per screen open (quota)
     }
     try {
       final doc = await FirebaseFirestore.instance
           .collection('branches')
           .doc(widget.branchId)
-          .get();
+          .get()
+          .timeout(const Duration(seconds: 6));
       if (mounted && doc.exists) {
         final n = doc.data()?['name']?.toString();
         if (n != null && n.isNotEmpty) {

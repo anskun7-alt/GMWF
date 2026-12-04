@@ -18,6 +18,7 @@ import 'package:hive_flutter/hive_flutter.dart';
 import 'package:intl/intl.dart';
 
 import 'package:gmwf/design/design_system.dart';
+import 'package:gmwf/services/master_proforma_service.dart';
 import 'package:gmwf/services/stock/expiry_service.dart';
 import 'package:gmwf/services/stock/stock_ledger.dart';
 import 'package:gmwf/services/stock/stock_pool.dart';
@@ -114,7 +115,7 @@ class _ExpiryPageState extends State<ExpiryPage> {
     }
     final q = _query.trim().toLowerCase();
     if (q.isEmpty) return true;
-    return '${r.name} ${r.barcode} ${r.type} ${r.dose}'.toLowerCase().contains(q);
+    return '${r.name} ${r.barcode} ${r.type} ${r.dose}'.toLowerCase().contains(q) || MasterProformaService.barcodeMatchesQuery(r.barcode, q);
   }
 
   /// Batches that already have a pending request (so nobody asks twice).
@@ -578,7 +579,7 @@ class _ExpiryPageState extends State<ExpiryPage> {
                       borderRadius: BorderRadius.circular(6),
                       border: Border.all(color: c.brand.withValues(alpha: 0.3)),
                     ),
-                    child: Text(r.barcode.isEmpty ? '—' : r.barcode,
+                    child: Text(r.barcode.isEmpty ? '—' : MasterProformaService.displayBarcodeFor(r.barcode, type: r.type),
                         style: TextStyle(fontFamily: 'monospace', fontSize: 12, fontWeight: FontWeight.w800, color: c.brandStrong)),
                   ),
                 ),
@@ -590,7 +591,7 @@ class _ExpiryPageState extends State<ExpiryPage> {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: c.textPrimary)),
                 Text(
-                  [if (r.dose.isNotEmpty) r.dose, if (r.type.isNotEmpty) r.type, if (!wide && r.barcode.isNotEmpty) '#${r.barcode}'].join(' · '),
+                  [if (r.dose.isNotEmpty) r.dose, if (r.type.isNotEmpty) r.type, if (!wide && r.barcode.isNotEmpty) MasterProformaService.displayBarcodeFor(r.barcode, type: r.type)].join(' · '),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 11.5, color: c.textSecondary),

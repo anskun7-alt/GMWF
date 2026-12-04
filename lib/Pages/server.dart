@@ -25,6 +25,7 @@
 //           to branches/{branchId}/employee_attendance/{dateKey}/records/{employeeId}.
 
 import '../utils/ui_stall_monitor.dart';
+import '../services/branch_scope.dart';
 import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' show GIcons;
 import '../widgets/lazy_indexed_stack.dart';
@@ -43,11 +44,13 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 
 import 'server_data_viewer.dart';
+import 'server_health_card.dart';
 import 'settings/biometric_device_manager_page.dart';
 import 'settings/python_terminal_screen.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 
 import '../realtime/lan_server.dart';
+import '../realtime/realtime_router.dart' show entryKeyForUid, entryKeysForSerialInKeyOrder;
 import '../config/constants.dart';
 import '../utils/network_utils.dart';
 import '../services/auth_service.dart';
@@ -82,6 +85,9 @@ import '../services/donations_local_storage.dart';
 import 'madrassa/utils/madrassa_local_storage.dart';
 import 'package:uuid/uuid.dart';
 import '../services/sync_service.dart';
+import '../services/request_cloud_feed.dart';
+import '../services/request_approval_rules.dart';
+import '../services/server_request_decision_listener.dart';
 import '../services/pre_login_security_service.dart';
 import '../services/quota_service.dart';
 import '../services/cloud/cloud_db.dart';
@@ -1999,7 +2005,7 @@ exit 0
     final staffUsersCount = _connectedClients.values.map((c) => c.username).where((u) => u != null && u.isNotEmpty).toSet().length;
     final showFirewall = !kIsWeb && io.Platform.isWindows && _firewallBlocked && !_isFirewallBannerDismissed;
 
-    return NexusOverviewView(
+    final overview = NexusOverviewView(
       totalDevices: devices.length,
       onlineDevices: onlineCount,
       activeUsers: staffUsersCount > 0 ? staffUsersCount : (_isRunning ? 1 : 0),
@@ -2036,6 +2042,10 @@ exit 0
       onViewAllDevices: () => setState(() => _selectedTab = 2),
       onViewAllLogs: () => setState(() => _selectedTab = 7),
     );
+    return Column(children: [
+      ServerHealthCard(connectedDesks: () => _connectedClients.length),
+      Expanded(child: overview),
+    ]);
   }
 
   Widget _buildNexusDevicesView() {
@@ -2964,6 +2974,8 @@ class ServerSyncManager {
     // Auto-backfill any unsynced local tokens, donations, employees, attendance, patients, and students from offline periods.
     // First merge the old per-type token items into one per token, then backfill (which only
     // adds tokens not queued yet).
+    // One-time: other branches' swept items leave this server's queues (branch_scope.dart).
+    unawaited(BranchScope.cleanupQueuesIfNeeded());
     unawaited(_compactTokenQueue().then((_) => _enqueueMissingEntries()));
     unawaited(_enqueueMissingDonations());
     unawaited(_enqueueMissingEmployees());
@@ -3057,6 +3069,18 @@ class ServerSyncManager {
       }
     };
     BranchDeskSettings.follow(branchId);
+    // Decisions made at HQ (cloud only) reach this server and its desks, through the
+    // existing request / token-reversal / patient-edit events.
+    ServerRequestDecisionListener.serverBroadcast = (payload) {
+      try {
+        server.broadcast(jsonEncode(payload));
+      } catch (e) {
+        debugPrint('[SSM] request decision broadcast failed: $e');
+      }
+    };
+    ServerRequestDecisionListener.serverApply = (message) =>
+        _saveToLocalHive((message['event_type'] ?? '').toString(), message);
+    unawaited(ServerRequestDecisionListener.start(branchId));
     // Desk messages are ACKed (and leave the desk's outbox) only from here on.
     server.persistenceReady = true;
 
@@ -3414,13 +3438,11 @@ class ServerSyncManager {
 
                 // [A4] Look up by entryUid first if present to match the exact collision entry
                 if (entryUid != null && entryUid.isNotEmpty) {
-                  for (final k in eBox.keys) {
-                    final val = eBox.get(k);
-                    if (val is Map && (val['entryUid']?.toString().trim() == entryUid)) {
-                      targetKey = k;
-                      existing = val;
-                      break;
-                    }
+                  // Indexed (was a walk over the whole token history per message).
+                  final k = entryKeyForUid(eBox, entryUid);
+                  if (k != null) {
+                    targetKey = k;
+                    existing = eBox.get(k);
                   }
                 }
 
@@ -3431,13 +3453,10 @@ class ServerSyncManager {
                   if (existing != null) targetKey = canonicalKey;
                   existing ??= eBox.get(key);
                   if (existing == null) {
-                    for (final k in eBox.keys) {
-                      final kStr = k.toString().toLowerCase().trim();
-                      if (kStr == '$normBranch-$normSerial' || kStr == normSerial || kStr.endsWith('-$normSerial')) {
-                        targetKey = k;
-                        existing = eBox.get(k);
-                        break;
-                      }
+                    final ks = entryKeysForSerialInKeyOrder(eBox, normBranch, normSerial);
+                    if (ks.isNotEmpty) {
+                      targetKey = ks.first;
+                      existing = eBox.get(ks.first);
                     }
                   }
                 }
@@ -3551,30 +3570,20 @@ class ServerSyncManager {
 
                 // [A4] Look up by entryUid if the canonical key holds a different token
                 if (existing == null && entryUid != null && entryUid.isNotEmpty) {
-                  for (final k in eBox.keys) {
-                    final val = eBox.get(k);
-                    if (val is Map && (val['entryUid']?.toString().trim() == entryUid)) {
-                      targetKey = k;
-                      existing = val;
-                      break;
-                    }
+                  final k = entryKeyForUid(eBox, entryUid);
+                  if (k != null) {
+                    targetKey = k;
+                    existing = eBox.get(k);
                   }
                 }
 
                 if (existing == null) {
                   existing = eBox.get(canonicalKey) ?? eBox.get('$normBranch-$cleanSerial');
                   if (existing == null) {
-                    for (final k in eBox.keys) {
-                      final kStr = k.toString().toLowerCase().trim();
-                      if (kStr == canonicalKey.toLowerCase() ||
-                          kStr == '$normBranch-$normSerial' ||
-                          kStr == normSerial ||
-                          kStr.endsWith('-$normSerial') ||
-                          kStr.endsWith('-$normSerialUpper'.toLowerCase())) {
-                        targetKey = k;
-                        existing = eBox.get(k);
-                        break;
-                      }
+                    final ks = entryKeysForSerialInKeyOrder(eBox, normBranch, normSerial);
+                    if (ks.isNotEmpty) {
+                      targetKey = ks.first;
+                      existing = eBox.get(ks.first);
                     }
                   }
                 }
@@ -4206,7 +4215,13 @@ class ServerSyncManager {
               }
               // Enqueue Firestore sync on server
               final bId = (data['branchId']?.toString() ?? msgBranch).toLowerCase().trim();
-              final col = (data['collection'] ?? 'edit_requests').toString();
+              // A restock request lives in restock_requests; without a 'collection' on the
+              // message its decision went to edit_requests (a stray doc; the real one stayed pending).
+              final col = RequestApprovalRules.decisionCollection(
+                data['collection'],
+                inRestockBox: Hive.isBoxOpen(LocalStorageService.restockRequestsBox) &&
+                    Hive.box(LocalStorageService.restockRequestsBox).get(reqId) is Map,
+              );
               await LocalStorageService.enqueueSync({
                 'type': resolvedStatus == 'approved' ? 'approve_request' : 'reject_request',
                 'requestId': reqId,
@@ -4358,7 +4373,11 @@ class ServerSyncManager {
   List<Map<String, dynamic>> _todayEntriesFor(Set<String> branches, String today) {
     _watchEntriesBox();
     final now = DateTime.now();
-    if (_todayEntriesCacheVersion != _entriesVersion ||
+    // During a burst of desk messages every token write bumped the version, so the list was
+    // rebuilt per message. Now at most once per 2 s (a token written meanwhile goes out with
+    // the next catch-up, 5 s later).
+    if ((_todayEntriesCacheVersion != _entriesVersion &&
+            now.difference(_todayEntriesCacheAt) > const Duration(seconds: 2)) ||
         _todayEntriesCacheDay != today ||
         now.difference(_todayEntriesCacheAt) > const Duration(seconds: 60) ||
         _entriesWatch == null) {
@@ -4688,7 +4707,8 @@ class ServerSyncManager {
           if (raw is! Map) continue;
           final reqMap = Map<String, dynamic>.from(raw);
           final reqBranch = (reqMap['branchId'] ?? '').toString().toLowerCase().trim();
-          if (reqBranch.isNotEmpty && reqBranch != branchId.toLowerCase().trim()) continue;
+          // Alias spellings (jalalpur_jattan / jalalpurjattan, karachi / saddar …) are one branch.
+          if (reqBranch.isNotEmpty && !RequestCloudFeed.sameBranch(reqBranch, branchId)) continue;
           final status = (reqMap['status'] ?? 'pending').toString().toLowerCase().trim();
           final reqType = (reqMap['requestType'] ?? reqMap['type'] ?? '').toString().toLowerCase().trim();
           final isTokenExc = reqType == 'token_exception' || reqMap['event_type'] == 'token_exception_request';
@@ -4945,6 +4965,9 @@ class ServerSyncManager {
       // Events already enqueued with deterministic keys in _saveToLocalHive must not be
       // double-enqueued here under a second key.
       const alreadyEnqueuedInSaveToLocalHive = {
+        // Requests from desks: queued as save_edit_request in _saveToLocalHive (a second
+        // generic copy here uploaded each request twice).
+        ...RequestApprovalRules.requestEventsQueuedOnSave,
         'save_entry',
         'token_created',
         'save_prescription',
@@ -5454,6 +5477,8 @@ class ServerSyncManager {
         final effectiveBranch = (data['branchId']?.toString().isNotEmpty == true)
             ? data['branchId'].toString()
             : branchId;
+        // Branch scope (user, 2026-12-04): this server uploads only its own branch's tokens.
+        if (!BranchScope.isHomeBranch(effectiveBranch, home: branchId)) continue;
         final campId = (data['campId'] ?? data['dispensaryId'] ?? data['dispensaryTag'] ?? '').toString().toLowerCase().trim();
         final uniqueKey = '${effectiveBranch.toLowerCase().trim()}-$campId-$serial';
         if (alreadyQueued.contains(uniqueKey)) continue;
@@ -5520,6 +5545,7 @@ class ServerSyncManager {
         final isSynced = (data['synced'] == true || data['syncStatus'] == 'synced') && data['pendingSync'] != true;
         if (isSynced) continue;
 
+        if (!BranchScope.isHomeRecord(data, home: branchId)) continue; // other branch: never swept
         final localId = (data['localId'] ?? data['id'] ?? data['receiptNumber'])?.toString();
         if (localId == null || localId.isEmpty || alreadyQueued.contains(localId)) continue;
 
@@ -5585,6 +5611,7 @@ class ServerSyncManager {
         // under this branch in the cloud, and those old copies came back later.
         final empBranch = LocalStorageService.sanitizeBranchId(
             data['branchId']?.toString(), fallback: branchId);
+        if (!BranchScope.isHomeBranch(empBranch, home: branchId)) continue; // other branch: never swept
         final targetKey = 'sync_${empBranch}_emp_$localId';
         await syncBox.put(targetKey, {
           'type': 'save_employee',
@@ -5640,6 +5667,7 @@ class ServerSyncManager {
         // Shared test: downloaded / already-marked records are not queued again.
         if (LocalStorageService.isAttendanceUploaded(data)) continue;
         if (LocalStorageService.isAttendanceAliasKey(key, data, attBox)) continue;
+        if (!BranchScope.isHomeRecord(data, home: branchId)) continue; // other branch: never swept
 
         final flagsBox = Hive.isBoxOpen('app_flags') ? Hive.box('app_flags') : null;
         final flagSynced = flagsBox?.get('attendance_synced_$key') == true;
@@ -5707,6 +5735,7 @@ class ServerSyncManager {
         final data = Map<String, dynamic>.from(raw);
         final pid = (data['patientId'] ?? data['id'] ?? key).toString().trim();
         if (pid.isEmpty || alreadyQueued.contains(pid)) continue;
+        if (!BranchScope.isHomeRecord(data, home: branchId)) continue; // other branch: never swept
 
         final pCnic = (data['cnic'] ?? pid).toString().trim();
         final pName = (data['name'] ?? '').toString().trim().toLowerCase();
@@ -5784,6 +5813,7 @@ class ServerSyncManager {
 
         final sid = (data['id'] ?? data['studentId'] ?? key).toString().trim();
         if (sid.isEmpty || alreadyQueued.contains(sid)) continue;
+        if (!BranchScope.isHomeRecord(data, home: branchId)) continue; // other branch: never swept
 
         final targetKey = 'sync_${branchId}_std_$sid';
         await syncBox.put(targetKey, {
@@ -5836,6 +5866,7 @@ class ServerSyncManager {
           dateKey = parts.length >= 4 ? '${parts[1]}-${parts[2]}-${parts[3]}' : parts.last;
         }
 
+        if (!BranchScope.isHomeBranch(bId, home: branchId)) continue; // other branch: never swept
         final targetKey = 'sync_${bId}_save_madrassa_log_$dateKey';
         if (syncBox.containsKey(targetKey)) continue;
 
@@ -5901,7 +5932,8 @@ class ServerSyncManager {
         now.difference(_lastSweepTime!).inMinutes >= 15);
     if (shouldSweep) {
       _lastSweepTime = now;
-      unawaited(_runBackgroundSweep(force: force));
+      // Sweep zone: anything it queues through enqueueSync is limited to this PC's branch.
+      unawaited(BranchScope.runSweep(() => _runBackgroundSweep(force: force)));
     }
 
     if (!Hive.isBoxOpen(LocalStorageService.syncBox)) return;
@@ -6331,26 +6363,20 @@ class ServerSyncManager {
               }
 
               if (existing == null && entryUid != null && entryUid.isNotEmpty) {
-                for (final k in eBox.keys) {
-                  final val = eBox.get(k);
-                  if (val is Map && (val['entryUid']?.toString().trim() == entryUid)) {
-                    targetKey = k;
-                    existing = val;
-                    break;
-                  }
+                final k = entryKeyForUid(eBox, entryUid);
+                if (k != null) {
+                  targetKey = k;
+                  existing = eBox.get(k);
                 }
               }
 
               if (existing == null) {
                 existing = eBox.get(localKey);
                 if (existing == null) {
-                  for (final k in eBox.keys) {
-                    final kStr = k.toString().toUpperCase().trim();
-                    if (kStr == localKey.toUpperCase() || kStr == normS || kStr.endsWith('-$normS')) {
-                      targetKey = k;
-                      existing = eBox.get(k);
-                      break;
-                    }
+                  final ks = entryKeysForSerialInKeyOrder(eBox, normB.toLowerCase(), normS.toLowerCase());
+                  if (ks.isNotEmpty) {
+                    targetKey = ks.first;
+                    existing = eBox.get(ks.first);
                   }
                 }
               }
@@ -6443,13 +6469,10 @@ class ServerSyncManager {
               dynamic targetKey = localKey;
               dynamic existing = eBox.get(localKey);
               if (existing == null) {
-                for (final k in eBox.keys) {
-                  final kStr = k.toString().toUpperCase().trim();
-                  if (kStr == localKey.toUpperCase() || kStr == normS || kStr.endsWith('-$normS')) {
-                    targetKey = k;
-                    existing = eBox.get(k);
-                    break;
-                  }
+                final ks = entryKeysForSerialInKeyOrder(eBox, normB, normS.toLowerCase());
+                if (ks.isNotEmpty) {
+                  targetKey = ks.first;
+                  existing = eBox.get(ks.first);
                 }
               }
               if (existing is Map) {
@@ -6567,13 +6590,10 @@ class ServerSyncManager {
               dynamic targetKey = localKey;
               dynamic existing = eBox.get(localKey);
               if (existing == null) {
-                for (final k in eBox.keys) {
-                  final kStr = k.toString().toUpperCase().trim();
-                  if (kStr == localKey.toUpperCase() || kStr == normS || kStr.endsWith('-$normS')) {
-                    targetKey = k;
-                    existing = eBox.get(k);
-                    break;
-                  }
+                final ks = entryKeysForSerialInKeyOrder(eBox, normB, normS.toLowerCase());
+                if (ks.isNotEmpty) {
+                  targetKey = ks.first;
+                  existing = eBox.get(ks.first);
                 }
               }
               if (existing is Map) {
@@ -7297,7 +7317,13 @@ class ServerSyncManager {
         // token_exception_approved carries the patient id in 'id'-less data; requestId first.
         final reqId = (cleanData['requestId'] ?? cleanData['id'] ?? cleanData['docId'] ?? '').toString().trim();
         final col = (cleanData['collection'] ?? cleanData['col'] ?? 'edit_requests').toString().trim();
-        final bId = (cleanData['cloudBranch'] ?? cleanData['branchId'] ?? effectiveBranchId).toString().trim();
+        // cloudBranch = the doc the request already lives in (kept as is); otherwise one
+        // spelling per branch (jalalpur_jattan → jalalpurjattan, saddar → karachi …).
+        final cloudBranch = (cleanData['cloudBranch'] ?? '').toString().trim();
+        final bId = cloudBranch.isNotEmpty
+            ? cloudBranch
+            : LocalStorageService.sanitizeBranchId(
+                (cleanData['branchId'] ?? effectiveBranchId).toString(), fallback: effectiveBranchId);
         if (reqId.isNotEmpty && bId.isNotEmpty) {
           final payload = cleanData['data'] is Map ? Map<String, dynamic>.from(cleanData['data']) : Map<String, dynamic>.from(cleanData);
           // Queue bookkeeping merged in from the queue item is not part of the request.
@@ -7327,10 +7353,18 @@ class ServerSyncManager {
             // meanwhile (on the phone, or on another PC). Checks this PC's copy, then the cloud.
             final local = Hive.isBoxOpen('local_edit_requests') ? Hive.box('local_edit_requests').get(reqId) : null;
             if (!SyncService.applyDecidedRequestStatus(payload, local: local is Map ? local : null)) {
-              final snap = await db.collection('branches').doc(bId).collection(col).doc(reqId)
-                  .get(const GetOptions(source: Source.server))
-                  .timeout(const Duration(seconds: 10));
-              SyncService.applyDecidedRequestStatus(payload, cloud: snap.data());
+              // REST first: the server's SDK read failed / timed out (offline SDK, quota) and
+              // the request then never uploaded.
+              final docRef = db.collection('branches').doc(bId).collection(col).doc(reqId);
+              final viaRest = await docRef.restFieldString('status');
+              if (viaRest != null) {
+                SyncService.applyDecidedRequestStatus(payload, cloud: viaRest.$1 ? {'status': viaRest.$2} : null);
+              } else {
+                final snap = await docRef
+                    .get(const GetOptions(source: Source.server))
+                    .timeout(const Duration(seconds: 10));
+                SyncService.applyDecidedRequestStatus(payload, cloud: snap.data());
+              }
             }
           }
           await setDoc(db.collection('branches').doc(bId).collection(col).doc(reqId), payload, merge: true);

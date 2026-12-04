@@ -169,6 +169,8 @@ class StockActions {
       final line = lines[i];
       final units = line['_units'] is num ? (line['_units'] as num).toDouble() : StockMath.lineUnits(line, days);
       if (units <= 0) continue;
+      // Bought outside / custom lines take no stock (2026-12-04).
+      if (!NebulizationKit.isKitLine(line) && !StockReader.lineTakesStock(line)) continue;
       // Nebulization: 0.5 ml Ventolin + 1 ml saline per nebulization, from the bottles.
       if (NebulizationKit.isKitLine(line)) {
         final count = units.ceil();

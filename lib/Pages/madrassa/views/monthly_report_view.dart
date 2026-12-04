@@ -1127,8 +1127,9 @@ class _MonthlyReportViewState extends ConsumerState<MonthlyReportView> {
           'activeWorkingDays': activeDays,
           'note': mNote,
           'chargeFor': mDue > 0 ? mParts : '',
+          'chargeList': mDue > 0 ? <(String, int, double)>[for (final p in MadrassaFeeLogic.chargeParts(mFee, mConfig)) (p.item, p.days, p.amount.toDouble())] : const <(String, int, double)>[],
           'paymentRecord': mPayment,
-          'isSelected': !isItemPaid && mRemains > 0,
+          'isSelected': false,
         });
       }
 
@@ -1172,7 +1173,6 @@ class _MonthlyReportViewState extends ConsumerState<MonthlyReportView> {
 
             final selectedItems = monthItems.where((item) => item['isSelected'] == true && item['isPaid'] != true && (item['balanceDue'] as double) > 0).toList();
             final totalSelectedDues = selectedItems.fold<double>(0.0, (acc, item) => acc + (item['balanceDue'] as double));
-            final allUnpaidSelected = unpaidItems.isNotEmpty && unpaidItems.every((item) => item['isSelected'] == true);
 
             final markUser = (widget.username != null && widget.username!.isNotEmpty)
                 ? widget.username!
@@ -1560,100 +1560,115 @@ class _MonthlyReportViewState extends ConsumerState<MonthlyReportView> {
                       Divider(height: 1, color: c.border),
                       const SizedBox(height: 12),
 
-                      // Dues Summary Bar
-                      // Summary strip (redesign 2026-12-03): still to pay · unpaid months ·
-                      // paid so far · concession, one line; Deduct on the right.
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                        decoration: BoxDecoration(
-                          color: c.surfaceRaised,
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: c.border),
-                        ),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Wrap(
-                                spacing: 18,
-                                runSpacing: 8,
-                                children: [
-                                  for (final (label, value, tone) in [
-                                    ('Still to pay', 'Rs ${totalUnpaidDues.toInt()}', dueTone),
-                                    ('Unpaid months', '${unpaidItems.length}', unpaidItems.isEmpty ? c.success : c.textPrimary),
-                                    ('Paid so far', 'Rs ${totalPaidSoFar.toInt()}', c.success),
-                                    if (totalDiscountSoFar > 0) ('Concession', 'Rs ${totalDiscountSoFar.toInt()}', c.warning),
-                                  ])
-                                    Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Text(label, style: GText.caption(c.textMuted)),
-                                        Text(value, style: GText.h3(tone)),
-                                      ],
-                                    ),
-                                ],
-                              ),
-                            ),
-                            if (canEdit && totalUnpaidDues > 0)
-                              OutlinedButton.icon(
-                                style: OutlinedButton.styleFrom(
-                                  visualDensity: VisualDensity.compact,
-                                  minimumSize: const Size(0, 32),
-                                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                      // ── Fee dialog redesign 2 (user, 2026-12-03: "confusing for users") ──
+                      // 1. What is owed (plain tiles). 2. "Record a payment": one amount,
+                      //    applied to the oldest months first, with a preview before saving.
+                      // 3. Month by month: why each month costs what it does. Nothing is
+                      //    ticked by default; ticking months offers "Mark N months paid".
+                      Builder(builder: (_) {
+                        Widget tile(IconData icon, String label, String value, Color tone) => Expanded(
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                decoration: BoxDecoration(
+                                  color: tone.withValues(alpha: 0.07),
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(color: tone.withValues(alpha: 0.25)),
                                 ),
-                                icon: Icon(showDeductPanel ? Icons.expand_less : Icons.remove_circle_outline, size: 15),
-                                label: Text(showDeductPanel ? 'Hide Deduction' : 'Deduct from Total'),
-                                onPressed: () {
-                                  setDialogState(() {
-                                    showDeductPanel = !showDeductPanel;
-                                    if (showDeductPanel && paidDeductCtrl.text.isEmpty) {
-                                      paidDeductCtrl.text = totalUnpaidDues.toInt().toString();
-                                    }
-                                  });
-                                },
+                                child: Row(children: [
+                                  Icon(icon, size: 18, color: tone),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                      Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.caption(c.textMuted)),
+                                      Text(value, maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.body1Bold(tone)),
+                                    ]),
+                                  ),
+                                ]),
                               ),
+                            );
+                        return Row(children: [
+                          tile(Icons.account_balance_wallet_rounded, 'Still owed', 'Rs ${totalUnpaidDues.toInt()}', dueTone),
+                          const SizedBox(width: 8),
+                          tile(Icons.event_busy_rounded, 'Months not paid', '${unpaidItems.length}', unpaidItems.isEmpty ? c.success : c.warning),
+                          const SizedBox(width: 8),
+                          tile(Icons.payments_rounded, 'Received so far', 'Rs ${totalPaidSoFar.toInt()}', c.success),
+                          if (totalDiscountSoFar > 0) ...[
+                            const SizedBox(width: 8),
+                            tile(Icons.volunteer_activism_rounded, 'Concession given', 'Rs ${totalDiscountSoFar.toInt()}', c.info),
                           ],
-                        ),
-                      ),
+                        ]);
+                      }),
                       const SizedBox(height: 10),
 
-                      // Interactive Deduction Panel (when toggled by HQ Manager)
-                      if (showDeductPanel && canEdit && totalUnpaidDues > 0) ...[
-                        Builder(
-                          builder: (_) {
-                            final pVal = double.tryParse(paidDeductCtrl.text.trim()) ?? 0.0;
-                            final dVal = double.tryParse(discountDeductCtrl.text.trim()) ?? 0.0;
-                            final remVal = (totalUnpaidDues - pVal - dVal).clamp(0.0, double.infinity);
-                            final willClear = remVal <= 0.0;
-                            final clearTone = willClear ? c.success : c.danger;
-
-                            return Container(
-                              padding: const EdgeInsets.all(12),
-                              margin: const EdgeInsets.only(bottom: 10),
-                              decoration: BoxDecoration(
-                                color: c.surfaceSunken,
+                      // Record a payment
+                      if (canEdit && totalUnpaidDues > 0)
+                        Builder(builder: (_) {
+                          final pVal = double.tryParse(paidDeductCtrl.text.trim()) ?? 0.0;
+                          final dVal = double.tryParse(discountDeductCtrl.text.trim()) ?? 0.0;
+                          final remVal = (totalUnpaidDues - pVal - dVal).clamp(0.0, double.infinity);
+                          // Preview: the same oldest-first split the save uses.
+                          final oldestFirst = [...unpaidItems]..sort((a, b) {
+                              final cmp = (a['year'] as int).compareTo(b['year'] as int);
+                              return cmp != 0 ? cmp : (a['month'] as int).compareTo(b['month'] as int);
+                            });
+                          var pool = pVal + dVal;
+                          final preview = <(String, double, double)>[];
+                          for (final m in oldestFirst) {
+                            if (pool <= 0) break;
+                            final owed = m['balanceDue'] as double;
+                            final take = pool >= owed ? owed : pool;
+                            preview.add((m['label'] as String, take, owed));
+                            pool -= take;
+                          }
+                          final oldest = oldestFirst.isEmpty ? null : oldestFirst.first;
+                          Widget quick(String label, double amount) => ActionChip(
+                                visualDensity: VisualDensity.compact,
+                                label: Text(label),
+                                onPressed: () => setDialogState(() => paidDeductCtrl.text = amount.toInt().toString()),
+                              );
+                          return Container(
+                            margin: const EdgeInsets.only(bottom: 10),
+                            decoration: BoxDecoration(
+                              color: c.surfaceRaised,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: showDeductPanel ? c.brand.withValues(alpha: 0.5) : c.border),
+                            ),
+                            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                              InkWell(
                                 borderRadius: BorderRadius.circular(10),
-                                border: Border.all(color: c.border),
+                                onTap: () => setDialogState(() => showDeductPanel = !showDeductPanel),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                                  child: Row(children: [
+                                    Container(
+                                      width: 32,
+                                      height: 32,
+                                      decoration: BoxDecoration(color: c.brandSoft, borderRadius: BorderRadius.circular(8)),
+                                      child: Icon(Icons.point_of_sale_rounded, size: 18, color: c.brand),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                        Text('Record a payment', style: GText.body2Bold(c.textPrimary)),
+                                        Text('Money received from the guardian. It pays the oldest months first.',
+                                            maxLines: 2, style: GText.caption(c.textMuted)),
+                                      ]),
+                                    ),
+                                    Icon(showDeductPanel ? Icons.expand_less_rounded : Icons.expand_more_rounded, color: c.textMuted),
+                                  ]),
+                                ),
                               ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    children: [
-                                      Icon(GIcons.money, size: 16, color: c.brand),
-                                      const SizedBox(width: 6),
-                                      Text('Deduct Payment from Outstanding Dues', style: GText.body2Bold(c.textPrimary)),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 8),
-                                  Row(
-                                    children: [
+                              if (showDeductPanel)
+                                Padding(
+                                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                                    Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                                       Expanded(
                                         child: TextField(
                                           controller: paidDeductCtrl,
                                           keyboardType: TextInputType.number,
                                           onChanged: (_) => setDialogState(() {}),
-                                          decoration: compactField.copyWith(labelText: 'Amount Paid (PKR)', prefixText: 'Rs. '),
+                                          decoration: compactField.copyWith(labelText: 'Amount received', prefixText: 'Rs '),
                                         ),
                                       ),
                                       const SizedBox(width: 8),
@@ -1662,152 +1677,114 @@ class _MonthlyReportViewState extends ConsumerState<MonthlyReportView> {
                                           controller: discountDeductCtrl,
                                           keyboardType: TextInputType.number,
                                           onChanged: (_) => setDialogState(() {}),
-                                          decoration: compactField.copyWith(labelText: 'Concession / Discount (PKR)', prefixText: 'Rs. '),
+                                          decoration: compactField.copyWith(
+                                              labelText: 'Concession (optional)', prefixText: 'Rs ', helperText: 'Forgiven, not paid'),
                                         ),
+                                      ),
+                                    ]),
+                                    const SizedBox(height: 6),
+                                    Wrap(spacing: 6, runSpacing: 4, children: [
+                                      quick('Everything · Rs ${totalUnpaidDues.toInt()}', totalUnpaidDues),
+                                      if (oldest != null && unpaidItems.length > 1)
+                                        quick('Oldest month · Rs ${(oldest['balanceDue'] as double).toInt()}', oldest['balanceDue'] as double),
+                                    ]),
+                                    const SizedBox(height: 8),
+                                    Text('Paid by', style: GText.caption(c.textMuted)),
+                                    const SizedBox(height: 4),
+                                    Wrap(spacing: 6, runSpacing: 4, children: [
+                                      for (final (v, label, icon) in const [
+                                        ('Cash', 'Cash', Icons.payments_outlined),
+                                        ('Bank Transfer', 'Bank', Icons.account_balance_outlined),
+                                        ('JazzCash/EasyPaisa', 'JazzCash / EasyPaisa', Icons.phone_android_rounded),
+                                        ('Online', 'Online / card', Icons.credit_card_rounded),
+                                      ])
+                                        ChoiceChip(
+                                          visualDensity: VisualDensity.compact,
+                                          avatar: Icon(icon, size: 16),
+                                          label: Text(label),
+                                          selected: paymentMethodDeduct == v,
+                                          onSelected: (_) => setDialogState(() => paymentMethodDeduct = v),
+                                        ),
+                                    ]),
+                                    const SizedBox(height: 8),
+                                    TextField(
+                                      controller: noteDeductCtrl,
+                                      decoration: compactField.copyWith(labelText: 'Note or receipt no. (optional)'),
+                                    ),
+                                    if (preview.isNotEmpty) ...[
+                                      const SizedBox(height: 10),
+                                      Container(
+                                        padding: const EdgeInsets.all(10),
+                                        decoration: BoxDecoration(color: c.surfaceSunken, borderRadius: BorderRadius.circular(8)),
+                                        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                                          Text('This payment will cover:', style: GText.caption(c.textMuted)),
+                                          const SizedBox(height: 4),
+                                          for (final (label, take, owed) in preview)
+                                            Padding(
+                                              padding: const EdgeInsets.only(top: 2),
+                                              child: Row(children: [
+                                                Icon(take >= owed ? Icons.check_circle_rounded : Icons.timelapse_rounded,
+                                                    size: 15, color: take >= owed ? c.success : c.warning),
+                                                const SizedBox(width: 6),
+                                                Expanded(child: Text(label, style: GText.body2(c.textPrimary))),
+                                                Text(take >= owed ? 'fully paid' : 'Rs ${take.toInt()} of ${owed.toInt()}',
+                                                    style: GText.caption(take >= owed ? c.success : c.warning)),
+                                              ]),
+                                            ),
+                                          Divider(height: 14, color: c.border),
+                                          Row(children: [
+                                            Expanded(child: Text('Still owed after this', style: GText.body2Bold(c.textPrimary))),
+                                            Text('Rs ${remVal.toInt()}', style: GText.body1Bold(remVal <= 0 ? c.success : c.danger)),
+                                          ]),
+                                        ]),
                                       ),
                                     ],
-                                  ),
-                                  const SizedBox(height: 8),
-                                  // Live calculation banner: Total - Paid - Discount = Remains
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                                    decoration: BoxDecoration(
-                                      color: clearTone.withValues(alpha: 0.12),
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                    child: Wrap(
-                                      alignment: WrapAlignment.spaceBetween,
-                                      spacing: 8,
-                                      runSpacing: 2,
-                                      children: [
-                                        Text(
-                                          'Total: Rs. ${totalUnpaidDues.toInt()} - Paid: Rs. ${pVal.toInt()} ${dVal > 0 ? "- Disc: Rs. ${dVal.toInt()}" : ""}',
-                                          style: GText.caption(c.textSecondary),
-                                        ),
-                                        Text(
-                                          willClear ? 'What Remains: Rs. 0 (Fully Cleared)' : 'What Remains: Rs. ${remVal.toInt()}',
-                                          style: GText.caption(clearTone).copyWith(fontWeight: FontWeight.w700),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  const SizedBox(height: 8),
-                                  Row(
-                                    children: [
-                                      Expanded(
-                                        child: DropdownButtonFormField<String>(
-                                          initialValue: paymentMethodDeduct,
-                                          isDense: true,
-                                          isExpanded: true,
-                                          decoration: compactField.copyWith(labelText: 'Payment Method'),
-                                          items: const [
-                                            DropdownMenuItem(value: 'Cash', child: Text('Cash', style: TextStyle(fontSize: 12))),
-                                            DropdownMenuItem(value: 'Bank Transfer', child: Text('Bank Transfer', style: TextStyle(fontSize: 12))),
-                                            DropdownMenuItem(value: 'JazzCash/EasyPaisa', child: Text('JazzCash / EasyPaisa', style: TextStyle(fontSize: 12))),
-                                            DropdownMenuItem(value: 'Online', child: Text('Online / Card', style: TextStyle(fontSize: 12))),
-                                          ],
-                                          onChanged: (v) {
-                                            if (v != null) setDialogState(() => paymentMethodDeduct = v);
-                                          },
-                                        ),
+                                    const SizedBox(height: 10),
+                                    Align(
+                                      alignment: AlignmentDirectional.centerEnd,
+                                      child: FilledButton.icon(
+                                        icon: isSaving ? spinner : const Icon(Icons.check_rounded, size: 18),
+                                        label: Text(pVal + dVal > 0 ? 'Save payment · Rs ${(pVal + dVal).toInt()}' : 'Enter an amount'),
+                                        onPressed: isSaving || pVal + dVal <= 0
+                                            ? null
+                                            : () => performCustomDeduction(
+                                                  amountPaidInput: pVal,
+                                                  discountInput: dVal,
+                                                  targetMonths: unpaidItems,
+                                                  method: paymentMethodDeduct,
+                                                  customNote: noteDeductCtrl.text.trim(),
+                                                ),
                                       ),
-                                      const SizedBox(width: 8),
-                                      Expanded(
-                                        child: TextField(
-                                          controller: noteDeductCtrl,
-                                          decoration: compactField.copyWith(labelText: 'Remarks / Receipt #'),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 8),
-                                  Align(
-                                    alignment: AlignmentDirectional.centerEnd,
-                                    child: FilledButton.icon(
-                                      style: FilledButton.styleFrom(
-                                        visualDensity: VisualDensity.compact,
-                                        minimumSize: const Size(0, 34),
-                                      ),
-                                      icon: isSaving ? spinner : const Icon(GIcons.checkCircle, size: 16),
-                                      label: const Text('Confirm & Deduct'),
-                                      onPressed: isSaving
-                                          ? null
-                                          : () => performCustomDeduction(
-                                                amountPaidInput: pVal,
-                                                discountInput: dVal,
-                                                targetMonths: unpaidItems,
-                                                method: paymentMethodDeduct,
-                                                customNote: noteDeductCtrl.text.trim(),
-                                              ),
                                     ),
-                                  ),
-                                ],
-                              ),
-                            );
-                          },
-                        ),
-                      ],
-
-                      // Select All Header
-                      if (canEdit && unpaidItems.isNotEmpty)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 6),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  'Monthly Dues History (${monthItems.length} months)',
-                                  style: GText.body2Bold(c.textSecondary),
+                                  ]),
                                 ),
-                              ),
-                              InkWell(
-                                onTap: () {
-                                  setDialogState(() {
-                                    final newVal = !allUnpaidSelected;
-                                    for (final item in monthItems) {
-                                      if (item['isPaid'] != true && (item['balanceDue'] as double) > 0) {
-                                        item['isSelected'] = newVal;
-                                      }
-                                    }
-                                  });
-                                },
-                                borderRadius: BorderRadius.circular(6),
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Checkbox(
-                                        value: allUnpaidSelected,
-                                        activeColor: c.brand,
-                                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                        visualDensity: VisualDensity.compact,
-                                        onChanged: (val) {
-                                          setDialogState(() {
-                                            for (final item in monthItems) {
-                                              if (item['isPaid'] != true && (item['balanceDue'] as double) > 0) {
-                                                item['isSelected'] = val ?? false;
-                                              }
-                                            }
-                                          });
-                                        },
-                                      ),
-                                      const SizedBox(width: 4),
-                                      Text('Select All Unpaid', style: GText.label(c.brand)),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
+                            ]),
+                          );
+                        }),
 
-                      // Scrollable List of Months
+                      // Month by month header + selection
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: Row(children: [
+                          Expanded(child: Text('Month by month', style: GText.body2Bold(c.textSecondary))),
+                          if (canEdit && unpaidItems.isNotEmpty)
+                            TextButton.icon(
+                              style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                              icon: Icon(selectedItems.isEmpty ? Icons.checklist_rounded : Icons.deselect_rounded, size: 16),
+                              label: Text(selectedItems.isEmpty ? 'Select unpaid months' : 'Clear selection (${selectedItems.length})'),
+                              onPressed: () => setDialogState(() {
+                                final select = selectedItems.isEmpty;
+                                for (final item in monthItems) {
+                                  if (item['isPaid'] != true && (item['balanceDue'] as double) > 0) item['isSelected'] = select;
+                                }
+                              }),
+                            ),
+                        ]),
+                      ),
+
                       Expanded(
                         child: monthItems.isEmpty
-                            ? Center(
-                                child: Text('No monthly fee records found.', style: GText.body2(c.textMuted)),
-                              )
+                            ? Center(child: Text('No fee months yet.', style: GText.body2(c.textMuted)))
                             : ListView.separated(
                                 itemCount: monthItems.length,
                                 separatorBuilder: (_, _) => const SizedBox(height: 6),
@@ -1820,153 +1797,173 @@ class _MonthlyReportViewState extends ConsumerState<MonthlyReportView> {
                                   final discVal = (item['discount'] as double).toInt();
                                   final remainsVal = (item['balanceDue'] as double).toInt();
                                   final isSelected = item['isSelected'] == true;
+                                  final selectable = canEdit && !isItemPaid && remainsVal > 0;
                                   final tone = isItemPaid ? c.success : (isItemPartial ? c.warning : c.danger);
-                                  final highlighted = isSelected && !isItemPaid;
-
-                                  // Month row (redesign 2026-12-03): status stripe, month + chip,
-                                  // attendance, what the charge is for, the amount on the right,
-                                  // actions in one ⋮ menu.
-                                  final statusLabel = isItemPaid ? 'Paid' : (isItemPartial ? 'Part paid' : 'Unpaid');
-                                  final chargeFor = item['chargeFor'] as String;
+                                  final statusLabel = isItemPaid ? 'Paid' : (isItemPartial ? 'Part paid' : 'Not paid');
+                                  final statusIcon = isItemPaid
+                                      ? Icons.check_circle_rounded
+                                      : (isItemPartial ? Icons.timelapse_rounded : Icons.error_outline_rounded);
+                                  final parts = (item['chargeList'] as List?) ?? const [];
                                   final note = item['note'] as String;
+
                                   Future<void> resetToUnpaid() async {
-                                                await MadrassaLocalStorage.saveFeePaymentLocalAndSync(
-                                                  branchId: _effectiveBranch,
-                                                  studentId: studentId,
-                                                  studentName: studentName,
-                                                  rollNumber: rollNumber,
-                                                  year: item['year'] as int,
-                                                  month: item['month'] as int,
-                                                  amountDue: item['amountDue'] as double,
-                                                  amountPaid: 0,
-                                                  discount: 0,
-                                                  balanceDue: item['amountDue'] as double,
-                                                  status: 'unpaid',
-                                                  markedBy: widget.username ?? 'HQ',
-                                                  markedByRole: widget.role ?? 'manager',
-                                                  note: 'Marked unpaid by manager',
-                                                );
-                                                setDialogState(() {
-                                                  item['status'] = 'unpaid';
-                                                  item['isPaid'] = false;
-                                                  item['isPartial'] = false;
-                                                  item['amountPaid'] = 0.0;
-                                                  item['discount'] = 0.0;
-                                                  item['balanceDue'] = item['amountDue'] as double;
-                                                  item['isSelected'] = true;
-                                                });
+                                    await MadrassaLocalStorage.saveFeePaymentLocalAndSync(
+                                      branchId: _effectiveBranch,
+                                      studentId: studentId,
+                                      studentName: studentName,
+                                      rollNumber: rollNumber,
+                                      year: item['year'] as int,
+                                      month: item['month'] as int,
+                                      amountDue: item['amountDue'] as double,
+                                      amountPaid: 0,
+                                      discount: 0,
+                                      balanceDue: item['amountDue'] as double,
+                                      status: 'unpaid',
+                                      markedBy: widget.username ?? 'HQ',
+                                      markedByRole: widget.role ?? 'manager',
+                                      note: 'Marked unpaid by manager',
+                                    );
+                                    setDialogState(() {
+                                      item['status'] = 'unpaid';
+                                      item['isPaid'] = false;
+                                      item['isPartial'] = false;
+                                      item['amountPaid'] = 0.0;
+                                      item['discount'] = 0.0;
+                                      item['balanceDue'] = item['amountDue'] as double;
+                                      item['isSelected'] = false;
+                                    });
                                   }
 
-                                  return Container(
-                                    clipBehavior: Clip.antiAlias,
-                                    decoration: BoxDecoration(
-                                      color: isItemPaid ? c.surfaceSunken : (highlighted ? c.brandSoft : c.surface),
-                                      borderRadius: BorderRadius.circular(8),
-                                      border: Border.all(color: highlighted ? c.brand.withValues(alpha: 0.5) : c.border),
-                                    ),
-                                    child: IntrinsicHeight(
-                                      child: Row(
-                                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                                        children: [
-                                          Container(width: 4, color: tone),
+                                  IconData partIcon(String name) {
+                                    final n = name.toLowerCase();
+                                    if (n.contains('absent')) return Icons.person_off_rounded;
+                                    if (n.contains('uniform')) return Icons.checkroom_rounded;
+                                    if (n.contains('reply') || n.contains('message')) return Icons.mark_chat_unread_rounded;
+                                    if (n.contains('ptm')) return Icons.groups_rounded;
+                                    return Icons.receipt_long_rounded;
+                                  }
+
+                                  return Material(
+                                    color: isSelected ? c.brandSoft : (isItemPaid ? c.surfaceSunken : c.surface),
+                                    borderRadius: BorderRadius.circular(10),
+                                    child: InkWell(
+                                      borderRadius: BorderRadius.circular(10),
+                                      onTap: selectable ? () => setDialogState(() => item['isSelected'] = !isSelected) : null,
+                                      child: Container(
+                                        padding: const EdgeInsets.fromLTRB(4, 8, 4, 8),
+                                        decoration: BoxDecoration(
+                                          borderRadius: BorderRadius.circular(10),
+                                          border: Border.all(color: isSelected ? c.brand.withValues(alpha: 0.6) : c.border),
+                                        ),
+                                        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                                           SizedBox(
                                             width: 40,
-                                            child: Center(
-                                              child: canEdit && !isItemPaid && remainsVal > 0
-                                                  ? Checkbox(
-                                                      value: isSelected,
-                                                      activeColor: c.brand,
-                                                      visualDensity: VisualDensity.compact,
-                                                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                                      onChanged: (val) => setDialogState(() => item['isSelected'] = val ?? false),
-                                                    )
-                                                  : Icon(
-                                                      isItemPaid ? GIcons.checkCircle : GIcons.partial,
-                                                      size: 18,
-                                                      color: tone,
-                                                    ),
-                                            ),
+                                            child: selectable
+                                                ? Checkbox(
+                                                    value: isSelected,
+                                                    activeColor: c.brand,
+                                                    visualDensity: VisualDensity.compact,
+                                                    onChanged: (v) => setDialogState(() => item['isSelected'] = v ?? false),
+                                                  )
+                                                : Padding(
+                                                    padding: const EdgeInsets.only(top: 6),
+                                                    child: Icon(statusIcon, size: 20, color: tone),
+                                                  ),
                                           ),
                                           Expanded(
-                                            child: Padding(
-                                              padding: const EdgeInsets.symmetric(vertical: 8),
-                                              child: Column(
-                                                crossAxisAlignment: CrossAxisAlignment.start,
-                                                mainAxisAlignment: MainAxisAlignment.center,
-                                                children: [
-                                                  Row(children: [
-                                                    Flexible(
-                                                      child: Text(item['label'] as String,
-                                                          maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.body2Bold(c.textPrimary)),
-                                                    ),
-                                                    const SizedBox(width: 6),
-                                                    Container(
-                                                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                                                      decoration: BoxDecoration(
-                                                        color: tone.withValues(alpha: 0.12),
-                                                        borderRadius: BorderRadius.circular(4),
-                                                      ),
-                                                      child: Text(statusLabel, style: GText.caption(tone).copyWith(fontWeight: FontWeight.w700)),
-                                                    ),
-                                                  ]),
-                                                  const SizedBox(height: 3),
-                                                  Text(
-                                                    'Present ${item['present']} · Leave ${item['leave']} · Absent ${item['absent']}'
-                                                    '${discVal > 0 ? ' · Concession Rs $discVal' : ''}${note.isNotEmpty ? ' · $note' : ''}',
-                                                    maxLines: 1,
-                                                    overflow: TextOverflow.ellipsis,
-                                                    style: GText.caption(c.textMuted),
-                                                  ),
-                                                  if (!isItemPaid && chargeFor.isNotEmpty) ...[
-                                                    const SizedBox(height: 2),
-                                                    Text(
-                                                      'For: $chargeFor',
-                                                      maxLines: 2,
-                                                      overflow: TextOverflow.ellipsis,
-                                                      style: GText.caption(c.warning),
-                                                    ),
-                                                  ],
-                                                ],
-                                              ),
-                                            ),
-                                          ),
-                                          const SizedBox(width: 8),
-                                          Padding(
-                                            padding: const EdgeInsets.symmetric(vertical: 8),
-                                            child: Column(
-                                              crossAxisAlignment: CrossAxisAlignment.end,
-                                              mainAxisAlignment: MainAxisAlignment.center,
-                                              children: [
-                                                Text(
-                                                  isItemPaid ? 'Rs $paidVal' : 'Rs $remainsVal',
-                                                  style: GText.body1Bold(isItemPaid ? c.textSecondary : tone),
+                                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                              Row(children: [
+                                                Flexible(
+                                                  child: Text(item['label'] as String,
+                                                      maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.body2Bold(c.textPrimary)),
                                                 ),
+                                                const SizedBox(width: 6),
+                                                Container(
+                                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                                                  decoration: BoxDecoration(color: tone.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(20)),
+                                                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                                                    Icon(statusIcon, size: 12, color: tone),
+                                                    const SizedBox(width: 3),
+                                                    Text(statusLabel, style: GText.caption(tone).copyWith(fontWeight: FontWeight.w700)),
+                                                  ]),
+                                                ),
+                                              ]),
+                                              const SizedBox(height: 4),
+                                              Wrap(spacing: 10, runSpacing: 2, children: [
+                                                for (final (icon, text) in [
+                                                  (Icons.how_to_reg_rounded, '${item['present']} present'),
+                                                  (Icons.beach_access_rounded, '${item['leave']} leave'),
+                                                  (Icons.person_off_rounded, '${item['absent']} absent'),
+                                                ])
+                                                  Row(mainAxisSize: MainAxisSize.min, children: [
+                                                    Icon(icon, size: 13, color: c.textMuted),
+                                                    const SizedBox(width: 3),
+                                                    Text(text, style: GText.caption(c.textMuted)),
+                                                  ]),
+                                              ]),
+                                              if (!isItemPaid && parts.isNotEmpty) ...[
+                                                const SizedBox(height: 6),
+                                                Text('Why this amount:', style: GText.caption(c.textMuted)),
+                                                const SizedBox(height: 2),
+                                                Wrap(spacing: 6, runSpacing: 4, children: [
+                                                  for (final part in parts.cast<(String, int, double)>())
+                                                    Container(
+                                                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                                      decoration: BoxDecoration(
+                                                        color: c.warning.withValues(alpha: 0.08),
+                                                        borderRadius: BorderRadius.circular(6),
+                                                        border: Border.all(color: c.warning.withValues(alpha: 0.25)),
+                                                      ),
+                                                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                                                        Icon(partIcon(part.$1), size: 12, color: c.warning),
+                                                        const SizedBox(width: 4),
+                                                        Text(
+                                                          '${part.$1}${part.$2 > 0 ? ' · ${part.$2} day${part.$2 == 1 ? '' : 's'}' : ''} = Rs ${part.$3.round()}',
+                                                          style: GText.caption(c.textSecondary),
+                                                        ),
+                                                      ]),
+                                                    ),
+                                                ]),
+                                              ],
+                                              if (discVal > 0 || note.isNotEmpty) ...[
+                                                const SizedBox(height: 4),
                                                 Text(
-                                                  isItemPaid
-                                                      ? 'paid'
-                                                      : (isItemPartial ? 'left of Rs $dueVal' : 'to pay'),
+                                                  [if (discVal > 0) 'Concession Rs $discVal', if (note.isNotEmpty) note].join(' · '),
+                                                  maxLines: 1,
+                                                  overflow: TextOverflow.ellipsis,
                                                   style: GText.caption(c.textMuted),
                                                 ),
                                               ],
-                                            ),
+                                            ]),
                                           ),
-                                          if (canEdit)
+                                          const SizedBox(width: 8),
+                                          Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                                            Text(isItemPaid ? 'Rs $paidVal' : 'Rs $remainsVal', style: GText.body1Bold(isItemPaid ? c.textSecondary : tone)),
+                                            Text(isItemPaid ? 'received' : (isItemPartial ? 'left of Rs $dueVal' : 'owed'), style: GText.caption(c.textMuted)),
+                                            if (canEdit && !isItemPaid)
+                                              TextButton(
+                                                style: TextButton.styleFrom(
+                                                    visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 6)),
+                                                onPressed: () => openSingleMonthDeductionDialog(item),
+                                                child: const Text('Record payment'),
+                                              ),
+                                          ]),
+                                          if (canEdit && (isItemPaid || isItemPartial))
                                             PopupMenuButton<String>(
-                                              tooltip: 'Month actions',
+                                              tooltip: 'More',
                                               icon: Icon(Icons.more_vert_rounded, size: 18, color: c.textMuted),
                                               onSelected: (v) {
-                                                if (v == 'pay') openSingleMonthDeductionDialog(item);
+                                                if (v == 'edit') openSingleMonthDeductionDialog(item);
                                                 if (v == 'reset') resetToUnpaid();
                                               },
-                                              itemBuilder: (_) => [
-                                                const PopupMenuItem(value: 'pay', child: Text('Pay / adjust this month')),
-                                                if (isItemPaid || isItemPartial)
-                                                  const PopupMenuItem(value: 'reset', child: Text('Mark as unpaid again')),
+                                              itemBuilder: (_) => const [
+                                                PopupMenuItem(value: 'edit', child: Text('Change this payment')),
+                                                PopupMenuItem(value: 'reset', child: Text('Undo payment (mark not paid)')),
                                               ],
                                             )
                                           else
-                                            const SizedBox(width: 12),
-                                        ],
+                                            const SizedBox(width: 8),
+                                        ]),
                                       ),
                                     ),
                                   );
@@ -1978,54 +1975,28 @@ class _MonthlyReportViewState extends ConsumerState<MonthlyReportView> {
                       Divider(height: 1, color: c.border),
                       const SizedBox(height: 12),
 
-                      // Dialog Action Buttons: Pay Selected & Pay All
-                      if (canEdit)
-                        // Close on the start side, the two clear buttons together on the end
-                        // side; they wrap under each other on a narrow window (no gaps).
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.center,
-                          children: [
-                            TextButton(
-                              onPressed: () => Navigator.pop(dialogCtx),
-                              child: const Text('Close'),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Wrap(
-                                alignment: WrapAlignment.end,
-                                spacing: 8,
-                                runSpacing: 8,
-                                children: [
-                                  // Only when it differs from "everything".
-                                  if (selectedItems.isNotEmpty && selectedItems.length != unpaidItems.length)
-                                    OutlinedButton.icon(
-                                      style: OutlinedButton.styleFrom(minimumSize: const Size(0, 38)),
-                                      icon: isSaving
-                                          ? SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: c.brand))
-                                          : const Icon(GIcons.checklist, size: 16),
-                                      label: Text('Clear ${selectedItems.length} selected · Rs ${totalSelectedDues.toInt()}'),
-                                      onPressed: isSaving ? null : () => performPayment(itemsToPay: selectedItems),
-                                    ),
-                                  if (unpaidItems.isNotEmpty && totalUnpaidDues > 0)
-                                    FilledButton.icon(
-                                      style: FilledButton.styleFrom(minimumSize: const Size(0, 38)),
-                                      icon: isSaving ? spinner : const Icon(Icons.done_all_rounded, size: 16),
-                                      label: Text('Clear all dues · Rs ${totalUnpaidDues.toInt()}'),
-                                      onPressed: isSaving ? null : () => performPayment(itemsToPay: unpaidItems),
-                                    ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        )
-                      else
-                        Align(
-                          alignment: AlignmentDirectional.centerEnd,
-                          child: TextButton(
-                            onPressed: () => Navigator.pop(dialogCtx),
-                            child: const Text('Close'),
+                      // Footer: Close, and only the action that fits the selection.
+                      Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+                        TextButton(onPressed: () => Navigator.pop(dialogCtx), child: const Text('Close')),
+                        const Spacer(),
+                        if (canEdit && selectedItems.isNotEmpty)
+                          FilledButton.icon(
+                            style: FilledButton.styleFrom(minimumSize: const Size(0, 40)),
+                            icon: isSaving ? spinner : const Icon(Icons.done_all_rounded, size: 18),
+                            label: Text(
+                                'Mark ${selectedItems.length} month${selectedItems.length == 1 ? '' : 's'} paid · Rs ${totalSelectedDues.toInt()}'),
+                            onPressed: isSaving ? null : () => performPayment(itemsToPay: selectedItems),
+                          )
+                        else if (canEdit && unpaidItems.isNotEmpty && totalUnpaidDues > 0)
+                          OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(minimumSize: const Size(0, 40)),
+                            icon: isSaving
+                                ? SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: c.brand))
+                                : const Icon(Icons.done_all_rounded, size: 18),
+                            label: Text('Received everything · Rs ${totalUnpaidDues.toInt()}'),
+                            onPressed: isSaving ? null : () => performPayment(itemsToPay: unpaidItems),
                           ),
-                        ),
+                      ]),
                     ],
                   ),
                 ),

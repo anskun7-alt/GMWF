@@ -20,6 +20,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 
+import 'branch_scope.dart';
 import 'local_storage_service.dart';
 
 class TokenSyncRepair {
@@ -89,6 +90,9 @@ class TokenSyncRepair {
         final when = _recordTime(v);
         if (when == null || when.isBefore(cutoff)) continue;
         if (!isFalselySynced(v)) continue;
+        // Branch scope (2026-12-04): another branch's record, or one that came down from the
+        // cloud, is never reopened (that queued 2,357 other-branch tokens on the Gujrat server).
+        if (v['downloadedFromCloud'] == true || !BranchScope.isHomeRecord(v)) continue;
         final rec = Map<String, dynamic>.from(v);
         rec['synced'] = false;
         rec['syncStatus'] = 'pending';

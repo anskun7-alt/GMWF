@@ -1,6 +1,7 @@
 # GMWF ERP — Simple Version Comparison & Status Guide
 **Date:** November 2026  
-**Current Version:** 1.6.6 (Inventory & Stability Release)  
+**Current Version:** 1.6.7 (Speed, Firestore Quota & History Archive Release, 4 Dec 2026). What changed since 1.6.6: `docs/RELEASE_NOTES_1.6.7.md`.  
+**Previous:** 1.6.6 (Inventory & Stability Release)  
 **Status:** All issues resolved. Code is frozen and ready.
 
 ---

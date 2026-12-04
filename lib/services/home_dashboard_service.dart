@@ -14,6 +14,7 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../widgets/dashboard_widgets.dart';
 import 'local_storage_service.dart';
+import 'dispensary_archive.dart';
 import 'camp_session_service.dart';
 import 'donations_local_storage.dart';
 import 'finance_local_storage.dart';
@@ -204,10 +205,9 @@ Future<BranchStats> _computeLocalBranchStats(String branchId, String bId, DateTi
 
   try {
     if (Hive.isBoxOpen(LocalStorageService.entriesBox)) {
-      final box = Hive.box(LocalStorageService.entriesBox);
       final Map<String, Map> entryMap = {};
 
-      for (final e in box.values.toList()) {
+      for (final e in DispensaryArchive.historyValues(LocalStorageService.entriesBox).toList()) {
         if (++scanned % _scanSlice == 0) await _breathe();
         if (e is Map) {
           final status = e['status']?.toString().toLowerCase();
@@ -1480,9 +1480,8 @@ Future<KarachiCampBreakdown> fetchKarachiCampBreakdown([DateTime? date, bool all
   // 1. Local entries strictly belonging to Karachi (fast values scan)
   try {
     if (Hive.isBoxOpen(LocalStorageService.entriesBox)) {
-      final box = Hive.box(LocalStorageService.entriesBox);
       var scanned = 0;
-      for (final val in box.values.toList()) {
+      for (final val in DispensaryArchive.historyValues(LocalStorageService.entriesBox).toList()) {
         if (++scanned % _scanSlice == 0) await _breathe();
         if (val is Map) {
           final b = (val['branchId'] ?? '').toString().toLowerCase().trim();

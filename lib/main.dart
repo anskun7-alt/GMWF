@@ -48,6 +48,7 @@ import 'widgets/gmwf_loading_view.dart';
 import 'widgets/custom_title_bar.dart';
 import 'tools/finance_v2_migration.dart';
 import 'services/auto_update_service.dart';
+import 'services/cloud/sync_log.dart';
 import 'services/hidden_force_uploader.dart';
 import 'services/quota_service.dart';
 import 'services/sync_service.dart';
@@ -58,6 +59,7 @@ import 'widgets/blurred_dialog_observer.dart';
 import 'utils/ui_stall_monitor.dart';
 import 'utils/quiet_log.dart';
 import 'widgets/busy_status_host.dart';
+import 'widgets/core_storage_lock_gate.dart';
 import 'constants/navigator_key.dart';
 
 class TimestampAdapter extends TypeAdapter<Timestamp> {
@@ -319,7 +321,7 @@ Future<void> main() async {
         AuthService.onSignOutCallback = AuthHomeWrapper.clearSession;
 
         // Load dynamic version from pubspec via package_info (max 400ms)
-        await AutoUpdateService.getAppVersion().timeout(const Duration(milliseconds: 400), onTimeout: () => '1.6.5');
+        await AutoUpdateService.getAppVersion().timeout(const Duration(milliseconds: 400), onTimeout: () => '1.6.7');
         unawaited(CloudMessagingService().initialize().catchError((e) {
           debugPrint('[Init] CloudMessagingService init warning: $e');
         }));
@@ -356,7 +358,9 @@ Future<void> main() async {
         FlutterNativeSplash.remove();
       } catch (_) {}
 
-      runApp(const ProviderScope(child: MyApp()));
+      // Core boxes held by another GMWF copy on this PC → blocking "already open" screen
+      // instead of a half-open app (CoreStorageLockGate).
+      runApp(const ProviderScope(child: CoreStorageLockGate(child: MyApp())));
       UiStallMonitor.start();
     },
   );
@@ -484,11 +488,16 @@ class _MyAppState extends State<MyApp> {
     super.initState();
     HardwareKeyboard.instance.addHandler(_handleGlobalKey);
     if (!kIsWeb) {
+      SyncLog.write('App started (v${AutoUpdateService.currentVersion})');
       _lifecycleListener = AppLifecycleListener(
         onDetach: () {
           PythonRunnerService.instance.stopProcess();
         },
         onExitRequested: () async {
+          SyncLog.write('App closing (user closed the window)');
+          try {
+            await SyncLog.flushNow().timeout(const Duration(seconds: 2));
+          } catch (_) {}
           await PythonRunnerService.instance.stopProcess();
           return AppExitResponse.exit;
         },

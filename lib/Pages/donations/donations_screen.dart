@@ -8,6 +8,7 @@
 // context.comfort only (the old DonDS fixed-colour tokens are gone; nothing
 // used them any more).
 
+import 'package:gmwf/services/branch_lock.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' hide AppFeedback, AppToast;
 import 'package:gmwf/widgets/erp/office_erp.dart';
@@ -145,6 +146,7 @@ class _DonationsScreenState extends ConsumerState<DonationsScreen> with TickerPr
       _viewingBranchId   = 'all';
       _viewingBranchName = 'All Branches (Consolidated)';
     }
+    _lockViewingBranch();
 
     final effectiveSyncBranch = _viewingBranchId != 'all' ? _viewingBranchId : (widget.allBranchIds.isNotEmpty ? widget.allBranchIds.first : 'karachi');
     SyncService().start(effectiveSyncBranch, authorizedBranches: widget.allBranchIds);
@@ -169,8 +171,19 @@ class _DonationsScreenState extends ConsumerState<DonationsScreen> with TickerPr
           _viewingBranchId   = 'all';
           _viewingBranchName = 'All Branches (Consolidated)';
         }
+        _lockViewingBranch();
       });
     }
+  }
+
+  /// Branch lock (user, 2026-12-04): only HQ Manager / CEO / Chairman see other branches or
+  /// "All Branches"; everyone else always views their own branch.
+  void _lockViewingBranch() {
+    if (BranchLock.canPickOtherBranches()) return;
+    final locked = BranchLock.scopeBranch(_viewingBranchId);
+    if (locked.isEmpty || locked == _viewingBranchId) return;
+    _viewingBranchId = locked;
+    _viewingBranchName = resolveBranchName(locked);
   }
 
   Future<void> _loadAllBranches() async {
@@ -201,6 +214,7 @@ class _DonationsScreenState extends ConsumerState<DonationsScreen> with TickerPr
             } else if (_viewingBranchId == 'all') {
               _viewingBranchName = 'All Branches (Consolidated)';
             }
+            _lockViewingBranch();
           });
           return;
         }
@@ -228,6 +242,7 @@ class _DonationsScreenState extends ConsumerState<DonationsScreen> with TickerPr
         } else if (_viewingBranchId == 'all') {
           _viewingBranchName = 'All Branches (Consolidated)';
         }
+        _lockViewingBranch();
       });
     } catch (e) {
       debugPrint('DonationsScreen: Failed to load branches: $e');
@@ -307,6 +322,10 @@ class _DonationsScreenState extends ConsumerState<DonationsScreen> with TickerPr
   }
 
   List<({String id, String name})> get _branchOptions {
+    if (!BranchLock.canPickOtherBranches()) {
+      final own = BranchLock.scopeBranch(_viewingBranchId);
+      return [(id: own, name: resolveBranchName(own))];
+    }
     if (_fetchedBranches.isNotEmpty) {
       return [
         (id: 'all', name: 'All Branches (Consolidated)'),
@@ -366,11 +385,11 @@ class _DonationsScreenState extends ConsumerState<DonationsScreen> with TickerPr
 
   bool get _canSwitchBranch {
     if (GlobalModuleWrapper.isWrapped(context)) return false;
-    return widget.role.canSeeAllBranches && _branchOptions.length > 1;
+    return BranchLock.canPickOtherBranches() && widget.role.canSeeAllBranches && _branchOptions.length > 1;
   }
 
   void _switchBranch(String id, String name) =>
-      setState(() { _viewingBranchId = id; _viewingBranchName = name; });
+      setState(() { _viewingBranchId = id; _viewingBranchName = name; _lockViewingBranch(); });
 
   @override
   void dispose() {

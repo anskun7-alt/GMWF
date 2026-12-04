@@ -9,6 +9,7 @@
 // Data, totals, saving, voiding and sync are unchanged. Colours come from
 // context.comfort only.
 
+import 'package:gmwf/services/branch_lock.dart';
 import 'package:gmwf/utils/debounced_box_listenable.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
@@ -82,7 +83,8 @@ class _ExpensesTabState extends State<ExpensesTab> {
 
   bool get _isBranchScopedUser {
     final role = LocalStorageService.getActiveUserRole();
-    return role == 'branch manager' || role == 'supervisor' || role == 'bm';
+    // Branch lock (user, 2026-12-04): every non-HQ role is limited to its own branch.
+    return role == 'branch manager' || role == 'supervisor' || role == 'bm' || !BranchLock.canPickOtherBranches();
   }
 
   /// Roles that may void an expense (unchanged rule).
@@ -116,7 +118,7 @@ class _ExpensesTabState extends State<ExpensesTab> {
   }
 
   String _getEffectiveBranchId() {
-    if (_isBranchScopedUser) return widget.branchId.isNotEmpty ? widget.branchId : 'karachi';
+    if (_isBranchScopedUser) return BranchLock.scopeBranch(widget.branchId.isNotEmpty ? widget.branchId : 'karachi');
     if (_viewAllBranches) return 'all';
     return widget.branchId;
   }
@@ -645,7 +647,7 @@ class _ExpensesTabState extends State<ExpensesTab> {
               label: const Text('Go to today'),
             ),
           // Cross-branch reporting switch (executive roles only)
-          if (isGlobalRole && widget.branchId == 'all')
+          if (isGlobalRole && widget.branchId == 'all' && !_isBranchScopedUser)
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [

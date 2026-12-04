@@ -28,6 +28,7 @@ import '../branch_directory.dart';
 import '../cloud/cloud_db.dart';
 import '../local_storage_service.dart';
 import '../python_runner_service.dart';
+import '../quota_service.dart';
 import '../zkteco_network_service.dart';
 import 'biometric_device_rules.dart';
 
@@ -163,10 +164,17 @@ class BiometricEngine extends ChangeNotifier {
   // ── device list for the engine ───────────────────────────────────────────
 
   List<BiometricDeviceConfig> devicesForThisPc() {
-    final branch = readerBranch;
-    return ZkTecoNetworkService.getAllDevices()
+    return devicesForBranch(ZkTecoNetworkService.getAllDevices(), readerBranch);
+  }
+
+  /// A reader PC reads only its own branch's devices. With no branch known
+  /// (HQ / "all" PC with no reader branch picked) it reads none: it used to read
+  /// every branch's devices.
+  static List<BiometricDeviceConfig> devicesForBranch(List<BiometricDeviceConfig> all, String branch) {
+    if (branch.isEmpty) return const [];
+    return all
         .where((d) => d.isActive)
-        .where((d) => branch.isEmpty || BiometricDeviceRules.placeOf(d).branchId == branch)
+        .where((d) => BiometricDeviceRules.placeOf(d).branchId == branch)
         .toList();
   }
 
@@ -398,12 +406,33 @@ class BiometricEngine extends ChangeNotifier {
   }
 
   /// Status fields only (so HQ sees Online / serial / clock). Merge write, every 15 min.
+  /// deviceId → (status signature, when uploaded). A device is written only when
+  /// its status changed, and at most hourly otherwise (was 1 write / device / 15 min).
+  final Map<String, (String, DateTime)> _uploadedStatus = {};
+
+  /// The fields whose change is worth a cloud write (not heartbeat times).
+  static String statusSignature(BiometricDeviceConfig d) => [
+        d.lastError.isEmpty ? 'ok' : 'err:${d.lastError}',
+        d.serialNumber,
+        d.model,
+        d.firmware,
+        d.clockFixedAt?.toIso8601String() ?? '',
+      ].join('|');
+
+  static bool statusUploadDue(String signature, (String, DateTime)? last, DateTime now) =>
+      last == null || last.$1 != signature || now.difference(last.$2) >= const Duration(hours: 1);
+
   Future<void> _uploadStatus() async {
     _lastCloudStatusAt = DateTime.now();
+    if (QuotaService.isPausedForDailyReset) return;
     try {
       for (final d in devicesForThisPc()) {
         final branch = BiometricDeviceRules.placeOf(d).branchId;
         if (branch.isEmpty) continue;
+        final sig = statusSignature(d);
+        final now = DateTime.now();
+        if (!statusUploadDue(sig, _uploadedStatus[d.deviceId], now)) continue;
+        _uploadedStatus[d.deviceId] = (sig, now);
         await CloudDb.instance.collection('branches').doc(branch).collection('biometric_devices').doc(d.deviceId).set({
           'deviceId': d.deviceId,
           'serialNumber': d.serialNumber,

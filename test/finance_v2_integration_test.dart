@@ -155,9 +155,11 @@ void main() {
       // Daily rate: 30,000 / 30 = 1,000.0 PKR
       // Absences: 2 days => Deductions: 2,000.0 PKR
       // Net salary: 28,000.0 PKR (2,800,000 paisa)
-      expect(item['baseSalaryEarned'], equals(28000.0));
+      // Base = the month earned (30 x 1,000); absences come off once (2026-12-03:
+      // the old figure took them off twice, 26,000).
+      expect(item['baseSalaryEarned'], equals(30000.0));
       expect(item['absenceDeductions'], equals(2000.0));
-      expect(item['netSalary'], equals(26000.0));
+      expect(item['netSalary'], equals(28000.0));
     });
   });
 }

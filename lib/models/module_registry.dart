@@ -4,6 +4,8 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import '../services/permission_service.dart';
 import '../services/local_storage_service.dart';
+import '../services/branch_create_permission.dart';
+import '../services/branch_scope.dart';
 import '../utils/formatters.dart';
 import '../pages/dispensary/receptionist/receptionist_screen.dart';
 import '../pages/dispensary/doctor/doctor_screen.dart';
@@ -868,7 +870,9 @@ class ModuleRegistry {
     }).toList();
 
     // 2. Branch Registration restriction: Strictly Chairman only
-    if (normalizedRole != 'chairman') {
+    // (user, 2026-12-04: or an HQ Manager the Chairman allowed)
+    if (normalizedRole != 'chairman' &&
+        !(BranchScope.normaliseRole(role) == 'hqmanager' && BranchCreatePermission.canCreate())) {
       modules.removeWhere((m) => m.id == 'register_branch');
     }
 

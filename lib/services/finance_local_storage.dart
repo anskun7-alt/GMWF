@@ -1,5 +1,6 @@
 // lib/services/finance_local_storage.dart
 
+import 'package:gmwf/services/branch_scope.dart';
 import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
@@ -9,6 +10,7 @@ import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
 
 import 'local_storage_service.dart';
+import 'attendance_day_index.dart';
 import 'deleted_records.dart';
 import 'finance_loans_storage.dart';
 import 'finance_ledger_storage.dart';
@@ -161,6 +163,23 @@ class FinanceLocalStorage {
   }
 
   // ── Helper: Recalculate Advance Balance (Atomic Local Rule) ───────────────
+  /// Sets a few fields on an employee (dated, queued for upload). Used by the
+  /// salary security settings (`securityMonthly`, `securityTarget`).
+  static Future<void> setEmployeeFields(String employeeId, Map<String, dynamic> fields) async {
+    final emp = getEmployee(employeeId);
+    if (emp == null) return;
+    emp.addAll(fields);
+    emp['updatedAt'] = DateTime.now().toUtc().toIso8601String();
+    await employeesBox.put(employeeId, _sanitize(emp));
+    await employeesBox.flush();
+    await LocalStorageService.enqueueSync({
+      'type': 'save_employee',
+      'branchId': emp['branchId'],
+      'localId': employeeId,
+      'data': _sanitize(emp),
+    });
+  }
+
   static double getAdvanceBalance(String employeeId) {
     return FinanceLoansStorage.getOutstandingBalance(employeeId);
   }
@@ -1995,6 +2014,9 @@ class FinanceLocalStorage {
     required String reason,
     required String approvedBy,
     required String performedBy,
+    /// The salary before this change. Pass it when the employee record was already
+    /// saved with the new salary (the form does), or the old figure is lost.
+    double? oldAmount,
   }) async {
     final localId = _newLocalId();
     final now = _nowIso();
@@ -2003,7 +2025,11 @@ class FinanceLocalStorage {
     final isRetroactive = effectiveDate.isBefore(DateTime.now());
 
     final empBefore = getEmployee(employeeId);
-    final oldSalary = empBefore != null ? ((empBefore['currentSalary'] as num?)?.toDouble() ?? amount) : amount;
+    final oldSalary = oldAmount ??
+        (empBefore != null ? getSalaryRateForDayWithHistory(getSalaryHistory(employeeId), empBefore, effectiveDate.subtract(const Duration(days: 1))) : amount);
+    final changeType = getSalaryHistory(employeeId).isEmpty
+        ? 'initial'
+        : (amount > oldSalary ? 'increment' : (amount < oldSalary ? 'decrement' : 'no_change'));
 
     // Period Lock Check
     final monthKey = DateFormat('yyyy-MM').format(effectiveDate);
@@ -2028,6 +2054,13 @@ class FinanceLocalStorage {
       'isRetroactive': isRetroactive,
       'approvedBy': approvedBy,
       'createdAt': now,
+      // Trail (2026-12-03): who, from what, to what.
+      'employeeId': employeeId,
+      'oldAmount': oldSalary,
+      'oldRateMinor': (oldSalary * 100).round(),
+      'changeAmount': amount - oldSalary,
+      'changeType': changeType,
+      'performedBy': performedBy,
     };
 
     final sanitizedHistory = _sanitize(historyRecord);
@@ -2038,14 +2071,15 @@ class FinanceLocalStorage {
     // Update parent employee cached currentSalary
     final emp = getEmployee(employeeId);
     if (emp != null) {
-      // Find latest salary rate effective
-      final historyList = getSalaryHistory(employeeId);
-      final latest = historyList.isNotEmpty ? (historyList.first['rateMinor'] as num? ?? historyList.first['amount'] as num? ?? amount) : amount;
-      final double latestDouble = latest is int ? latest / 100 : latest.toDouble();
+      // Salary in force TODAY: a future-dated increment (e.g. 1 Jan next year)
+      // must not change the current salary before its date (2026-12-03).
+      final double latestDouble = currentSalaryOf(emp);
       
       emp['currentSalary'] = latestDouble;
       emp['currentSalaryMinor'] = (latestDouble * 100).round();
-      
+      // Dated so other PCs take this copy (download keeps the newest updatedAt).
+      emp['updatedAt'] = DateTime.now().toUtc().toIso8601String();
+
       await employeesBox.put(employeeId, _sanitize(emp));
       await employeesBox.flush();
 
@@ -2094,6 +2128,22 @@ class FinanceLocalStorage {
     }
 
     return localId;
+  }
+
+  /// The salary in force today, from the salary trail (future-dated entries wait
+  /// for their date); the employee's own figure when there is no trail.
+  static double currentSalaryOf(Map<String, dynamic> emp) {
+    final id = (emp['localId'] ?? emp['id'] ?? '').toString();
+    final history = id.isEmpty ? const <Map<String, dynamic>>[] : getSalaryHistory(id);
+    return getSalaryRateForDayWithHistory(history, emp, DateTime.now());
+  }
+
+  static double _historyAmount(Map<String, dynamic> h) {
+    final amt = h['amount'];
+    if (amt is num) return amt.toDouble();
+    final minor = h['rateMinor'] ?? h['amountMinor'];
+    if (minor is num) return minor.toDouble() / 100.0;
+    return 0.0;
   }
 
   static List<Map<String, dynamic>> getSalaryHistory(String employeeId) {
@@ -2145,19 +2195,16 @@ class FinanceLocalStorage {
 
       final effDay = DateTime(effDate.year, effDate.month, effDate.day);
       if (effDay.isBefore(targetDate) || effDay.isAtSameMomentAs(targetDate)) {
-        final amt = h['amount'];
-        final amtMinor = h['amountMinor'];
-        if (amt != null) return (amt as num).toDouble();
-        if (amtMinor != null) return (amtMinor as num).toDouble() / 100.0;
+        return _historyAmount(h);
       }
     }
 
-    final last = history.last;
-    final amt = last['amount'];
-    final amtMinor = last['amountMinor'];
-    if (amt != null) return (amt as num).toDouble();
-    if (amtMinor != null) return (amtMinor as num).toDouble() / 100.0;
-    return 0.0;
+    // Before the first entry: the salary that entry replaced (its oldAmount),
+    // not the new one, so old months keep their old rate.
+    final first = history.last;
+    final old = first['oldAmount'];
+    if (old is num && first['changeType'] != 'initial') return old.toDouble();
+    return _historyAmount(first);
   }
 
 
@@ -2453,7 +2500,7 @@ class FinanceLocalStorage {
         mergedAtt = Map<String, dynamic>.from(att);
       }
 
-      for (final v in attendanceBox.values) {
+      for (final v in AttendanceDayIndex.onDate(attendanceBox, dateStr)) {
         if (v is Map) {
           final recDate = v['date']?.toString() ?? '';
           if (recDate == dateStr) {
@@ -3216,8 +3263,7 @@ class FinanceLocalStorage {
 
     // Fast single-pass index of all attendance records for this month matching ID, PIN, or name
     final monthAttendanceMap = <String, Map<String, dynamic>>{};
-    for (final v in attendanceBox.values) {
-      if (v is! Map) continue;
+    for (final v in AttendanceDayIndex.inMonth(attendanceBox, monthKey)) {
       final recDate = v['date']?.toString() ?? '';
       if (!recDate.startsWith(monthKey)) continue;
 
@@ -3295,8 +3341,9 @@ class FinanceLocalStorage {
       final Map<String, dynamic>? recMap = val;
 
       if (recMap != null) {
-        status = recMap['status']?.toString() ?? 'absent';
-        leaveType = recMap['leaveType']?.toString();
+        // Lower-case: "Absent" / "Unpaid" from some screens never deducted.
+        status = (recMap['status']?.toString() ?? 'absent').trim().toLowerCase();
+        leaveType = recMap['leaveType']?.toString().trim().toLowerCase();
         overtimeDuration = recMap['overtimeDuration']?.toString();
 
         final inTime = recMap['checkInTime']?.toString() ?? recMap['arrivalTime']?.toString();
@@ -3377,8 +3424,8 @@ class FinanceLocalStorage {
               workedInWeek = true;
               break;
             } else if (weekdayVal is Map) {
-              final status = weekdayVal['status']?.toString();
-              final leaveType = weekdayVal['leaveType']?.toString();
+              final status = weekdayVal['status']?.toString().trim().toLowerCase();
+              final leaveType = weekdayVal['leaveType']?.toString().trim().toLowerCase();
 
               if (status != 'absent' && !(status == 'leave' && leaveType == 'unpaid')) {
                 workedInWeek = true;
@@ -3525,8 +3572,8 @@ class FinanceLocalStorage {
       if (key.toString().startsWith(prefix)) {
         final val = attendanceBox.get(key);
         if (val is Map) {
-          final status = val['status']?.toString();
-          final leaveType = val['leaveType']?.toString();
+          final status = val['status']?.toString().trim().toLowerCase();
+          final leaveType = val['leaveType']?.toString().trim().toLowerCase();
           final halfDayType = val['halfDayType']?.toString();
 
           if (status == 'leave') {
@@ -3756,6 +3803,12 @@ class FinanceLocalStorage {
     final sanitized = _sanitize(entry);
     await salaryLedgerBox.put(recordId, sanitized);
     await salaryLedgerBox.flush();
+
+    // Loan instalments taken from this payout go back on the loan (they stayed
+    // repaid before, so paying the month again deducted them twice; 2026-12-03).
+    if (entry['type'] == 'payout') {
+      await FinanceLoansStorage.voidRepaymentsForPayout(payoutId: recordId, performedBy: voidedBy, reason: voidReason);
+    }
 
     // Trigger update of parent employee cached advance balance
     final employeeId = entry['employeeId'] as String;
@@ -4279,6 +4332,7 @@ class FinanceLocalStorage {
       SyncActivity.download('staff', () => _downloadEmployees(branchId, force: force, camp: camp));
 
   static Future<void> _downloadEmployees(String branchId, {bool force = false, String? camp}) async {
+    if (!BranchScope.mayDownload(branchId)) return; // branch scope (user, 2026-12-04)
     final key = 'employees_${branchId}_${camp ?? ''}';
     if (!force && !_shouldRefresh(key)) {
       debugPrint('[FinanceLS] Skipping downloadEmployees — cache is fresh');
@@ -4433,6 +4487,7 @@ class FinanceLocalStorage {
   }
 
   static Future<void> downloadSalaryHistory(String branchId, {bool force = false}) async {
+    if (!BranchScope.mayDownload(branchId)) return; // branch scope (user, 2026-12-04)
     final key = 'salary_history_$branchId';
     if (!force && !_shouldRefresh(key)) {
       debugPrint('[FinanceLS] Skipping downloadSalaryHistory — cache is fresh');
@@ -4450,6 +4505,27 @@ class FinanceLocalStorage {
               .get();
           docs.addAll(snap.docs);
         } catch (_) {}
+        // Uploads write branches/<b>/employees/<id>/salary_history (sync_service
+        // save_salary_history). Reading only the flat collection above meant no
+        // other PC ever got a salary change (one PC showed 26k, another 22k).
+        final empIds = <String>{};
+        try {
+          for (final e in getEmployees(bId)) {
+            final id = (e['id'] ?? e['employeeId'] ?? '').toString();
+            if (id.isNotEmpty) empIds.add(id);
+          }
+        } catch (_) {}
+        for (final empId in empIds) {
+          try {
+            final snap = await FirebaseFirestore.instance
+                .collection('branches').doc(bId)
+                .collection('employees').doc(empId)
+                .collection('salary_history')
+                .get()
+                .timeout(const Duration(seconds: 10));
+            docs.addAll(snap.docs);
+          } catch (_) {}
+        }
       }
       final box = salaryHistoryBox;
       final Map<String, dynamic> updates = {};
@@ -4495,6 +4571,7 @@ class FinanceLocalStorage {
       SyncActivity.download('attendance', () => _downloadAttendance(branchId, force: force, specificDateStr: specificDateStr, monthKey: monthKey, camp: camp));
 
   static Future<void> _downloadAttendance(String branchId, {bool force = false, String? specificDateStr, String? monthKey, String? camp}) async {
+    if (!BranchScope.mayDownload(branchId)) return; // branch scope (user, 2026-12-04)
     final effectiveMonthKey = monthKey ?? (specificDateStr == null ? DateFormat('yyyy-MM').format(DateTime.now()) : null);
     final key = 'attendance_${branchId}_${camp ?? ''}${effectiveMonthKey != null ? '_$effectiveMonthKey' : ''}';
     if (!force && specificDateStr == null && !_shouldRefresh(key)) {
@@ -4642,6 +4719,7 @@ class FinanceLocalStorage {
   }
 
   static Future<void> downloadSalaryLedger(String branchId, {bool force = false}) async {
+    if (!BranchScope.mayDownload(branchId)) return; // branch scope (user, 2026-12-04)
     final key = 'salary_ledger_$branchId';
     if (!force && !_shouldRefresh(key)) {
       debugPrint('[FinanceLS] Skipping downloadSalaryLedger — cache is fresh');
@@ -4698,6 +4776,7 @@ class FinanceLocalStorage {
   }
 
   static Future<void> downloadFinanceSettings(String branchId, {bool force = false}) async {
+    if (!BranchScope.mayDownload(branchId)) return; // branch scope (user, 2026-12-04)
     final key = 'finance_settings_$branchId';
     if (!force && !_shouldRefresh(key)) {
       debugPrint('[FinanceLS] Skipping downloadFinanceSettings — cache is fresh');
@@ -4736,6 +4815,7 @@ class FinanceLocalStorage {
   }
 
   static Future<void> downloadTransfers(String branchId, {bool force = false}) async {
+    if (!BranchScope.mayDownload(branchId)) return; // branch scope (user, 2026-12-04)
     final key = 'transfers_$branchId';
     if (!force && !_shouldRefresh(key)) {
       debugPrint('[FinanceLS] Skipping downloadTransfers — cache is fresh');
@@ -4793,6 +4873,7 @@ class FinanceLocalStorage {
   }
 
   static Future<void> downloadAuditLogs(String branchId, {bool force = false}) async {
+    if (!BranchScope.mayDownload(branchId)) return; // branch scope (user, 2026-12-04)
     final ttlKey = 'audit_logs_$branchId';
     if (!force && !_shouldRefresh(ttlKey)) {
       debugPrint('[FinanceLS] Skipping downloadAuditLogs — cache is fresh');
@@ -4858,6 +4939,7 @@ class FinanceLocalStorage {
   }
 
   static Future<void> downloadFinanceHolidays(String branchId) async {
+    if (!BranchScope.mayDownload(branchId)) return; // branch scope (user, 2026-12-04)
     try {
       final snap = await FirebaseFirestore.instance
           .collection('branches')
@@ -4888,6 +4970,7 @@ class FinanceLocalStorage {
   }
 
   static Future<void> downloadLoans(String branchId, {bool force = false}) async {
+    if (!BranchScope.mayDownload(branchId)) return; // branch scope (user, 2026-12-04)
     final key = 'loans_$branchId';
     if (!force && !_shouldRefresh(key)) {
       debugPrint('[FinanceLS] Skipping downloadLoans — cache is fresh');
@@ -4947,6 +5030,7 @@ class FinanceLocalStorage {
       SyncActivity.download('office & finance data', () => _downloadAllFinanceData(branchId));
 
   static Future<void> _downloadAllFinanceData(String branchId) async {
+    if (!BranchScope.mayDownload(branchId)) return; // branch scope (user, 2026-12-04)
     await downloadEmployees(branchId);
     await downloadSalaryHistory(branchId);
     await downloadAttendance(branchId);
@@ -5267,7 +5351,7 @@ class FinanceLocalStorage {
           'profilePictureUrl': profilePictureUrl ?? '',
           'isActive': true,
           'status': 'Active',
-          'joiningDate': _nowIso(),
+          'joiningDate': DateFormat('yyyy-MM-dd').format(DateTime.now()),
           'createdAt': _nowIso(),
           'updatedAt': _nowIso(),
           'syncStatus': 'synced',

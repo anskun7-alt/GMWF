@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:intl/intl.dart';
 import 'local_storage_service.dart';
+import 'dispensary_archive.dart';
 
 class SingleRecord {
   final int count;
@@ -188,6 +189,28 @@ class BranchRecordService {
       }
     } catch (_) {}
 
+    // 3-0. Peaks stored before 2026-12-04 counted records, not token numbers
+    //      (one Gujrat day showed 592). Recount once with the token-number rule.
+    try {
+      if (storedPeak != null && Hive.isBoxOpen(LocalStorageService.branchCacheBox) &&
+          Hive.isBoxOpen(LocalStorageService.entriesBox)) {
+        final bBox = Hive.box(LocalStorageService.branchCacheBox);
+        final flag = 'peak_heal_v2|$peakStorageKey';
+        if (bBox.get(flag) != true) {
+          final computed = _computeFromOpenEntriesBox(normBranch, normCamp, todayDk, todayFormatted).peakRecord;
+          if (computed.count > 0 && computed.dateKey != todayDk) {
+            storedPeak = computed;
+            _persistPeakToBranchCache(peakStorageKey, computed);
+          } else {
+            bBox.delete(peakStorageKey);
+            storedPeak = null;
+          }
+          bBox.put(flag, true);
+          _rescannedThisSession.add(cacheKey);
+        }
+      }
+    } catch (_) {}
+
     // 3a. A stored peak only grew when this PC's live count passed it, so a higher
     //     day that arrived later (synced from other desks, or a day this screen
     //     wasn't open) never replaced it. Rescan history once per session and keep
@@ -295,10 +318,15 @@ class BranchRecordService {
     String todayDk,
     String todayFormatted,
   ) {
-    final box = Hive.box(LocalStorageService.entriesBox);
-    final Map<String, int> dailyCounts = {};
+    // Tokens served per day = the highest token number of each session / desk
+    // series that day (serial `ddMMyy<S>-<tag>-<seq>`), added together. Counting
+    // stored records over-counted (copies under several keys, cloud downloads),
+    // e.g. Gujrat showed 592 for one day.
+    final Map<String, int> seriesMax = {}; // 'dk|session|tag' -> highest seq
+    final Map<String, Set<String>> looseSerials = {}; // dk -> serials not in that shape
+    final serialShape = RegExp(r'^(\d{6})([A-Za-z]?)-([^-]+)-(\d+)$');
 
-    for (final val in box.values) {
+    for (final val in DispensaryArchive.historyValues(LocalStorageService.entriesBox)) {
       if (val is! Map) continue;
       final status = (val['status'] ?? '').toString().toLowerCase().trim();
       final syncStatus = (val['syncStatus'] ?? '').toString().toLowerCase().trim();
@@ -311,6 +339,14 @@ class BranchRecordService {
 
       final camp = (val['dispensaryId'] ?? val['campId'] ?? val['subDispensaryId'] ?? val['dispensaryTag'] ?? '').toString();
       if (!_isMatchingCamp(camp, serial, normCamp)) continue;
+
+      final m = serialShape.firstMatch(serial.toUpperCase());
+      if (m != null) {
+        final seq = int.tryParse(m.group(4)!) ?? 0;
+        final k = '${m.group(1)}|${m.group(2)}|${m.group(3)}';
+        if (seq > (seriesMax[k] ?? 0)) seriesMax[k] = seq;
+        continue;
+      }
 
       var dk = (val['dateKey'] ?? '').toString().trim();
       if (dk.isEmpty) {
@@ -328,10 +364,17 @@ class BranchRecordService {
           dk = prefix;
         }
       }
-      if (dk.isEmpty) continue;
+      if (dk.isEmpty || serial.isEmpty) continue;
 
-      dailyCounts[dk] = (dailyCounts[dk] ?? 0) + 1;
+      (looseSerials[dk] ??= <String>{}).add(serial.toUpperCase());
     }
+
+    final Map<String, int> dailyCounts = {};
+    seriesMax.forEach((k, seq) {
+      final dk = k.split('|').first;
+      dailyCounts[dk] = (dailyCounts[dk] ?? 0) + seq;
+    });
+    looseSerials.forEach((dk, s) => dailyCounts[dk] = (dailyCounts[dk] ?? 0) + s.length);
 
     int peakMax = 0;
     String peakDk = '';

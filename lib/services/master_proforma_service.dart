@@ -1,5 +1,7 @@
 // lib/services/master_proforma_service.dart
 
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:gmwf/services/local_storage_service.dart';
@@ -2570,16 +2572,23 @@ class MasterProformaService {
     if (t.isEmpty) return 'MED';
     if (t.contains('tab')) return 'TAB';
     if (t.contains('cap')) return 'CAP';
+    // App convention: "syp" = syrup, "syr" = syringe. Check syrup words first ("syrup" holds "syr").
     if (t.contains('syrup') || t.contains('syp') || t.contains('susp')) return 'SYP';
     if (t.contains('drip set')) return 'SET';
     if (t.contains('infusion') || t.contains('drip')) return 'INF';
-    if (t.contains('syringe')) return 'SRG';
+    if (t.contains('syringe') || RegExp(r'^syr\.?$').hasMatch(t) || t.startsWith('syr ') || t.startsWith('syr.')) return 'SRG';
     if (t.contains('inj')) return 'INJ';
     if (t.contains('drop')) return 'DRP';
     if (t.contains('cannula')) return 'CAN';
     if (t.contains('nebul')) return 'NEB';
     if (t.contains('cream')) return 'CRM';
     if (t.contains('oint')) return 'ONT';
+    if (t.contains('gel')) return 'GEL';
+    if (t.contains('lotion')) return 'LOT';
+    if (t.contains('inhal') || t.contains('puff')) return 'INH';
+    if (t.contains('spray')) return 'SPR';
+    if (t.contains('sachet')) return 'SAC';
+    if (t.contains('powder')) return 'PWD';
     if (t.contains('dress') || t.contains('bandage') || t.contains('plast')) return 'DRS';
     if (t.contains('consum')) return 'CON';
     return 'MED';
@@ -2587,7 +2596,44 @@ class MasterProformaService {
 
   static const Set<String> _barcodeFormCodes = {
     'TAB', 'CAP', 'SYP', 'SET', 'INF', 'SRG', 'INJ', 'DRP', 'CAN', 'NEB', 'CRM', 'ONT', 'DRS', 'CON', 'MED',
+    'GEL', 'LOT', 'INH', 'SPR', 'SAC', 'PWD',
   };
+
+  static Map<String, String>? _catalogueTypeByBarcode;
+  static int _catalogueTypeByBarcodeSize = -1;
+  static StreamSubscription<dynamic>? _catalogueTypeWatch;
+
+  /// Catalogue type for a Proforma number ('401' → 'Syrup'), or null when not in the master list.
+  static String? catalogueTypeForBarcode(String? barcode) {
+    final norm = normalizeProformaBarcode((barcode ?? '').toString());
+    if (norm == null) return null;
+    // Rebuilt only when the proforma box changes (watched) or opens / closes — never per call.
+    final open = Hive.isBoxOpen(boxName);
+    final sizeKey = open ? Hive.box(boxName).length : -2;
+    if (open && _catalogueTypeWatch == null) {
+      _catalogueTypeWatch = Hive.box(boxName).watch().listen((_) => _catalogueTypeByBarcode = null);
+    }
+    if (_catalogueTypeByBarcode == null || _catalogueTypeByBarcodeSize != sizeKey) {
+      final map = <String, String>{};
+      for (final item in getAllProformaItems()) {
+        final b = normalizeProformaBarcode((item['barcode'] ?? item['rollNo'] ?? '').toString());
+        final t = (item['type'] ?? '').toString().trim();
+        if (b != null && t.isNotEmpty) map.putIfAbsent(b, () => t);
+      }
+      _catalogueTypeByBarcode = map;
+      _catalogueTypeByBarcodeSize = sizeKey;
+    }
+    return _catalogueTypeByBarcode![norm];
+  }
+
+  /// Like [displayBarcode], but when [type] is missing or unknown the form code is taken from
+  /// the master catalogue's type for that number ('401' → 'SYP-401'). Display only.
+  static String displayBarcodeFor(String? barcode, {String? type}) {
+    final given = (type ?? '').trim();
+    if (given.isNotEmpty && barcodeFormCode(given) != 'MED') return displayBarcode(barcode, given);
+    final cat = catalogueTypeForBarcode(barcode);
+    return displayBarcode(barcode, (cat != null && cat.isNotEmpty) ? cat : given);
+  }
 
   /// How a Proforma barcode is shown: "TAB-001". Anything that is not a 001–999 Proforma
   /// number (empty, '---', a pack / commercial barcode) is returned unchanged.

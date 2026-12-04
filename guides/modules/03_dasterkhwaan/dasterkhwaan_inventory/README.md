@@ -3,7 +3,7 @@
 
 | Document Ref | Version & Date | Department | Official Status |
 | :--- | :--- | :--- | :--- |
-| **GMWF-SOP-FOOD-01** | Version 3.0 (1.6.6) · Nov 2026 | Dasterkhwaan & Community Kitchen Logistics | **COMMUNITY KITCHEN MANUAL** |
+| **GMWF-SOP-FOOD-01** | Version 3.0 (1.6.7) · Nov 2026 | Dasterkhwaan & Community Kitchen Logistics | **COMMUNITY KITCHEN MANUAL** |
 
 > **Official PDF Edition:** [GMWF_Dasterkhwaan_Kitchen_Guide.pdf](file:///d:/Dev/Projects/GMWF/gmwf/guides/pdf/GMWF_Dasterkhwaan_Kitchen_Guide.pdf)
 

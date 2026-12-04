@@ -1,5 +1,7 @@
 import '../utils/ui_stall_monitor.dart';
 import 'busy_status.dart';
+import 'lan_delivered_sigs.dart';
+import 'queue_rx_compact.dart';
 import 'firebase_session_guard.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'dart:async';
@@ -48,6 +50,8 @@ import 'package:gmwf/services/stock/stock_repair.dart';
 import 'package:gmwf/services/stock/proforma_relabel_fix.dart';
 import 'package:gmwf/services/patient_repair.dart';
 import 'package:gmwf/services/token_sync_repair.dart';
+import 'package:gmwf/services/dispensary_archive.dart';
+import 'package:gmwf/services/branch_scope.dart';
 import 'package:gmwf/services/stock/stock_sync.dart';
 import 'package:gmwf/services/donation_box_storage.dart';
 import 'package:gmwf/realtime/connection_manager.dart';
@@ -158,6 +162,13 @@ class SyncService {
       if (v is Map) local = v;
     } catch (_) {}
     if (applyDecidedRequestStatus(data, local: local)) return;
+    // REST first (the transport the upload itself uses): works where the SDK is offline
+    // (LAN desk / server with its SDK network off) or its server read times out.
+    final viaRest = await docRef.restFieldString('status');
+    if (viaRest != null) {
+      applyDecidedRequestStatus(data, cloud: viaRest.$1 ? {'status': viaRest.$2} : null);
+      return;
+    }
     final snap = await docRef.get(const GetOptions(source: Source.server)).timeout(const Duration(seconds: 10));
     applyDecidedRequestStatus(data, cloud: snap.data());
   }
@@ -316,6 +327,15 @@ class SyncService {
       unawaited(PatientRepair.runIfNeeded(branchId: branchId));
       // One-time: tokens marked "synced" without an upload get uploaded again (token_sync_repair.dart).
       unawaited(TokenSyncRepair.runIfNeeded());
+      // Old dispensary history (> ~6 months, uploaded) moves to archive boxes; once per PC,
+      // then monthly. Delayed so it never competes with start-up (dispensary_archive.dart).
+      unawaited(Future<void>.delayed(const Duration(minutes: 2), () async {
+        await DispensaryArchive.ensureOpen();
+        await TokenSyncRepair.runIfNeeded();
+        await DispensaryArchive.runIfNeeded();
+      }));
+      // One-time: other branches' swept items leave this PC's upload queues (branch_scope.dart).
+      unawaited(BranchScope.cleanupQueuesIfNeeded());
     }
 
     // Old-format stock changes still queued from before the stock book (none are created now).
@@ -866,9 +886,12 @@ class SyncService {
             // Dispensary client on LAN delegates cloud sync to Server node
             await _pushUnsyncedEntriesToLanServer(branchId);
           } else {
-            await _enqueueMissingEntries(branchId);
-            await Future.delayed(const Duration(milliseconds: 50));
-            await _enqueueMissingPatients(branchId);
+            // Branch scope: the sweep queues only this PC's branch (and its camps).
+            await BranchScope.runSweep(() async {
+              await _enqueueMissingEntries(branchId);
+              await Future.delayed(const Duration(milliseconds: 50));
+              await _enqueueMissingPatients(branchId);
+            });
             await Future.delayed(const Duration(milliseconds: 50));
           }
         } else {
@@ -901,6 +924,14 @@ class SyncService {
         _isBackfillRunning = false;
       }
     });
+  }
+
+  /// A token whose own date is more than 2 days back (not today's).
+  static bool isOldTokenForBacklog(Object? rawCreated, String entryDateKey, String todayDateKey, {DateTime? now}) {
+    if (entryDateKey == todayDateKey) return false;
+    final dt = rawCreated is DateTime ? rawCreated : DateTime.tryParse('${rawCreated ?? ''}');
+    if (dt == null) return false; // unknown age: never held back
+    return (now ?? DateTime.now()).difference(dt) > const Duration(days: 2);
   }
 
   Future<void> _enqueueMissingEntries(String branchId, {bool force = false}) async {
@@ -963,6 +994,15 @@ class SyncService {
 
         final isSynced = (data['synced'] == true || data['syncStatus'] == 'synced') && data['pendingSync'] != true;
         if (isSynced) continue;
+        // Proof of a real upload (cloudSyncedAt / syncedAt) and no newer edit: already in the
+        // cloud, even when the synced flag was reset (2026-12-04).
+        // A later edit (synced false / status pending) still uploads.
+        if (data['pendingSync'] != true &&
+            data['synced'] != false &&
+            data['syncStatus'] != 'pending' &&
+            LocalStorageService.hasCloudUploadProof(data)) {
+          continue;
+        }
 
         // Skip phantom entries fabricated by old migrations
         final pCnic = (data['patientCnic'] ?? data['cnic'] ?? '').toString().trim();
@@ -982,6 +1022,9 @@ class SyncService {
         final entryDateKey = serialDateKey.isNotEmpty ? serialDateKey : (itemDateKey.isNotEmpty ? itemDateKey : todayDateKey);
 
         await LocalStorageService.enqueueSync({
+          // Older than 2 days: backlog share (spread over days by the daily backlog budget),
+          // so the current day's tokens go first (2026-12-04).
+          if (SyncService.isOldTokenForBacklog(rawCreated, entryDateKey, todayDateKey)) 'backlog': true,
           'type':      'save_entry',
           'branchId':  effectiveBranch,
           'dateKey':   entryDateKey,
@@ -1007,6 +1050,12 @@ class SyncService {
   /// this transient map is never persisted to Hive and expires automatically so failed uploads
   /// or server restarts always re-send local records.
   final Map<String, DateTime> _lanPushAttemptedAt = {};
+
+  /// When an upload-queue item last reached the cloud on this PC (server health card).
+  static DateTime? lastUploadOkAt;
+
+  /// Tokens already delivered to the LAN server in their current state (never re-sent).
+  final LanDeliveredSigs lanDeliveredSigs = LanDeliveredSigs();
 
   /// Old (> 48 h) tokens with no upload proof pushed to the LAN server per pass, so a desk
   /// holding a backlog never floods the link in one go.
@@ -1083,13 +1132,23 @@ class SyncService {
         final pushSig = LocalStorageService.lanPushSignature(data);
         if (data['lanPushSig'] == pushSig) continue;
         final attemptKey = '$key|$pushSig';
-        final lastAttempt = _lanPushAttemptedAt[attemptKey];
-        if (lastAttempt != null && DateTime.now().difference(lastAttempt).inSeconds < 45) {
-          continue;
-        }
-
         final serial = (data['serial'] ?? key.toString().split('-').last).toString().trim().toUpperCase();
         if (serial.isEmpty) continue;
+        // Already delivered to the LAN server in this state: never re-sent. Before
+        // (2026-12-04), every pass ≥ 45 s apart and every reconnect re-sent ALL of today's
+        // records that had no cloud proof yet (the server uploads them, the desk never gets
+        // that proof), so each reconnect replayed the whole day to the server.
+        if (lanDeliveredSigs.isDelivered('$key', pushSig)) continue;
+        final lastAttempt = _lanPushAttemptedAt[attemptKey];
+        if (lastAttempt != null) {
+          // Sent before; once the server ACKed every message of it (none left in the outbox),
+          // it is delivered.
+          if (!lanDeliveredSigs.anyUnacked(serial, RealtimeManager().hasUnackedRecord)) {
+            lanDeliveredSigs.markDelivered('$key', pushSig);
+            continue;
+          }
+          if (DateTime.now().difference(lastAttempt).inSeconds < 45) continue;
+        }
 
         final dateKey = (data['dateKey'] ?? LocalStorageService.getTodayDateKey()).toString();
         final effectiveBranch = (data['branchId']?.toString().isNotEmpty == true)
@@ -1178,6 +1237,7 @@ class SyncService {
         // lanPushSig is reserved strictly for records received from the LAN server).
         _lanPushAttemptedAt[attemptKey] = DateTime.now();
       }
+      await lanDeliveredSigs.saveIfChanged();
       if (pushed > 0) {
         Logger().d('[SyncService] 📤 Pushed $pushed unsynced local events (tokens/prescriptions/dispenses) to LAN Server');
       }
@@ -2747,7 +2807,8 @@ class SyncService {
             continue;
           }
 
-        final action   = Map<String, dynamic>.from(raw);
+        // Token items keep one medicine list in the queue; the old shape is restored here.
+        final action   = QueueRxCompact.expand(Map<String, dynamic>.from(raw));
         _uploadingKey = key;
         // Revision of the queued item when this upload started. enqueueSync merges a newer edit
         // into the same key (and stamps a new enqueuedAt) while the upload is in flight; the
@@ -3511,7 +3572,8 @@ class SyncService {
             final requestId = action['requestId']?.toString() ?? action['docId']?.toString() ?? data['id']?.toString() ?? data['requestId']?.toString() ?? action['syncId']?.toString() ?? const Uuid().v4();
             data['status'] ??= 'pending';
             data['requestType'] ??= 'token_exception';
-            final bId = action['branchId']?.toString() ?? branchId;
+            // One spelling per branch (jalalpur_jattan → jalalpurjattan …): the HQ feed reads that.
+            final bId = _cleanBranch(action['branchId'] ?? branchId, fallback: branchId);
             final docRef = _db.collection('branches').doc(bId).collection('edit_requests').doc(requestId);
             await _keepDecidedRequestStatus(docRef, data, localBox: 'local_edit_requests', id: requestId);
 
@@ -5458,6 +5520,7 @@ class SyncService {
             await _markLocalRecordSynced(action);
             await queueBox.delete(key);
           }
+          lastUploadOkAt = DateTime.now();
           debugPrint('[SyncService] ✅ Uploaded [$type] key: $key successfully! (${queueBox.length} remaining in queue)');
           if (['update_inventory', 'add_inventory_stock', 'register_medicine', 'save_token_exception_request', 'approve_token_exception'].contains(type)) {
             await _resolveInventorySyncFailure(key, branchId);
@@ -6011,6 +6074,11 @@ class SyncService {
   /// Donation boxes, Box openings, Donations, Clinic Tokens across all branches)
   /// and ensures any pending/unsynced records are pushed to Firestore directly.
   Future<void> sweepAllPendingLocalData({bool force = false}) async {
+    // Branch scope (user, 2026-12-04): everything this sweep queues is limited to this PC's
+    // branch and its camps (BranchScope.allowEnqueue drops the rest inside the zone).
+    if (!BranchScope.inSweep) {
+      return BranchScope.runSweep(() => sweepAllPendingLocalData(force: force));
+    }
     if (LanFirestoreGate.isLanDesk) return; // a dispensary desk on the LAN leaves Firestore to the LAN server
     // Connectivity check — works on all platforms including Windows desktop
     bool canSync = false;
@@ -6158,7 +6226,8 @@ class SyncService {
         // Upload pass now that the queue is populated. Only a user-forced sweep forces it: the
         // startup sweep used to force it too, which cleared any daily-quota pause on every start.
         status.update('Uploading changes');
-        await triggerUpload(force: force);
+        // Outside the sweep zone: retries inside the upload pass are not sweep items.
+        await BranchScope.runOutsideSweep(() => triggerUpload(force: force));
       } finally {
         status.end();
       }

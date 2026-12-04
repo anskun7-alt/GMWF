@@ -1,5 +1,6 @@
 // lib/pages/office/finance_page.dart
 
+import 'package:gmwf/services/branch_lock.dart';
 import 'package:gmwf/utils/debounced_box_listenable.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
@@ -69,13 +70,18 @@ class _FinancePageState extends State<FinancePage> {
     final curUser = LocalStorageService.getActiveUserData();
     if (curUser.isNotEmpty) {
       final role = LocalStorageService.getActiveUserRole();
-      final isBranchScoped = role == 'branch manager' || role == 'supervisor';
+      final isBranchScoped = role == 'branch manager' || role == 'supervisor' || !BranchLock.canPickOtherBranches();
       if (isBranchScoped) {
         final bId = (curUser['branchId']?.toString() ?? '').trim();
         if (bId.isNotEmpty && bId != 'all' && bId != 'global') return bId;
       }
     }
     final raw = widget.branchId;
+    // Branch lock (user, 2026-12-04): non-HQ users always see their own branch only.
+    if (!BranchLock.canPickOtherBranches()) {
+      final own = BranchLock.scopeBranch(raw);
+      if (own.isNotEmpty && own != 'all' && own != 'global') return own;
+    }
     return (raw == 'global' || raw.isEmpty) ? 'all' : raw;
   }
 
@@ -156,7 +162,7 @@ class _FinancePageState extends State<FinancePage> {
   Future<void> _loadBranches() async {
     setState(() => _isLoadingBranches = true);
     final userRole = LocalStorageService.getActiveUserRole();
-    final isBranchScoped = userRole == 'branch manager' || userRole == 'supervisor';
+    final isBranchScoped = userRole == 'branch manager' || userRole == 'supervisor' || !BranchLock.canPickOtherBranches();
 
     // 1. Load 100% locally from Hive first using FinanceLocalStorage.getAllKnownBranches
     if (Hive.isBoxOpen(LocalStorageService.branchesBox)) {
@@ -378,7 +384,7 @@ class _FinancePageState extends State<FinancePage> {
   List<Widget> _buildFilters(BuildContext ctx, String userRole) {
     final c = ctx.comfort;
     final cleanRole = userRole.toLowerCase().trim();
-    final bool isBranchScoped = cleanRole == 'branch manager' || cleanRole == 'supervisor';
+    final bool isBranchScoped = cleanRole == 'branch manager' || cleanRole == 'supervisor' || !BranchLock.canPickOtherBranches();
     final effectiveUserBranch = _getEffectiveUserBranch();
     final branchName = FinanceLocalStorage.getBranchName(effectiveUserBranch);
 
@@ -854,10 +860,12 @@ class _FinancePageState extends State<FinancePage> {
             isExpanded: true, value: selType,
             style: TextStyle(color: context.comfort.textPrimary, fontSize: 13),
             decoration: const InputDecoration(isDense: true, contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8)),
-            items: const [
-              DropdownMenuItem(value: 'branch_pdf', child: Text('Bank Transfer Slip (PDF)')),
-              DropdownMenuItem(value: 'branch', child: Text('Salary Sheet (Excel)')),
-              DropdownMenuItem(value: 'consolidated', child: Text('All Branches Consolidated Excel')),
+            items: [
+              const DropdownMenuItem(value: 'branch_pdf', child: Text('Bank Transfer Slip (PDF)')),
+              const DropdownMenuItem(value: 'branch', child: Text('Salary Sheet (Excel)')),
+              if (BranchLock.canPickOtherBranches())
+                const DropdownMenuItem(value: 'consolidated', child: Text('All Branches Consolidated Excel')),
+              const
               DropdownMenuItem(value: 'expenses_excel', child: Text('Daily Expenses Log Excel')),
             ],
             onChanged: (v) { if (v != null) setS(() => selType = v); },

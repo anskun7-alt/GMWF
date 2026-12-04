@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:gmwf/services/local_storage_service.dart';
+import 'package:gmwf/services/dispensary_archive.dart';
 import 'package:gmwf/pages/dispensary/doctor/patient_history.dart';
 
 class StaffPatientLinkService {
@@ -196,9 +197,8 @@ class StaffPatientLinkService {
 
     // 2. Check local_prescriptions for matching clinical history
     if (Hive.isBoxOpen(LocalStorageService.prescriptionsBox)) {
-      final prBox = Hive.box(LocalStorageService.prescriptionsBox);
-      for (final key in prBox.keys) {
-        final val = prBox.get(key);
+      for (final key in DispensaryArchive.historyKeys(LocalStorageService.prescriptionsBox).toList()) {
+        final val = DispensaryArchive.historyGet(LocalStorageService.prescriptionsBox, key);
         if (val is! Map) continue;
         final pr = Map<String, dynamic>.from(val);
         final prCnic = normalizeCnic(pr['patientCnic']?.toString() ?? pr['cnic']?.toString());

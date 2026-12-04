@@ -1,5 +1,6 @@
 // lib/pages/dispensary/dispensar/inventory_update.dart
 
+import 'package:gmwf/services/branch_lock.dart';
 import 'package:gmwf/utils/formatters.dart' show ExpiryInputFormatter;
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -88,7 +89,20 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
   String _initialCampFilter() {
     if (!_hasMultiCamps) return 'all';
     final active = CampSessionService.getActiveCamp(_effectiveBranchId);
-    return (active != null && active.isNotEmpty && active != 'all') ? active : 'all';
+    final pick = (active != null && active.isNotEmpty && active != 'all') ? active : 'all';
+    // Branch lock: dispensary staff stay on their own camp.
+    return BranchLock.lockCamp(pick, CampSessionService.getCampsForBranch(_effectiveBranchId).map((m) => (m['id'] ?? '').toString()),
+            assigned: BranchLock.myCamps(), active: active) ??
+        pick;
+  }
+
+  /// Branch lock (user, 2026-12-04): dispensary staff only pick their own camp(s).
+  bool _campAllowed(String id) {
+    if (BranchLock.canPickOtherBranches() || !BranchLock.isCampBoundRole()) return true;
+    final camps = CampSessionService.getCampsForBranch(_effectiveBranchId).map((m) => (m['id'] ?? '').toString());
+    return BranchLock.lockCamp(id, camps,
+            assigned: BranchLock.myCamps(), active: CampSessionService.getActiveCamp(_effectiveBranchId)) ==
+        id;
   }
 
   void _onActiveCampChanged() {
@@ -115,6 +129,7 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
   }
 
   bool get _isMultiBranchUser {
+    if (!BranchLock.canPickOtherBranches()) return false; // branch lock (user, 2026-12-04)
     if (widget.isAdmin) return true;
     final uData = _getUserData();
     final role = (uData['role'] ?? uData['userRole'] ?? '').toString().toLowerCase();
@@ -134,12 +149,13 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
       if (!list.contains(_currentBranchId.toLowerCase().trim())) {
         list.add(_currentBranchId.toLowerCase().trim());
       }
-      return list;
+      return BranchLock.filterBranches<String>(list, (b) => b);
     }
     return [_currentBranchId.toLowerCase().trim()];
   }
 
   void _onBranchChanged(String newBranch) {
+    newBranch = BranchLock.scopeBranch(newBranch);
     if (newBranch == _currentBranchId) return;
     setState(() {
       _currentBranchId = newBranch;
@@ -349,7 +365,7 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
   @override
   void initState() {
     super.initState();
-    _currentBranchId = widget.branchId;
+    _currentBranchId = BranchLock.scopeBranch(widget.branchId);
     _selectedCampFilter = _initialCampFilter();
 
     _tabCtrl = TabController(length: _canRegisterMedicine ? 2 : 1, vsync: this);
@@ -369,7 +385,7 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
   void didUpdateWidget(covariant InventoryUpdatePage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.branchId != widget.branchId) {
-      _currentBranchId = widget.branchId;
+      _currentBranchId = BranchLock.scopeBranch(widget.branchId);
       _selectedCampFilter = _initialCampFilter();
       _loadAllMedicines();
     }
@@ -542,8 +558,15 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
         }
       }
 
-      final rawCamp = (originalMed['campId'] ?? originalMed['dispensaryId'] ?? CampSessionService.getActiveCamp()).toString().toLowerCase().trim();
-      final activeCamp = rawCamp.contains('kapay') ? 'saddar' : (rawCamp.isNotEmpty ? rawCamp : 'saddar');
+      // The batch's own camp. 'saddar' is a Karachi camp: it is never the default for another
+      // branch (it put a camp into the approved batch id, so the edit replaced the batch).
+      var rawCamp = (originalMed['campId'] ?? originalMed['dispensaryId'] ?? CampSessionService.getActiveCamp() ?? '')
+          .toString().toLowerCase().trim();
+      if (rawCamp == 'null' || rawCamp == 'undefined' || rawCamp == 'all') rawCamp = '';
+      final isKarachiBranch = CampSessionService.isKarachiFamily(_effectiveBranchId);
+      final activeCamp = isKarachiBranch
+          ? (rawCamp.contains('kapay') || rawCamp.isEmpty ? 'saddar' : rawCamp)
+          : rawCamp;
       final campLabel = CampSessionService.getCampLabel(activeCamp);
 
       final requestId = 'req_edit_${userInfo['uid'] ?? 'dispenser'}_${DateTime.now().millisecondsSinceEpoch}';
@@ -1188,7 +1211,7 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
       return;
     }
     if (MasterProformaService.findExactBarcodeMatch(proformaBarcode) != null) {
-      _snack('Barcode $proformaBarcode is already assigned to another medicine', err: true);
+      _snack('Barcode ${MasterProformaService.displayBarcodeFor(proformaBarcode)} is already assigned to another medicine', err: true);
       return;
     }
     final packBarcode = _regPackBarcodeCtrl.text.trim();
@@ -1764,7 +1787,7 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
                   ),
                 )
               : Icon(GIcons.search, color: c.brand, size: 17),
-          hintText: 'Search by formula, medicine name, dose, or #barcode...',
+          hintText: 'Search by formula, medicine name, dose, or barcode (TAB-001)...',
           hintStyle: TextStyle(color: c.textMuted, fontSize: 12),
           suffixIcon: _searchCtrl.text.isNotEmpty
               ? IconButton(
@@ -1972,12 +1995,14 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
+                              if (_campAllowed('all'))
                               _campPillButton(
                                 label: 'All Camps',
                                 campId: 'all',
                                 icon: Icons.domain_rounded,
                               ),
-                              for (final camp in CampSessionService.getCampsForBranch(_effectiveBranchId)) ...[
+                              for (final camp in CampSessionService.getCampsForBranch(_effectiveBranchId)
+                                  .where((m) => _campAllowed((m['id'] ?? '').toString()))) ...[
                                 const SizedBox(width: 2),
                                 _campPillButton(
                                   label: (camp['name'] ??
@@ -2146,7 +2171,7 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
                     )
                   : LayoutBuilder(
                       builder: (ctx, constraints) {
-                        final isWideTable = constraints.maxWidth >= 880;
+                        final isWideTable = constraints.maxWidth >= 1060; // fixed columns ~850 px: below this the name column overflowed
                         return Column(
                           children: [
                             if (isWideTable) _buildStructuredTableHeader(),
@@ -2172,7 +2197,7 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
 
   // ── Column widths for wide structured layout ──────────────────────────────
   static const double _colTypeWidth = 136;
-  static const double _colDoseWidth = 112;
+  static const double _colDoseWidth = 124; // "STRENGTH / DOSE" fits on one line
   static const double _colExpiryWidth = 142;
   static const double _colStockWidth = 166;
   static const double _colActionsWidth = 154;
@@ -2201,7 +2226,7 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
             child: Row(
               children: [
                 const SizedBox(width: 52), // Aligns past the 40px icon avatar + 12px gap
-                Text('MEDICINE & CATALOG CODE', style: colHeaderStyle()),
+                Flexible(child: Text('MEDICINE & CATALOG CODE', maxLines: 1, overflow: TextOverflow.ellipsis, style: colHeaderStyle())),
               ],
             ),
           ),
@@ -2213,7 +2238,7 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
           const SizedBox(width: 10),
           SizedBox(
             width: _colDoseWidth,
-            child: Text('STRENGTH / DOSE', style: colHeaderStyle()),
+            child: Text('STRENGTH / DOSE', maxLines: 1, softWrap: false, overflow: TextOverflow.fade, style: colHeaderStyle()),
           ),
           const SizedBox(width: 10),
           SizedBox(
@@ -2274,7 +2299,7 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
           ),
           const SizedBox(width: 4),
           Text(
-            hasCode ? '#$barcode' : 'No Code',
+            hasCode ? MasterProformaService.displayBarcodeFor(barcode) : 'No Code', // SYP-401
             style: TextStyle(
               fontSize: 10.5,
               fontWeight: FontWeight.w700,
@@ -2473,14 +2498,21 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
           child: ElevatedButton.icon(
             onPressed: () => _showAddStockDialog(med),
             icon: const Icon(Icons.add_box_rounded, size: 15),
-            label: const Text(
-              'Add Stock',
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+            // One line always: shrinks with the text size instead of wrapping.
+            label: const FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                'Add Stock',
+                maxLines: 1,
+                softWrap: false,
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+              ),
             ),
             style: ElevatedButton.styleFrom(
               backgroundColor: c.brand,
               foregroundColor: c.onBrand,
-              padding: const EdgeInsets.symmetric(horizontal: 10),
+              minimumSize: const Size(0, 34),
+              padding: const EdgeInsets.symmetric(horizontal: 8),
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
               elevation: 0,
             ),
@@ -2573,12 +2605,16 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
                               overflow: TextOverflow.ellipsis,
                             ),
                             const SizedBox(height: 4),
-                            Row(
+                            // Code + camp chips wrap instead of pushing into the CATEGORY column.
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
                               children: [
                                 _buildUniformBarcodeBadge(MasterProformaService.displayBarcode(barcode, (med['type'] ?? '').toString()), c),
                                 if (_hasMultiCamps && campTag.isNotEmpty) ...[
-                                  const SizedBox(width: 6),
                                   Container(
+                                    constraints: const BoxConstraints(maxWidth: 140),
                                     height: 21,
                                     padding: const EdgeInsets.symmetric(horizontal: 7),
                                     decoration: BoxDecoration(
@@ -2591,35 +2627,37 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
                                       children: [
                                         Icon(GIcons.location, size: 10.5, color: c.info),
                                         const SizedBox(width: 3),
-                                        Text(
-                                          campTag,
-                                          style: TextStyle(
-                                            fontSize: 10,
-                                            fontWeight: FontWeight.w700,
-                                            color: c.info,
+                                        Flexible(
+                                          child: Text(
+                                            campTag,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.w700,
+                                              color: c.info,
+                                            ),
                                           ),
                                         ),
                                       ],
                                     ),
                                   ),
                                 ],
-                                if (showFormulaSub) ...[
-                                  const SizedBox(width: 8),
-                                  Flexible(
-                                    child: Text(
-                                      formula,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w500,
-                                        color: c.textMuted,
-                                      ),
-                                    ),
-                                  ),
-                                ],
                               ],
                             ),
+                            if (showFormulaSub) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                formula,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w500,
+                                  color: c.textMuted,
+                                ),
+                              ),
+                            ],
                           ],
                         ),
                       ),
@@ -2705,12 +2743,16 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
                                     children: [
                                       Icon(GIcons.location, size: 10.5, color: c.info),
                                       const SizedBox(width: 3),
-                                      Text(
-                                        campTag,
-                                        style: TextStyle(
-                                          fontSize: 10,
-                                          fontWeight: FontWeight.w700,
-                                          color: c.info,
+                                      Flexible(
+                                        child: Text(
+                                          campTag,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w700,
+                                            color: c.info,
+                                          ),
                                         ),
                                       ),
                                     ],
@@ -4858,7 +4900,7 @@ class _EditRequestSheetState extends State<_EditRequestSheet> {
               child: Wrap(spacing: 6, runSpacing: 6, children: [
                 _currentChip('Now', '${med['quantity'] ?? 0}'),
                 _currentChip('Expiry', originalExpiry),
-                _currentChip('Barcode', (med['barcode'] ?? med['rollNo'] ?? '').toString()),
+                _currentChip('Barcode', MasterProformaService.displayBarcodeFor((med['barcode'] ?? med['rollNo'] ?? '').toString(), type: med['type']?.toString())),
                 _currentChip('Type', (med['type'] ?? '').toString()),
                 if ((med['dose'] ?? '').toString().trim().isNotEmpty) _currentChip('Dose', med['dose'].toString()),
               ]),

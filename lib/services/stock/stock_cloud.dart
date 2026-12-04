@@ -18,7 +18,9 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 
+import '../cloud/sync_log.dart';
 import '../local_storage_service.dart';
+import '../quota_service.dart';
 import 'stock_ledger.dart';
 import 'stock_movement.dart';
 import 'stock_pool.dart';
@@ -96,15 +98,21 @@ class StockCloud {
   /// Returns how many movements are now in the cloud.
   static Future<int> uploadPending({String? branch}) async {
     if (_uploading) return 0;
+    // Daily Firestore quota used up: wait for the pause to end (movements stay queued).
+    if (QuotaService.isPausedForDailyReset) return 0;
     _uploading = true;
     var done = 0;
     try {
+      try {
+        await flushDeferred();
+      } catch (_) {}
       final pending = StockLedger.pendingUpload(branch: branch);
       final byItem = <String, List<StockMovement>>{};
       for (final m in pending) {
         byItem.putIfAbsent(m.itemKey, () => []).add(m);
       }
       for (final group in byItem.values) {
+        if (QuotaService.isPausedForDailyReset) break;
         final first = group.first;
         final pool = StockPool.fromKey(first.pool);
         if (pool == null) continue;
@@ -127,6 +135,16 @@ class StockCloud {
             baseOps: res.lastOps,
           );
         } catch (e) {
+          if (QuotaService.isQuotaError(e) || e.toString().contains('429')) {
+            // One sync-log line, pause, stop this pass (never a crash-log entry).
+            QuotaService.pauseUntilDailyReset(reason: 'Firestore quota used up (stock upload)');
+            noteCloudFailure('stock upload paused: daily quota used up (${first.itemKey})');
+            break;
+          }
+          if (e is TimeoutException) {
+            noteCloudFailure('stock upload timed out (${first.itemKey}), will retry');
+            break;
+          }
           debugPrint('[StockCloud] upload ${first.itemKey} failed (will retry): $e');
         }
       }
@@ -139,7 +157,7 @@ class StockCloud {
   static Future<({double quantity, int rev, List<String> lastOps})?> _applyGroup(
       StockPool pool, String medicineId, List<StockMovement> moves, Map<String, dynamic>? details) async {
     final ref = docRef(pool, medicineId);
-    return FirebaseFirestore.instance.runTransaction((tx) async {
+    final txFuture = FirebaseFirestore.instance.runTransaction((tx) async {
       final snap = await tx.get(ref);
       final cur = snap.exists ? snap.data() : null;
       // Never resurrect a wiped/deleted batch in Firestore from an orphan dispense movement.
@@ -168,38 +186,150 @@ class StockCloud {
         rev: merged['rev'] as int,
         lastOps: (merged['lastOps'] as List).map((e) => e.toString()).toList(),
       );
-    }).timeout(_timeout);
+    });
+    // When the time limit ends the wait first, the transaction's own later failure (quota,
+    // timeout) must not surface as an unhandled error in gmwf_crash.log.
+    guardLateError(txFuture);
+    return txFuture.timeout(_timeout);
+  }
+
+  /// Marks [f]'s eventual error as handled (the caller already stopped waiting for it).
+  static void guardLateError(Future<Object?> f) {
+    unawaited(f.then<void>((_) {}, onError: (Object _) {}));
+  }
+
+  static final Map<String, DateTime> _lastNote = {};
+
+  /// One gmwf_sync.log line per kind of cloud failure per 10 minutes (quota and time-outs
+  /// filled gmwf_crash.log with thousands of entries before, 2026-12-04).
+  static void noteCloudFailure(String line) {
+    final kind = line.split('(').first.trim();
+    final now = DateTime.now();
+    final last = _lastNote[kind];
+    if (last != null && now.difference(last) < const Duration(minutes: 10)) return;
+    _lastNote[kind] = now;
+    try {
+      SyncLog.write(line);
+    } catch (_) {}
   }
 
   /// Writes medicine details (never quantity) for a batch, e.g. a new medicine or a name
   /// change. Never throws; returns false if it could not be written now.
-  static Future<bool> saveDetails(StockPool pool, String medicineId, Map<String, dynamic> details) async {
+  static Future<bool> saveDetails(StockPool pool, String medicineId, Map<String, dynamic> details,
+      {bool fromDeferred = false}) async {
+    final d = Map<String, dynamic>.from(details)
+      ..removeWhere((k, _) => const {
+            'base', 'rev', 'baseOps', 'quantity', 'quantityRaw', 'stock', 'lastOps', '_quantityDelta', 'updatedAt',
+            'lastUpdated',
+          }.contains(k));
+    // Quota pause: kept and written after the reset (2026-12-04), never dropped.
+    if (QuotaService.isPausedForDailyReset) {
+      await deferWrite(pool, medicineId, details: d);
+      return false;
+    }
     try {
-      final d = Map<String, dynamic>.from(details)
-        ..removeWhere((k, _) => const {
-              'base', 'rev', 'baseOps', 'quantity', 'quantityRaw', 'stock', 'lastOps', '_quantityDelta', 'updatedAt',
-              'lastUpdated',
-            }.contains(k));
-      d['updatedAt'] = FieldValue.serverTimestamp();
-      await docRef(pool, medicineId).set(d, SetOptions(merge: true)).timeout(_timeout);
+      final w = docRef(pool, medicineId)
+          .set({...d, 'updatedAt': FieldValue.serverTimestamp()}, SetOptions(merge: true));
+      guardLateError(w);
+      await w.timeout(_timeout);
       return true;
     } catch (e) {
+      if (QuotaService.isQuotaError(e)) noteCloudFailure('stock details not written: daily quota used up ($medicineId)');
       debugPrint('[StockCloud] saveDetails $medicineId failed: $e');
+      if (!fromDeferred) await deferWrite(pool, medicineId, details: d);
       return false;
     }
   }
 
   /// Marks a batch deleted in the cloud (kept for history; screens hide it).
-  static Future<bool> markDeleted(StockPool pool, String medicineId) async {
+  static Future<bool> markDeleted(StockPool pool, String medicineId, {bool fromDeferred = false}) async {
+    if (QuotaService.isPausedForDailyReset) {
+      await deferWrite(pool, medicineId, deleted: true);
+      return false;
+    }
     try {
-      await docRef(pool, medicineId)
-          .set({'deleted': true, 'updatedAt': FieldValue.serverTimestamp()}, SetOptions(merge: true))
-          .timeout(_timeout);
+      final w = docRef(pool, medicineId)
+          .set({'deleted': true, 'updatedAt': FieldValue.serverTimestamp()}, SetOptions(merge: true));
+      guardLateError(w);
+      await w.timeout(_timeout);
       return true;
     } catch (e) {
       debugPrint('[StockCloud] markDeleted $medicineId failed: $e');
+      if (!fromDeferred) await deferWrite(pool, medicineId, deleted: true);
       return false;
     }
+  }
+
+  // ── Deferred detail / delete writes (quota pause, no answer) ────────────────
+  static const String deferredKey = 'stock_cloud_deferred_v1';
+
+  /// Keeps one pending write per batch (newer details merge over older; a delete wins).
+  @visibleForTesting
+  static Future<void> deferWrite(StockPool pool, String medicineId,
+      {Map<String, dynamic>? details, bool deleted = false}) async {
+    try {
+      if (!Hive.isBoxOpen('app_settings')) return;
+      final box = Hive.box('app_settings');
+      final all = Map<String, dynamic>.from((box.get(deferredKey) as Map?) ?? const {});
+      final k = '${pool.key}|$medicineId';
+      final prev = all[k] is Map ? Map<String, dynamic>.from(all[k] as Map) : <String, dynamic>{};
+      final prevDetails = prev['details'] is Map ? Map<String, dynamic>.from(prev['details'] as Map) : <String, dynamic>{};
+      all[k] = {
+        'pool': pool.key,
+        'id': medicineId,
+        'details': {...prevDetails, ...?details},
+        'deleted': deleted || prev['deleted'] == true,
+        // Changes on every new write, so a send that started earlier never removes it.
+        'rev': _nextRev(prev['rev']),
+      };
+      await box.put(deferredKey, all);
+    } catch (e) {
+      debugPrint('[StockCloud] defer write failed: $e');
+    }
+  }
+
+  static int _nextRev(Object? prev) {
+    final p = prev is int ? prev : int.tryParse('${prev ?? ''}') ?? 0;
+    final t = DateTime.now().microsecondsSinceEpoch;
+    return t > p ? t : p + 1;
+  }
+
+  @visibleForTesting
+  static Map<String, dynamic> deferredWrites() {
+    if (!Hive.isBoxOpen('app_settings')) return const {};
+    return Map<String, dynamic>.from((Hive.box('app_settings').get(deferredKey) as Map?) ?? const {});
+  }
+
+  /// Sends the kept writes (called at the start of every upload pass). Stops on the pause.
+  static Future<void> flushDeferred() async {
+    final all = deferredWrites();
+    if (all.isEmpty) return;
+    for (final e in all.entries) {
+      if (QuotaService.isPausedForDailyReset) return;
+      final v = e.value is Map ? Map<String, dynamic>.from(e.value as Map) : null;
+      final pool = v == null ? null : StockPool.fromKey(v['pool'].toString());
+      var ok = true;
+      if (pool != null) {
+        final id = v!['id'].toString();
+        final details = v['details'] is Map ? Map<String, dynamic>.from(v['details'] as Map) : <String, dynamic>{};
+        if (details.isNotEmpty) ok = await saveDetails(pool, id, details, fromDeferred: true);
+        if (ok && v['deleted'] == true) ok = await markDeleted(pool, id, fromDeferred: true);
+      }
+      if (!ok) return; // try again next pass
+      await removeDeferredIfUnchanged(e.key, v?['rev']);
+    }
+  }
+
+  /// Removes a kept write after it was sent, but only if no newer change arrived while it was
+  /// being sent (its rev is still the one the send started with).
+  @visibleForTesting
+  static Future<void> removeDeferredIfUnchanged(String key, Object? sentRev) async {
+    final now = deferredWrites();
+    final cur = now[key];
+    final curRev = cur is Map ? cur['rev'] : null;
+    if (cur != null && '${curRev ?? ''}' != '${sentRev ?? ''}') return;
+    now.remove(key);
+    await Hive.box('app_settings').put(deferredKey, now);
   }
 
   static String _syncKey(StockPool p) => 'stock_v2_${p.key.replaceAll('/', '_')}';
@@ -214,10 +344,10 @@ class StockCloud {
       if (!snap.exists) return false;
       final wid = (snap.data()?['wipeId'] ?? '').toString().trim();
       if (wid.isEmpty || StockLedger.poolWipeId(pool.key) == wid) return false;
-      await StockLedger.purgePool(pool.key, wipeId: wid);
-      await StockLedger.purgeStockQueues(pool);
-      debugPrint('[StockCloud] Applied cloud wipe marker $wid for pool ${pool.key}');
-      return true;
+      // Ordered: purges only for a wipe newer than the one held here.
+      final res = await StockLedger.applyOrderedWipe(pool.key, wid,
+          wipedAtMs: snap.data()?['wipedAtMs'], source: 'cloud wipe marker (download)');
+      return res.decision == StockWipeDecision.purge;
     } catch (_) {
       return false;
     }

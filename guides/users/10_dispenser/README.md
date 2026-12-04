@@ -3,7 +3,7 @@
 
 | Document Ref | Role & Desk | Version & Date | Official Status |
 | :--- | :--- | :--- | :--- |
-| **GMWF-SOP-ROLE-10** | Role 10 · Pharmacy Dispenser | Version 2.0 (1.6.6) · Nov 2026 | **DESK SOP & DAILY CHECKLIST** |
+| **GMWF-SOP-ROLE-10** | Role 10 · Pharmacy Dispenser | Version 2.0 (1.6.7) · Nov 2026 | **DESK SOP & DAILY CHECKLIST** |
 
 > **Official PDF Edition:** [GMWF_Dispenser_Daily_Checklist.pdf](file:///d:/Dev/Projects/GMWF/gmwf/guides/pdf/GMWF_Dispenser_Daily_Checklist.pdf)
 

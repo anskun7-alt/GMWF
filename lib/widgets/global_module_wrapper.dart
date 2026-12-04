@@ -10,6 +10,7 @@
 //    role theme's light surface.
 // ─────────────────────────────────────────────────────────────────────────────
 
+import 'package:gmwf/services/branch_scope.dart';
 import 'package:flutter/material.dart';
 // SoftPalette provided by design_system.dart
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -72,8 +73,9 @@ class _GlobalModuleWrapperState extends State<GlobalModuleWrapper>
 
   // ── Branch-scoped roles CANNOT switch branches ─────────────────────────────
   bool get _isBranchScoped {
-    final r = _role.toLowerCase();
-    return r == 'branch manager' || r == 'supervisor';
+    // Branch scope (user, 2026-12-04): everyone except HQ Manager / Chairman / CEO is locked
+    // to their own branch (was: branch manager and supervisor only).
+    return !BranchScope.canAccessOtherBranches(_role);
   }
   // ───────────────────────────────────────────────────────────────────────────
 
@@ -163,7 +165,10 @@ class _GlobalModuleWrapperState extends State<GlobalModuleWrapper>
 
     // ── Branch-scoped roles: never fetch all branches ──────────────────────
     if (_isBranchScoped) {
-      final myBranchId = (widget.userData['branchId'] as String? ?? '').trim();
+      var myBranchId = (widget.userData['branchId'] as String? ?? '').trim();
+      if (myBranchId.isEmpty || myBranchId == _kGlobalBranchId || myBranchId.toLowerCase() == 'all' || !BranchScope.isHomeBranch(myBranchId)) {
+        myBranchId = BranchScope.homeBranch() ?? myBranchId;
+      }
       if (myBranchId.isEmpty || myBranchId == _kGlobalBranchId) {
         if (mounted) setState(() { _loading = false; _loadError = 'No branch assigned to your account.'; });
         return;

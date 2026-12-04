@@ -10,6 +10,7 @@
 // (_loanFigures, moved unchanged out of the old detail view). Colours come
 // from context.comfort only.
 
+import 'package:gmwf/services/branch_lock.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
 import 'package:gmwf/utils/debounced_box_listenable.dart';
@@ -54,7 +55,8 @@ class _LoansTabState extends State<LoansTab> {
 
   bool get _isBranchScopedUser {
     final role = LocalStorageService.getActiveUserRole();
-    return role == 'branch manager' || role == 'supervisor' || role == 'bm';
+    // Branch lock (user, 2026-12-04): every non-HQ role is limited to its own branch.
+    return role == 'branch manager' || role == 'supervisor' || role == 'bm' || !BranchLock.canPickOtherBranches();
   }
 
   @override
@@ -62,7 +64,7 @@ class _LoansTabState extends State<LoansTab> {
     super.initState();
     _selectedDeptFilter = widget.departmentFilter;
     if (_isBranchScopedUser) {
-      _selectedBranchFilter = widget.branchId.isNotEmpty ? widget.branchId : 'karachi';
+      _selectedBranchFilter = BranchLock.scopeBranch(widget.branchId.isNotEmpty ? widget.branchId : 'karachi');
     }
     _searchCtrl.addListener(() {
       setState(() => _searchQuery = _searchCtrl.text.toLowerCase().trim());
@@ -73,7 +75,7 @@ class _LoansTabState extends State<LoansTab> {
   void didUpdateWidget(LoansTab oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (_isBranchScopedUser) {
-      _selectedBranchFilter = widget.branchId.isNotEmpty ? widget.branchId : 'karachi';
+      _selectedBranchFilter = BranchLock.scopeBranch(widget.branchId.isNotEmpty ? widget.branchId : 'karachi');
     } else if (oldWidget.branchId != widget.branchId) {
       _selectedBranchFilter = 'all';
       _selectedDeptFilter = widget.departmentFilter;

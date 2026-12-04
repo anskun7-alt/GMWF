@@ -2,6 +2,7 @@
 //
 // Hive-based local storage + Firestore sync for donation boxes and openings.
 
+import 'package:gmwf/services/branch_scope.dart';
 import 'dart:async';
 import 'dart:io';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -699,6 +700,7 @@ class DonationBoxStorage {
   }
 
   static Future<void> downloadBoxes(String branchId, {bool force = false}) async {
+    if (!BranchScope.mayDownload(branchId)) return; // branch scope (user, 2026-12-04)
     try {
       final now = DateTime.now();
       final last = _lastDownloadTimes[branchId];

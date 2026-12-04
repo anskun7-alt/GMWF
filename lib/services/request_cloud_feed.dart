@@ -46,7 +46,35 @@ class RequestCloudFeed {
     if (b.contains('rawalpindi') || b == 'rwp') return ['rawalpindi', 'rwp'];
     // Uploads go to 'jalalpurjattan'; the screen may hold 'jalalpur_jattan' / 'jlj'.
     if (b.contains('jalalpur') || b == 'jlj') return {'jalalpurjattan', b}.toList();
+    // Karachi camps: uploads go to 'karachi'; older ones may sit under the camp id.
+    if (canonicalBranch(b) == 'karachi') return {'karachi', 'saddar', 'haji_camp', b}.toList();
     return [b];
+  }
+
+  /// One spelling per branch for comparing request branches (never a session fallback).
+  /// Known aliases: grt/gjt → gujrat, skt → sialkot, rwp/pindi → rawalpindi,
+  /// jalalpur_jattan/jlj → jalalpurjattan, saddar/haji_camp/khi/karachi_* → karachi.
+  static String canonicalBranch(String? branch) {
+    final raw = (branch ?? '').toLowerCase().trim();
+    if (raw.isEmpty) return '';
+    if (raw.contains('karachi') || raw == 'khi' || raw.contains('saddar') || raw.contains('haji') || raw.contains('kapay')) {
+      return 'karachi';
+    }
+    if (raw.contains('gujrat') || raw == 'grt' || raw == 'gjt') return 'gujrat';
+    if (raw.contains('sialkot') || raw == 'skt') return 'sialkot';
+    if (raw.contains('rawalpindi') || raw == 'rwp' || raw.contains('pindi')) return 'rawalpindi';
+    if (raw.contains('jalalpur') || raw == 'jlj') return 'jalalpurjattan';
+    return raw;
+  }
+
+  /// Whether a request of [requestBranch] belongs to [screenBranch] ('all' / 'global' = any).
+  /// Pure: alias rules only.
+  static bool sameBranch(String? requestBranch, String? screenBranch) {
+    final s = (screenBranch ?? '').toLowerCase().trim();
+    if (s.isEmpty || s == 'all' || s == 'global') return true;
+    final r = (requestBranch ?? '').toLowerCase().trim();
+    if (r.isEmpty) return true;
+    return canonicalBranch(r) == canonicalBranch(s);
   }
 
   /// Branch ids this PC knows (for 'all').
