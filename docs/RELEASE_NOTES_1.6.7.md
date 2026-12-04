@@ -4,6 +4,11 @@ Date: 4 December 2026 · Branch `1.6.7` · Follows 1.6.6.
 
 **Update all PCs of a branch together** (LAN server and every desk), as with every release.
 
+These notes cover **everything since the 1.6.6 release**: the work already committed on the
+`1.6.6` branch (PDFs, WhatsApp, inventory, madrassa, requests, Ramadan, users, server dashboard,
+biometric devices, installer…) and the new work in 1.6.7 (server freeze fix, caching, Firestore
+quota, history archive).
+
 ## Short text for the update notice
 > Faster desks and server with far fewer freezes, lower cloud usage, a reworked inventory,
 > WhatsApp sending of prescriptions and receipts, madrassa fee and daily log fixes, CNIC camera
@@ -158,10 +163,26 @@ Date: 4 December 2026 · Branch `1.6.7` · Follows 1.6.6.
 - Donations toolbar fits smaller screens; Share Receipt redesigned.
 - Change Password no longer gets stuck without internet.
 
-## 11. Stability
+## 11. Server PC, biometric devices and installer
+- **New server dashboard** in the Office ERP style: connected desks, upload queue and health at a glance.
+- **Biometric devices redesigned:** one reader PC per branch, device clock set automatically,
+  devices retired (never deleted), duplicates merged, branch and camp shown by name.
+  Only Admin / HQ / Server roles can change devices.
+- **Upload backlog fixes** and a status pill showing "↑ Uploading n" / "↓ Downloading …".
+- **Installer:** GMWF look, 64-bit and 32-bit versions, and the app **starts automatically when
+  Windows signs in**.
+- **Master inventory reset and cloud clean-up** tools for HQ, and an executive branch switcher.
+
+## 12. Guides
+- Inventory and role guides in English and Urdu, in the official GMWF PDF style; Jalalpur Jattan
+  sample data guide.
+
+## 13. Stability
+- A doctor never sees a prescription that was not written for this token.
 - Several screens that went to Safe Mode are fixed (Branches management, Med Inventory requests,
   Dasterkhwaan stock).
 - Branch and facilities screens simplified.
+- Madrassa ERP redesign with theme colours, top-branch spotlight and monthly report actions.
 
 ---
 
