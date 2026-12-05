@@ -69,8 +69,15 @@ Answer before the phases that need them:
 2. School admission fee: none for now.
 3. Dark-mode contrast: whole app (stays as built).
 4. Food icon: wheat → add through `tokens.json` + generator (Phase 7, also fixes the guard test).
-5. Login page building a profile from a matching employee: explained again, waiting for answer.
-6. `serviceAccountKey.json` in the biometric installer: explained again, waiting for answer.
+5. Login page building a profile from a matching employee: **remove** → done (step 4.6 of
+   `login_page._fetchUserDataFromFirestore` removed; a sign-in with no account ends as "not
+   set up", admin creates it). Related, NOT changed (ask): `_resolveRoleFromMap` step 3 still
+   guesses the role of an EXISTING account with a vague role ("staff") from a matching employee.
+6. `serviceAccountKey.json`: user "attendance must keep uploading, do what is better" → **dropped**:
+   both installers exclude it and delete the copy older installers left (`[InstallDelete]`).
+   Without it `hidden_force_uploader` already falls back to the app's own upload
+   (`SyncService.triggerUpload(force: true)`); the Python route also wrongly marked failed
+   batches as uploaded. The fingerprint engine never used it. Key stays on the dev PC only.
 7. Staff duty points: on hold.
 - Madrassa "Report Saved" dialog exception added to CLAUDE.md (user allowed).
 
@@ -92,10 +99,20 @@ Each one gets a test written first that shows the bug.
    rename a batch into another medicine; the stale-batch check in `inventory.dart`
    `_applyEditMedicine`; a "merge two records" action done as movements (never editing a figure).
 4. Requests: the status check ignores case and spaces; no Gujrat fallback (ask for the branch).
-5. False "collision" marks (answer 1): half of this PC's tokens are marked collision, mostly the
-   same patient twice. Find the cause, stop it, and merge false pairs into one token (nothing
-   deleted; both copies' data kept). They also count twice in reports and upload as two
-   cloud documents.
+5. False "collision" copies (answer 1). User: the new serial (date + camp + shift + number) stops
+   new ones; merge old copies that are exactly the same. **Done (local) 2026-12-05:**
+   `lib/services/token_duplicate_merge.dart`, runs 2 min after every start. Merges only copies
+   with the same branch + number + person + medicines (incl. timing / days) + dispense status +
+   CNIC + patient id; blank-name copies join by entryUid. Copies go to `local_entries_merged`
+   (mergedInto / mergedAt), then leave the token box; the kept copy only gains missing fields.
+   On this PC's data: **933 copies merged into 133 tokens** (5,742 → 4,809), ~1 s, second run 0.
+   Tests: `sandbox/token_duplicate_merge_test.dart` (9), real-data run
+   `token_duplicate_merge_real_data_test.dart`.
+   - Left as they are (need a decision): ~295 same-person groups where something differs
+     (one copy pending + another dispensed, another CNIC — often child vs guardian), and 50
+     really different people under one old-format number.
+   - Not done: the CLOUD still holds each copy as its own document (HQ counts stay high), and
+     `local_prescriptions` / the archive boxes may hold copies too.
 6. **Dispense check (user, 2026-12-05):** for every dispensed token, compare what the doctor
    prescribed with what stock actually lost, so wrong deductions are visible.
    - Expected = each prescription line converted to units with the SAME rule
