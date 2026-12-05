@@ -227,6 +227,8 @@ class _MonthlyReportViewState extends ConsumerState<MonthlyReportView> {
                   s['status']?.toString().toLowerCase() == 'deleted';
               if (name.isEmpty || isDeleted) return false;
               if (paidIds.contains((s['id'] ?? '').toString())) return true;
+              // Waiting for approval: not studying yet (the daily log does not list them either).
+              if ((s['status'] ?? '').toString().toLowerCase().trim() == 'pending') return false;
               if (!MadrassaFeeLogic.isOnRollOn(s, monthStart)) return false;
               final joined = MadrassaFeeLogic.parseStudentJoinDate(s);
               return joined == null || !DateTime(joined.year, joined.month, joined.day).isAfter(monthEnd);

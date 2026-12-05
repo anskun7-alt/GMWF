@@ -5,6 +5,7 @@ import 'package:collection/collection.dart';
 import '../utils/madrassa_local_storage.dart';
 import '../../../services/local_storage_service.dart';
 import '../models/madrassa_config.dart';
+import '../models/madrassa_fee_logic.dart';
 
 // Selected Date Provider for the daily log (keyed by branchId)
 final madrassaSelectedDateProvider = StateProvider.family<DateTime, String>((ref, branchId) {
@@ -98,24 +99,11 @@ final madrassaFilteredStudentsProvider = Provider.family<AsyncValue<List<Map<Str
               return true;
             }
 
-            if (isInactiveOrDropped) {
-              DateTime? statusChangeDate;
-              final dynamic dateField = d['leftDate'] ?? d['droppedDate'] ?? d['archivedDate'] ?? d['hifzCompletedDate'] ?? d['nazraCompletionDate'];
-              if (dateField is Timestamp) {
-                statusChangeDate = dateField.toDate();
-              } else if (dateField is String) {
-                statusChangeDate = DateTime.tryParse(dateField);
-              }
-
-              final startOfSelected = DateTime(arg.selectedDate.year, arg.selectedDate.month, arg.selectedDate.day);
-
-              if (statusChangeDate != null) {
-                final statusDay = DateTime(statusChangeDate.year, statusChangeDate.month, statusChangeDate.day);
-                // Included ONLY for past dates strictly before the status change date
-                return startOfSelected.isBefore(statusDay);
-              }
-              // If no status change date recorded, do NOT show dropped/left student in daily log
-              return false;
+            if (isInactiveOrDropped || MadrassaFeeLogic.leavingStatuses.contains(statusVal)) {
+              // Left / dropped out / archived / finished: listed ONLY on days strictly before
+              // the status date, and never when no date was recorded. Same rule as the
+              // monthly report and fees (`MadrassaFeeLogic.isOnRollOn`).
+              return MadrassaFeeLogic.isOnRollOn({...d, 'status': statusVal}, arg.selectedDate);
             }
 
             return false;

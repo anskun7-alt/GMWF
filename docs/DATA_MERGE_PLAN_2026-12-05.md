@@ -174,3 +174,10 @@ Probe: `sandbox/madrassa_lines_probe_test.dart` (copies of this PC's data).
   report, report helper (month lines + both PDFs), overview today list and pace, student list pace
   (`MadrassaHifzProgress.recentPace`: new lines of the last 4 weeks ÷ days). Build check passed;
   madrassa tests pass. Not seen in the running app.
+- 2026-12-05: **Step E.2 done:** daily log and monthly report already hid left / dropped / archived
+  / finished students (since 2026-12-03). Fixed: "Hifz completed" saves `hifzCompletionDate` but the
+  rule read `hifzCompletedDate`, so those students vanished from every PAST day and month too; now
+  `MadrassaFeeLogic.leftOn` reads the current status's own date first (an old `leftDate` from before
+  a re-join no longer wins). The daily log list uses the same rule (`isOnRollOn`). Monthly report no
+  longer lists "pending" (not approved yet) students unless paid. Students screen unchanged (all
+  statuses listed). Probe: `sandbox/madrassa_status_probe_test.dart` (counts only). 3 tests added.

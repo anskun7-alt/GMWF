@@ -319,7 +319,24 @@ class MadrassaFeeLogic {
   static DateTime? leftOn(Map<String, dynamic> studentData) {
     final status = (studentData['status'] ?? '').toString().toLowerCase().trim();
     if (!leavingStatuses.contains(status)) return null;
-    for (final f in const ['leftDate', 'droppedDate', 'offboardedAt', 'archivedDate', 'hifzCompletedDate', 'nazraCompletionDate']) {
+    // The date field of the CURRENT status first (the status menu saves "Hifz completed" as
+    // `hifzCompletionDate`; an old `leftDate` from before a re-join must not win), then the rest.
+    const own = {
+      'left': 'leftDate',
+      'dropped': 'droppedDate',
+      'dropped_out': 'droppedDate',
+      'archived': 'archivedDate',
+      'offboarded': 'offboardedAt',
+      'hifz_completed': 'hifzCompletionDate',
+      'hifz_complete': 'hifzCompletionDate',
+      'nazra_completed': 'nazraCompletionDate',
+      'nazra_complete': 'nazraCompletionDate',
+    };
+    for (final f in [
+      if (own[status] != null) own[status]!,
+      'leftDate', 'droppedDate', 'offboardedAt', 'archivedDate',
+      'hifzCompletionDate', 'hifzCompletedDate', 'nazraCompletionDate',
+    ]) {
       final v = studentData[f];
       DateTime? d;
       if (v is Timestamp) d = v.toDate();
