@@ -127,3 +127,15 @@ Each one gets a test written first that shows the bug.
   package, 23e2c7b guide + plan). Waiting on the user: install 1.6.7 on the server PC + one
   branch, then send `gmwf_perf.log`, `gmwf_sync.log`, `gmwf_crash.log` (after 30 min and after
   a full day).
+- 2026-12-05 Phase 1 started with this PC's own logs (the server PC's logs have not arrived;
+  the Desktop copies are the old pre-fix server logs from 12-04 11:19):
+  - Fixed: desk connection pill → "setState() called during build" (gmwf_crash.log 12-04
+    14:03 / 14:34). An expired quota pause was cleared inside build() and changed watched
+    notifiers. `QuotaService.clearDailyResetPause` now changes them after the frame (a new
+    pause in the same frame wins). Test `sandbox/quota_pause_build_test.dart` (2).
+  - Watch: stock upload "Quota exceeded" every ~30 s in gmwf_crash.log (12-04 12:32–15:47,
+    `StockCloud.uploadPending`). The 1.6.7 commit (14:46) already guards this (pause check,
+    late errors handled, one sync-log line per 10 min); no entries after 15:47. Confirm on the
+    server PC log.
+  - Seen once, harmless: bonsoir MissingPluginException after a hot restart (dev only).
+  - Still needs the user: server PC logs, clinic-day LAN check, hardware, printed PDFs.

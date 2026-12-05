@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 
 /// Firestore write-quota state for this PC.
@@ -204,9 +205,30 @@ class QuotaService {
     _pauseUntilMemo = null;
     _setFlag(_resetPauseKey, null);
     _setFlag('quota_paused_until', null); // legacy key from older versions
-    isQuotaExhaustedNotifier.value = false;
-    quotaExhaustedReasonNotifier.value = null;
-    quotaExhaustedTimestampNotifier.value = null;
+    // The pause is read inside build() (desk connection pill); an expired pause is cleared
+    // right there. Changing the notifiers mid-build threw "setState() called during build"
+    // (gmwf_crash.log 2026-12-04), so their change waits for the end of the frame. The
+    // stored pause above is cleared at once, so uploads resume immediately.
+    _afterBuild(() {
+      // A new pause set before the frame ended wins.
+      if (_pauseUntilMemo != null || _getFlag(_resetPauseKey) != null) return;
+      isQuotaExhaustedNotifier.value = false;
+      quotaExhaustedReasonNotifier.value = null;
+      quotaExhaustedTimestampNotifier.value = null;
+    });
+  }
+
+  static void _afterBuild(VoidCallback change) {
+    try {
+      final binding = SchedulerBinding.instance;
+      if (binding.schedulerPhase == SchedulerPhase.persistentCallbacks) {
+        binding.addPostFrameCallback((_) => change());
+        return;
+      }
+    } catch (_) {
+      // No binding (plain Dart tests): change at once.
+    }
+    change();
   }
 
   /// Manual recovery ("Sync now", app start): try Firestore again right away. If the
