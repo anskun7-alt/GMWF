@@ -3294,7 +3294,7 @@ class _UsersScreenState extends State<UsersScreen>
           stats: stats,
           child: OfficeErpMasterDetail(
             master: OfficeErpCard(
-              toolbar: _canEditPatients && !_familyView
+              toolbar: _canEditPatients
                   ? Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [toolbar, _patientBulkBar(filtered, branchOf)])
                   : toolbar,
               child: content,
@@ -3658,14 +3658,26 @@ class _UsersScreenState extends State<UsersScreen>
       return const {'all', 'global'}.contains(branchId.toLowerCase().trim()) && own.isNotEmpty ? own : branchId;
     }
 
+    // Tick boxes (user, 2026-12-05): one per person, and one per family heading that ticks
+    // the guardian and every child, so single members or whole families can be deleted
+    // with the same bar as the table view.
     Widget memberRow(Map<String, dynamic> data, IconData icon, {bool isGuardian = false}) {
+      final key = _patientKey(data);
       return InkWell(
         onTap: () => onOpen(data),
         child: Container(
           height: OfficeErp.rowHeight,
-          padding: const EdgeInsetsDirectional.fromSTEB(Gsp.sp6, 0, Gsp.sp3, 0),
+          padding: EdgeInsetsDirectional.fromSTEB(_canEditPatients ? Gsp.sp3 : Gsp.sp6, 0, Gsp.sp3, 0),
           decoration: BoxDecoration(border: Border(top: BorderSide(color: c.border))),
           child: Row(children: [
+            if (_canEditPatients) ...[
+              const SizedBox(width: Gsp.sp4),
+              Checkbox(
+                visualDensity: VisualDensity.compact,
+                value: _checkedPatients.contains(key),
+                onChanged: (v) => setState(() => v == true ? _checkedPatients.add(key) : _checkedPatients.remove(key)),
+              ),
+            ],
             Icon(icon, size: 16, color: isGuardian ? c.brand : c.textMuted),
             const SizedBox(width: Gsp.sp3),
             Expanded(
@@ -3696,29 +3708,60 @@ class _UsersScreenState extends State<UsersScreen>
                 onPressed: _patientBusy ? null : () => _editPatient(data, famBranch(data)),
                 icon: Icon(GIcons.edit, size: 18, color: c.textSecondary),
               ),
-              if (!isGuardian)
-                IconButton(
-                  tooltip: data['isAdult'] == false ? 'Remove from family' : 'Delete',
-                  visualDensity: VisualDensity.compact,
-                  onPressed: _patientBusy ? null : () => _deletePatients([data], famBranch),
-                  icon: Icon(GIcons.delete, size: 18, color: c.danger),
-                ),
+              IconButton(
+                tooltip: isGuardian
+                    ? 'Delete guardian (children are kept)'
+                    : (data['isAdult'] == false ? 'Remove from family' : 'Delete'),
+                visualDensity: VisualDensity.compact,
+                onPressed: _patientBusy ? null : () => _deletePatients([data], famBranch),
+                icon: Icon(GIcons.delete, size: 18, color: c.danger),
+              ),
             ],
           ]),
         ),
       );
     }
 
-    Widget group({required IconData icon, required String title, required String subtitle, required List<Widget> rows}) {
+    Widget group({
+      required IconData icon,
+      required String title,
+      required String subtitle,
+      required List<Widget> rows,
+      List<Map<String, dynamic>> members = const [],
+    }) {
+      final keys = members.map(_patientKey).toList();
+      final ticked = keys.where(_checkedPatients.contains).length;
+      final familyBox = _canEditPatients && keys.isNotEmpty
+          ? Tooltip(
+              message: 'Select the whole family',
+              child: Checkbox(
+                tristate: true,
+                visualDensity: VisualDensity.compact,
+                value: ticked == 0 ? false : (ticked == keys.length ? true : null),
+                onChanged: (_) => setState(() {
+                  if (ticked == keys.length) {
+                    _checkedPatients.removeAll(keys);
+                  } else {
+                    _checkedPatients.addAll(keys);
+                  }
+                }),
+              ),
+            )
+          : null;
       return Theme(
         data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
         child: Container(
           decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border))),
           child: ExpansionTile(
-            tilePadding: const EdgeInsetsDirectional.fromSTEB(Gsp.sp3, 0, Gsp.sp3, 0),
+            tilePadding: EdgeInsetsDirectional.fromSTEB(familyBox == null ? Gsp.sp3 : 0, 0, Gsp.sp3, 0),
             childrenPadding: EdgeInsets.zero,
             dense: true,
-            leading: Icon(icon, size: 18, color: c.brand),
+            leading: familyBox == null
+                ? Icon(icon, size: 18, color: c.brand)
+                : Row(mainAxisSize: MainAxisSize.min, children: [
+                    familyBox,
+                    Icon(icon, size: 18, color: c.brand),
+                  ]),
             title: Text(title, style: GText.body2Bold(c.textPrimary)),
             subtitle: Text(subtitle, style: GText.caption(c.textSecondary)),
             children: rows,
@@ -3735,6 +3778,7 @@ class _UsersScreenState extends State<UsersScreen>
             icon: GIcons.guardian,
             title: (cnicToGuardian[entry.key]?['name'] ?? 'Unknown').toString(),
             subtitle: '${entry.value.length} child${entry.value.length != 1 ? 'ren' : ''}',
+            members: [?cnicToGuardian[entry.key], ...entry.value],
             rows: [
               if (cnicToGuardian[entry.key] != null) memberRow(cnicToGuardian[entry.key]!, GIcons.profile, isGuardian: true),
               for (final ch in entry.value) memberRow(ch, GIcons.patient),
