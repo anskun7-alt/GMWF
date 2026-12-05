@@ -549,8 +549,9 @@ class SyncService {
   /// Express Lane (false) = today's live clinic work, madrassa daily logs, current month data, instant updates.
   /// Freight Lane (true) = records older than current month or historical freight.
   bool _isBacklogItem(Map item) {
-    // Madrassa daily logs and current month's records are ALWAYS live express items!
-    if (_isMadrassaDailyLog(item) || _isCurrentMonthItem(item)) {
+    // Madrassa daily logs, requests / decisions and current month's records are ALWAYS live
+    // express items! (A request about yesterday's token is still waiting on someone today.)
+    if (_isMadrassaDailyLog(item) || isRequestQueueItem(item) || _isCurrentMonthItem(item)) {
       return false;
     }
 
@@ -666,8 +667,24 @@ class SyncService {
   }
 
   /// Compares two sync actions for deterministic, causal, FIFO upload order.
+  /// Requests and their decisions (inventory edit / restock / patient edit / token reversal /
+  /// token exception / access restore / loan approvals, and update_request_status). Someone
+  /// is waiting on each one, and there are few, so they upload before everything else
+  /// (2026-12-05: new requests sat behind thousands of tokens and never reached HQ that day).
+  @visibleForTesting
+  static bool isRequestQueueItem(Map item) {
+    final t = (item['type'] ?? '').toString();
+    return t == 'update_request_status' || t.endsWith('_request') || t.startsWith('request_');
+  }
+
   int _compareSyncActions(Map a, Map b) {
-    // 0. Madrassa daily logs ALWAYS upload first before anything else!
+    // 0a. Requests and decisions first: a person is waiting on each.
+    final isReqA = isRequestQueueItem(a);
+    final isReqB = isRequestQueueItem(b);
+    if (isReqA && !isReqB) return -1;
+    if (!isReqA && isReqB) return 1;
+
+    // 0b. Madrassa daily logs upload before the rest.
     final isMadrassaLogA = _isMadrassaDailyLog(a);
     final isMadrassaLogB = _isMadrassaDailyLog(b);
     if (isMadrassaLogA && !isMadrassaLogB) return -1;
