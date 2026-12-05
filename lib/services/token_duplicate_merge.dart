@@ -12,9 +12,12 @@
 // and NOTHING that matters differs:
 //  - same name (a copy with a blank name joins the person whose copy has its entryUid, or the
 //    only person of that number);
-//  - same medicines (or none in every copy), same dispense status, same CNIC, same patient id.
-// Anything else (one copy "pending" and another "dispensed", another CNIC, other medicines,
-// two different people under one old-format number) is left exactly as it is.
+//  - same medicines (or none in every copy), same CNIC, same patient id;
+//  - same dispense status, or "not yet" in some copies and "dispensed" in others (the same
+//    visit saved before and after dispensing; user 2026-12-05) — the kept copy then takes the
+//    dispensed state and uploads again.
+// Anything else (another CNIC, other medicines, cancelled / reversed vs dispensed, two
+// different people under one old-format number) is left exactly as it is.
 //
 // Nothing is deleted: each extra copy is written to [mergedBox] (same key, plus mergedInto /
 // mergedAt / mergedBy), flushed, and only then removed from the token box. The kept copy only
@@ -47,6 +50,11 @@ class TokenDuplicateMerge {
     'lanPushSig', 'prescriptionSynced', 'dispenseSynced', 'syncRepairedBy',
     'mergedInto', 'mergedAt', 'mergedBy',
   };
+
+  /// Dispense states meaning "not dispensed yet".
+  static const Set<String> _notYet = {'pending', 'null', 'waiting', 'not dispensed', 'not_dispensed'};
+
+  static bool isDispensed(Map v) => _norm(v['dispenseStatus']) == 'dispensed';
 
   static String _norm(Object? v) =>
       (v ?? '').toString().toLowerCase().replaceAll(RegExp(r'\s+'), ' ').trim();
@@ -120,7 +128,13 @@ class TokenDuplicateMerge {
         if (p.length < 2) continue;
         final copies = p.map((e) => e.value);
         if (_values(copies, medicinesOf).length > 1) continue;
-        if (_values(copies, (c) => _norm(c['dispenseStatus'])).length > 1) continue;
+        // Dispense: all the same, or "not yet" in some copies and "dispensed" in others (the
+        // same visit saved before and after dispensing; user 2026-12-05). Any other status
+        // difference (cancelled, reversed, partial…) is left alone.
+        final done = _values(copies, (c) => _norm(c['dispenseStatus']))..removeAll(_notYet);
+        if (done.length > 1 || (done.isNotEmpty && done.single != 'dispensed')) {
+          if (_values(copies, (c) => _norm(c['dispenseStatus'])).length > 1) continue;
+        }
         if (_values(copies, (c) => _norm(c['patientCnic'] ?? c['cnic'])).length > 1) continue;
         if (_values(copies, (c) => _norm(c['patientId'])).length > 1) continue;
         final keep = _pickKeep(p, branch, serial);
@@ -162,6 +176,39 @@ class TokenDuplicateMerge {
         if (!out.containsKey(key) || LocalStorageService.isPlaceholderValue(out[key])) out[key] = v;
       });
     }
+    // The same visit saved before and after dispensing: the kept copy takes the dispensed
+    // state (dispense fields, and "completed" over a not-finished status) and uploads again so
+    // the cloud gets it too.
+    var dispenseTaken = false;
+    if (!isDispensed(out)) {
+      Map? doneCopy;
+      for (final x in extras) {
+        if (isDispensed(x)) {
+          doneCopy = x;
+          break;
+        }
+      }
+      if (doneCopy != null) {
+        doneCopy.forEach((k, v) {
+          final key = k.toString();
+          if (v == null || key == 'dispenseSynced') return;
+          if (key.startsWith('dispens') || key == 'deductedBatches' || key == 'stockMoves') out[key] = v;
+        });
+        final st = _norm(out['status']);
+        if (st.isEmpty || st == 'pending' || st == 'waiting' || st == 'in_progress') {
+          out['status'] = doneCopy['status'] ?? 'completed';
+        }
+        out['mergedDispenseFrom'] = repairId;
+        dispenseTaken = true;
+      }
+    }
+    if (dispenseTaken) {
+      out['pendingSync'] = true;
+      out['synced'] = false;
+      out['syncStatus'] = 'pending';
+      out.remove('lanPushedAt');
+    }
+
     // An unsent extra on a PC whose kept copy never reached the cloud: the kept one uploads.
     final extraPending = extras.any((x) => x['pendingSync'] == true || x['syncStatus'] == 'pending');
     if (extraPending && !LocalStorageService.hasCloudUploadProof(out)) {
@@ -211,7 +258,9 @@ class TokenDuplicateMerge {
         await merged.flush();
         // 2. The kept copy gains missing fields; 3. the extras leave the token box.
         final filled = fillBlanks(keep, extras);
-        if (filled.length != keep.length || filled['pendingSync'] != keep['pendingSync']) {
+        if (filled.length != keep.length ||
+            filled['pendingSync'] != keep['pendingSync'] ||
+            filled['dispenseStatus'] != keep['dispenseStatus']) {
           await box.put(p.keep, filled);
         }
         await box.deleteAll(p.extras);

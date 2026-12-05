@@ -105,12 +105,17 @@ Each one gets a test written first that shows the bug.
    with the same branch + number + person + medicines (incl. timing / days) + dispense status +
    CNIC + patient id; blank-name copies join by entryUid. Copies go to `local_entries_merged`
    (mergedInto / mergedAt), then leave the token box; the kept copy only gains missing fields.
-   On this PC's data: **933 copies merged into 133 tokens** (5,742 → 4,809), ~1 s, second run 0.
-   Tests: `sandbox/token_duplicate_merge_test.dart` (9), real-data run
+   **Extended (user: "Yes, merge those too"):** copies of one visit where some are "not
+   dispensed yet" and another is "dispensed" merge too; the kept copy takes the dispense fields
+   (dispensedAt / By, deductedBatches, stockMoves, "completed") and uploads again. Cancelled /
+   reversed vs anything else stays apart.
+   On this PC's data: **1,137 copies merged into 138 tokens** (5,742 → 4,605), ~1.2 s, second
+   run 0 (the kept copy was already the dispensed one in every case here, so none re-uploads).
+   Tests: `sandbox/token_duplicate_merge_test.dart` (12), real-data run
    `token_duplicate_merge_real_data_test.dart`.
-   - Left as they are (need a decision): ~295 same-person groups where something differs
-     (one copy pending + another dispensed, another CNIC — often child vs guardian), and 50
-     really different people under one old-format number.
+   - Left as they are (need a decision): ~290 same-person groups with another CNIC (often
+     child vs guardian) or other medicines, and 50 really different people under one
+     old-format number.
    - Not done: the CLOUD still holds each copy as its own document (HQ counts stay high), and
      `local_prescriptions` / the archive boxes may hold copies too.
 6. **Dispense check (user, 2026-12-05):** for every dispensed token, compare what the doctor
