@@ -1601,17 +1601,50 @@ class DonationsLocalStorage {
     return false;
   }
 
-  static Future<void> deleteDonation(String hiveKey, String branchId, {
+  /// Soft-deletes a donation here, on the LAN and in the cloud. Returns false when it could
+  /// not be found at all (nothing was changed).
+  ///
+  /// A donation listed straight from the cloud (another branch, "Load more") carries the
+  /// cloud document id as its key, which is not a key on this PC: it is found by its
+  /// firestoreId / localId, or else [cloudCopy] (the listed record) is used and its
+  /// tombstone is stored here. Before 2026-12-05 such a delete did nothing and still said
+  /// "deleted successfully".
+  static Future<bool> deleteDonation(String hiveKey, String branchId, {
     required String reason,
     required String userId,
     required String username,
+    Map<String, dynamic>? cloudCopy,
   }) async {
     debugPrint('[DonationsLS] deleteDonation called for key: $hiveKey | branch: $branchId');
     final box = Hive.box(donationsBox);
-    final raw = box.get(hiveKey);
+    Object? raw = box.get(hiveKey);
+    if (raw == null) {
+      final want = <String>{
+        hiveKey,
+        if ((cloudCopy?['firestoreId'] ?? '').toString().isNotEmpty) cloudCopy!['firestoreId'].toString(),
+        if ((cloudCopy?['localId'] ?? '').toString().isNotEmpty) cloudCopy!['localId'].toString(),
+      };
+      for (final k in box.keys) {
+        final v = box.get(k);
+        if (v is! Map) continue;
+        if (want.contains((v['firestoreId'] ?? '').toString()) || want.contains((v['localId'] ?? '').toString())) {
+          hiveKey = k.toString();
+          raw = v;
+          break;
+        }
+      }
+    }
+    if (raw == null && cloudCopy != null) {
+      final copy = Map<String, dynamic>.from(cloudCopy);
+      copy['firestoreId'] = (copy['firestoreId'] ?? '').toString().isNotEmpty ? copy['firestoreId'] : hiveKey;
+      if ((copy['localId'] ?? '').toString().isEmpty) copy['localId'] = hiveKey;
+      final b = LocalStorageService.sanitizeBranchId((copy['branchId'] ?? branchId).toString());
+      hiveKey = _donationKey(b, (copy['date'] ?? 'cloud').toString(), copy['localId'].toString());
+      raw = copy;
+    }
     if (raw == null) {
       debugPrint('[DonationsLS] ❌ ERROR: Record not found for key: $hiveKey');
-      return;
+      return false;
     }
 
     final data = Map<String, dynamic>.from(raw as Map);
@@ -1691,5 +1724,6 @@ class DonationsLocalStorage {
     } catch (_) {}
     
     debugPrint('[DonationsLS] Transaction tombstoned and deletion enqueued: $hiveKey');
+    return true;
   }
 }

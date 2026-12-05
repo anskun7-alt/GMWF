@@ -4,7 +4,7 @@ import '../services/local_storage_service.dart';
 /// Display-only labels for the dispensary token types that depend on the branch.
 ///
 /// Karachi-related branches (Karachi, its camps Saddar / Haji Camp / Kapaya, and `khi` ids)
-/// never show the word "Zakat": the Rs 20 token is shown as "20 PKR" and the Rs 100 token as
+/// never show the word "Zakat": the Rs 20 token is shown as "Standard" (user, 2026-12-05; was "20 PKR") and the Rs 100 token as
 /// "100 PKR". Every other branch keeps "Zakat" / "Non-Zakat".
 ///
 /// Only the displayed text changes. Stored values (`'Zakat'`, `'zakat'`, `'non-zakat'`),
@@ -12,7 +12,7 @@ import '../services/local_storage_service.dart';
 class BranchLabels {
   BranchLabels._();
 
-  static const String karachiZakatLabel = '20 PKR';
+  static const String karachiZakatLabel = 'Standard';
   static const String karachiNonZakatLabel = '100 PKR';
 
   /// True for Karachi and all Karachi camp/sub-branch ids (`karachi`, `karachi_haji`,
@@ -38,7 +38,7 @@ class BranchLabels {
     }
   }
 
-  /// "Zakat" or "20 PKR" (Karachi).
+  /// "Zakat" or "Standard" (Karachi, the Rs 20 patients).
   static String zakat([String? branchId]) => _isKarachi(branchId) ? karachiZakatLabel : 'Zakat';
 
   /// "Non-Zakat" or "100 PKR" (Karachi).

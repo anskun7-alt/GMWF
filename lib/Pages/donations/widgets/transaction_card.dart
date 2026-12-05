@@ -261,16 +261,29 @@ class _DonationDetailPanelState extends State<DonationDetailPanel> {
     );
     if (reason == null || !nav.mounted) return;
     _close();
-    await DonationsLocalStorage.deleteDonation(
-      d.hiveKey,
-      d.branchId,
-      reason: reason,
-      userId: widget.currentUsername, // Use username as ID if ID is missing
-      username: widget.currentUsername,
-    );
+    var done = false;
+    Object? error;
+    try {
+      done = await DonationsLocalStorage.deleteDonation(
+        d.hiveKey,
+        d.branchId,
+        reason: reason,
+        userId: widget.currentUsername, // Use username as ID if ID is missing
+        username: widget.currentUsername,
+        cloudCopy: d.toMap(),
+      );
+    } catch (e) {
+      error = e;
+    }
     if (nav.mounted) {
+      final c = nav.context.comfort;
       AppToast.showSnackBar(nav.context,
-        SnackBar(content: const Text('Donation deleted successfully'), backgroundColor: nav.context.comfort.danger),
+        SnackBar(
+          content: Text(done
+              ? 'Donation deleted'
+              : 'Not deleted: ${error ?? 'this donation was not found on this PC. Refresh and try again.'}'),
+          backgroundColor: done ? c.success : c.danger,
+        ),
       );
     }
   }

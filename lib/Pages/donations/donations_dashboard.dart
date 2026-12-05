@@ -1614,11 +1614,17 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
           height: 38,
           child: OutlinedButton.icon(
             onPressed: _showAdvancedFilterDialog,
+            // Same compact size as the other toolbar buttons: the theme's taller default
+            // was cut off at the bottom inside the 38 px box.
             style: hasFilters
-                ? OutlinedButton.styleFrom(foregroundColor: c.brand, backgroundColor: c.brandSoft, side: BorderSide(color: c.brand))
-                : null,
+                ? _toolbarButtonStyle.copyWith(
+                    foregroundColor: WidgetStatePropertyAll(c.brand),
+                    backgroundColor: WidgetStatePropertyAll(c.brandSoft),
+                    side: WidgetStatePropertyAll(BorderSide(color: c.brand)),
+                  )
+                : _toolbarButtonStyle,
             icon: const Icon(Icons.tune_rounded, size: 16),
-            label: const Text('Filters'),
+            label: Text(hasFilters ? 'Filters on' : 'Filters', maxLines: 1),
           ),
         ),
         _sortMenu(),
@@ -1639,7 +1645,7 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
             SizedBox(
               height: 38,
               child: OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 12), minimumSize: const Size(0, 38), visualDensity: VisualDensity.compact),
+                style: _toolbarButtonStyle,
                 onPressed: a.onTap,
                 icon: Icon(a.icon, size: 16),
                 label: Text(a.label, maxLines: 1),
@@ -1715,14 +1721,30 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
         child: SizedBox(
           height: 38,
           child: OutlinedButton.icon(
+            style: _toolbarButtonStyle,
             onPressed: () {},
             icon: const Icon(Icons.swap_vert_rounded, size: 16),
-            label: const Text('Sort'),
+            label: Text(switch (_sortMode) {
+              'oldestFirst' => 'Oldest first',
+              'highestAmount' => 'Highest amount',
+              'lowestAmount' => 'Lowest amount',
+              _ => 'Newest first',
+            }, maxLines: 1),
           ),
         ),
       ),
     );
   }
+
+  /// One size for every toolbar button (38 px, compact padding), so search, filters and
+  /// buttons line up in one height.
+  static final ButtonStyle _toolbarButtonStyle = OutlinedButton.styleFrom(
+    padding: const EdgeInsets.symmetric(horizontal: 12),
+    minimumSize: const Size(0, 38),
+    maximumSize: const Size(double.infinity, 38),
+    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    visualDensity: VisualDensity.compact,
+  );
 
   void _showAdvancedFilterDialog() {
     final minCtrl = TextEditingController(text: _minAmount?.toString() ?? '');

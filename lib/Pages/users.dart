@@ -2900,7 +2900,69 @@ class _UsersScreenState extends State<UsersScreen>
     return resolved.isNotEmpty ? resolved : (p['name'] ?? p['patientName'] ?? 'Unknown').toString();
   }
 
-  String _patientStatusKey(Map<String, dynamic> p) => (p['status'] ?? '').toString().toLowerCase().trim();
+  /// The patient's category: 'zakat', 'non-zakat', 'gmwf', or '' (none). Only these three
+  /// exist (user, 2026-12-05); token states that leaked into the field ("completed",
+  /// "pending", "waiting", "skipped") are not categories. Karachi has no Zakat / Non-Zakat:
+  /// its Rs 20 patients are "Standard", so a Karachi patient with no real category counts
+  /// as Standard ('zakat' key, shown through BranchLabels).
+  String _patientStatusKey(Map<String, dynamic> p) {
+    final raw = (p['status'] ?? '').toString().toLowerCase().trim();
+    final key = switch (raw) {
+      'zakat' || '20' || 'standard' || '20 pkr' => 'zakat',
+      'non-zakat' || 'non zakat' || 'non_zakat' || 'nonzakat' || '100' || '100 pkr' => 'non-zakat',
+      'gmwf' => 'gmwf',
+      _ => '',
+    };
+    if (key.isEmpty && BranchLabels.isKarachiBranch(_patientBranchOf(p))) return 'zakat';
+    return key;
+  }
+
+  String _patientBranchOf(Map<String, dynamic> p) => (p['branchId'] ?? '').toString();
+
+  /// Category as shown: Zakat / Non-Zakat / GMWF; Karachi: Standard / 100 PKR / GMWF.
+  String _patientCategoryLabel(Map<String, dynamic> p) => switch (_patientStatusKey(p)) {
+        'zakat' => BranchLabels.zakat(_patientBranchOf(p).isEmpty ? null : _patientBranchOf(p)),
+        'non-zakat' => BranchLabels.nonZakat(_patientBranchOf(p).isEmpty ? null : _patientBranchOf(p)),
+        'gmwf' => 'GMWF',
+        _ => '',
+      };
+
+  /// One row per patient (user, 2026-12-05): the same patient is stored under its plain
+  /// CNIC, its dashed CNIC and (Karachi camps) a token number. Copies share the patientId;
+  /// the copy stored under the patientId itself is shown, blanks filled from the others.
+  List<Map<String, dynamic>> _onePerPatient(List<Map<String, dynamic>> all) {
+    bool filled(Object? v) {
+      final s = (v ?? '').toString().trim().toLowerCase();
+      return s.isNotEmpty && s != 'null' && s != 'n/a' && s != 'unknown';
+    }
+    final groups = <String, List<Map<String, dynamic>>>{};
+    final order = <String>[];
+    for (final p in all) {
+      final pid = (p['patientId'] ?? '').toString().trim();
+      final g = pid.isEmpty ? '\u0000${_patientKey(p)}' : pid.toLowerCase();
+      if (!groups.containsKey(g)) order.add(g);
+      groups.putIfAbsent(g, () => []).add(p);
+    }
+    return [
+      for (final g in order)
+        if (groups[g]!.length == 1)
+          groups[g]!.first
+        else
+          () {
+            final list = groups[g]!;
+            final pid = (list.first['patientId'] ?? '').toString();
+            final main = list.firstWhere((p) => _patientKey(p) == pid, orElse: () => list.first);
+            final out = Map<String, dynamic>.from(main);
+            for (final other in list) {
+              if (identical(other, main)) continue;
+              other.forEach((k, v) {
+                if (!filled(out[k]) && filled(v)) out[k] = v;
+              });
+            }
+            return out;
+          }(),
+    ];
+  }
 
   String _patientBlood(Map<String, dynamic> p) {
     final bg = (p['bloodGroup'] ?? '').toString().trim().toUpperCase();
@@ -2994,7 +3056,7 @@ class _UsersScreenState extends State<UsersScreen>
     return ValueListenableBuilder<Box>(
       valueListenable: DebouncedBoxListenable.shared(Hive.box(LocalStorageService.patientsBox)), // batched: a sync writes hundreds of patients
       builder: (context, box, _) {
-        final allLocal = LocalStorageService.getAllLocalPatients(branchId: branchId);
+        final allLocal = _onePerPatient(LocalStorageService.getAllLocalPatients(branchId: branchId));
 
         final hiddenStatuses = _hiddenPatientStatuses ??= OfficeErpPickFilter.loadHidden('patients_status');
         final statusCounts = <String, int>{};
@@ -3004,12 +3066,17 @@ class _UsersScreenState extends State<UsersScreen>
         }
         final statusOptions = <String, String>{
           for (final k in (statusCounts.keys.toList()..sort()))
-            k: k.isEmpty
-                ? 'No category'
-                : BranchLabels.text(
-                    allLocal.firstWhere((p) => _patientStatusKey(p) == k)['status'].toString().trim(),
-                    branchId,
-                  ),
+            k: switch (k) {
+              '' => 'No category',
+              'zakat' => BranchLabels.isKarachiBranch(branchId)
+                  ? BranchLabels.karachiZakatLabel
+                  : (isAllBranches ? 'Zakat / Standard' : 'Zakat'),
+              'non-zakat' => BranchLabels.isKarachiBranch(branchId)
+                  ? BranchLabels.karachiNonZakatLabel
+                  : (isAllBranches ? 'Non-Zakat / 100 PKR' : 'Non-Zakat'),
+              'gmwf' => 'GMWF',
+              _ => k,
+            },
         };
 
         final filtered = allLocal.where((p) {
@@ -3196,13 +3263,13 @@ class _UsersScreenState extends State<UsersScreen>
                 flex: 2,
                 sortValue: (p) => _patientStatusKey(p),
                 cell: (p) {
-                  final raw = (p['status'] ?? '').toString().trim();
+                  final raw = _patientCategoryLabel(p);
                   // Staff as a chip that shortens with "…" (the wide staff badge
                   // overflowed this cell by 105 px, 2026-12-03); full text on hover.
                   final staff = _patientStaffLabel(p);
                   return Row(mainAxisSize: MainAxisSize.min, children: [
                     if (raw.isNotEmpty)
-                      Flexible(child: OfficeErpChip(BranchLabels.text(raw, branchId), color: _patientStatusTone(_patientStatusKey(p)))),
+                      Flexible(child: OfficeErpChip(raw, color: _patientStatusTone(_patientStatusKey(p)))),
                     if (staff != null) ...[
                       const SizedBox(width: Gsp.sp1),
                       Flexible(child: Tooltip(message: staff, child: OfficeErpChip(staff, color: c.info, icon: GIcons.users))),
@@ -3244,7 +3311,7 @@ class _UsersScreenState extends State<UsersScreen>
   Widget _patientPanel(Map<String, dynamic> p, String branchId, RoleThemeData t, {VoidCallback? onClose}) {
     final c = context.comfort;
     final name = _patientName(p);
-    final raw = (p['status'] ?? '').toString().trim();
+    final raw = _patientCategoryLabel(p);
     final badge = _patientStaffBadge(p);
     return OfficeErpDetailPanel(
       title: name,
@@ -3256,7 +3323,7 @@ class _UsersScreenState extends State<UsersScreen>
       leading: _patientAvatar(p, 48, t),
       onClose: onClose,
       chips: [
-        if (raw.isNotEmpty) OfficeErpChip(BranchLabels.text(raw, branchId), color: _patientStatusTone(_patientStatusKey(p))),
+        if (raw.isNotEmpty) OfficeErpChip(raw, color: _patientStatusTone(_patientStatusKey(p))),
         if (p['isAdult'] == true) const OfficeErpChip('Adult') else if (p['isAdult'] == false) OfficeErpChip('Child', color: c.warning),
         ?badge,
       ],
@@ -3292,7 +3359,7 @@ class _UsersScreenState extends State<UsersScreen>
           ('Gender', _clean(p['gender'])),
           ('Age', p['age'] == null ? '' : '${p['age']} yrs'),
           ('Blood group', _patientBlood(p)),
-          ('Category', raw.isEmpty ? '' : BranchLabels.text(raw, branchId)),
+          ('Category', raw),
         ]),
         OfficeErpFacts(title: 'Contact & ID', facts: [
           ('Phone', _clean(p['phone'])),
@@ -3333,7 +3400,8 @@ class _UsersScreenState extends State<UsersScreen>
     final gCnicC = TextEditingController(text: isNew ? _clean(newChildOf['cnic']) : _clean(p['guardianCnic']));
     String gender = (isNew ? '' : (p['gender'] ?? '').toString());
     String blood = isNew ? '' : _patientBlood(p);
-    String category = (isNew ? (newChildOf['status'] ?? '') : (p['status'] ?? '')).toString().toLowerCase().trim();
+    String category = _patientStatusKey(isNew ? newChildOf : p);
+    final catBranch = (isNew ? (newChildOf['branchId'] ?? branchId) : (p['branchId'] ?? branchId)).toString();
     final reasonC = TextEditingController();
     String? error;
 
@@ -3376,7 +3444,7 @@ class _UsersScreenState extends State<UsersScreen>
               Text('Category', style: GText.caption(ctx.comfort.textMuted)),
               const SizedBox(height: Gsp.sp1),
               Wrap(spacing: Gsp.sp2, runSpacing: Gsp.sp2, children: [
-                for (final e in {..._patientCategories, if (category.isNotEmpty && !_patientCategories.containsKey(category)) category: BranchLabels.text(category, branchId)}.entries)
+                for (final e in {'zakat': BranchLabels.zakat(catBranch), 'non-zakat': BranchLabels.nonZakat(catBranch), 'gmwf': 'GMWF'}.entries)
                   ChoiceChip(label: Text(e.value), selected: category == e.key, onSelected: (_) => setS(() => category = e.key)),
               ]),
               const SizedBox(height: Gsp.sp3),
@@ -3418,7 +3486,8 @@ class _UsersScreenState extends State<UsersScreen>
       'phone': phoneC.text.trim(),
       'gender': gender,
       'bloodGroup': blood,
-      'status': category,
+      // Stored in the usual spelling; a patient left without a category keeps what it had.
+      'status': _patientCategories[category] ?? (isNew ? '' : (p['status'] ?? '')),
       'branchId': bId,
       'updatedAt': now,
       'editedBy': LocalStorageService.getActiveUsername(),

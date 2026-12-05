@@ -239,6 +239,8 @@ class DonationPaginationNotifier
       if (d.syncStatus == 'deleted' || d.status == 'deleted') return true;
       if (d.localId.isNotEmpty && tombstoneLocalIds.contains(d.localId)) return true;
       if (d.firestoreId != null && d.firestoreId!.isNotEmpty && tombstoneFsIds.contains(d.firestoreId)) return true;
+      // A record listed from the cloud has the cloud document id as its key.
+      if (tombstoneFsIds.contains(d.hiveKey)) return true;
       return false;
     }
 

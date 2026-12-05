@@ -928,7 +928,7 @@ class OfficeErpToolbar extends StatelessWidget {
         ),
         if (trailing.isNotEmpty) ...[
           const SizedBox(width: Gsp.sp2),
-          Wrap(spacing: Gsp.sp2, runSpacing: Gsp.sp2, children: trailing),
+          Wrap(spacing: Gsp.sp2, runSpacing: Gsp.sp2, crossAxisAlignment: WrapCrossAlignment.center, children: trailing),
         ],
       ]);
     });
