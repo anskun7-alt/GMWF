@@ -666,6 +666,149 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
     }
   }
 
+  // ── Submit: Delete one batch from this branch / camp (user, 2026-12-05) ──────
+  // Roles that need approval send a 'delete_medicine' request; on approval the batch is
+  // hidden in that branch / camp only (Requests screen or Med Inventory). Others delete it
+  // now. The batch and its history are kept in the stock book (nothing is erased).
+  Future<bool> _submitDeleteRequest(Map<String, dynamic> batch, String reason) async {
+    try {
+      final userInfo = await _getUserInfo();
+      final docId = (batch['_docId'] ?? batch['id'] ?? batch['medicineId'])?.toString() ?? '';
+      if (docId.isEmpty) {
+        _snack('This stock record has no id; it cannot be deleted here.', err: true);
+        return false;
+      }
+
+      if (!_editNeedsApproval) {
+        final pool = _poolFor(batch, (batch['campId'] ?? batch['dispensaryId'])?.toString());
+        if (pool == null) {
+          _snack('Please select a specific camp above before deleting.', err: true);
+          return false;
+        }
+        await StockActions.deleteBatch(pool, docId);
+        final logData = {
+          'action': 'remove_medicine',
+          'medicineName': batch['name'],
+          'medicineType': batch['type'],
+          'dose': batch['dose'],
+          'expiryDate': batch['expiryDate'],
+          'medicineId': docId,
+          'pool': pool.key,
+          'quantityBefore': batch['quantity'],
+          'reason': reason,
+          'performedBy': userInfo['uid'],
+          'performedByName': userInfo['username'],
+          'branchId': widget.branchId,
+          'timestamp': DateTime.now().toIso8601String(),
+          'createdAt': DateTime.now().toIso8601String(),
+        };
+        await LocalStorageService.saveLocalInventoryLog(logData);
+        await _uploadInventoryLog(logData);
+        _snack('Batch deleted from this branch');
+        _loadAllMedicines();
+        return true;
+      }
+
+      var rawCamp = (batch['campId'] ?? batch['dispensaryId'] ?? CampSessionService.getActiveCamp() ?? '')
+          .toString().toLowerCase().trim();
+      if (rawCamp == 'null' || rawCamp == 'undefined' || rawCamp == 'all') rawCamp = '';
+      final activeCamp = CampSessionService.isKarachiFamily(_effectiveBranchId)
+          ? (rawCamp.contains('kapay') || rawCamp.isEmpty ? 'saddar' : rawCamp)
+          : rawCamp;
+      final campLabel = CampSessionService.getCampLabel(activeCamp);
+
+      final item = <String, dynamic>{
+        'name': batch['name'],
+        'formula': batch['formula'] ?? batch['name'],
+        'type': batch['type'],
+        'dose': batch['dose'] ?? '',
+        'expiryDate': batch['expiryDate'] ?? '',
+        'quantity': batch['quantity'] ?? 0,
+        if (batch['distilledWater'] != null) 'distilledWater': batch['distilledWater'],
+        if (batch['drops'] != null) 'drops': batch['drops'],
+        'oldId': docId,
+        'medicineId': docId,
+        'reason': reason,
+        'campId': activeCamp,
+        'dispensaryId': activeCamp,
+        'campName': campLabel,
+      };
+      final requestId = 'req_del_${userInfo['uid'] ?? 'dispenser'}_${DateTime.now().millisecondsSinceEpoch}';
+      final reqMap = <String, dynamic>{
+        'id': requestId,
+        'requestId': requestId,
+        'requestType': 'delete_medicine',
+        'requestedBy': userInfo['uid'],
+        'requestedByName': userInfo['username'],
+        'requesterName': userInfo['username'],
+        'requestedAt': DateTime.now().toIso8601String(),
+        'status': 'pending',
+        'reason': reason,
+        'campId': activeCamp,
+        'dispensaryId': activeCamp,
+        'campName': campLabel,
+        'campLabel': campLabel,
+        'branchId': widget.branchId,
+        'docId': docId,
+        'originalData': {
+          'name': batch['name'],
+          'type': batch['type'],
+          'dose': batch['dose'],
+          'expiryDate': batch['expiryDate'],
+          'quantity': batch['quantity'],
+          'campId': activeCamp,
+          'dispensaryId': activeCamp,
+          'campName': campLabel,
+        },
+        'draftItems': [item],
+        'items': [item],
+      };
+
+      await LocalStorageService.saveLocalEditRequest(reqMap);
+      unawaited(StockLog.record({
+        'action': 'delete_requested',
+        'requestId': requestId,
+        'medicineName': batch['name'],
+        'medicineType': batch['type'],
+        'dose': batch['dose'],
+        'medicineId': docId,
+        'pool': batch['pool'],
+        'expiryDate': batch['expiryDate'],
+        'quantityBefore': batch['quantity'],
+        'reason': reason,
+        'performedBy': userInfo['uid'],
+        'performedByName': userInfo['username'],
+        'branchId': widget.branchId,
+        'campId': activeCamp,
+      }));
+      await LocalStorageService.enqueueSync({
+        'type': 'save_inventory_edit_request',
+        'branchId': widget.branchId,
+        'requestId': requestId,
+        'data': reqMap,
+      });
+      RealtimeManager().sendMessage({
+        ...RealtimeEvents.payload(type: 'request_created', branchId: widget.branchId, data: reqMap),
+      });
+      SyncService().triggerUpload();
+      try {
+        CloudMessagingService().notifySupervisorPendingRequests(
+          branchId: widget.branchId,
+          campId: activeCamp,
+          requestType: 'Inventory Delete',
+          details: 'Request to delete ${batch['name'] ?? 'medicine'} (expiry ${batch['expiryDate'] ?? '—'}) submitted for approval',
+        );
+      } catch (e) {
+        debugPrint('[InventoryUpdate] Supervisor notification error: $e');
+      }
+      _snack('Delete request sent for supervisor approval');
+      return true;
+    } catch (e) {
+      _snack('Error submitting request: $e', err: true);
+      return false;
+    }
+  }
+
   // ── BUILD ──────────────────────────────────────────────────────────────────
   @override
   Widget build(BuildContext context) {
@@ -4139,6 +4282,7 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
         isBarcodeTaken: _isBarcodeTaken,
         onSubmit: (batch, updatedFields) =>
             _submitEditRequest(batch, updatedFields),
+        onDelete: (batch, reason) => _submitDeleteRequest(batch, reason),
       ),
     );
   }
@@ -4588,8 +4732,11 @@ class _EditRequestSheet extends StatefulWidget {
   final bool needsApproval;
   final Future<bool> Function(String code, {String? excludeDocId}) isBarcodeTaken;
   final Future<void> Function(Map<String, dynamic> batch, Map<String, dynamic> updatedFields) onSubmit;
+  /// Removes the picked batch from this branch / camp (a request when [needsApproval]).
+  final Future<bool> Function(Map<String, dynamic> batch, String reason)? onDelete;
 
   const _EditRequestSheet({
+    this.onDelete,
     required this.branchId,
     required this.medicine,
     required this.batches,
@@ -4724,6 +4871,65 @@ class _EditRequestSheetState extends State<_EditRequestSheet> {
       } finally {
         if (mounted) setState(() => _submitting = false);
       }
+    }
+  }
+
+  /// Delete the picked batch from this branch / camp: a reason is required, then a confirm.
+  /// The stock record is hidden (kept in the history), never erased.
+  Future<void> _delete() async {
+    final onDelete = widget.onDelete;
+    if (onDelete == null) return;
+    final reason = _reasonCtrl.text.trim();
+    if (reason.isEmpty) {
+      AppFeedback.showError(context, 'Write the reason for deleting first (Reason box above).');
+      return;
+    }
+    final ask = widget.needsApproval;
+    final b = _batch;
+    final what = [
+      (b['name'] ?? '').toString(),
+      (b['type'] ?? '').toString(),
+      (b['dose'] ?? '').toString(),
+    ].where((s) => s.trim().isNotEmpty).join(' · ');
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) {
+        final c = ctx.comfort;
+        return AlertDialog(
+          title: Text(ask ? 'Ask to delete this batch?' : 'Delete this batch?'),
+          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(what, style: GText.body2Bold(c.textPrimary)),
+            const SizedBox(height: 4),
+            Text('Expiry ${b['expiryDate'] ?? '—'} · ${b['quantity'] ?? 0} in stock',
+                style: GText.caption(c.textSecondary)),
+            const SizedBox(height: 10),
+            Text(
+              ask
+                  ? 'A supervisor must approve. Once approved, this batch is removed from this branch only. Its history is kept.'
+                  : 'This batch is removed from this branch only. Its history is kept.',
+              style: GText.caption(c.textSecondary),
+            ),
+            const SizedBox(height: 6),
+            Text('Reason: $reason', style: GText.caption(c.textPrimary)),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: c.danger),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(ask ? 'Send request' : 'Delete'),
+            ),
+          ],
+        );
+      },
+    );
+    if (ok != true || !mounted) return;
+    setState(() => _submitting = true);
+    try {
+      final done = await onDelete(_batch, reason);
+      if (done && mounted) Navigator.pop(context);
+    } finally {
+      if (mounted) setState(() => _submitting = false);
     }
   }
 
@@ -5026,6 +5232,17 @@ class _EditRequestSheetState extends State<_EditRequestSheet> {
                 ),
               ),
             ),
+            if (widget.onDelete != null) ...[
+              const SizedBox(height: 6),
+              Center(
+                child: TextButton.icon(
+                  onPressed: _submitting ? null : _delete,
+                  style: TextButton.styleFrom(foregroundColor: c.danger),
+                  icon: const Icon(GIcons.delete, size: 18),
+                  label: Text(ask ? 'Ask to delete this batch' : 'Delete this batch'),
+                ),
+              ),
+            ],
           ]),
         ),
       ),

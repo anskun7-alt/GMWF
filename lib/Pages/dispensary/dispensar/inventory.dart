@@ -6628,42 +6628,20 @@ class _InventoryPageState extends State<InventoryPage>
     final skipped = <String>[];
 
     for (final item in items) {
-      final name = (item['name'] ?? '').toString().trim();
-      final type = (item['type'] ?? '').toString().trim();
-      final dose = (item['dose'] ?? '').toString().trim();
-      final formula = (item['formula'] ?? item['name'] ?? '').toString().trim();
+      var name = (item['name'] ?? '').toString().trim();
+      var type = (item['type'] ?? '').toString().trim();
+      var dose = (item['dose'] ?? '').toString().trim();
+      var formula = (item['formula'] ?? item['name'] ?? '').toString().trim();
       final price = _parsePrice(item['price']);
       final expiry = (item['expiryDate'] ?? '').toString().trim();
-      final barcode = (item['barcode'] ?? item['rollNo'] ?? '').toString().trim();
-      final itemCode = (item['code'] ?? item['itemCode'] ?? '').toString().trim();
-      final packBarcode = (item['packBarcode'] ?? '').toString().trim();
+      var barcode = (item['barcode'] ?? item['rollNo'] ?? '').toString().trim();
+      var itemCode = (item['code'] ?? item['itemCode'] ?? '').toString().trim();
+      var packBarcode = (item['packBarcode'] ?? '').toString().trim();
       final qty = (item['quantity'] is num)
           ? (item['quantity'] as num).toInt()
           : (int.tryParse(item['quantity']?.toString() ?? '') ?? 0);
       final distilledWater = (item['distilledWater'] as num?)?.toInt();
       final drops = (item['drops'] as num?)?.toInt();
-
-      final updateData = <String, dynamic>{
-        'name': name,
-        'name_lower': name.toLowerCase(),
-        'formula': formula,
-        'formula_lower': formula.toLowerCase(),
-        'type': type,
-        'dose': type == 'Nebulization' ? '' : dose,
-        'price': price,
-        if (barcode.isNotEmpty) 'barcode': barcode,
-        if (barcode.isNotEmpty) 'rollNo': barcode,
-        if (itemCode.isNotEmpty) 'code': itemCode,
-        if (itemCode.isNotEmpty) 'itemCode': itemCode,
-        if (packBarcode.isNotEmpty) 'packBarcode': packBarcode,
-        'expiryDate': expiry,
-        'approvedBy': reviewerUid,
-        'approvedByName': reviewerName ?? 'Supervisor',
-      };
-      if (type == 'Nebulization') {
-        updateData['distilledWater'] = distilledWater ?? 0;
-        updateData['drops'] = drops ?? 0;
-      }
 
       String cleanDocId(dynamic raw) {
         final s = (raw ?? '').toString().trim();
@@ -6689,6 +6667,46 @@ class _InventoryPageState extends State<InventoryPage>
         }
         targetDocId = live;
       }
+
+      // An edit request changes only quantity and expiry (user, 2026-12-05): name, formula,
+      // form, strength and codes come from the batch itself, whatever the request carries.
+      final liveItem = targetDocId.isEmpty ? null : StockLedger.item(pool.key, targetDocId);
+      if (liveItem != null) {
+        String keep(Object? v, String fallback) {
+          final s = (v ?? '').toString().trim();
+          return s.isEmpty ? fallback : s;
+        }
+        name = keep(liveItem['name'], name);
+        formula = keep(liveItem['formula'], name);
+        type = keep(liveItem['type'], type);
+        dose = (liveItem['dose'] ?? '').toString().trim();
+        itemCode = keep(liveItem['code'] ?? liveItem['itemCode'], itemCode);
+        barcode = keep(liveItem['barcode'] ?? liveItem['rollNo'], barcode);
+        packBarcode = keep(liveItem['packBarcode'], packBarcode);
+      }
+
+      final updateData = <String, dynamic>{
+        'name': name,
+        'name_lower': name.toLowerCase(),
+        'formula': formula,
+        'formula_lower': formula.toLowerCase(),
+        'type': type,
+        'dose': type == 'Nebulization' ? '' : dose,
+        'price': price,
+        if (barcode.isNotEmpty) 'barcode': barcode,
+        if (barcode.isNotEmpty) 'rollNo': barcode,
+        if (itemCode.isNotEmpty) 'code': itemCode,
+        if (itemCode.isNotEmpty) 'itemCode': itemCode,
+        if (packBarcode.isNotEmpty) 'packBarcode': packBarcode,
+        'expiryDate': expiry,
+        'approvedBy': reviewerUid,
+        'approvedByName': reviewerName ?? 'Supervisor',
+      };
+      if (type == 'Nebulization') {
+        updateData['distilledWater'] = distilledWater ?? 0;
+        updateData['drops'] = drops ?? 0;
+      }
+
       // Same medicine (name / form / strength) keeps its batch id; only details change.
       final keepId = targetDocId.isNotEmpty &&
           StockLedger.item(pool.key, targetDocId) != null &&

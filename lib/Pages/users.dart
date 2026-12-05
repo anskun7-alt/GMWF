@@ -3421,7 +3421,8 @@ class _UsersScreenState extends State<UsersScreen>
       'status': category,
       'branchId': bId,
       'updatedAt': now,
-      'editedBy': widget.currentUserRole ?? 'HQ',
+      'editedBy': LocalStorageService.getActiveUsername(),
+      'editedByRole': widget.currentUserRole ?? 'HQ',
       'editReason': reasonC.text.trim(),
       if (!isChild) 'cnic': cnicC.text.trim(),
       if (isChild) 'guardianCnic': gCnicC.text.trim(),
@@ -3498,7 +3499,8 @@ class _UsersScreenState extends State<UsersScreen>
         await LocalStorageService.deletePatientRegistrationPreservingHistory(
           _patientIdOf(p),
           branchId: branchOf(p),
-          reason: '${reasonC.text.trim()} (by ${widget.currentUserRole ?? 'HQ'}, Patients screen)',
+          reason: '${reasonC.text.trim()} (by ${LocalStorageService.getActiveUsername()}, '
+              '${widget.currentUserRole ?? 'HQ'}, Patients screen)',
         );
         done++;
       } catch (e) {

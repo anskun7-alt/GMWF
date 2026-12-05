@@ -566,8 +566,10 @@ class ModuleRegistry {
         final role = (data['role'] as String? ?? '').toLowerCase().trim();
         final isRestricted = role == 'branch manager' || role == 'supervisor';
         return UsersScreen(
-          isPatientMode: true, 
+          isPatientMode: true,
           branchId: isRestricted ? data['branchId'] : null,
+          // Without the role the screen hid Edit / Delete even from HQ Manager / Chairman.
+          currentUserRole: data['role']?.toString(),
         );
       },
       category: ModuleCategory.dispensary,

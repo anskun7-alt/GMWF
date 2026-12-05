@@ -1763,6 +1763,7 @@ class _StableRequestTabState extends State<_StableRequestTab>
       'city': 'City',
       'guardianName': 'Guardian Name',
       'relation': 'Relation',
+      'uploaded': 'Uploaded',
     };
 
     // Build the ordered list of keys to display
@@ -1818,6 +1819,15 @@ class _StableRequestTabState extends State<_StableRequestTab>
     }
     fold(shownOriginal);
     fold(shownProposed);
+    // Upload state is stored under several flags (synced / syncStatus / pendingSync …):
+    // one "Uploaded" row only (user, 2026-12-05). Internal day keys are not shown.
+    void foldSync(Map<String, dynamic> m) {
+      final state = _uploadState(m);
+      m.removeWhere((k, _) => _isSyncKey(k) || _hiddenPatientKeys.contains(k));
+      if (state != null) m['uploaded'] = state;
+    }
+    foldSync(shownOriginal);
+    foldSync(shownProposed);
 
     final allKeysSet = <String>{};
     for (final k in standardKeys) {
@@ -1844,8 +1854,11 @@ class _StableRequestTabState extends State<_StableRequestTab>
         return '—';
       }
       if (key == 'dob') {
-        return _formatDate(v);
+        return _friendlyDate(v, withTime: false);
       }
+      // Any other date or time (e.g. "2026-11-23T12:26:03.896151") in plain words.
+      final when = _friendlyDateOrNull(v);
+      if (when != null) return when;
       if (key == 'bloodGroup' && v.toString().trim().toUpperCase() == 'N/A') {
         return '—';
       }
@@ -1901,29 +1914,120 @@ class _StableRequestTabState extends State<_StableRequestTab>
     if (items.isEmpty) return const SizedBox.shrink();
     final proposedData = items[0];
 
-    final fields = [
-      {'key': 'name', 'label': 'Formula'},
-      {'key': 'type', 'label': 'Type'},
-      {'key': 'dose', 'label': 'Dose'},
-      {'key': 'quantity', 'label': 'Qty'},
-      // No price row: prices are not shown or edited anywhere (user, 2026-12-03).
-      {'key': 'expiryDate', 'label': 'Expiry'},
-    ];
-
-    String getValue(Map<String, dynamic> m, String key) {
-      final v = m[key];
-      if (key == 'expiryDate') {
-        return _formatDate(v);
-      }
-      return v?.toString() ?? '—';
+    // Only quantity and expiry can be changed by an edit (user, 2026-12-05): the medicine's
+    // name, form and strength are shown once as the heading, never compared.
+    String filled(Object? v) {
+      final s = (v ?? '').toString().trim();
+      return (s.isEmpty || s == 'null') ? '' : s;
     }
+    final medName = filled(originalData['name']).isNotEmpty
+        ? filled(originalData['name'])
+        : filled(proposedData['name']);
+    final medLine = [
+      filled(originalData['type']).isNotEmpty ? filled(originalData['type']) : filled(proposedData['type']),
+      filled(originalData['dose']).isNotEmpty ? filled(originalData['dose']) : filled(proposedData['dose']),
+    ].where((s) => s.isNotEmpty).join(' · ');
+    String qty(Object? v) => filled(v).isEmpty ? '—' : filled(v);
 
+    final c = context.comfort;
     return _section(
-      'Medicine Comparison',
-      _compareRows([
-        for (final f in fields) (f['label']!, getValue(originalData, f['key']!), getValue(proposedData, f['key']!)),
+      'What will change',
+      Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (medName.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(Gsp.sp3, Gsp.sp2, Gsp.sp3, Gsp.sp2),
+            child: Row(children: [
+              _typeIcon(originalData['type'] ?? proposedData['type']),
+              const SizedBox(width: Gsp.sp2),
+              Expanded(
+                child: Text.rich(TextSpan(children: [
+                  TextSpan(text: medName, style: GText.body2Bold(c.textPrimary)),
+                  if (medLine.isNotEmpty)
+                    TextSpan(text: '  $medLine', style: GText.caption(c.textMuted)),
+                ])),
+              ),
+            ]),
+          ),
+        _compareRows([
+          ('Quantity', qty(originalData['quantity']), qty(proposedData['quantity'])),
+          ('Expiry', _friendlyExpiry(originalData['expiryDate']), _friendlyExpiry(proposedData['expiryDate'])),
+        ]),
       ]),
     );
+  }
+
+  // ── Plain dates (user, 2026-12-05: readable by someone who is not technical) ──
+
+  static const _hiddenPatientKeys = {'dateKey', 'day', 'dayKey', 'date_key'};
+
+  static bool _isSyncKey(String k) {
+    final l = k.toLowerCase();
+    return l.contains('sync') ||
+        l == 'cloudpushedat' || l == 'lanpushedat' || l == 'uploadedat';
+  }
+
+  /// One upload state from all the sync flags of a record: 'Yes', 'Not yet' or null.
+  static String? _uploadState(Map<String, dynamic> m) {
+    if (!m.keys.any(_isSyncKey)) return null;
+    bool isTrue(Object? v) => v == true || v?.toString().toLowerCase() == 'true';
+    final status = (m['syncStatus'] ?? '').toString().toLowerCase().trim();
+    final pending = isTrue(m['pendingSync']) || status == 'pending' || status == 'failed';
+    if (pending) return 'Not yet';
+    if (isTrue(m['synced']) || status == 'synced' || m['syncedAt'] != null || m['cloudSyncedAt'] != null) {
+      return 'Yes';
+    }
+    return 'Not yet';
+  }
+
+  /// "Dec 2026" for an expiry stored as 12-2026, 2026-12, 2026-12-01 or 01-12-2026.
+  String _friendlyExpiry(Object? raw) {
+    final s = (raw ?? '').toString().trim();
+    if (s.isEmpty || s == 'null') return '—';
+    int? y, mo;
+    var m = RegExp(r'^(\d{1,2})[-/](\d{4})$').firstMatch(s);
+    if (m != null) {
+      mo = int.parse(m.group(1)!);
+      y = int.parse(m.group(2)!);
+    } else if ((m = RegExp(r'^(\d{4})[-/](\d{1,2})(?:[-/]\d{1,2})?').firstMatch(s)) != null) {
+      y = int.parse(m!.group(1)!);
+      mo = int.parse(m.group(2)!);
+    } else if ((m = RegExp(r'^\d{1,2}[-/](\d{1,2})[-/](\d{4})$').firstMatch(s)) != null) {
+      mo = int.parse(m!.group(1)!);
+      y = int.parse(m.group(2)!);
+    }
+    if (y == null || mo == null || mo < 1 || mo > 12) return s;
+    return DateFormat('MMM yyyy').format(DateTime(y, mo));
+  }
+
+  /// "23 Nov 2026" or "23 Nov 2026, 12:26 PM"; null when [raw] is not a date.
+  String? _friendlyDateOrNull(Object? raw, {bool withTime = true}) {
+    DateTime? dt;
+    var hasTime = false;
+    if (raw is Timestamp) {
+      dt = raw.toDate();
+      hasTime = true;
+    } else if (raw is DateTime) {
+      dt = raw;
+      hasTime = true;
+    } else if (raw is String) {
+      final s = raw.trim();
+      // Only real date text: a plain number (phone, CNIC) is never read as a date.
+      if (RegExp(r'^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}.*)?$').hasMatch(s)) {
+        dt = DateTime.tryParse(s);
+        hasTime = s.length > 10;
+      } else {
+        dt = _tryParseDateString(s);
+      }
+    }
+    if (dt == null) return null;
+    final local = dt.isUtc ? dt.toLocal() : dt;
+    final showTime = withTime && hasTime && (local.hour != 0 || local.minute != 0);
+    return DateFormat(showTime ? 'd MMM yyyy, h:mm a' : 'd MMM yyyy').format(local);
+  }
+
+  String _friendlyDate(Object? raw, {bool withTime = true}) {
+    if (raw == null || raw.toString().trim().isEmpty || raw.toString().trim() == 'null') return '—';
+    return _friendlyDateOrNull(raw, withTime: withTime) ?? raw.toString().trim();
   }
 
   Widget _buildTokenReversalView(Map<String, dynamic> data) {
@@ -3290,10 +3394,10 @@ class _StableRequestTabState extends State<_StableRequestTab>
       final oldId = item['oldId']?.toString();
       if (oldId == null) continue;
 
-      final name           = item['name']?.toString() ?? '';
-      final type           = item['type']?.toString() ?? '';
-      final formula        = (item['formula'] ?? item['name'] ?? '').toString().trim();
-      final dose           = item['dose']?.toString() ?? '';
+      var name             = item['name']?.toString() ?? '';
+      var type             = item['type']?.toString() ?? '';
+      var formula          = (item['formula'] ?? item['name'] ?? '').toString().trim();
+      var dose             = item['dose']?.toString() ?? '';
       final qty            = _safeInt(item['quantity']);
       final price          = _safeInt(item['price']);
       final expiry         = item['expiryDate']?.toString() ?? '';
@@ -3308,9 +3412,57 @@ class _StableRequestTabState extends State<_StableRequestTab>
       }
       final effCamp = realCamp(campId) ?? realCamp(item['campId'] ?? item['dispensaryId']);
 
-      final barcode = (item['barcode'] ?? item['rollNo'] ?? '').toString().trim();
-      final itemCode = (item['code'] ?? item['itemCode'] ?? '').toString().trim();
-      final packBarcode = (item['packBarcode'] ?? '').toString().trim();
+      var barcode = (item['barcode'] ?? item['rollNo'] ?? '').toString().trim();
+      var itemCode = (item['code'] ?? item['itemCode'] ?? '').toString().trim();
+      var packBarcode = (item['packBarcode'] ?? '').toString().trim();
+
+      String cleanDocId(dynamic raw) {
+        final s = (raw ?? '').toString().trim();
+        return s.startsWith('stock:') ? s.substring(6) : s;
+      }
+      var cleanOldId = cleanDocId(oldId);
+
+      final editPool = StockPool.of(branch, effCamp,
+          fallbackCamp: CampSessionService.getActiveCamp(branch));
+      if (editPool == null) continue;
+
+      // The batch being edited must still exist here. Old ids may carry a "null--" camp
+      // prefix that the stored batch does not have. When this PC holds no batches of the
+      // pool at all it cannot tell, and the edit goes ahead as before.
+      if (cleanOldId.isNotEmpty) {
+        final live = editBatchStillExists(
+          cleanOldId,
+          exists: (id) {
+            final it = StockLedger.item(editPool.key, id);
+            return it != null && it['deleted'] != true;
+          },
+          poolHasBatches: StockLedger.items(pool: editPool.key).isNotEmpty,
+        );
+        if (live == null) {
+          skipped.add(name.isEmpty ? cleanOldId : name);
+          continue;
+        }
+        cleanOldId = live;
+      }
+
+      // An edit request changes only quantity and expiry (user, 2026-11-21 / 2026-12-05):
+      // name, formula, form, strength and codes always come from the batch itself, whatever
+      // the request carries (it still carries them, so older builds can approve it).
+      final liveItem = cleanOldId.isEmpty ? null : StockLedger.item(editPool.key, cleanOldId);
+      if (liveItem != null) {
+        String keep(Object? v, String fallback) {
+          final s = (v ?? '').toString().trim();
+          return s.isEmpty ? fallback : s;
+        }
+        name = keep(liveItem['name'], name);
+        formula = keep(liveItem['formula'], name);
+        type = keep(liveItem['type'], type);
+        dose = (liveItem['dose'] ?? '').toString();
+        itemCode = keep(liveItem['code'] ?? liveItem['itemCode'], itemCode);
+        barcode = keep(liveItem['barcode'] ?? liveItem['rollNo'], barcode);
+        packBarcode = keep(liveItem['packBarcode'], packBarcode);
+      }
+
       final newData = <String, dynamic>{
         'name':           name,
         'name_lower':     name.toLowerCase(),
@@ -3338,12 +3490,6 @@ class _StableRequestTabState extends State<_StableRequestTab>
         newData['drops']          = drops ?? 0;
       }
 
-      String cleanDocId(dynamic raw) {
-        final s = (raw ?? '').toString().trim();
-        return s.startsWith('stock:') ? s.substring(6) : s;
-      }
-      var cleanOldId = cleanDocId(oldId);
-
       var newId = RequestUtils.generateDocId(
         name, type, type == 'Nebulization' ? '' : dose, expiry,
         distilledWater: distilledWater, drops: drops, campId: effCamp,
@@ -3351,35 +3497,12 @@ class _StableRequestTabState extends State<_StableRequestTab>
 
       // Stock book: details are saved without quantity; a changed quantity is recorded as the
       // difference from what this PC shows (so dispenses made meanwhile on other PCs are kept).
-      // A changed id (name/strength/expiry edited) hides the old batch and opens the new one
-      // with the approved quantity, once per request.
-      final editPool = StockPool.of(branch, effCamp,
-          fallbackCamp: CampSessionService.getActiveCamp(branch));
-      if (editPool == null) continue;
-
-      // The batch being edited must still exist here. Old ids may carry a "null--" camp
-      // prefix that the stored batch does not have. When this PC holds no batches of the
-      // pool at all it cannot tell, and the edit goes ahead as before.
-      if (cleanOldId.isNotEmpty) {
-        final live = editBatchStillExists(
-          cleanOldId,
-          exists: (id) {
-            final it = StockLedger.item(editPool.key, id);
-            return it != null && it['deleted'] != true;
-          },
-          poolHasBatches: StockLedger.items(pool: editPool.key).isNotEmpty,
-        );
-        if (live == null) {
-          skipped.add(name.isEmpty ? cleanOldId : name);
-          continue;
-        }
-        cleanOldId = live;
-        // Same medicine (name / form / strength): keep the batch id; quantity, expiry and
-        // details are saved on it. The rebuilt id (camp, expiry in it) replaced the batch.
-        if (RequestApprovalRules.editKeepsBatchId(StockLedger.item(editPool.key, cleanOldId),
-            name: name, type: type, dose: type == 'Nebulization' ? '' : dose)) {
-          newId = cleanOldId;
-        }
+      // Same medicine (name / form / strength): keep the batch id; quantity, expiry and
+      // details are saved on it. The rebuilt id (camp, expiry in it) replaced the batch.
+      if (cleanOldId.isNotEmpty &&
+          RequestApprovalRules.editKeepsBatchId(liveItem,
+              name: name, type: type, dose: type == 'Nebulization' ? '' : dose)) {
+        newId = cleanOldId;
       }
       final details = Map<String, dynamic>.from(newData)
         ..remove('quantity')
