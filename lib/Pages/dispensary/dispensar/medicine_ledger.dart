@@ -1,6 +1,7 @@
 // lib/pages/dispensary/dispensar/medicine_ledger.dart
 
 import 'package:flutter/material.dart';
+import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:flutter/services.dart';
 import 'package:gmwf/design/design_system.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -803,7 +804,7 @@ class _MedicineLedgerPageState extends State<MedicineLedgerPage> {
           ),
           InkWell(
             onTap: () async {
-              final DateTime? picked = await showDatePicker(
+              final DateTime? picked = await showGmwfDatePicker(
                 context: context,
                 initialDate: _selectedMonth,
                 firstDate: DateTime(2020),

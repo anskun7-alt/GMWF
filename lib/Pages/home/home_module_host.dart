@@ -41,6 +41,25 @@ class _HomeModuleHostState extends State<HomeModuleHost> {
   final _navKey = GlobalKey<NavigatorState>();
   late final _watcher = _PopWatcher(onBaseReached: () => widget.onClosed());
 
+  // The module's route is created once, so its page builder never runs again on its own.
+  // The current child goes through this notifier: when the shell passes a new child (the
+  // top-bar branch changed, another section was picked) the module gets the new settings
+  // instead of keeping the ones it was opened with (user, 2026-12-05: changing the branch
+  // did not change Add Medicine).
+  late final ValueNotifier<Widget> _child = ValueNotifier<Widget>(widget.child);
+
+  @override
+  void didUpdateWidget(covariant HomeModuleHost oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.child, widget.child)) _child.value = widget.child;
+  }
+
+  @override
+  void dispose() {
+    _child.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     return Theme(
@@ -65,7 +84,7 @@ class _HomeModuleHostState extends State<HomeModuleHost> {
               PageRouteBuilder<void>(
                 settings: const RouteSettings(name: 'module'),
                 transitionDuration: Duration.zero,
-                pageBuilder: (_, _, _) => widget.child,
+                pageBuilder: (_, _, _) => ValueListenableBuilder<Widget>(valueListenable: _child, builder: (_, child, _) => child),
               ),
             ],
           ),

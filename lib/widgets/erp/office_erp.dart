@@ -24,6 +24,7 @@
 
 import 'package:gmwf/design/components/app_toast.dart' as toast; // the app's notifications
 import 'package:flutter/material.dart';
+import 'package:gmwf/widgets/gmwf_select.dart';
 import 'package:flutter/rendering.dart';
 import 'package:gmwf_ui/gmwf_ui.dart';
 import 'package:hive_flutter/hive_flutter.dart';
@@ -345,20 +346,28 @@ class OfficeErpPage extends StatelessWidget {
     );
   }
 
-  /// Secondary actions as small icon buttons (the label is the tooltip).
+  /// Secondary actions as small buttons WITH their label (user, 2026-12-05: icons alone are not
+  /// understood without hovering). Narrow rows still fold them into the ⋮ menu.
   Widget _menuIconGroup(BuildContext context) {
     final c = context.comfort;
     return Row(mainAxisSize: MainAxisSize.min, children: [
-      for (final a in menuActions)
-        IconButton(
-          tooltip: a.label,
-          isSelected: a.selected,
-          style: a.selected ? IconButton.styleFrom(foregroundColor: c.brand, backgroundColor: c.brandSoft) : null,
+      for (final (i, a) in menuActions.indexed) ...[
+        if (i > 0) const SizedBox(width: Gsp.sp1),
+        TextButton.icon(
+          style: TextButton.styleFrom(
+            foregroundColor: a.selected ? c.brand : c.textPrimary,
+            backgroundColor: a.selected ? c.brandSoft : null,
+            minimumSize: const Size(0, 34),
+            padding: const EdgeInsets.symmetric(horizontal: Gsp.sp2 + 2),
+            textStyle: GText.label(c.textPrimary),
+          ),
           onPressed: a.busy ? null : a.onPressed,
           icon: a.busy
               ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-              : Icon(a.icon, size: 18),
+              : Icon(a.icon, size: 18, color: a.selected ? c.brand : c.textSecondary),
+          label: Text(a.label),
         ),
+      ],
     ]);
   }
 
@@ -946,27 +955,17 @@ class OfficeErpFilter<T> extends StatelessWidget {
   final ValueChanged<T> onChanged;
   final double width;
 
+  // Shared dropdown look (gmwf_select.dart, 2026-12-05): "Label: value ▾", tick on the
+  // chosen row, search box on long lists. [width] is kept for callers; the button sizes
+  // itself to its text.
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      width: width,
+    return GmwfSelect<T>(
+      label: label,
       height: 38,
-      child: DropdownButtonFormField<T>(
-        key: ValueKey('$label-$value'),
-        initialValue: options.containsKey(value) ? value : options.keys.first,
-        isExpanded: true,
-        isDense: true,
-        style: GText.body2(context.comfort.textPrimary),
-        decoration: InputDecoration(
-          isDense: true,
-          labelText: label,
-          contentPadding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: 6),
-        ),
-        items: [for (final e in options.entries) DropdownMenuItem(value: e.key, child: Text(e.value, overflow: TextOverflow.ellipsis))],
-        onChanged: (v) {
-          if (v != null) onChanged(v);
-        },
-      ),
+      value: options.containsKey(value) ? value : options.keys.first,
+      items: [for (final e in options.entries) GmwfSelectItem<T>(e.key, e.value)],
+      onChanged: onChanged,
     );
   }
 }

@@ -1,6 +1,7 @@
 // lib/pages/dispensary/receptionist/patient_register.dart
 
 import 'package:flutter/material.dart';
+import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:flutter/services.dart';
 import 'package:dropdown_button2/dropdown_button2.dart';
 
@@ -238,7 +239,7 @@ class PatientRegisterPageState extends State<PatientRegisterPage> {
     final initialDate = _calculatedAge > 0
         ? now.subtract(Duration(days: 365 * _calculatedAge))
         : (_isChild ? now.subtract(const Duration(days: 365 * 5)) : now.subtract(const Duration(days: 365 * 25)));
-    final picked = await showDatePicker(
+    final picked = await showGmwfDatePicker(
       context: context,
       initialDate: initialDate.isAfter(now) ? now : (initialDate.year < 1900 ? DateTime(1900) : initialDate),
       firstDate: DateTime(1900),

@@ -476,7 +476,7 @@ class MadrassaReportHelper {
                 pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.end, children: [
                   pw.Text('$countedDays working days counted', style: fonts.style(8.5, semi: true, color: GmwfPdfColors.white)),
                   if (isCurrentMonth)
-                    pw.Text('Up to ${DateFormat('dd MMM yyyy').format(now)} (month not over)',
+                    pw.Text('Up to ${DateFormat('dd-MM-yyyy').format(now)} (month not over)',
                         style: fonts.style(7.5, color: GmwfPdfColors.brandOnDark)),
                 ]),
               ]),
@@ -490,7 +490,7 @@ class MadrassaReportHelper {
           decoration: const pw.BoxDecoration(border: pw.Border(top: pw.BorderSide(color: GmwfPdfColors.border, width: 0.5))),
           child: pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
             pw.Text('Gulzar Madina Welfare  ·  Madrassa monthly report', style: fonts.style(7, color: GmwfPdfColors.muted)),
-            pw.Text('Printed ${DateFormat('dd MMM yyyy, h:mm a').format(now)}  ·  Page ${context.pageNumber} of ${context.pagesCount}',
+            pw.Text('Printed ${DateFormat('dd-MM-yyyy, h:mm a').format(now)}  ·  Page ${context.pageNumber} of ${context.pagesCount}',
                 style: fonts.style(7, color: GmwfPdfColors.muted)),
           ]),
         ),
@@ -784,7 +784,7 @@ class MadrassaReportHelper {
     final prevHifzLines = MadrassaHifzProgress.linesBefore(studentData);
 
     final joinDate = MadrassaFeeLogic.parseStudentJoinDate(studentData) ?? _parseJoinDate(studentData['joinDate']);
-    final joinDateStr = joinDate != null ? DateFormat('dd MMMM yyyy').format(joinDate) : 'Not Provided';
+    final joinDateStr = joinDate != null ? DateFormat('dd-MM-yyyy').format(joinDate) : 'Not Provided';
     
     final joinZero = joinDate != null ? DateTime(joinDate.year, joinDate.month, joinDate.day) : null;
     final now = DateTime.now();
@@ -1048,7 +1048,7 @@ class MadrassaReportHelper {
                   ]),
                 ),
                 if (isCurrentMonth)
-                  pw.Text('Up to ${DateFormat('dd MMM yyyy').format(now)}\n(month not over)',
+                  pw.Text('Up to ${DateFormat('dd-MM-yyyy').format(now)}\n(month not over)',
                       textAlign: pw.TextAlign.right, style: fonts.style(7.5, color: GmwfPdfColors.brandOnDark)),
               ]),
             ),
@@ -1061,7 +1061,7 @@ class MadrassaReportHelper {
           decoration: const pw.BoxDecoration(border: pw.Border(top: pw.BorderSide(color: GmwfPdfColors.border, width: 0.5))),
           child: pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
             pw.Text('Gulzar Madina Welfare  ·  Madrassa student report', style: fonts.style(7, color: GmwfPdfColors.muted)),
-            pw.Text('Printed ${DateFormat('dd MMM yyyy, h:mm a').format(now)}  ·  Page ${context.pageNumber} of ${context.pagesCount}',
+            pw.Text('Printed ${DateFormat('dd-MM-yyyy, h:mm a').format(now)}  ·  Page ${context.pageNumber} of ${context.pagesCount}',
                 style: fonts.style(7, color: GmwfPdfColors.muted)),
           ]),
         ),
@@ -1257,7 +1257,7 @@ class MadrassaReportHelper {
     final prevHifzLines = MadrassaHifzProgress.linesBefore(studentData);
 
     final joinDate = _parseJoinDate(studentData['joinDate']);
-    final joinDateStr = joinDate != null ? DateFormat('dd MMMM yyyy').format(joinDate) : 'Not Provided';
+    final joinDateStr = joinDate != null ? DateFormat('dd-MM-yyyy').format(joinDate) : 'Not Provided';
     
     final joinZero = joinDate != null ? DateTime(joinDate.year, joinDate.month, joinDate.day) : null;
     final now = DateTime.now();
@@ -1467,7 +1467,7 @@ class MadrassaReportHelper {
     );
 
     final dateStr = DateFormat('dd-MM-yyyy').format(selectedDate);
-    final dateLabelStr = DateFormat('dd MMMM yyyy').format(selectedDate);
+    final dateLabelStr = DateFormat('dd-MM-yyyy').format(selectedDate);
     final logoData = await rootBundle.load('assets/logo/gmwf-1.webp');
     final logoImage = pw.MemoryImage(logoData.buffer.asUint8List());
 
@@ -1973,7 +1973,7 @@ class MadrassaReportHelper {
       } else if (status == 'leave') {
         leaveDays++;
         leavesList.add({
-          'date': DateFormat('dd MMM yyyy').format(date),
+          'date': DateFormat('dd-MM-yyyy').format(date),
           'day': dayName,
           'reason': reason.isNotEmpty ? reason : 'No reason specified',
           'markedBy': markedBy.isNotEmpty ? markedBy : 'Principal',
@@ -2535,7 +2535,7 @@ class MadrassaReportHelper {
             leaveReasons.add('${DateFormat('dd MMM').format(date)}: $effectiveReason');
             allLeavesList.add({
               'teacher': teacherName,
-              'date': DateFormat('dd MMM yyyy').format(date),
+              'date': DateFormat('dd-MM-yyyy').format(date),
               'day': dayName,
               'reason': effectiveReason,
               'markedBy': markedBy.isNotEmpty ? markedBy : 'Principal',

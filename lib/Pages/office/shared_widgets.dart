@@ -7,6 +7,7 @@
 // `theme` parameters stay for the callers; colours now come from the app theme).
 
 import 'dart:io';
+import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -156,7 +157,7 @@ class _OfficeDayFirstDateFieldState extends State<OfficeDayFirstDateField> {
           icon: const Icon(GIcons.calendar, size: 18),
           onPressed: () async {
             final initial = DateTime.tryParse(widget.controller.text.trim()) ?? DateTime.now();
-            final picked = await showDatePicker(
+            final picked = await showGmwfDatePicker(
               context: context,
               initialDate: initial,
               firstDate: DateTime(1950),

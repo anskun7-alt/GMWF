@@ -6,6 +6,7 @@
 // (context.comfort, GIcons). Settings and what they do are unchanged.
 
 import 'dart:async';
+import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'dart:convert';
 import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast, GToastKind;
 import 'package:flutter/material.dart';
@@ -466,7 +467,7 @@ class _BranchFacilityEditorDialogState
       minute: parts.length > 1 ? (int.tryParse(parts[1]) ?? 0) : 0,
     );
 
-    final picked = await showTimePicker(
+    final picked = await showGmwfTimePicker(
       context: context,
       initialTime: initial,
     );
@@ -514,7 +515,7 @@ class _BranchFacilityEditorDialogState
       minute: parts.length > 1 ? (int.tryParse(parts[1]) ?? 0) : 0,
     );
 
-    final picked = await showTimePicker(
+    final picked = await showGmwfTimePicker(
       context: context,
       initialTime: initial,
     );

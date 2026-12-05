@@ -7,6 +7,7 @@
 // Fields, duty options, validation and the save path are unchanged.
 
 import 'package:gmwf/widgets/person_match_suggest.dart';
+import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
@@ -484,7 +485,7 @@ void openEmployeeFormSheet(
                                 context: ctx,
                                 controller: dobController,
                                 label: 'Date of Birth',
-                                icon: Icons.cake_outlined,
+                                icon: Icons.cake_rounded,
                                 theme: t,
                               ),
                             ),
@@ -500,7 +501,7 @@ void openEmployeeFormSheet(
                                 context: ctx,
                                 controller: cnicExpiryController,
                                 label: 'CNIC Expiry Date',
-                                icon: Icons.calendar_month_outlined,
+                                icon: Icons.calendar_month_rounded,
                                 theme: t,
                               ),
                             ),
@@ -554,7 +555,7 @@ void openEmployeeFormSheet(
                               child: buildFormField(
                                 controller: educationController,
                                 label: 'Highest Education / Degree',
-                                icon: Icons.school_outlined,
+                                icon: Icons.school_rounded,
                                 theme: t,
                               ),
                             ),
@@ -565,7 +566,7 @@ void openEmployeeFormSheet(
                         buildFormField(
                           controller: addressController,
                           label: 'Current Address',
-                          icon: Icons.home_outlined,
+                          icon: Icons.home_rounded,
                           theme: t,
                           maxLines: 2,
                         ),
@@ -943,7 +944,7 @@ void openEmployeeFormSheet(
                                             child: Row(
                                               mainAxisSize: MainAxisSize.min,
                                               children: [
-                                                Icon(Icons.pin, size: 11, color: isCur ? c.onBrand : c.textMuted),
+                                                Icon(Icons.pin_rounded, size: 11, color: isCur ? c.onBrand : c.textMuted),
                                                 const SizedBox(width: 3),
                                                 Text(
                                                   pin,
@@ -1349,7 +1350,7 @@ void openEmployeeFormSheet(
                                     const SizedBox(width: 6),
                                     // Joining / Start Time
                                     timeBox(s['startTime'] ?? '09:00 AM', Icons.login_rounded, c.brand, () async {
-                                      final picked = await showTimePicker(context: ctx, initialTime: TimeOfDay.now());
+                                      final picked = await showGmwfTimePicker(context: ctx, initialTime: TimeOfDay.now());
                                       if (picked != null) {
                                         final now = DateTime.now();
                                         final dt = DateTime(now.year, now.month, now.day, picked.hour, picked.minute);
@@ -1359,7 +1360,7 @@ void openEmployeeFormSheet(
                                     const SizedBox(width: 4),
                                     // Exit / End Time
                                     timeBox(s['endTime'] ?? '01:00 PM', GIcons.logout, c.textMuted, () async {
-                                      final picked = await showTimePicker(context: ctx, initialTime: TimeOfDay.now());
+                                      final picked = await showGmwfTimePicker(context: ctx, initialTime: TimeOfDay.now());
                                       if (picked != null) {
                                         final now = DateTime.now();
                                         final dt = DateTime(now.year, now.month, now.day, picked.hour, picked.minute);
@@ -1618,7 +1619,7 @@ void openEmployeeFormSheet(
                             isExpanded: true,
                             decoration: const InputDecoration(
                               labelText: 'Reports To (Supervisor)',
-                              prefixIcon: Icon(Icons.supervisor_account_outlined, size: 18),
+                              prefixIcon: Icon(Icons.supervisor_account_rounded, size: 18),
                               contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                             ),
                             items: const [
@@ -1645,7 +1646,7 @@ void openEmployeeFormSheet(
                                       hour: int.tryParse(parts.first) ?? 9,
                                       minute: parts.length > 1 ? (int.tryParse(parts[1]) ?? 0) : 0,
                                     );
-                                    final picked = await showTimePicker(context: context, initialTime: initTime);
+                                    final picked = await showGmwfTimePicker(context: context, initialTime: initTime);
                                     if (picked != null) {
                                       setState(() {
                                         shiftStartTime =
@@ -1904,7 +1905,7 @@ void openEmployeeFormSheet(
                                   spacing: Gsp.sp2,
                                   runSpacing: Gsp.sp1,
                                   children: suggested.map((s) => ActionChip(
-                                    avatar: Icon(Icons.pin, size: 14, color: dc.brand),
+                                    avatar: Icon(Icons.pin_rounded, size: 14, color: dc.brand),
                                     label: Text(s, style: GText.caption(dc.textPrimary).copyWith(fontWeight: FontWeight.w700)),
                                     backgroundColor: dc.surface,
                                     side: BorderSide(color: dc.border),
@@ -2743,10 +2744,10 @@ Future<(String, DateTime)?> showSalaryChangeDialog(BuildContext context, {requir
             Text('${up ? '+' : '−'} Rs ${fmt.format(diff)} per month', style: GText.body2(up ? c.success : c.danger)),
             const SizedBox(height: 16),
             Row(children: [
-              Expanded(child: Text('Applies from ${DateFormat('dd MMM yyyy').format(effective)}', style: GText.body2(c.textSecondary))),
+              Expanded(child: Text('Applies from ${DateFormat('dd-MM-yyyy').format(effective)}', style: GText.body2(c.textSecondary))),
               TextButton(
                 onPressed: () async {
-                  final d = await showDatePicker(
+                  final d = await showGmwfDatePicker(
                     context: ctx,
                     initialDate: effective,
                     firstDate: DateTime(2020),

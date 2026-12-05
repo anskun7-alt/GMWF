@@ -767,7 +767,7 @@ class _PatientHistoryPanelState extends State<PatientHistoryPanel> {
 
     // Compute quick summary stats + family link count for the footer card
     final totalVisits = _entries.length;
-    final firstVisitStr = DateFormat('d MMM yyyy').format(_entries.last.date);
+    final firstVisitStr = DateFormat('dd-MM-yyyy').format(_entries.last.date);
     final totalMeds = _entries.fold<int>(0, (sum, e) => sum + e.medicines.length);
     final totalLabs = _entries.fold<int>(0, (sum, e) => sum + e.labTests.length);
     final pData = widget.patientData ?? const <String, dynamic>{};
@@ -806,7 +806,7 @@ class _PatientHistoryPanelState extends State<PatientHistoryPanel> {
               final hiddenCount = _entries.length - 2;
 
               Widget buildTimelineNode(_HistoryEntry e, {required bool isFirst, required bool isLast}) {
-                final dateStr = DateFormat('d MMM yyyy').format(e.date);
+                final dateStr = DateFormat('dd-MM-yyyy').format(e.date);
                 final titleText = e.diagnosis.isNotEmpty
                     ? e.diagnosis
                     : (e.complaint.isNotEmpty ? e.complaint : 'Consultation');
@@ -2236,7 +2236,7 @@ class _CompactLatestCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final e = entry;
-    final dateStr = DateFormat('d MMM yyyy').format(e.date);
+    final dateStr = DateFormat('dd-MM-yyyy').format(e.date);
     final docStr = e.doctorName.isNotEmpty
         ? (e.doctorName.toLowerCase().startsWith('dr') ? e.doctorName : 'Dr. ${e.doctorName}')
         : '';
@@ -2594,7 +2594,7 @@ class _HistoryCardState extends State<_HistoryCard> {
     final brand = Theme.of(context).colorScheme.primary;
     final muted = context.comfort.textSecondary;
     final e = widget.entry;
-    final dateStr = DateFormat('d MMM yyyy · hh:mm a').format(e.date);
+    final dateStr = DateFormat('dd-MM-yyyy · hh:mm a').format(e.date);
     final oralMeds = e.medicines.where((m) => !m.isInjectable).toList();
     final injectables = e.medicines.where((m) => m.isInjectable).toList();
 

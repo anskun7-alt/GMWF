@@ -830,7 +830,7 @@ class _AccessRevokedScreenState extends State<AccessRevokedScreen>
                               if (_requestedAt != null) ...[
                                 const SizedBox(height: 6),
                                 Text(
-                                  'Submitted: ${DateFormat('dd MMM yyyy, hh:mm a').format(DateTime.tryParse(_requestedAt!)?.toLocal() ?? DateTime.now())}',
+                                  'Submitted: ${DateFormat('dd-MM-yyyy, hh:mm a').format(DateTime.tryParse(_requestedAt!)?.toLocal() ?? DateTime.now())}',
                                   style: GText.caption(c.textMuted),
                                 ),
                               ],

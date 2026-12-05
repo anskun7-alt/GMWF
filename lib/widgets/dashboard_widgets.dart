@@ -5,6 +5,7 @@
 // All Material Icons (rounded) · Consistent stroke · No random colors
 // ════════════════════════════════════════════════════════════════════════════════
 import 'package:gmwf/services/branch_lock.dart';
+import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'dart:math';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
@@ -1230,7 +1231,7 @@ class _RevenueHeroCardState extends State<RevenueHeroCard>
                 ]),
               ),
               const Spacer(),
-              Text(DateFormat('d MMM yyyy').format(DateTime.now()),
+              Text(DateFormat('dd-MM-yyyy').format(DateTime.now()),
                   style: TextStyle(color: context.comfort.onBrand.withValues(alpha: 0.65), fontSize: 12)),
             ]),
 
@@ -3132,7 +3133,7 @@ class GlobalFilterBar extends StatelessWidget {
 
   static String formatRangeLabel(DashboardFilter filter) {
     final range = _resolveFilter(filter);
-    final df = DateFormat('d MMM yyyy');
+    final df = DateFormat('dd-MM-yyyy');
     if (range.start.year == range.end.year &&
         range.start.month == range.end.month &&
         range.start.day == range.end.day) {
@@ -3530,7 +3531,7 @@ class DashboardFilterDialog extends StatelessWidget {
     return InkWell(
       onTap: () async {
         final currentRange = controller.value.customRange ?? _resolveFilter(controller.value);
-        final range = await showDateRangePicker(
+        final range = await showGmwfDateRangePicker(
           context: context,
           firstDate: DateTime(2020),
           lastDate: DateTime.now().add(const Duration(days: 365)),

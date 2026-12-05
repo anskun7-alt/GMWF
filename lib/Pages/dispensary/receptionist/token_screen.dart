@@ -1,6 +1,7 @@
 // lib/pages/dispensary/receptionist/token_screen.dart
 
 import 'package:gmwf/services/cloud/cloud_db.dart';
+import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:gmwf/services/cloud/lan_firestore_gate.dart';
 import 'package:gmwf/services/quota_service.dart';
 import 'package:gmwf/utils/perf_trace.dart';
@@ -2204,7 +2205,7 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
                                     (isChild
                                         ? now.subtract(const Duration(days: 365 * 5))
                                         : now.subtract(const Duration(days: 365 * 25)));
-                                final picked = await showDatePicker(
+                                final picked = await showGmwfDatePicker(
                                   context: ctx,
                                   initialDate: currentDob.isAfter(now)
                                       ? now

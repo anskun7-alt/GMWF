@@ -483,7 +483,7 @@ class _OverviewHeader extends StatelessWidget {
                   OfficeErpChip(roleName, color: c.brand, icon: Icons.workspace_premium_rounded),
                 ]),
                 if (isMobile)
-                  Text(DateFormat('EEEE, d MMMM yyyy').format(DateTime.now()), style: GText.caption(c.textMuted)),
+                  Text(DateFormat('EEEE, dd-MM-yyyy').format(DateTime.now()), style: GText.caption(c.textMuted)),
               ],
             ),
           ),
@@ -496,7 +496,7 @@ class _OverviewHeader extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(DateFormat('EEEE').format(DateTime.now()), style: GText.label(c.textPrimary)),
-                Text(DateFormat('d MMMM yyyy').format(DateTime.now()), style: GText.caption(c.textMuted)),
+                Text(DateFormat('dd-MM-yyyy').format(DateTime.now()), style: GText.caption(c.textMuted)),
               ],
             ),
           ],

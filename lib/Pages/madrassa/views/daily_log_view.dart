@@ -1,4 +1,5 @@
 import 'package:image_picker/image_picker.dart';
+import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:gmwf/services/photo_thumb_cache.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/services.dart';
@@ -720,7 +721,7 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
 
   Future<void> _pickDate() async {
     final now = DateTime.now();
-    final picked = await showDatePicker(
+    final picked = await showGmwfDatePicker(
       context: context,
       initialDate: _selectedDate,
       firstDate: DateTime(now.year - 3),
@@ -971,7 +972,7 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
         };
     String when(dynamic raw) {
       final d = DateTime.tryParse((raw ?? '').toString());
-      return d == null ? '—' : DateFormat('dd MMM yyyy, h:mm a').format(d.toLocal());
+      return d == null ? '—' : DateFormat('dd-MM-yyyy, h:mm a').format(d.toLocal());
     }
 
     var filter = 'decisions';
@@ -1418,7 +1419,7 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
         ),
         onPressed: _pickDate,
         icon: const Icon(GIcons.calendar, size: 16),
-        label: Text(DateFormat('EEE d MMM yyyy').format(_selectedDate), style: GText.label(c.textPrimary)),
+        label: Text(DateFormat('EEE, dd-MM-yyyy').format(_selectedDate), style: GText.label(c.textPrimary)),
       ),
       IconButton(
         tooltip: urdu ? 'اگلا دن' : 'Next day',
@@ -2677,7 +2678,7 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
                 MadrassaUrduAwareText(name, color: c.textPrimary, size: 16),
                 Text(
-                  '${urdu ? 'رول' : 'Roll'} ${s['rollNumber'] ?? '—'} · ${DateFormat('EEE d MMM yyyy').format(_selectedDate)}',
+                  '${urdu ? 'رول' : 'Roll'} ${s['rollNumber'] ?? '—'} · ${DateFormat('EEE, dd-MM-yyyy').format(_selectedDate)}',
                   style: GText.caption(c.textMuted),
                 ),
               ]),
@@ -3782,7 +3783,7 @@ class _StudentLogCard extends StatelessWidget {
 
   Future<void> _selectArrivalTime(BuildContext context, String sId, String? currentArrivalTime) async {
     final initial = _parseTimeOfDay(currentArrivalTime);
-    final picked = await showTimePicker(
+    final picked = await showGmwfTimePicker(
       context: context,
       initialTime: initial,
       helpText: context.isUrdu ? 'طالب علم کی آمد کا وقت' : 'Student Arrival Time',

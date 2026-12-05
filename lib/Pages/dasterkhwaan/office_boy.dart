@@ -9,6 +9,7 @@
 // context.comfort only (the user's theme: GMWF / Nexus / Twilight, light or dark).
 //
 import 'package:gmwf/utils/debounced_box_listenable.dart';
+import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'dart:async';
 import 'package:gmwf_ui/gmwf_ui.dart' show GEmptyIllustration, GEmptyIllustrationKind, GIcons, GText, Gsp;
 import 'package:gmwf/design/tokens/comfort_colors.dart';
@@ -103,7 +104,7 @@ class _DasterkhwaanOfficeBoyState extends State<DasterkhwaanOfficeBoy> {
   }
 
   final DateFormat _dateFmt   = DateFormat('yyyy-MM-dd');
-  final DateFormat _displayFmt = DateFormat('EEE, dd MMM yyyy');
+  final DateFormat _displayFmt = DateFormat('EEE, dd-MM-yyyy');
   String get today => _dateFmt.format(DateTime.now()); // not frozen at screen open: tokens after midnight went to yesterday
 
   StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _dayDocSub;
@@ -1880,7 +1881,7 @@ class _HistoryScreenState extends State<_HistoryScreen> {
   }
 
   Future<void> _pickDate() async {
-    final picked = await showDatePicker(
+    final picked = await showGmwfDatePicker(
       context: context,
       initialDate: _selectedDate,
       firstDate: DateTime(2024),
@@ -2278,7 +2279,7 @@ class _HistoryScreenState extends State<_HistoryScreen> {
     final dateKey    = widget.dateFmt.format(_selectedDate);
     final monthLabel = DateFormat('MMMM yyyy').format(_selectedDate);
     final isToday    = dateKey == todayStr;
-    final displayDate = DateFormat('dd MMM yyyy').format(_selectedDate);
+    final displayDate = DateFormat('dd-MM-yyyy').format(_selectedDate);
 
     return FutureBuilder<Map<String, dynamic>>(
       future: _future,

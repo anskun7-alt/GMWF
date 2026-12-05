@@ -30,6 +30,7 @@ import 'bulk_attendance_dialog.dart';
 import 'holiday_manager_dialog.dart';
 import 'employee_detail_page.dart';
 import 'offboard_dialog.dart';
+import '../../widgets/gmwf_pickers.dart';
 import 'finance_report_helper.dart';
 
 /// One roster line: the attendance record of the day plus the fields the
@@ -60,7 +61,7 @@ class _OffRow {
   final DateTime? offboardedAt;
   final double advance;
 
-  String get offboardedLabel => offboardedAt == null ? 'Archived' : DateFormat('dd MMM yyyy').format(offboardedAt!);
+  String get offboardedLabel => offboardedAt == null ? 'Archived' : GmwfDates.dmy(offboardedAt!);
 }
 
 class EmployeeManagementTab extends StatefulWidget {
@@ -117,8 +118,6 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
   final Map<String, Map<String, dynamic>> _statsCache = {};
 
   // Calendar filter state
-  late DateTime _calendarMonth;
-  bool _isCalendarExpanded = false;
   bool _isSyncing = false;
 
   static const _statusOrder = ['present', 'late', 'leave', 'absent', 'holiday', 'off'];
@@ -127,7 +126,6 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
   void initState() {
     super.initState();
     _selectedDeptFilter = widget.departmentFilter;
-    _calendarMonth = DateTime(widget.date.year, widget.date.month, 1);
 
     // Realtime punch listener
     _punchSubscription = ZkTecoNetworkService.punchStream.listen((punch) {
@@ -150,7 +148,6 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
       _selectedDeptFilter = 'all';
       _syncPunches(widget.date);
     } else if (oldWidget.date != widget.date) {
-      _calendarMonth = DateTime(widget.date.year, widget.date.month, 1);
       _syncPunches(widget.date);
     }
     if (oldWidget.departmentFilter != widget.departmentFilter) {
@@ -878,18 +875,12 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
     // secondary actions are an icon group (⋮ menu when the row is narrow) and
     // Register Employee is the one full button. Same actions as before.
     final menuActions = <OfficeErpAction>[
-      OfficeErpAction(
-        label: _isSyncing ? 'Syncing...' : 'Sync & Refresh',
-        icon: GIcons.sync,
-        busy: _isSyncing,
-        onPressed: () => _syncPunches(widget.date, true),
-      ),
+      // No Sync button here (user, 2026-12-05): punches still sync on their own.
       if (!_isViewingOffboarded)
         OfficeErpAction(
-          label: _isCalendarExpanded ? 'Hide Calendar' : 'Calendar Filter',
+          label: 'Calendar',
           icon: GIcons.calendar,
-          selected: _isCalendarExpanded,
-          onPressed: () => setState(() => _isCalendarExpanded = !_isCalendarExpanded),
+          onPressed: _openMonthCalendar,
         ),
       OfficeErpAction(
         label: 'Monthly Grid',
@@ -1007,13 +998,8 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
         OfficeErpStat(label: 'Holiday', value: '$holiday', icon: GIcons.event, color: c.accent, onTap: () => _onlyStatus('holiday')),
       ]),
       child: OfficeErpMasterDetail(
-        master: _isCalendarExpanded
-            ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                _buildInteractiveCalendarFilter(),
-                const SizedBox(height: Gsp.sp3),
-                Expanded(child: card),
-              ])
-            : card,
+        master: card,
+
         detail: (wide && selected != null)
             ? _activePanel(selected, monthKey, isSunday, onClose: () => setState(() => _selectedKey = null))
             : null,
@@ -1047,7 +1033,7 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
   // ── Date navigator (toolbar) ──────────────────────────────────────────────
   Widget _dateNavigator(bool isSunday) {
     final c = context.comfort;
-    final dateTitle = DateFormat('EEE, d MMM yyyy').format(widget.date);
+    final dateTitle = GmwfDates.dayDmy(widget.date);
     final tone = isSunday ? c.warning : c.textPrimary;
     return Row(
       mainAxisSize: MainAxisSize.min,
@@ -1064,7 +1050,7 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
         InkWell(
           borderRadius: Gr.input,
           onTap: () async {
-            final picked = await showDatePicker(
+            final picked = await showGmwfDatePicker(
               context: context,
               initialDate: widget.date,
               firstDate: DateTime(2020),
@@ -1108,7 +1094,6 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
           onPressed: () {
             _draftRecords.clear();
             final now = DateTime.now();
-            setState(() => _calendarMonth = DateTime(now.year, now.month, 1));
             widget.onDateChanged(now);
           },
           child: const Text('Today'),
@@ -1117,206 +1102,114 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
     );
   }
 
-  // ── Month calendar (when expanded) — stays a grid ─────────────────────────
-  Widget _buildInteractiveCalendarFilter() {
-    final c = context.comfort;
-    final daysInMonth = DateUtils.getDaysInMonth(_calendarMonth.year, _calendarMonth.month);
-    final firstWeekday = DateTime(_calendarMonth.year, _calendarMonth.month, 1).weekday; // 1 = Mon, 7 = Sun
-    final monthTitle = DateFormat('MMMM yyyy').format(_calendarMonth);
-
-    // Compute month metrics (holiday flag per day worked out once, used by the grid too)
-    int totalWorkingDays = 0, totalSundays = 0, totalHolidays = 0;
-    final holidayDays = <int>{};
-    for (int d = 1; d <= daysInMonth; d++) {
-      final date = DateTime(_calendarMonth.year, _calendarMonth.month, d);
-      final dateStr = DateFormat('yyyy-MM-dd').format(date);
-      final isSun = date.weekday == DateTime.sunday;
-      final isHol = FinanceLocalStorage.isHoliday(
-        branchId: widget.branchId,
-        department: 'all',
-        dateStr: dateStr,
-      );
-      if (isHol) holidayDays.add(d);
-
-      if (isSun) {
-        totalSundays++;
-      } else if (isHol) {
-        totalHolidays++;
-      } else {
-        totalWorkingDays++;
-      }
-    }
-
-    final weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-
-    final calendarBlock = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Row(
-          children: [
-            Icon(GIcons.calendar, size: 16, color: c.brand),
-            const SizedBox(width: Gsp.sp2),
-            Expanded(child: Text(monthTitle, style: GText.body2Bold(c.textPrimary))),
-            IconButton(
-              visualDensity: VisualDensity.compact,
-              tooltip: 'Previous month',
-              icon: Icon(GIcons.back, size: 18, color: c.textSecondary),
-              onPressed: () {
-                setState(() {
-                  _calendarMonth = DateTime(_calendarMonth.year, _calendarMonth.month - 1, 1);
-                });
-              },
-            ),
-            IconButton(
-              visualDensity: VisualDensity.compact,
-              tooltip: 'Next month',
-              icon: Icon(GIcons.forward, size: 18, color: c.textSecondary),
-              onPressed: () {
-                setState(() {
-                  _calendarMonth = DateTime(_calendarMonth.year, _calendarMonth.month + 1, 1);
-                });
-              },
-            ),
-            TextButton(
-              onPressed: () {
-                final now = DateTime.now();
-                setState(() => _calendarMonth = DateTime(now.year, now.month, 1));
-                _draftRecords.clear();
-                widget.onDateChanged(now);
-              },
-              child: const Text('Today'),
-            ),
-          ],
-        ),
-        const SizedBox(height: Gsp.sp1),
-        Row(
-          children: weekdays.map((w) {
-            final isSun = w == 'Sun';
-            return Expanded(
-              child: Center(
-                child: Text(w.toUpperCase(), style: GText.overline(isSun ? c.warning : c.textMuted)),
-              ),
-            );
-          }).toList(),
-        ),
-        const SizedBox(height: Gsp.sp1),
-        Builder(builder: (_) {
-          final List<Widget> dayWidgets = [];
-          for (int i = 1; i < firstWeekday; i++) {
-            dayWidgets.add(const SizedBox.shrink());
-          }
+  // ── Month calendar (a dialog, user 2026-12-05: "a dialog for the calendar instead of the
+  // sticky one") — pick a day to show its attendance; the month's figures sit beside it.
+  Future<void> _openMonthCalendar() async {
+    final picked = await showDialog<DateTime>(
+      context: context,
+      builder: (ctx) {
+        var month = DateTime(widget.date.year, widget.date.month, 1);
+        return StatefulBuilder(builder: (ctx, setD) {
+          final c = ctx.comfort;
+          final daysInMonth = DateUtils.getDaysInMonth(month.year, month.month);
+          int working = 0, sundays = 0, holidays = 0;
+          final holidayDays = <int>{};
           for (int d = 1; d <= daysInMonth; d++) {
-            final dayDate = DateTime(_calendarMonth.year, _calendarMonth.month, d);
-            final isSelected = widget.date.year == dayDate.year &&
-                widget.date.month == dayDate.month &&
-                widget.date.day == dayDate.day;
-            final isSun = dayDate.weekday == DateTime.sunday;
-            final isHol = holidayDays.contains(d);
-            final tone = isHol ? c.accent : (isSun ? c.warning : c.textPrimary);
-
-            dayWidgets.add(
-              InkWell(
-                onTap: () {
-                  _draftRecords.clear();
-                  widget.onDateChanged(dayDate);
-                },
-                borderRadius: BorderRadius.circular(4),
-                child: Container(
-                  margin: const EdgeInsets.all(1),
-                  decoration: BoxDecoration(
-                    color: isSelected ? c.brand : ((isHol || isSun) ? tone.withValues(alpha: 0.10) : null),
-                    borderRadius: BorderRadius.circular(4),
-                    border: (isSelected || isHol || isSun)
-                        ? Border.all(color: isSelected ? c.brandStrong : tone.withValues(alpha: 0.35), width: isSelected ? 1.2 : 0.8)
-                        : null,
+            final date = DateTime(month.year, month.month, d);
+            final isHol = FinanceLocalStorage.isHoliday(
+              branchId: widget.branchId,
+              department: 'all',
+              dateStr: DateFormat('yyyy-MM-dd').format(date),
+            );
+            if (isHol) holidayDays.add(d);
+            if (date.weekday == DateTime.sunday) {
+              sundays++;
+            } else if (isHol) {
+              holidays++;
+            } else {
+              working++;
+            }
+          }
+          final now = DateTime.now();
+          final grid = GmwfMonthGrid(
+            month: month,
+            onMonth: (m) => setD(() => month = m),
+            first: DateTime(2020),
+            last: DateTime(2035, 12, 31),
+            today: DateTime(now.year, now.month, now.day),
+            start: widget.date,
+            onTap: (d) => Navigator.of(ctx).pop(d),
+            dayMarker: (d) => (d.month == month.month && holidayDays.contains(d.day)) ? c.accent : null,
+          );
+          final figures = Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+            Text('${DateFormat('MMMM yyyy').format(month)} at a glance', style: GText.body2Bold(c.textPrimary)),
+            const SizedBox(height: Gsp.sp2),
+            Wrap(spacing: Gsp.sp2, runSpacing: Gsp.sp2, children: [
+              _miniFigure('Total days', '$daysInMonth', 'In the month', c.textPrimary),
+              _miniFigure('Working days', '$working', 'Schedule', c.success),
+              _miniFigure('Sundays', '$sundays', 'Off days', c.warning),
+              _miniFigure('Holidays', '$holidays', 'Public / gazetted', c.accent),
+            ]),
+            const SizedBox(height: Gsp.sp3),
+            Row(children: [
+              Container(width: 8, height: 8, decoration: BoxDecoration(color: c.accent, shape: BoxShape.circle)),
+              const SizedBox(width: 6),
+              Text('Holiday', style: GText.caption(c.textMuted)),
+              const SizedBox(width: Gsp.sp3),
+              Text('Sun', style: GText.caption(c.warning).copyWith(fontWeight: FontWeight.w700)),
+              const SizedBox(width: 6),
+              Text('Sunday', style: GText.caption(c.textMuted)),
+            ]),
+            const SizedBox(height: Gsp.sp2),
+            Text('Click a day to show its attendance. Showing now: ${GmwfDates.dayDmy(widget.date)}.',
+                style: GText.caption(c.textMuted)),
+          ]);
+          return Dialog(
+            backgroundColor: c.surface,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 760),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(20, 18, 20, 14),
+                child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  Row(children: [
+                    Icon(GIcons.calendar, size: 18, color: c.brand),
+                    const SizedBox(width: Gsp.sp2),
+                    Expanded(child: Text('Attendance calendar', style: GText.h3(c.textPrimary))),
+                    TextButton(onPressed: () => Navigator.of(ctx).pop(DateTime(now.year, now.month, now.day)), child: const Text('Go to today')),
+                  ]),
+                  const SizedBox(height: Gsp.sp3),
+                  LayoutBuilder(builder: (_, box) {
+                    if (box.maxWidth < 620) {
+                      return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                        grid,
+                        Divider(height: Gsp.sp5, color: c.border),
+                        figures,
+                      ]);
+                    }
+                    return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      SizedBox(width: 360, child: grid),
+                      const SizedBox(width: Gsp.sp5),
+                      Expanded(child: figures),
+                    ]);
+                  }),
+                  const SizedBox(height: Gsp.sp2),
+                  Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Close')),
                   ),
-                  alignment: Alignment.center,
-                  child: Text(
-                    '$d',
-                    style: GText.caption(isSelected ? c.onBrand : tone)
-                        .copyWith(fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500),
-                  ),
-                ),
+                ]),
               ),
-            );
-          }
-
-          return GridView.count(
-            crossAxisCount: 7,
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            childAspectRatio: 1.6,
-            children: dayWidgets,
-          );
-        }),
-      ],
-    );
-
-    final figures = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Row(
-          children: [
-            Icon(GIcons.chart, size: 15, color: c.textSecondary),
-            const SizedBox(width: Gsp.sp2),
-            Expanded(child: Text('$monthTitle Overview', style: GText.body2Bold(c.textPrimary))),
-            IconButton(
-              tooltip: 'Hide Calendar',
-              visualDensity: VisualDensity.compact,
-              icon: Icon(GIcons.close, size: 18, color: c.textMuted),
-              onPressed: () => setState(() => _isCalendarExpanded = false),
             ),
-          ],
-        ),
-        const SizedBox(height: Gsp.sp2),
-        Wrap(
-          spacing: Gsp.sp2,
-          runSpacing: Gsp.sp2,
-          children: [
-            _miniFigure('Total Days', '$daysInMonth', 'Month cycle', c.textPrimary),
-            _miniFigure('Working Days', '$totalWorkingDays', 'Schedule', c.success),
-            _miniFigure('Sundays', '$totalSundays', 'Off days', c.warning),
-            _miniFigure('Holidays', '$totalHolidays', 'Public/Gazetted', c.accent),
-          ],
-        ),
-        const SizedBox(height: Gsp.sp3),
-        Text(
-          'Pick a day in the calendar to show its attendance. ${DateFormat("EEE, d MMM").format(widget.date)} is shown now.',
-          style: GText.caption(c.textMuted),
-        ),
-      ],
-    );
-
-    return Container(
-      constraints: const BoxConstraints(maxHeight: 300),
-      decoration: BoxDecoration(color: c.surface, borderRadius: OfficeErp.radius, border: Border.all(color: c.border)),
-      padding: const EdgeInsets.all(Gsp.sp3),
-      child: SingleChildScrollView(
-        child: LayoutBuilder(builder: (ctx, constraints) {
-          if (constraints.maxWidth < 760) {
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
-              children: [calendarBlock, Divider(height: Gsp.sp5, color: c.border), figures],
-            );
-          }
-          return Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SizedBox(width: 340, child: calendarBlock),
-              const SizedBox(width: Gsp.sp4),
-              SizedBox(height: 200, child: VerticalDivider(width: 1, color: c.border)),
-              const SizedBox(width: Gsp.sp4),
-              Expanded(child: figures),
-            ],
           );
-        }),
-      ),
+        });
+      },
     );
+    if (picked != null && mounted) {
+      _draftRecords.clear();
+      widget.onDateChanged(picked);
+    }
   }
-
   Widget _miniFigure(String label, String value, String caption, Color tone) {
     final c = context.comfort;
     return Container(
@@ -1891,6 +1784,7 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
       item('mark_present', GIcons.checkCircle, 'Mark Present', tone: c.success),
       item('mark_absent', GIcons.cancel, 'Mark Absent', tone: c.danger),
       item('mark_leave', Icons.beach_access_rounded, 'Mark On Leave', tone: c.info),
+      item('leave_range', Icons.date_range_rounded, 'Leave for several days…', tone: c.info),
       item('mark_holiday', GIcons.event, 'Mark Holiday', tone: c.accent),
       item('mark_off', GIcons.calendar, 'Mark Off Day', tone: c.textMuted),
       const PopupMenuDivider(height: 1),
@@ -1982,6 +1876,8 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
       record['lastPunchTime'] = null;
       record['manualOverride'] = true;
       await _saveRecordInstantly(empId, record);
+    } else if (val == 'leave_range') {
+      _openLeaveRangeDialog(empId: empId);
     } else if (val == 'offboard') {
       _offboardEmployee(empId);
     }
@@ -2070,7 +1966,7 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
       'mark_leave': 'leave',
       'mark_off': 'off',
     }[action]!;
-    final day = DateFormat('d MMM yyyy').format(widget.date);
+    final day = GmwfDates.dayDmy(widget.date);
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) {
@@ -2114,8 +2010,26 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
     debugPrint('[EmployeeManagementTab] bulk $action: $changed changed of ${rows.length}');
   }
 
-  Widget _rowMenu(_RosterRow row, String monthKey, {IconData? icon, String tooltip = 'Actions'}) {
+  Widget _rowMenu(_RosterRow row, String monthKey, {IconData? icon, String tooltip = 'Actions', String? label}) {
     final c = context.comfort;
+    if (label != null) {
+      // Visible word instead of a bare ⋮ (user, 2026-12-05: no hover-only controls).
+      return PopupMenuButton<String>(
+        tooltip: tooltip,
+        onSelected: (val) => _onRowAction(val, row, monthKey),
+        itemBuilder: _rowMenuItems,
+        child: Container(
+          height: 36,
+          padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3),
+          decoration: BoxDecoration(borderRadius: BorderRadius.circular(Gr.r2), border: Border.all(color: c.border)),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Text(label, style: GText.body2Bold(c.textPrimary)),
+            const SizedBox(width: 4),
+            Icon(GIcons.chevronDown, size: 16, color: c.textSecondary),
+          ]),
+        ),
+      );
+    }
     return PopupMenuButton<String>(
       tooltip: tooltip,
       padding: EdgeInsets.zero,
@@ -2229,15 +2143,20 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
           label: const Text('Calendar'),
         ),
         OutlinedButton.icon(
+          onPressed: () => _onRowAction('leave_range', row, monthKey),
+          icon: Icon(Icons.date_range_rounded, size: 16, color: c.info),
+          label: const Text('Leave (several days)'),
+        ),
+        OutlinedButton.icon(
           onPressed: () => _onRowAction('profile', row, monthKey),
           icon: const Icon(GIcons.profile, size: 16),
           label: const Text('Profile & history'),
         ),
-        _rowMenu(row, monthKey, tooltip: 'More actions'),
+        _rowMenu(row, monthKey, tooltip: 'More actions', label: 'More'),
       ],
       children: [
         sectionTitle(
-          'Attendance · ${DateFormat('EEE, d MMM yyyy').format(widget.date)}',
+          'Attendance · ${GmwfDates.dayDmy(widget.date)}',
           trailing: _buildStatusPill(row.status, row.empId, record, isSunday),
         ),
         Container(
@@ -2862,7 +2781,7 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
         final duration = _computeTotalDuration(inTime, outTime, shifts is Map ? shifts : null);
 
         return Tooltip(
-          message: '$empName\n${DateFormat('EEE, d MMM yyyy').format(DateTime(year, month, day))}\nStatus: ${badgeText.replaceAll('✓ ', '').replaceAll('⏱ ', '').replaceAll('🏖 ', '').replaceAll('🎉 ', '').replaceAll('✕ ', '')}${punchStr.isNotEmpty ? '\nPunches: $punchStr ($duration)' : ''}${note != null && note.isNotEmpty ? '\nNote: $note' : ''}',
+          message: '$empName\n${GmwfDates.dayDmy(DateTime(year, month, day))}\nStatus: ${badgeText.replaceAll('✓ ', '').replaceAll('⏱ ', '').replaceAll('🏖 ', '').replaceAll('🎉 ', '').replaceAll('✕ ', '')}${punchStr.isNotEmpty ? '\nPunches: $punchStr ($duration)' : ''}${note != null && note.isNotEmpty ? '\nNote: $note' : ''}',
           child: Container(
             padding: const EdgeInsets.all(6),
             decoration: BoxDecoration(
@@ -3440,108 +3359,262 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
     );
   }
 
-  // ignore: unused_element
-  void _openLeaveRangeDialog() {
-    DateTimeRange? range;
-    String selectedEmpId = 'all';
-    String leaveType = 'casual';
+  // ── Leave for several days (user, 2026-12-05) ──────────────────────────────
+  // One employee (or everyone shown), a date range, a leave type. Each day is
+  // saved through the same attendance save as "Mark On Leave". Sundays and
+  // holidays are skipped unless the switches say otherwise; a day where the
+  // employee already punched in is left as it is; a closed (locked) month is
+  // reported, never forced.
+  static const _leaveTypes = <String, String>{
+    'casual': 'Casual',
+    'sick': 'Sick',
+    'annual': 'Annual',
+    'unpaid': 'Unpaid',
+  };
 
+  void _openLeaveRangeDialog({String? empId}) {
     final employees = FinanceLocalStorage.getEmployees(widget.branchId).where((e) => e['isActive'] == true).toList();
+    String idOf(Map e) => (e['localId'] ?? e['id'] ?? '').toString();
+    final known = empId != null && employees.any((e) => idOf(e) == empId);
+    String selectedEmpId = known ? empId : (employees.isNotEmpty ? idOf(employees.first) : '');
+    final base = DateTime(widget.date.year, widget.date.month, widget.date.day);
+    DateTimeRange range = DateTimeRange(start: base, end: base);
+    String leaveType = 'casual';
+    bool skipSundays = true;
+    bool skipHolidays = true;
+    bool saving = false;
+    final reason = TextEditingController();
+
+    // Which days of the range will really be marked, and why the others are not.
+    ({List<DateTime> mark, int sundays, int holidays, int punched}) plan() {
+      final mark = <DateTime>[];
+      var sundays = 0, holidays = 0, punched = 0;
+      final emp = FinanceLocalStorage.getEmployee(selectedEmpId);
+      final dept = (emp?['department'] ?? 'all').toString();
+      final role = (emp?['role'] ?? emp?['designation'] ?? 'all').toString();
+      for (var d = range.start; !d.isAfter(range.end); d = DateTime(d.year, d.month, d.day + 1)) {
+        final ds = DateFormat('yyyy-MM-dd').format(d);
+        if (skipSundays && d.weekday == DateTime.sunday) {
+          sundays++;
+          continue;
+        }
+        if (skipHolidays &&
+            FinanceLocalStorage.isHoliday(branchId: widget.branchId, dateStr: ds, employeeId: selectedEmpId, department: dept, role: role)) {
+          holidays++;
+          continue;
+        }
+        final rec = FinanceLocalStorage.attendanceBox.get('${selectedEmpId}_$ds');
+        if (rec is Map && FinanceLocalStorage.hasAnyPunch(Map<String, dynamic>.from(rec))) {
+          punched++;
+          continue;
+        }
+        mark.add(d);
+      }
+      return (mark: mark, sundays: sundays, holidays: holidays, punched: punched);
+    }
 
     showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setS) {
           final c = ctx.comfort;
+          final p = plan();
+          final totalDays = range.end.difference(range.start).inDays + 1;
+          Widget label(String t) => Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Text(t, style: GText.caption(c.textSecondary).copyWith(fontWeight: FontWeight.w700)),
+              );
+          final skipped = <String>[
+            if (p.sundays > 0) '${p.sundays} Sunday${p.sundays == 1 ? '' : 's'}',
+            if (p.holidays > 0) '${p.holidays} holiday${p.holidays == 1 ? '' : 's'}',
+            if (p.punched > 0) '${p.punched} day${p.punched == 1 ? '' : 's'} already present (punched in)',
+          ];
+
+          Future<void> apply() async {
+            setS(() => saving = true);
+            var done = 0;
+            final locked = <String>{};
+            final note = reason.text.trim();
+            for (final d in p.mark) {
+              final ds = DateFormat('yyyy-MM-dd').format(d);
+              try {
+                await FinanceLocalStorage.saveAttendanceRecord(
+                  branchId: widget.branchId,
+                  data: {
+                    'employeeId': selectedEmpId,
+                    'date': ds,
+                    'status': 'leave',
+                    'leaveType': leaveType,
+                    'checkInTime': null,
+                    'checkOutTime': null,
+                    'lastPunchTime': null,
+                    'manualOverride': true,
+                    if (note.isNotEmpty) 'note': note,
+                  },
+                  performedBy: LocalStorageService.getActiveUsername(),
+                );
+                done++;
+              } catch (e) {
+                locked.add(ds.substring(0, 7));
+                debugPrint('[EmployeeManagementTab] leave range $ds: $e');
+              }
+            }
+            if (ctx.mounted) Navigator.pop(ctx);
+            if (!mounted) return;
+            _draftRecords.remove(selectedEmpId);
+            setState(() {});
+            final name = (FinanceLocalStorage.getEmployee(selectedEmpId)?['name'] ?? 'Employee').toString();
+            AppToast.showSnackBar(
+              context,
+              SnackBar(
+                content: Text(
+                  '$name: $done day${done == 1 ? '' : 's'} marked ${_leaveTypes[leaveType]} leave'
+                  '${locked.isEmpty ? '' : '. Not changed: month ${locked.join(', ')} is closed.'}',
+                ),
+              ),
+            );
+          }
+
           return _dialogShell(
             ctx,
-            icon: GIcons.calendar,
-            title: 'Mark Leave Range',
+            icon: Icons.beach_access_rounded,
+            tone: c.info,
+            title: 'Leave for several days',
+            subtitle: 'Marks every day in the range as leave',
+            maxWidth: 520,
+            onClose: saving ? null : () => Navigator.pop(ctx),
             body: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Select Staff Member', style: GText.caption(c.textSecondary).copyWith(fontWeight: FontWeight.w700)),
-                const SizedBox(height: 6),
+                label('Employee'),
                 DropdownButtonFormField<String>(
-                  initialValue: selectedEmpId,
+                  initialValue: selectedEmpId.isEmpty ? null : selectedEmpId,
                   isExpanded: true,
-                  items: [
-                    const DropdownMenuItem(value: 'all', child: Text('All Employees')),
-                    ...employees.map((e) => DropdownMenuItem(
-                      value: (e['localId'] ?? e['id']).toString(),
-                      child: Text(e['name']?.toString() ?? 'Staff'),
-                    )),
-                  ],
-                  onChanged: (v) { if (v != null) setS(() => selectedEmpId = v); },
+                  decoration: const InputDecoration(isDense: true),
+                  items: employees
+                      .map((e) => DropdownMenuItem(
+                            value: idOf(e),
+                            child: Text(
+                              '${e['name'] ?? 'Staff'}${(e['role'] ?? e['designation'] ?? '').toString().isEmpty ? '' : '  ·  ${e['role'] ?? e['designation']}'}',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ))
+                      .toList(),
+                  onChanged: saving ? null : (v) { if (v != null) setS(() => selectedEmpId = v); },
                 ),
-                const SizedBox(height: 12),
-                Text('Date Range', style: GText.caption(c.textSecondary).copyWith(fontWeight: FontWeight.w700)),
-                const SizedBox(height: 6),
+                const SizedBox(height: Gsp.sp3),
+                label('Dates'),
                 OutlinedButton.icon(
-                  onPressed: () async {
-                    final picked = await showDateRangePicker(
-                      context: context,
-                      firstDate: DateTime(2025),
-                      lastDate: DateTime.now().add(const Duration(days: 365)),
-                    );
-                    if (picked != null) setS(() => range = picked);
-                  },
-                  icon: const Icon(GIcons.calendar, size: 14),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size.fromHeight(44),
+                    alignment: AlignmentDirectional.centerStart,
+                  ),
+                  onPressed: saving
+                      ? null
+                      : () async {
+                          final picked = await showGmwfDateRangePicker(
+                            context: ctx,
+                            initialDateRange: range,
+                            firstDate: DateTime(2024),
+                            lastDate: DateTime.now().add(const Duration(days: 365)),
+                            helpText: 'Leave from – to',
+                          );
+                          if (picked != null) setS(() => range = picked);
+                        },
+                  icon: const Icon(GIcons.calendar, size: 16),
                   label: Text(
-                    range == null
-                        ? 'Pick Date Range'
-                        : '${DateFormat('d MMM').format(range!.start)} - ${DateFormat('d MMM yyyy').format(range!.end)}',
+                    totalDays == 1
+                        ? '${GmwfDates.dayDmy(range.start)}   (1 day) — tap to change'
+                        : 'From ${GmwfDates.dmy(range.start)}  to  ${GmwfDates.dmy(range.end)}   ($totalDays days)',
+                    style: GText.body2Bold(c.textPrimary),
+                  ),
+                ),
+                const SizedBox(height: Gsp.sp3),
+                label('Type of leave'),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: _leaveTypes.entries
+                      .map((t) => ChoiceChip(
+                            label: Text(t.value),
+                            selected: leaveType == t.key,
+                            onSelected: saving ? null : (_) => setS(() => leaveType = t.key),
+                          ))
+                      .toList(),
+                ),
+                if (leaveType == 'unpaid')
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text('Unpaid leave is taken off the salary.', style: GText.caption(c.warning)),
+                  ),
+                const SizedBox(height: Gsp.sp2),
+                SwitchListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  value: skipSundays,
+                  onChanged: saving ? null : (v) => setS(() => skipSundays = v),
+                  title: Text('Skip Sundays', style: GText.body2(c.textPrimary)),
+                ),
+                SwitchListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  value: skipHolidays,
+                  onChanged: saving ? null : (v) => setS(() => skipHolidays = v),
+                  title: Text('Skip holidays', style: GText.body2(c.textPrimary)),
+                ),
+                const SizedBox(height: Gsp.sp2),
+                label('Reason (optional)'),
+                TextField(
+                  controller: reason,
+                  enabled: !saving,
+                  decoration: const InputDecoration(isDense: true, hintText: 'e.g. family wedding, illness'),
+                ),
+                const SizedBox(height: Gsp.sp3),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(Gsp.sp3),
+                  decoration: BoxDecoration(
+                    color: c.info.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(Gr.r3),
+                    border: Border.all(color: c.info.withValues(alpha: 0.25)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        p.mark.isEmpty
+                            ? 'No day in this range will be marked.'
+                            : '${p.mark.length} day${p.mark.length == 1 ? '' : 's'} will be marked ${_leaveTypes[leaveType]} leave.',
+                        style: GText.body2Bold(c.textPrimary),
+                      ),
+                      if (skipped.isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Text('Left as they are: ${skipped.join(', ')}.', style: GText.caption(c.textSecondary)),
+                      ],
+                    ],
                   ),
                 ),
               ],
             ),
             actions: [
-              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-              FilledButton(
-                onPressed: range == null ? null : () async {
-                  Navigator.pop(ctx);
-                  final cur = range!.start;
-                  final end = range!.end;
-                  final targets = selectedEmpId == 'all'
-                      ? employees
-                      : employees.where((e) => (e['localId'] ?? e['id']).toString() == selectedEmpId).toList();
-
-                  for (var d = cur; !d.isAfter(end); d = d.add(const Duration(days: 1))) {
-                    final dStr = DateFormat('yyyy-MM-dd').format(d);
-                    for (final emp in targets) {
-                      final eId = (emp['localId'] ?? emp['id']).toString();
-                      await FinanceLocalStorage.saveAttendanceRecord(
-                        branchId: widget.branchId,
-                        data: {
-                          'employeeId': eId,
-                          'date': dStr,
-                          'status': 'leave',
-                          'leaveType': leaveType,
-                        },
-                        performedBy: LocalStorageService.getActiveUsername(),
-                      );
-                    }
-                  }
-                  if (!mounted) return;
-                  AppToast.showSnackBar(context,
-                    const SnackBar(content: Text('✅ Leave marked for range!')),
-                  );
-                  if (mounted) {
-                    setState(() {});
-                  }
-                },
-                child: const Text('Apply Leaves'),
+              TextButton(onPressed: saving ? null : () => Navigator.pop(ctx), child: const Text('Cancel')),
+              FilledButton.icon(
+                onPressed: saving || p.mark.isEmpty || selectedEmpId.isEmpty ? null : apply,
+                icon: saving
+                    ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(GIcons.checkCircle, size: 16),
+                label: Text(p.mark.isEmpty ? 'Mark leave' : 'Mark ${p.mark.length} day${p.mark.length == 1 ? '' : 's'} as leave'),
               ),
             ],
           );
         },
       ),
-    );
+    ).whenComplete(() => Future.delayed(const Duration(milliseconds: 400), reason.dispose));
   }
 
   void _pickTime(BuildContext context, ValueChanged<String> onSelected) async {
-    final picked = await showTimePicker(context: context, initialTime: TimeOfDay.now());
+    final picked = await showGmwfTimePicker(context: context, initialTime: TimeOfDay.now());
     if (picked != null) {
       final now = DateTime.now();
       final dt = DateTime(now.year, now.month, now.day, picked.hour, picked.minute);

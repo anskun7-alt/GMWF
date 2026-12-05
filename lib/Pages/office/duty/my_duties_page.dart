@@ -6,6 +6,7 @@
 
 import 'package:gmwf/design/components/app_toast.dart' as toast; // the app's notifications
 import 'package:flutter/material.dart';
+import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:gmwf/widgets/erp/office_erp.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
 import 'package:intl/intl.dart';
@@ -169,7 +170,7 @@ class _MyDutiesPageState extends State<MyDutiesPage> {
 
   Future<void> _pickDate() async {
     final init = DateTime.tryParse(_selectedDate) ?? DateTime.now();
-    final picked = await showDatePicker(
+    final picked = await showGmwfDatePicker(
       context: context,
       initialDate: init,
       firstDate: DateTime(2025, 1, 1),

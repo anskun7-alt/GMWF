@@ -1,6 +1,7 @@
 // lib/pages/madrassa/widgets/parent_report_card.dart
 
 import 'dart:async';
+import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:gmwf/design/tokens/soft_palette.dart';
 import 'package:gmwf/pages/home/home_module_host.dart';
 import 'dart:math' as math;
@@ -411,8 +412,8 @@ class _ParentReportCardState extends State<ParentReportCard> {
       builder: (ctx) => StatefulBuilder(
         builder: (context, setDs) {
           final daysCount = endDate.difference(startDate).inDays + 1;
-          final startFormatted = DateFormat('dd MMM yyyy').format(startDate);
-          final endFormatted = DateFormat('dd MMM yyyy').format(endDate);
+          final startFormatted = DateFormat('dd-MM-yyyy').format(startDate);
+          final endFormatted = DateFormat('dd-MM-yyyy').format(endDate);
           final dateRangeLabel = daysCount == 1 ? startFormatted : '$startFormatted → $endFormatted ($daysCount days)';
 
           return AlertDialog(
@@ -435,7 +436,7 @@ class _ParentReportCardState extends State<ParentReportCard> {
                     onTap: isSaving
                         ? null
                         : () async {
-                            final pickedRange = await showDateRangePicker(
+                            final pickedRange = await showGmwfDateRangePicker(
                               context: context,
                               initialDateRange: DateTimeRange(start: startDate, end: endDate),
                               firstDate: today,
@@ -2389,7 +2390,7 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
                           style: TextStyle(fontSize: 12.5, color: c.textPrimary, fontFamily: noori, fontFamilyFallback: const ['Noori']),
                         ),
                       Text(
-                        context.isUrdu ? DateFormat('dd-MM-yyyy, hh:mm a').format(logDate) : DateFormat('dd MMM yyyy, hh:mm a').format(logDate),
+                        context.isUrdu ? DateFormat('dd-MM-yyyy, hh:mm a').format(logDate) : DateFormat('dd-MM-yyyy, hh:mm a').format(logDate),
                         style: TextStyle(color: c.textMuted, fontSize: 11),
                       ),
                     ],
@@ -2541,7 +2542,7 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
 
     final dateStrFormatted = urdu
         ? '${_selectedDate.day} ${_formatMonth(_selectedDate)} ${_selectedDate.year}'
-        : DateFormat('d MMMM yyyy').format(_selectedDate);
+        : DateFormat('dd-MM-yyyy').format(_selectedDate);
 
     final dateStr = DateFormat('yyyy-MM-dd').format(_selectedDate);
     Map<String, dynamic>? statusData;
@@ -5119,7 +5120,7 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
           studentData['joinDate'] != null
               ? (urdu
                   ? DateFormat('dd-MM-yyyy').format(_parseDateTime(studentData['joinDate']))
-                  : DateFormat('dd MMMM yyyy').format(_parseDateTime(studentData['joinDate'])))
+                  : DateFormat('dd-MM-yyyy').format(_parseDateTime(studentData['joinDate'])))
               : context.t('Not Provided'),
         ),
         if (!isNazraStudent && studentData['hasPrevMadrassa'] == true) ...[
@@ -5400,7 +5401,7 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
     final joinDateVal = MadrassaFeeLogic.parseStudentJoinDate(studentData);
     final isProRated = proRatedBaseFee < displayConfig.baseFee;
     final joinDateStr = joinDateVal != null
-        ? (context.isUrdu ? DateFormat('dd-MM-yyyy').format(joinDateVal) : DateFormat('dd MMMM yyyy').format(joinDateVal))
+        ? (context.isUrdu ? DateFormat('dd-MM-yyyy').format(joinDateVal) : DateFormat('dd-MM-yyyy').format(joinDateVal))
         : '';
 
     // Fee widgets (for tab 3)
@@ -6078,7 +6079,7 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
       final isLeave = req['type'] == 'leave';
       final status = req['status'] as String;
       final reqDate = req['date'] as DateTime;
-      final dateFormatted = DateFormat('dd MMM yyyy, hh:mm a').format(reqDate);
+      final dateFormatted = DateFormat('dd-MM-yyyy, hh:mm a').format(reqDate);
 
       final Color tone;
       final String statusLabel;

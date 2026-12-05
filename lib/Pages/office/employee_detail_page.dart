@@ -7,6 +7,7 @@
 // Behaviour, figures and texts are unchanged from the earlier hero/card layout.
 
 import 'package:gmwf/utils/debounced_box_listenable.dart';
+import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -50,7 +51,7 @@ class _EmployeeDetailPageState extends State<EmployeeDetailPage> {
   String _selectedMonthKey = DateFormat('yyyy-MM').format(DateTime.now());
 
   static const _tabLabels = ['Profile Details', 'Attendance Logs', 'Leave Quotas', 'Audit History', 'Duties & Increment'];
-  static const _tabIcons = [GIcons.employee, GIcons.attendance, Icons.verified_user_outlined, GIcons.history, GIcons.checklist];
+  static const _tabIcons = [GIcons.employee, GIcons.attendance, Icons.verified_user_rounded, GIcons.history, GIcons.checklist];
 
   void _showOffboardDialog(Map<String, dynamic> emp) async {
     final result = await OffboardDialog.show(
@@ -448,7 +449,7 @@ class _EmployeeDetailPageState extends State<EmployeeDetailPage> {
   static String _niceDate(String? raw, {String empty = ''}) {
     if (raw == null || raw.trim().isEmpty) return empty;
     final d = DateTime.tryParse(raw.trim());
-    return d == null ? raw : DateFormat('dd MMM yyyy').format(d.toLocal());
+    return d == null ? raw : DateFormat('dd-MM-yyyy').format(d.toLocal());
   }
 
   String _calculateTenure(String? joiningDateStr) {
@@ -601,7 +602,7 @@ class _EmployeeDetailPageState extends State<EmployeeDetailPage> {
           label: const Text('Back'),
         ),
       OutlinedButton.icon(
-        icon: const Icon(Icons.medical_services_outlined, size: 16),
+        icon: const Icon(Icons.medical_services_rounded, size: 16),
         label: const Text('Medical'),
         onPressed: () => StaffPatientLinkService.openStaffMedicalHistory(
           context,
@@ -652,7 +653,7 @@ class _EmployeeDetailPageState extends State<EmployeeDetailPage> {
             value: 'pdf_profile',
             child: Row(
               children: [
-                Icon(Icons.picture_as_pdf_outlined, size: 18, color: c.textSecondary),
+                Icon(Icons.picture_as_pdf_rounded, size: 18, color: c.textSecondary),
                 const SizedBox(width: 10),
                 Text('Export Profile PDF', style: GText.body2(c.textPrimary)),
               ],
@@ -674,7 +675,7 @@ class _EmployeeDetailPageState extends State<EmployeeDetailPage> {
               value: 'offboard',
               child: Row(
                 children: [
-                  Icon(Icons.person_off_outlined, size: 18, color: c.danger),
+                  Icon(Icons.person_off_rounded, size: 18, color: c.danger),
                   const SizedBox(width: 10),
                   Text('Offboard Employee', style: GText.body2(c.danger)),
                 ],
@@ -761,7 +762,7 @@ class _EmployeeDetailPageState extends State<EmployeeDetailPage> {
                         spacing: Gsp.sp3,
                         runSpacing: Gsp.sp1,
                         children: [
-                          meta(Icons.badge_outlined, role),
+                          meta(Icons.badge_rounded, role),
                           meta(Icons.domain_rounded, dept),
                           if (branchName.isNotEmpty) meta(GIcons.location, branchName),
                           meta(Icons.tag_rounded, 'ID: ${widget.employeeId}'),
@@ -879,7 +880,7 @@ class _EmployeeDetailPageState extends State<EmployeeDetailPage> {
           value: emp['department']?.toString() ?? 'General Office',
         ),
         _buildFact(
-          icon: Icons.badge_outlined,
+          icon: Icons.badge_rounded,
           label: 'Designation / Role',
           value: emp['role']?.toString() ?? emp['designation']?.toString() ?? 'Staff Member',
         ),
@@ -889,7 +890,7 @@ class _EmployeeDetailPageState extends State<EmployeeDetailPage> {
           value: branchName.isNotEmpty ? branchName : 'Headquarters',
         ),
         _buildFact(
-          icon: Icons.school_outlined,
+          icon: Icons.school_rounded,
           label: 'Education / Qualification',
           value: emp['qualification']?.toString() ?? emp['education']?.toString() ?? 'Not specified',
         ),
@@ -899,7 +900,7 @@ class _EmployeeDetailPageState extends State<EmployeeDetailPage> {
           value: FinanceLocalStorage.getEmployeeWeeklyOffDisplay(emp),
         ),
         _buildFact(
-          icon: Icons.weekend_outlined,
+          icon: Icons.weekend_rounded,
           label: 'Sunday Working Status',
           value: (emp['isSundayOff'] == false) ? 'Working Day (Scheduled)' : 'Weekly Off (Excused)',
           tone: (emp['isSundayOff'] == false) ? c.warning : c.success,
@@ -1034,7 +1035,7 @@ class _EmployeeDetailPageState extends State<EmployeeDetailPage> {
       context: context,
       builder: (ctx) => StatefulBuilder(builder: (ctx, setD) {
         final suggest = SalarySecurity.suggestRefund(noticeDate: noticeDate, lastDay: lastDay);
-        Future<DateTime?> pick(DateTime init) => showDatePicker(
+        Future<DateTime?> pick(DateTime init) => showGmwfDatePicker(
               context: ctx, initialDate: init, firstDate: DateTime(2020), lastDate: DateTime(2100));
         return AlertDialog(
           title: Text('Settle security · PKR ${fmt.format(s.held)} held'),
@@ -1044,14 +1045,14 @@ class _EmployeeDetailPageState extends State<EmployeeDetailPage> {
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Last working day'),
-                subtitle: Text(DateFormat('dd MMM yyyy').format(lastDay)),
+                subtitle: Text(DateFormat('dd-MM-yyyy').format(lastDay)),
                 trailing: const Icon(Icons.edit_calendar_rounded),
                 onTap: () async { final d = await pick(lastDay); if (d != null) setD(() => lastDay = d); },
               ),
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Notice given on'),
-                subtitle: Text(noticeDate == null ? 'No notice (left without telling)' : DateFormat('dd MMM yyyy').format(noticeDate!)),
+                subtitle: Text(noticeDate == null ? 'No notice (left without telling)' : DateFormat('dd-MM-yyyy').format(noticeDate!)),
                 trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                   if (noticeDate != null) IconButton(icon: const Icon(Icons.close_rounded), onPressed: () => setD(() => noticeDate = null)),
                   const Icon(Icons.edit_calendar_rounded),
@@ -1063,7 +1064,7 @@ class _EmployeeDetailPageState extends State<EmployeeDetailPage> {
                 suggest
                     ? 'Suggested: pay back (notice was ${SalarySecurity.noticeDaysForRefund}+ days before the last day).'
                     : 'Suggested: keep (no notice, or less than ${SalarySecurity.noticeDaysForRefund} days).',
-                style: TextStyle(fontWeight: FontWeight.w600, color: suggest ? ctx.comfort.success : ctx.comfort.warning),
+                style: GText.body2(suggest ? ctx.comfort.success : ctx.comfort.warning).copyWith(fontWeight: FontWeight.w600),
               ),
               const SizedBox(height: 10),
               SegmentedButton<bool>(
@@ -1137,7 +1138,7 @@ class _EmployeeDetailPageState extends State<EmployeeDetailPage> {
       title: 'PERSONAL & CONTACT DETAILS',
       rows: [
         _buildFact(
-          icon: Icons.badge_outlined,
+          icon: Icons.badge_rounded,
           label: 'CNIC / Identification',
           value: cnic,
           trailing: cnic.isNotEmpty && cnic != 'N/A' ? _copyButton('Copy CNIC', cnic, 'CNIC copied to clipboard') : null,
@@ -1149,7 +1150,7 @@ class _EmployeeDetailPageState extends State<EmployeeDetailPage> {
           trailing: phone.isNotEmpty && phone != 'N/A' ? _copyButton('Copy Phone', phone, 'Phone number copied to clipboard') : null,
         ),
         _buildFact(
-          icon: Icons.cake_outlined,
+          icon: Icons.cake_rounded,
           label: 'Date of Birth',
           value: emp['dob']?.toString() ?? 'Not specified',
         ),
@@ -1199,7 +1200,7 @@ class _EmployeeDetailPageState extends State<EmployeeDetailPage> {
           value: deptRange,
         ),
         _buildFact(
-          icon: Icons.router_outlined,
+          icon: Icons.router_rounded,
           label: 'Biometric Sync Status',
           value: pin.isNotEmpty ? 'Registered In Device Roster' : 'Needs PIN Enrollment',
           tone: pin.isNotEmpty ? c.success : c.warning,
@@ -1343,7 +1344,7 @@ class _EmployeeDetailPageState extends State<EmployeeDetailPage> {
                     onChanged: (val) => setState(() => _selectedMonthKey = val),
                   ),
                   OutlinedButton.icon(
-                    icon: const Icon(Icons.picture_as_pdf_outlined, size: 16),
+                    icon: const Icon(Icons.picture_as_pdf_rounded, size: 16),
                     label: const Text('Export Calendar PDF'),
                     onPressed: () async {
                       await FinanceReportHelper.exportAttendanceCalendarPdf(
@@ -1503,7 +1504,7 @@ class _EmployeeDetailPageState extends State<EmployeeDetailPage> {
               }
 
               return Tooltip(
-                message: '${DateFormat('EEE, d MMM yyyy').format(DateTime(yr, mo, day))}\nStatus: ${badge.replaceAll('✓ ', '').replaceAll('⏱ ', '').replaceAll('🏖 ', '').replaceAll('🎉 ', '').replaceAll('✕ ', '')}${punchStr.isNotEmpty ? '\nPunches: $punchStr' : ''}${note != null && note.isNotEmpty ? '\nNote: $note' : ''}',
+                message: '${DateFormat('EEE, dd-MM-yyyy').format(DateTime(yr, mo, day))}\nStatus: ${badge.replaceAll('✓ ', '').replaceAll('⏱ ', '').replaceAll('🏖 ', '').replaceAll('🎉 ', '').replaceAll('✕ ', '')}${punchStr.isNotEmpty ? '\nPunches: $punchStr' : ''}${note != null && note.isNotEmpty ? '\nNote: $note' : ''}',
                 child: Container(
                   padding: const EdgeInsets.all(5),
                   decoration: BoxDecoration(
@@ -1517,12 +1518,12 @@ class _EmployeeDetailPageState extends State<EmployeeDetailPage> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Text('$day', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: status == 'off' ? c.textMuted : c.textPrimary)),
+                          Text('$day', style: GText.caption(status == 'off' ? c.textMuted : c.textPrimary).copyWith(fontSize: 11, fontWeight: FontWeight.bold)),
                           Flexible(
                             child: Text(badge,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: TextStyle(fontSize: 8.5, fontWeight: FontWeight.bold, color: textColor)),
+                                style: GText.caption(textColor).copyWith(fontSize: 8.5, fontWeight: FontWeight.bold)),
                           ),
                         ],
                       ),
@@ -1530,14 +1531,14 @@ class _EmployeeDetailPageState extends State<EmployeeDetailPage> {
                       if (punchStr.isNotEmpty)
                         Text(
                           punchStr,
-                          style: TextStyle(fontSize: 8, fontWeight: FontWeight.w600, color: c.textPrimary),
+                          style: GText.caption(c.textPrimary).copyWith(fontSize: 8, fontWeight: FontWeight.w600),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         )
                       else if (note != null && note.isNotEmpty)
                         Text(
                           note,
-                          style: TextStyle(fontSize: 7.5, fontStyle: FontStyle.italic, color: c.textMuted),
+                          style: GText.caption(c.textMuted).copyWith(fontSize: 7.5, fontStyle: FontStyle.italic),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),

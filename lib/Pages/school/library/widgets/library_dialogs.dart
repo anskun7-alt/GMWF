@@ -5,6 +5,7 @@
 // through LibraryRules / SchoolLibraryService and reports errors inline.
 
 import 'package:flutter/material.dart';
+import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:flutter/services.dart';
 import 'package:gmwf_ui/gmwf_ui.dart';
 
@@ -669,7 +670,7 @@ class _IssueDialogState extends State<_IssueDialog> {
           OutlinedButton(
             onPressed: () async {
               final now = DateTime.now();
-              final p = await showDatePicker(
+              final p = await showGmwfDatePicker(
                 context: context,
                 initialDate: _due,
                 firstDate: now,
@@ -758,7 +759,7 @@ Future<bool> showLibraryReturnDialog(
               onPressed: () async {
                 final now = DateTime.now();
                 final first = loan.issueDate == null ? DateTime(now.year - 1) : DateUtils.dateOnly(loan.issueDate!);
-                final p = await showDatePicker(context: ctx, initialDate: date, firstDate: first, lastDate: now);
+                final p = await showGmwfDatePicker(context: ctx, initialDate: date, firstDate: first, lastDate: now);
                 if (p != null) setS(() => date = p);
               },
             ),

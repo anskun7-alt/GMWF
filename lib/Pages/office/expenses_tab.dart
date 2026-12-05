@@ -10,6 +10,7 @@
 // context.comfort only.
 
 import 'package:gmwf/services/branch_lock.dart';
+import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:gmwf/utils/debounced_box_listenable.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
@@ -150,7 +151,7 @@ class _ExpensesTabState extends State<ExpensesTab> {
   }
 
   Future<void> _pickDate() async {
-    final picked = await showDatePicker(
+    final picked = await showGmwfDatePicker(
       context: context,
       initialDate: _selectedDate,
       firstDate: DateTime(2020),
@@ -615,7 +616,7 @@ class _ExpensesTabState extends State<ExpensesTab> {
     return OfficeErpOuterHeader(
       child: OfficeErpPage(
         title: 'Expenses',
-        subtitle: DateFormat('EEEE, d MMMM yyyy').format(_selectedDate),
+        subtitle: DateFormat('EEEE, dd-MM-yyyy').format(_selectedDate),
         actions: [
           IconButton(
             tooltip: 'Previous day',
@@ -627,7 +628,7 @@ class _ExpensesTabState extends State<ExpensesTab> {
             child: OutlinedButton.icon(
               onPressed: _pickDate,
               icon: const Icon(GIcons.calendar, size: 16),
-              label: Text(DateFormat('EEE, d MMM yyyy').format(_selectedDate)),
+              label: Text(DateFormat('EEE, dd-MM-yyyy').format(_selectedDate)),
             ),
           ),
           IconButton(
@@ -856,7 +857,7 @@ class _ExpensesTabState extends State<ExpensesTab> {
           ('Amount', 'PKR ${NumberFormat('#,##0').format(r.amount)}'),
           ('Category', r.categoryDisplay),
           ('Description', r.description),
-          ('Date', DateFormat('EEE, d MMM yyyy').format(_selectedDate)),
+          ('Date', DateFormat('EEE, dd-MM-yyyy').format(_selectedDate)),
           ('Time', r.timeStr),
         ]),
         OfficeErpFacts(title: 'Record', facts: [

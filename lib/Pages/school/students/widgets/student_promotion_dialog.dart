@@ -6,6 +6,7 @@
 // Skip), adjusts target section/stream if needed, and applies in one batch.
 
 import 'package:flutter/material.dart';
+import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:gmwf_ui/gmwf_ui.dart';
 import 'package:intl/intl.dart' show DateFormat;
 
@@ -238,7 +239,7 @@ class _StudentPromotionDialogState extends State<_StudentPromotionDialog> {
                   ),
                   InkWell(
                     onTap: () async {
-                      final picked = await showDatePicker(
+                      final picked = await showGmwfDatePicker(
                         context: context,
                         initialDate: _effectiveDate,
                         firstDate: DateTime(2020),
@@ -256,7 +257,7 @@ class _StudentPromotionDialogState extends State<_StudentPromotionDialog> {
                           suffixIcon: Icon(GIcons.calendar, size: 16),
                           contentPadding: EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: 6),
                         ),
-                        child: Text(DateFormat('d MMM yyyy').format(_effectiveDate), style: GText.body2(c.textPrimary)),
+                        child: Text(DateFormat('dd-MM-yyyy').format(_effectiveDate), style: GText.body2(c.textPrimary)),
                       ),
                     ),
                   ),

@@ -639,7 +639,7 @@ class _UsersScreenState extends State<UsersScreen>
                           if ((u['email'] ?? '').toString().isNotEmpty) u['email'].toString(),
                           if ((u['role'] ?? '').toString().isNotEmpty) _titleCase(u['role'].toString()),
                           if ((u['branchId'] ?? '').toString().isNotEmpty) _titleCase(u['branchId'].toString()),
-                          if (at != null) 'deleted ${DateFormat('d MMM yyyy, h:mm a').format(at.toLocal())}',
+                          if (at != null) 'deleted ${DateFormat('dd-MM-yyyy, h:mm a').format(at.toLocal())}',
                         ].join(' · ');
                         return Container(
                           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 9),

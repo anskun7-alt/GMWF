@@ -4,6 +4,7 @@
 // adjustment, concession, fee settings. gmwf_ui, School indigo.
 
 import 'package:flutter/material.dart';
+import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:flutter/services.dart';
 import 'package:gmwf_ui/gmwf_ui.dart';
 
@@ -185,7 +186,7 @@ Future<SchoolFeePayment?> showTakePaymentDialog(
           const SizedBox(height: Gsp.sp3),
           InkWell(
             onTap: () async {
-              final p = await showDatePicker(context: ctx, initialDate: date, firstDate: DateTime(2024), lastDate: DateTime.now());
+              final p = await showGmwfDatePicker(context: ctx, initialDate: date, firstDate: DateTime(2024), lastDate: DateTime.now());
               if (p != null) setS(() => date = p);
             },
             child: InputDecorator(

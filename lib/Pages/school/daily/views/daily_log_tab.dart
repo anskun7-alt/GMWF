@@ -5,6 +5,7 @@
 // Changes stay on screen until Save; only changed students are written.
 
 import 'package:flutter/material.dart';
+import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:gmwf_ui/gmwf_ui.dart';
 
 import '../../constants/school_constants.dart';
@@ -150,7 +151,7 @@ class DailyLogTabState extends State<DailyLogTab> {
         onPrev: () => _goTo(date.subtract(const Duration(days: 1))),
         onNext: SchoolDailyRules.day(date).isBefore(SchoolDailyRules.day(DateTime.now())) ? () => _goTo(date.add(const Duration(days: 1))) : null,
         onTap: () async {
-          final picked = await showDatePicker(context: context, initialDate: date, firstDate: DateTime(2020), lastDate: DateTime.now());
+          final picked = await showGmwfDatePicker(context: context, initialDate: date, firstDate: DateTime(2020), lastDate: DateTime.now());
           if (picked != null) await _goTo(picked);
         },
       ),

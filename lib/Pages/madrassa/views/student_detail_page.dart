@@ -669,7 +669,7 @@ class _StudentDetailPageState extends State<StudentDetailPage> {
             _buildDetailRow(
               Icons.calendar_today_rounded,
               'Join Date',
-              _data['joinDate'] != null ? DateFormat('dd MMMM yyyy').format(_parseDate(_data['joinDate'])) : 'Not Provided',
+              _data['joinDate'] != null ? DateFormat('dd-MM-yyyy').format(_parseDate(_data['joinDate'])) : 'Not Provided',
             ),
             if (_data['hasPrevMadrassa'] == true && !isNazra)
               _buildDetailRow(Icons.school_outlined, 'Previous Madrassa', (_data['prevMadrassaName'] ?? 'Not Provided').toString()),

@@ -9,6 +9,7 @@
 // • Updates Firestore + local storage atomically
 
 import 'dart:async';
+import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' show GIcons;
 import 'package:gmwf/design/tokens/comfort_colors.dart';
@@ -644,7 +645,7 @@ class _EditDonationDialogState extends State<EditDonationDialog> {
                                 const SizedBox(height: 6),
                                 InkWell(
                                   onTap: () async {
-                                    final picked = await showDatePicker(
+                                    final picked = await showGmwfDatePicker(
                                       context: context,
                                       initialDate: _selectedDate ?? DateTime.now(),
                                       firstDate: DateTime(2000),
@@ -668,7 +669,7 @@ class _EditDonationDialogState extends State<EditDonationDialog> {
                                         const SizedBox(width: 8),
                                         Flexible(
                                           child: Text(
-                                            DateFormat('dd MMM yyyy').format(_selectedDate ?? DateTime.now()),
+                                            DateFormat('dd-MM-yyyy').format(_selectedDate ?? DateTime.now()),
                                             overflow: TextOverflow.ellipsis,
                                             style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: c.textPrimary),
                                           ),
@@ -854,7 +855,7 @@ class EditHistoryViewer extends StatelessWidget {
 
           String fmtDate(String? raw) {
             try {
-              return DateFormat('dd MMM yyyy, hh:mm a')
+              return DateFormat('dd-MM-yyyy, hh:mm a')
                   .format(DateTime.parse(raw ?? ''));
             } catch (_) {
               return raw ?? '';

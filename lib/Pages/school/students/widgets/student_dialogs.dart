@@ -4,6 +4,7 @@
 // dated status change. Built on gmwf_ui in the School (Scholar Indigo) theme.
 
 import 'package:flutter/material.dart';
+import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:gmwf_ui/gmwf_ui.dart';
 import 'package:intl/intl.dart' show DateFormat;
 
@@ -197,7 +198,7 @@ Future<bool> showStudentStatusDialog(
           InkWell(
             borderRadius: Gr.input,
             onTap: () async {
-              final picked = await showDatePicker(
+              final picked = await showGmwfDatePicker(
                 context: ctx,
                 initialDate: date,
                 firstDate: DateTime(2015),
@@ -207,7 +208,7 @@ Future<bool> showStudentStatusDialog(
             },
             child: InputDecorator(
               decoration: const InputDecoration(labelText: 'Effective from', suffixIcon: Icon(GIcons.calendar)),
-              child: Text(DateFormat('d MMM yyyy').format(date), style: GText.body1(c.textPrimary)),
+              child: Text(DateFormat('dd-MM-yyyy').format(date), style: GText.body1(c.textPrimary)),
             ),
           ),
           const SizedBox(height: Gsp.sp3),

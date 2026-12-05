@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
@@ -385,7 +386,7 @@ class _AddDonationDialogState extends State<AddDonationDialog> {
                                 const SizedBox(height: 8),
                                 InkWell(
                                   onTap: () async {
-                                    final picked = await showDatePicker(
+                                    final picked = await showGmwfDatePicker(
                                       context: context,
                                       initialDate: _selectedDate,
                                       firstDate: DateTime(2000),
@@ -409,7 +410,7 @@ class _AddDonationDialogState extends State<AddDonationDialog> {
                                         const SizedBox(width: 8),
                                         Flexible(
                                           child: Text(
-                                            DateFormat('dd MMM yyyy').format(_selectedDate),
+                                            DateFormat('dd-MM-yyyy').format(_selectedDate),
                                             overflow: TextOverflow.ellipsis,
                                             style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: c.textPrimary),
                                           ),

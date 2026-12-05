@@ -160,7 +160,7 @@ class _SchoolErpDashboardViewState extends State<SchoolErpDashboardView> {
 
     final classTable = SchoolErpCard(
       title: 'Today by class',
-      subtitle: DateFormat('EEEE d MMMM yyyy').format(now),
+      subtitle: DateFormat('EEEE, dd-MM-yyyy').format(now),
       child: SchoolErpTable<_ClassRow>(
         rows: classRows,
         rowKey: (r) => r.name,

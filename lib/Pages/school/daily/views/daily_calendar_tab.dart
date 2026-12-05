@@ -6,6 +6,7 @@
 // leave on/off). Teachers can view; Principal / School Admin can change.
 
 import 'package:flutter/material.dart';
+import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:gmwf_ui/gmwf_ui.dart';
 import 'package:intl/intl.dart' show DateFormat;
 
@@ -208,7 +209,7 @@ class _HolidaysCard extends StatelessWidget {
               if (error != null) ...[Text(error!, style: GText.body2(dctx.comfort.danger)), const SizedBox(height: Gsp.sp2)],
               InkWell(
                 onTap: () async {
-                  final p = await showDatePicker(
+                  final p = await showGmwfDatePicker(
                     context: dctx,
                     initialDate: date,
                     firstDate: DateTime(month.year - 1),
@@ -308,7 +309,7 @@ class _PtmCard extends StatelessWidget {
 
   Future<void> _move(BuildContext context, SchoolPtm ptm) async {
     final current = DateTime.tryParse(ptm.date) ?? DateTime(month.year, month.month, 1);
-    final picked = await showDatePicker(
+    final picked = await showGmwfDatePicker(
       context: context,
       initialDate: current,
       firstDate: DateTime(month.year, month.month, 1),

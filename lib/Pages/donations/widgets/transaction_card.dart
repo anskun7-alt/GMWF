@@ -72,7 +72,7 @@ class TransactionCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.comfort;
     final d = donation;
-    final dateStr = DateFormat('dd MMM yyyy, hh:mm a').format(donationDisplayDate(d));
+    final dateStr = DateFormat('dd-MM-yyyy, hh:mm a').format(donationDisplayDate(d));
 
     return Container(
       margin: const EdgeInsets.only(bottom: Gsp.sp2),
@@ -294,7 +294,7 @@ class _DonationDetailPanelState extends State<DonationDetailPanel> {
     final d = widget.donation;
     final role = widget.currentUserRole;
     final fmt = NumberFormat('#,##0');
-    final dateStr = widget.dateStr ?? DateFormat('dd MMM yyyy, hh:mm a').format(donationDisplayDate(d));
+    final dateStr = widget.dateStr ?? DateFormat('dd-MM-yyyy, hh:mm a').format(donationDisplayDate(d));
 
     final title = d.isGoods
         ? ((d.probableAmount ?? 0) > 0 ? '${d.goodsItem ?? 'Goods'} (Est. PKR ${fmt.format(d.probableAmount)})' : d.goodsItem ?? 'Goods')
@@ -382,7 +382,7 @@ class _DonationDetailPanelState extends State<DonationDetailPanel> {
                       if (d.editReason?.isNotEmpty == true)
                         Text('Reason: ${d.editReason}', style: GText.caption(c.textSecondary)),
                       if (d.editedBy?.isNotEmpty == true)
-                        Text('By ${d.editedBy} ${d.editedAt != null ? "on ${DateFormat('dd MMM yyyy').format(DateTime.tryParse(d.editedAt!) ?? DateTime.now())}" : ""}',
+                        Text('By ${d.editedBy} ${d.editedAt != null ? "on ${DateFormat('dd-MM-yyyy').format(DateTime.tryParse(d.editedAt!) ?? DateTime.now())}" : ""}',
                             style: GText.caption(c.textSecondary)),
                     ]),
                   ),

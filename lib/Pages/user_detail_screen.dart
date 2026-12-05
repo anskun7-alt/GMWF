@@ -1,6 +1,7 @@
 // lib/pages/user_detail_screen.dart — Role-Theme Aware
 
 import 'package:gmwf/utils/debounced_box_listenable.dart';
+import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
 import 'package:gmwf/design/components/app_toast.dart';
@@ -901,7 +902,7 @@ class _UserDetailScreenState extends State<UserDetailScreen>
                                                       final parts = currentStr.split(':');
                                                       final initialHour = parts.isNotEmpty ? (int.tryParse(parts[0]) ?? 8) : 8;
                                                       final initialMinute = parts.length > 1 ? (int.tryParse(parts[1]) ?? 0) : 0;
-                                                      final picked = await showTimePicker(
+                                                      final picked = await showGmwfTimePicker(
                                                         context: dialogCtx,
                                                         initialTime: TimeOfDay(hour: initialHour, minute: initialMinute),
                                                       );
@@ -2149,7 +2150,7 @@ class _UserDetailScreenState extends State<UserDetailScreen>
     final granted = BranchCreatePermission.isGranted(data);
     final by = (data[BranchCreatePermission.grantedByField] ?? '').toString();
     final at = DateTime.tryParse((data[BranchCreatePermission.grantedAtField] ?? '').toString());
-    final when = at == null ? '' : DateFormat('dd MMM yyyy, hh:mm a').format(at.toLocal());
+    final when = at == null ? '' : DateFormat('dd-MM-yyyy, hh:mm a').format(at.toLocal());
     return _card(t, 'Branch creation', Icons.add_business_rounded, [
       SwitchListTile(
         contentPadding: EdgeInsets.zero,
@@ -3236,11 +3237,11 @@ class _UserDetailScreenState extends State<UserDetailScreen>
     String joined = 'N/A';
     final rawCreated = data['createdAt'] ?? data['createdAtLocal'];
     if (rawCreated is Timestamp) {
-      joined = DateFormat('dd MMM yyyy, hh:mm a').format(rawCreated.toDate());
+      joined = DateFormat('dd-MM-yyyy, hh:mm a').format(rawCreated.toDate());
     } else if (rawCreated is String && rawCreated.isNotEmpty) {
       final dt = DateTime.tryParse(rawCreated);
       if (dt != null) {
-        joined = DateFormat('dd MMM yyyy, hh:mm a').format(dt);
+        joined = DateFormat('dd-MM-yyyy, hh:mm a').format(dt);
       } else {
         joined = rawCreated;
       }
@@ -3255,11 +3256,11 @@ class _UserDetailScreenState extends State<UserDetailScreen>
     final lastLoginRaw = data['lastLoginAt'] ?? data['lastOnlineAt'] ?? data['updatedAt'];
     String lastLoginText = 'Never / Not Available';
     if (lastLoginRaw is Timestamp) {
-      lastLoginText = DateFormat('dd MMM yyyy, hh:mm a').format(lastLoginRaw.toDate());
+      lastLoginText = DateFormat('dd-MM-yyyy, hh:mm a').format(lastLoginRaw.toDate());
     } else if (lastLoginRaw is String && lastLoginRaw.isNotEmpty) {
       final parsed = DateTime.tryParse(lastLoginRaw);
       if (parsed != null) {
-        lastLoginText = DateFormat('dd MMM yyyy, hh:mm a').format(parsed);
+        lastLoginText = DateFormat('dd-MM-yyyy, hh:mm a').format(parsed);
       } else {
         lastLoginText = lastLoginRaw;
       }

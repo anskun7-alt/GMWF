@@ -563,7 +563,7 @@ class _DonorPortalState extends State<DonorPortal> {
 
   String _fmtDate(String raw) {
     final d = DateTime.tryParse(raw);
-    return d == null ? raw : DateFormat('EEE, dd MMM yyyy').format(d);
+    return d == null ? raw : DateFormat('EEE, dd-MM-yyyy').format(d);
   }
 
   Widget _buildDonationsList() {

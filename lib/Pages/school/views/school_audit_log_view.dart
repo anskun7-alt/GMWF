@@ -151,7 +151,7 @@ class _SchoolAuditLogViewState extends State<SchoolAuditLogView> {
           label: 'When',
           width: 150,
           sortValue: (e) => e.at?.toIso8601String() ?? '',
-          cell: (e) => SchoolErpCell.text(context, e.at == null ? '' : DateFormat('d MMM yyyy, h:mm a').format(e.at!)),
+          cell: (e) => SchoolErpCell.text(context, e.at == null ? '' : DateFormat('dd-MM-yyyy, h:mm a').format(e.at!)),
         ),
         SchoolErpColumn(label: 'Area', width: 100, sortValue: (e) => e.area.index, cell: (e) => SchoolErpCell.text(context, e.area.label, muted: true)),
         SchoolErpColumn(
@@ -242,7 +242,7 @@ class _AuditPanel extends StatelessWidget {
       onClose: onClose,
       leading: const GModuleTile(icon: GIcons.audit, size: 40),
       title: entry.actionLabel,
-      subtitle: entry.at == null ? null : DateFormat('EEEE d MMM yyyy, h:mm a').format(entry.at!),
+      subtitle: entry.at == null ? null : DateFormat('EEEE, dd-MM-yyyy, h:mm a').format(entry.at!),
       chips: [AppChip(label: entry.area.label, state: AppChipState.neutral), AppChip(label: entry.user, state: AppChipState.info, icon: GIcons.profile)],
       children: [
         SchoolErpFacts(title: 'Record', facts: [

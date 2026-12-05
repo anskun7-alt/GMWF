@@ -4,6 +4,7 @@
 // Built cleanly on gmwf_ui tokens (context.comfort, GText, GText.urdu, Gsp, Gr, GIcons).
 
 import 'package:flutter/material.dart';
+import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:flutter/services.dart';
 import 'package:gmwf_ui/gmwf_ui.dart';
 import 'package:intl/intl.dart' hide TextDirection;
@@ -694,7 +695,7 @@ class _SchoolEnrollmentDialogState extends State<SchoolEnrollmentDialog> {
     );
     final date = InkWell(
       onTap: () async {
-        final picked = await showDatePicker(
+        final picked = await showGmwfDatePicker(
           context: context,
           initialDate: _admissionDate,
           firstDate: DateTime(2015),
@@ -905,7 +906,7 @@ class _SchoolEnrollmentDialogState extends State<SchoolEnrollmentDialog> {
         const SizedBox(height: Gsp.sp1),
         InkWell(
           onTap: () async {
-            final picked = await showDatePicker(
+            final picked = await showGmwfDatePicker(
               context: context,
               initialDate: _dob ?? DateTime(2015, 1, 1),
               firstDate: DateTime(2000),

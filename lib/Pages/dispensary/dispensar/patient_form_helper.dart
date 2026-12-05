@@ -997,7 +997,7 @@ class PatientFormHelper {
     final borderGrey = PdfColor.fromHex('#DED6C5'); // stone.150
     final bgLight = PdfColor.fromHex('#FBF8F1'); // stone.0
 
-    final dateStr = DateFormat('dd MMM yyyy, hh:mm a').format(DateTime.now());
+    final dateStr = DateFormat('dd-MM-yyyy, hh:mm a').format(DateTime.now());
 
     pdf.addPage(
       pw.Page(

@@ -3857,7 +3857,7 @@ Future<void> _showEnlargedAvatarDialog(
         String relativeTime = '';
         if (parsedAuditDate != null) {
           try {
-            formattedDate = DateFormat('dd MMM yyyy • hh:mm a').format(parsedAuditDate);
+            formattedDate = DateFormat('dd-MM-yyyy • hh:mm a').format(parsedAuditDate);
             final diff = DateTime.now().difference(parsedAuditDate);
             if (diff.inSeconds < 60) {
               relativeTime = 'Just now';

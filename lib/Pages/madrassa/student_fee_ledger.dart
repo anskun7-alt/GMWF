@@ -437,7 +437,7 @@ class _StudentFeeLedgerScreenState extends State<StudentFeeLedgerScreen> {
     final due = record['balanceDue'] ?? 0;
     final totalFee = record['totalFee'] ?? record['amountDue'] ?? 0;
     final method = record['paymentMethod'] ?? 'Cash';
-    final date = DateFormat('dd MMM yyyy, hh:mm a').format(DateTime.tryParse(record['paidAt'] ?? '') ?? DateTime.now());
+    final date = DateFormat('dd-MM-yyyy, hh:mm a').format(DateTime.tryParse(record['paidAt'] ?? '') ?? DateTime.now());
 
     doc.addPage(
       pw.Page(
@@ -611,7 +611,7 @@ class _StudentFeeLedgerScreenState extends State<StudentFeeLedgerScreen> {
                             final status = r['status'] ?? 'Paid';
                             final receiptId = r['receiptId'] ?? 'N/A';
                             final paidDate = r['paidAt'] != null
-                                ? DateFormat('dd MMM yyyy').format(DateTime.tryParse(r['paidAt']) ?? DateTime.now())
+                                ? DateFormat('dd-MM-yyyy').format(DateTime.tryParse(r['paidAt']) ?? DateTime.now())
                                 : '';
 
                             final isPaid = status.toString().toLowerCase() == 'paid';

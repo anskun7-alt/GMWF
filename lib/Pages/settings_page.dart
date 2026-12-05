@@ -1064,7 +1064,7 @@ class _SettingsPageState extends State<SettingsPage> {
                       String timeFormatted = whenStr;
                       try {
                         final dt = DateTime.parse(whenStr);
-                        timeFormatted = DateFormat('dd MMM yyyy').format(dt.toLocal());
+                        timeFormatted = DateFormat('dd-MM-yyyy').format(dt.toLocal());
                       } catch (_) {}
                       return _row(
                         label: '$oldName ➔ $newName',

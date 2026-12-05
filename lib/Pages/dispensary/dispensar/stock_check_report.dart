@@ -102,7 +102,7 @@ class _StockReportPageState extends State<StockReportPage> {
   static String _fmtDate(Object? iso) {
     final dt = DateTime.tryParse(iso?.toString() ?? '');
     if (dt == null) return '—';
-    return DateFormat('d MMM yyyy, h:mm a').format(dt.toLocal());
+    return DateFormat('dd-MM-yyyy, h:mm a').format(dt.toLocal());
   }
 
   Future<void> _checkNow() async {

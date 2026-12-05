@@ -261,7 +261,7 @@ class _GlobalAuditTrailScreenState extends State<GlobalAuditTrailScreen> {
                   sortValue: (r) => r.time?.millisecondsSinceEpoch ?? 0,
                   cell: (r) => OfficeErpCell.mono(
                     context,
-                    r.time == null ? r.entry.timestamp : DateFormat('dd MMM yyyy, hh:mm a').format(r.time!),
+                    r.time == null ? r.entry.timestamp : DateFormat('dd-MM-yyyy, hh:mm a').format(r.time!),
                   ),
                 ),
                 OfficeErpColumn(
@@ -308,7 +308,7 @@ class _GlobalAuditTrailScreenState extends State<GlobalAuditTrailScreen> {
     final e = r.entry;
     return OfficeErpDetailPanel(
       title: r.user,
-      subtitle: '${DateFormat('dd MMM yyyy').format(dt)} • ${DateFormat('hh:mm a').format(dt)}',
+      subtitle: '${DateFormat('dd-MM-yyyy').format(dt)} • ${DateFormat('hh:mm a').format(dt)}',
       onClose: onClose,
       leading: CircleAvatar(
         radius: 18,

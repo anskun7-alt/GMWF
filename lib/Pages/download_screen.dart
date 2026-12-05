@@ -2,6 +2,7 @@
 // Note: excel package aliased as 'xl' to avoid Border conflict with Flutter
 
 import 'package:gmwf/services/branch_lock.dart';
+import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:gmwf/services/branch_scope.dart';
 import 'dart:convert';
 import 'dart:io';
@@ -223,11 +224,11 @@ class _DownloadScreenState extends State<DownloadScreen>
         return 'All Time';
       case DateFilterMode.singleDay:
         return _singleDate != null
-            ? DateFormat('dd MMM yyyy').format(_singleDate!)
+            ? DateFormat('dd-MM-yyyy').format(_singleDate!)
             : 'Pick a date';
       case DateFilterMode.dateRange:
         if (_rangeStart != null && _rangeEnd != null) {
-          return '${DateFormat('dd MMM').format(_rangeStart!)} → ${DateFormat('dd MMM yyyy').format(_rangeEnd!)}';
+          return '${DateFormat('dd MMM').format(_rangeStart!)} → ${DateFormat('dd-MM-yyyy').format(_rangeEnd!)}';
         }
         return 'Pick range';
     }
@@ -261,7 +262,7 @@ class _DownloadScreenState extends State<DownloadScreen>
 
   // ─── Date pickers ────────────────────────────────────────────────────────────
   Future<void> _pickSingleDate() async {
-    final picked = await showDatePicker(
+    final picked = await showGmwfDatePicker(
       context: context,
       initialDate: _singleDate ?? DateTime.now(),
       firstDate: DateTime(2020),
@@ -272,7 +273,7 @@ class _DownloadScreenState extends State<DownloadScreen>
   }
 
   Future<void> _pickDateRange() async {
-    final picked = await showDateRangePicker(
+    final picked = await showGmwfDateRangePicker(
       context: context,
       initialDateRange: (_rangeStart != null && _rangeEnd != null)
           ? DateTimeRange(start: _rangeStart!, end: _rangeEnd!)
@@ -1712,7 +1713,7 @@ class _DownloadScreenState extends State<DownloadScreen>
         onTap: isBusy ? null : _pickSingleDate,
         child: _dateChip(
           _singleDate != null
-              ? DateFormat('EEEE, dd MMMM yyyy').format(_singleDate!)
+              ? DateFormat('EEEE, dd-MM-yyyy').format(_singleDate!)
               : 'Tap to pick a date',
           Icons.today_rounded,
           _singleDate != null,
@@ -1731,7 +1732,7 @@ class _DownloadScreenState extends State<DownloadScreen>
               onTap: isBusy ? null : _pickDateRange,
               child: _dateChip(
                 _rangeStart != null
-                    ? 'From: ${DateFormat('dd MMM yyyy').format(_rangeStart!)}'
+                    ? 'From: ${DateFormat('dd-MM-yyyy').format(_rangeStart!)}'
                     : 'From date',
                 Icons.calendar_today_rounded,
                 _rangeStart != null,
@@ -1748,7 +1749,7 @@ class _DownloadScreenState extends State<DownloadScreen>
               onTap: isBusy ? null : _pickDateRange,
               child: _dateChip(
                 _rangeEnd != null
-                    ? 'To: ${DateFormat('dd MMM yyyy').format(_rangeEnd!)}'
+                    ? 'To: ${DateFormat('dd-MM-yyyy').format(_rangeEnd!)}'
                     : 'To date',
                 Icons.event_rounded,
                 _rangeEnd != null,

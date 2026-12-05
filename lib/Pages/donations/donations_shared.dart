@@ -1048,7 +1048,7 @@ class BankSlip {
   String get weekLabel {
     try {
       final s = DateFormat('dd MMM').format(DateTime.parse(weekStart));
-      final e = DateFormat('dd MMM yyyy').format(DateTime.parse(weekEnd));
+      final e = DateFormat('dd-MM-yyyy').format(DateTime.parse(weekEnd));
       return '$s – $e';
     } catch (_) { return '$weekStart – $weekEnd'; }
   }
@@ -1073,7 +1073,7 @@ String buildThankYouMessage({
   String?                   date,
   String                    goodsItem     = '',
 }) {
-  final dateStr = date ?? DateFormat('dd MMM yyyy').format(DateTime.now());
+  final dateStr = date ?? DateFormat('dd-MM-yyyy').format(DateTime.now());
   // Always show clean receipt number (strip -L/-O suffix)
   final cleanReceipt = cleanReceiptNumber(receiptNo);
 
@@ -1256,7 +1256,7 @@ Future<Uint8List> _buildDonorReportPdfIsolate(Map<String, dynamic> data) async {
           pw.Column(
             crossAxisAlignment: pw.CrossAxisAlignment.end,
             children: [
-              pw.Text(DateFormat('dd MMM yyyy').format(DateTime.now()), style: pw.TextStyle(font: fontR, fontSize: 10, color: PdfColors.grey600)),
+              pw.Text(DateFormat('dd-MM-yyyy').format(DateTime.now()), style: pw.TextStyle(font: fontR, fontSize: 10, color: PdfColors.grey600)),
               pw.SizedBox(height: 8),
               if (donor.id.isNotEmpty)
                 pw.Container(
@@ -1453,7 +1453,7 @@ Future<Uint8List> _buildTransactionsLedgerPdfIsolate(Map<String, dynamic> data) 
             ]),
           ]),
           pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.end, children: [
-            pw.Text(DateFormat('dd MMM yyyy HH:mm').format(DateTime.now()), style: pw.TextStyle(font: fontR, fontSize: 10, color: PdfColors.grey600)),
+            pw.Text(DateFormat('dd-MM-yyyy HH:mm').format(DateTime.now()), style: pw.TextStyle(font: fontR, fontSize: 10, color: PdfColors.grey600)),
             pw.Text('Total: PKR ${NumberFormat('#,###').format(total)}', style: pw.TextStyle(font: fontB, fontSize: 12, color: PdfColor.fromInt(0xFF0F172A))),
           ]),
         ],
@@ -2772,9 +2772,9 @@ pw.TableRow _pdfTableRow(String label, String value) =>
 String _fmtNum(double v) => NumberFormat('#,##0', 'en_US').format(v);
 String _fmtDate(String? raw) {
   try {
-    return DateFormat('dd MMM yyyy').format(DateTime.parse(raw ?? ''));
+    return DateFormat('dd-MM-yyyy').format(DateTime.parse(raw ?? ''));
   } catch (_) {
-    return raw ?? DateFormat('dd MMM yyyy').format(DateTime.now());
+    return raw ?? DateFormat('dd-MM-yyyy').format(DateTime.now());
   }
 }
 

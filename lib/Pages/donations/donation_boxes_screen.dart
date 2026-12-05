@@ -13,6 +13,7 @@
 // storage are unchanged. Colours come from context.comfort only.
 
 import 'package:flutter/material.dart';
+import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
@@ -1238,7 +1239,7 @@ class _DonationBoxesWidgetState extends State<DonationBoxesWidget> {
                       const SizedBox(height: 6),
                       InkWell(
                         onTap: () async {
-                          final picked = await showDatePicker(
+                          final picked = await showGmwfDatePicker(
                             context: ctx,
                             initialDate: selectedDate,
                             firstDate: DateTime(2020),
@@ -1261,7 +1262,7 @@ class _DonationBoxesWidgetState extends State<DonationBoxesWidget> {
                               Icon(Icons.calendar_today_rounded, size: 16, color: c.brand),
                               const SizedBox(width: 10),
                               Text(
-                                DateFormat('dd MMM yyyy').format(selectedDate),
+                                DateFormat('dd-MM-yyyy').format(selectedDate),
                                 style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: c.textPrimary),
                               ),
                               const Spacer(),
@@ -1429,7 +1430,7 @@ class _DonationBoxesWidgetState extends State<DonationBoxesWidget> {
                         const SizedBox(height: 6),
                         InkWell(
                           onTap: () async {
-                            final picked = await showDatePicker(
+                            final picked = await showGmwfDatePicker(
                               context: ctx,
                               initialDate: incidentDate,
                               firstDate: DateTime(2020),
@@ -1451,7 +1452,7 @@ class _DonationBoxesWidgetState extends State<DonationBoxesWidget> {
                               children: [
                                 Icon(Icons.calendar_today_rounded, size: 16, color: c.brand),
                                 const SizedBox(width: 10),
-                                Text(DateFormat('dd MMM yyyy').format(incidentDate), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: c.textPrimary)),
+                                Text(DateFormat('dd-MM-yyyy').format(incidentDate), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: c.textPrimary)),
                                 const Spacer(),
                                 Icon(Icons.edit_rounded, size: 14, color: c.textMuted),
                               ],
@@ -2251,7 +2252,7 @@ class _OpeningTimelineItem extends StatelessWidget {
     final c = context.comfort;
     final fmt = NumberFormat('#,##0');
     final date = DateTime.tryParse(opening.openDate);
-    final dateLabel = date != null ? DateFormat('dd MMM yyyy').format(date) : opening.openDate;
+    final dateLabel = date != null ? DateFormat('dd-MM-yyyy').format(date) : opening.openDate;
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: Gsp.sp2),

@@ -576,7 +576,7 @@ class _NotificationScreenState extends State<NotificationScreen> {
       isUrdu: isUrdu,
       category: category,
       when: dt?.toLocal(),
-      timeText: dt != null ? DateFormat('dd MMM yyyy, hh:mm a').format(dt.toLocal()) : '',
+      timeText: dt != null ? DateFormat('dd-MM-yyyy, hh:mm a').format(dt.toLocal()) : '',
       seen: item['seen'] == true,
       targetScreen: (item['targetScreen'] ?? item['target_screen'] ?? '').toString(),
     );

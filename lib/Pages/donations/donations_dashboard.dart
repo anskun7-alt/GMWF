@@ -12,6 +12,7 @@
 // Colours come from context.comfort only.
 
 import 'package:flutter/material.dart';
+import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
 import 'package:gmwf/design/components/app_toast.dart';
 import 'package:gmwf/widgets/erp/office_erp.dart';
@@ -625,7 +626,7 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
         cell: (d) {
           final dt = donationDisplayDate(d);
           return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(DateFormat('dd MMM yyyy').format(dt), maxLines: 1, style: GText.body2(c.textPrimary)),
+            Text(DateFormat('dd-MM-yyyy').format(dt), maxLines: 1, style: GText.body2(c.textPrimary)),
             Text(DateFormat('hh:mm a').format(dt), maxLines: 1, style: GText.caption(c.textMuted)),
           ]);
         },
@@ -1778,7 +1779,7 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
                           InkWell(
                             borderRadius: BorderRadius.circular(8),
                             onTap: () async {
-                              final range = await showDateRangePicker(
+                              final range = await showGmwfDateRangePicker(
                                 context: ctx,
                                 firstDate: DateTime(2020),
                                 lastDate: DateTime(2030),
@@ -2165,7 +2166,7 @@ class _ExportDialogState extends State<_ExportDialog> {
         break;
 
       case 'specific':
-        final date = await showDatePicker(
+        final date = await showGmwfDatePicker(
           context: context,
           initialDate: DateTime.now(),
           firstDate: DateTime(2020),
@@ -2177,7 +2178,7 @@ class _ExportDialogState extends State<_ExportDialog> {
         break;
 
       case 'range':
-        final range = await showDateRangePicker(
+        final range = await showGmwfDateRangePicker(
           context: context,
           firstDate: DateTime(2020),
           lastDate: DateTime(2030),

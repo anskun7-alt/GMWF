@@ -867,7 +867,7 @@ class _PayrollTabState extends State<PayrollTab> {
 
   static String _ledgerDate(Map<String, dynamic> e) {
     final d = DateTime.tryParse(e['date']?.toString() ?? '');
-    return d == null ? '' : DateFormat('EEE, dd MMM yyyy').format(d);
+    return d == null ? '' : DateFormat('EEE, dd-MM-yyyy').format(d);
   }
 
   Widget _buildLedgerTimelineView() {

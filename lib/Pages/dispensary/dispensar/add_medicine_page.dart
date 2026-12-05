@@ -47,6 +47,8 @@ import 'package:gmwf/services/stock/stock_reader.dart';
 import 'package:gmwf/utils/string_similarity_helper.dart';
 import 'package:gmwf/widgets/app_back_button.dart';
 import 'package:gmwf/widgets/blurred_dialog_observer.dart';
+import 'package:gmwf/widgets/erp/office_erp.dart';
+import 'package:gmwf/widgets/gmwf_pickers.dart';
 
 class AddMedicinePage extends StatefulWidget {
   final String branchId;
@@ -258,6 +260,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
     _mode = AddMedicineModeService.getPreferredMode();
     _showFirstRunBanner = AddMedicineModeService.shouldShowFirstRunPrompt();
 
+    _ensurePickedBranch();
     _loadCatalogAndStock();
     _searchCtrl.addListener(_onSearchChanged);
     _guidedQtyCtrl.addListener(_onGuidedInputChanged);
@@ -338,13 +341,140 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
   }
 
   // ── Branch & Pool Helpers ─────────────────────────────────────────────────
-  String _resolvedBranch() {
+  String _resolvedBranch() => _resolveBranchFor(widget.branchId);
+
+  static bool _isWildBranch(String b) {
+    final low = b.trim().toLowerCase();
+    return low.isEmpty ||
+        low == 'default' ||
+        low == 'all' ||
+        low == 'global' ||
+        low == 'hq' ||
+        low == 'unknown' ||
+        low == 'null';
+  }
+
+  String _resolveBranchFor(String requested) {
     // Branch lock (user, 2026-12-04): non-HQ users only add stock to their own branch.
-    var b = BranchLock.scopeBranch(widget.branchId).trim();
-    if (b.isEmpty || b.toLowerCase() == 'default' || b.toLowerCase() == 'all' || b.toLowerCase() == 'unknown') {
+    var b = BranchLock.scopeBranch(requested).trim();
+    if (_isWildBranch(b)) {
+      // "All Branches" in the top bar (HQ): the branch picked on this page, never a
+      // silent fallback to the user's own branch.
+      final picked = _pickedBranch;
+      if (BranchLock.canPickOtherBranches() && picked != null && picked.isNotEmpty) return picked;
       b = LocalStorageService.getActiveBranchId() ?? 'karachi';
     }
     return b;
+  }
+
+  /// Branch picked on this page while the top bar says "All Branches" (HQ only).
+  String? _pickedBranch;
+
+  /// True when the top bar has no single branch and the user may add stock to any branch:
+  /// the header then shows the "Adding stock to:" picker.
+  bool get _showBranchPicker =>
+      BranchLock.canPickOtherBranches() &&
+      _isWildBranch(BranchLock.scopeBranch(widget.branchId)) &&
+      _pickableBranches().isNotEmpty;
+
+  /// Real branches (no all / global / hq / unknown), names from the branch directory.
+  List<MapEntry<String, String>> _pickableBranches() {
+    final out = <MapEntry<String, String>>[];
+    final seen = <String>{};
+    for (final b in LocalStorageService.getLocalBranchesList()) {
+      final id = (b['id'] ?? '').toString().trim();
+      if (_isWildBranch(id) || !seen.add(id.toLowerCase())) continue;
+      out.add(MapEntry(id, LocalStorageService.getBranchName(id)));
+    }
+    out.sort((a, b) => a.value.toLowerCase().compareTo(b.value.toLowerCase()));
+    return out;
+  }
+
+  /// Default for the picker: the user's own branch when it is in the list, else the first.
+  void _ensurePickedBranch() {
+    if (!BranchLock.canPickOtherBranches() || !_isWildBranch(BranchLock.scopeBranch(widget.branchId))) return;
+    final options = _pickableBranches();
+    if (options.isEmpty) return;
+    bool listed(String? id) => id != null && options.any((o) => o.key.toLowerCase() == id.toLowerCase());
+    if (listed(_pickedBranch)) return;
+    final own = LocalStorageService.getActiveBranchId();
+    _pickedBranch = listed(own)
+        ? options.firstWhere((o) => o.key.toLowerCase() == own!.toLowerCase()).key
+        : options.first.key;
+  }
+
+  bool get _hasUnsavedWork =>
+      _expressList.isNotEmpty || (_guidedStep == _GuidedStep.details && _guidedSelectedItem != null);
+
+  /// Drops the express list and the guided selection (they belong to the old branch).
+  void _resetWorkForBranchChange() {
+    for (final d in _expressList) {
+      d.dispose();
+    }
+    _expressList.clear();
+    _expressBulkExpiry = null;
+    _expressBulkQty = null;
+    _expressBulkQtyCtrl.clear();
+    _expressShowDone = false;
+    _guidedSelectedItem = null;
+    _guidedQtyCtrl.clear();
+    _guidedExpiryDate = null;
+    _guidedStep = _GuidedStep.find;
+  }
+
+  Future<void> _onPickBranch(String? next) async {
+    if (next == null || next == _pickedBranch || _isSaving) return;
+    if (_hasUnsavedWork) {
+      final count = _expressList.length;
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => _AddMedDialogShell(
+          icon: GIcons.branch,
+          tone: ctx.comfort.warning,
+          title: 'Change branch?',
+          subtitle: 'Adding stock to ${LocalStorageService.getBranchName(next)}',
+          body: Text(
+            count > 0
+                ? 'Your list of $count medicine${count == 1 ? '' : 's'} has not been added yet. '
+                    'It will be cleared, because it was made for ${LocalStorageService.getBranchName(_pickedBranch ?? '')}.'
+                : 'The medicine you selected will be cleared, because it was picked for '
+                    '${LocalStorageService.getBranchName(_pickedBranch ?? '')}.',
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Keep current branch')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Clear and change')),
+          ],
+        ),
+      );
+      if (ok != true || !mounted) return;
+    }
+    setState(() {
+      _resetWorkForBranchChange();
+      _pickedBranch = next;
+    });
+    _loadCatalogAndStock();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _focusSearch());
+  }
+
+  @override
+  void didUpdateWidget(covariant AddMedicinePage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.branchId == widget.branchId) return;
+    final before = _resolveBranchFor(oldWidget.branchId);
+    _ensurePickedBranch();
+    final after = _resolvedBranch();
+    if (before.toLowerCase() != after.toLowerCase() && _hasUnsavedWork) {
+      // The list was made for the old branch; it must not be added to the new one.
+      _resetWorkForBranchChange();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        AppToast.showSnackBar(
+          context,
+          SnackBar(content: Text('Branch changed to ${LocalStorageService.getBranchName(after)}: your list was cleared.')),
+        );
+      });
+    }
+    _loadCatalogAndStock();
   }
 
   StockPool? _stockPool(String branch) => StockPool.of(
@@ -619,31 +749,25 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
 
   String _formatStorageDate(DateTime d) => DateFormat('yyyy-MM-01').format(d);
 
+  /// Stored expiry ("yyyy-MM-01") shown as month + year ("Dec 2027"); anything else as is.
+  String _shownExpiry(String stored) {
+    final d = DateTime.tryParse(stored.trim());
+    return d == null ? stored : _formatDisplayDate(d);
+  }
+
   Future<DateTime?> _openExpiryPicker({DateTime? initialDate}) async {
-    final c = context.comfort;
     final now = DateTime.now();
     final first = DateTime(now.year, now.month + 1, 1);
     var init = initialDate ?? DateTime(now.year + 1, now.month, 1);
     if (init.isBefore(first)) init = first;
-    final picked = await showDatePicker(
+    // The app's own date picker (month + year lists, day-first). Only months after the
+    // current one can be picked; the chosen day is replaced by 01.
+    final picked = await showGmwfDatePicker(
       context: context,
       initialDate: init,
-      // Only months after the current one can be picked; the chosen day is replaced by 01.
       firstDate: first,
       lastDate: DateTime(now.year + 10, 12, 31),
-      initialDatePickerMode: DatePickerMode.year,
       helpText: 'Expiry month (day is set to 01)',
-      builder: (ctx, child) => Theme(
-        data: Theme.of(ctx).copyWith(
-          colorScheme: Theme.of(ctx).colorScheme.copyWith(
-                primary: c.brand,
-                onPrimary: c.onBrand,
-                surface: c.surface,
-                onSurface: c.textPrimary,
-              ),
-        ),
-        child: child!,
-      ),
     );
     return picked == null ? null : DateTime(picked.year, picked.month, 1);
   }
@@ -712,7 +836,9 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
   /// it stays for this visit so a whole monthly batch goes under one month.
   String? _bookMonth;
 
-  Widget _bookMonthPicker(GComfortColors c) {
+  /// [showLabel] false = the dropdown alone (the express settings card has its own
+  /// "Stock month" row label). Same options and the same value either way.
+  Widget _bookMonthPicker(GComfortColors c, {bool showLabel = true}) {
     final now = DateTime.now();
     final options = <String?>[
       null,
@@ -724,36 +850,42 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
       return DateFormat('MMMM yyyy').format(DateTime(int.parse(p[0]), int.parse(p[1])));
     }
 
-    return Row(
-      children: [
-        Text('Stock month:', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: c.textPrimary)),
-        const SizedBox(width: 10),
-        Flexible(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 280),
-            child: Container(
-              height: 40,
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              decoration: BoxDecoration(
-                color: c.surface,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: _bookMonth == null ? c.border : c.brand),
-              ),
-              child: DropdownButtonHideUnderline(
-                child: DropdownButton<String?>(
-                  value: _bookMonth,
-                  isExpanded: true,
-                  isDense: true,
-                  dropdownColor: c.surface,
-                  icon: Icon(GIcons.calendar, size: 16, color: c.brand),
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: c.textPrimary),
-                  items: [for (final m in options) DropdownMenuItem<String?>(value: m, child: Text(label(m)))],
-                  onChanged: _isSaving ? null : (v) => setState(() => _bookMonth = v),
-                ),
-              ),
-            ),
+    final dropdown = ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 280),
+      child: Container(
+        height: 34,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        decoration: BoxDecoration(
+          color: c.surface,
+          borderRadius: OfficeErp.radius,
+          border: Border.all(color: _bookMonth == null ? c.borderStrong : c.brand),
+        ),
+        child: DropdownButtonHideUnderline(
+          child: DropdownButton<String?>(
+            value: _bookMonth,
+            isExpanded: true,
+            isDense: true,
+            dropdownColor: c.surface,
+            icon: Icon(GIcons.calendar, size: 16, color: c.brand),
+            style: GText.body2Bold(c.textPrimary),
+            items: [
+              for (final m in options)
+                DropdownMenuItem<String?>(value: m, child: Text(label(m), maxLines: 1, overflow: TextOverflow.ellipsis)),
+            ],
+            onChanged: _isSaving ? null : (v) => setState(() => _bookMonth = v),
           ),
         ),
+      ),
+    );
+
+    if (!showLabel) {
+      return Align(alignment: AlignmentDirectional.centerStart, child: dropdown);
+    }
+    return Row(
+      children: [
+        Text('Stock month:', style: GText.body2Bold(c.textPrimary)),
+        const SizedBox(width: Gsp.sp3),
+        Flexible(child: dropdown),
       ],
     );
   }
@@ -1761,7 +1893,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+      padding: const EdgeInsets.symmetric(horizontal: Gsp.sp4, vertical: Gsp.sp2 + 2),
       decoration: BoxDecoration(
         color: c.surface,
         border: Border(bottom: BorderSide(color: c.border)),
@@ -1773,49 +1905,38 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Container(
-                width: 40,
-                height: 40,
+                width: 36,
+                height: 36,
                 decoration: BoxDecoration(
                   color: c.brandSoft,
-                  borderRadius: BorderRadius.circular(11),
-                  border: Border.all(color: c.brand.withValues(alpha: 0.25)),
+                  borderRadius: OfficeErp.radius,
                 ),
-                child: Icon(Icons.medication_rounded, color: c.brand, size: 22),
+                child: Icon(GIcons.medicine, color: c.brand, size: 20),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: Gsp.sp3),
               Flexible(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(
-                      'Add Medicine',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w800,
-                        color: c.textPrimary,
-                        letterSpacing: -0.2,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Row(
+                    Text('Add Medicine', style: GText.h3(c.textPrimary)),
+                    const SizedBox(height: 1),
+                    if (_showBranchPicker) _buildBranchPicker(c, poolMissing: poolMissing) else Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Icon(
-                          poolMissing ? Icons.warning_amber_rounded : Icons.location_on_outlined,
-                          size: 14,
-                          color: poolMissing ? c.danger : c.brandStrong,
+                          poolMissing ? GIcons.warning : GIcons.location,
+                          size: 13,
+                          color: poolMissing ? c.danger : c.textMuted,
                         ),
                         const SizedBox(width: 4),
                         Flexible(
                           child: Text(
                             _activeScopeLabel(),
+                            maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w600,
-                              color: poolMissing ? c.danger : c.textSecondary,
-                            ),
+                            style: GText.caption(poolMissing ? c.danger : c.textSecondary)
+                                .copyWith(fontWeight: FontWeight.w600),
                           ),
                         ),
                       ],
@@ -1833,8 +1954,8 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 titleBlock,
-                const SizedBox(height: 12),
-                modeSwitch,
+                const SizedBox(height: Gsp.sp2),
+                Align(alignment: AlignmentDirectional.centerStart, child: modeSwitch),
               ],
             );
           }
@@ -1850,6 +1971,64 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
     );
   }
 
+  /// "Adding stock to: [branch ▾]" shown when the top bar says "All Branches" (HQ):
+  /// the stock goes to the branch picked here, never silently to the user's own.
+  Widget _buildBranchPicker(GComfortColors c, {required bool poolMissing}) {
+    final options = _pickableBranches();
+    final branch = _resolvedBranch();
+    final pool = _stockPool(branch);
+    final value = options.any((o) => o.key == _pickedBranch) ? _pickedBranch : options.first.key;
+    final campNote = pool == null
+        ? 'Select camp'
+        : ((pool.camp != null && pool.camp!.isNotEmpty) ? CampSessionService.getCampLabel(pool.camp!, branch) : null);
+    return Padding(
+      padding: const EdgeInsets.only(top: 3),
+      child: Wrap(
+        spacing: 6,
+        runSpacing: 4,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(GIcons.location, size: 14, color: c.brand),
+            const SizedBox(width: 4),
+            Text('Adding stock to:', style: GText.body2Bold(c.textPrimary)),
+          ]),
+          Container(
+            height: 30,
+            constraints: const BoxConstraints(maxWidth: 240),
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            decoration: BoxDecoration(
+              color: c.brandSoft,
+              borderRadius: OfficeErp.radius,
+              border: Border.all(color: c.brand.withValues(alpha: 0.5)),
+            ),
+            child: DropdownButtonHideUnderline(
+              child: DropdownButton<String>(
+                value: value,
+                isDense: true,
+                dropdownColor: c.surface,
+                icon: Icon(GIcons.chevronDown, size: 16, color: c.brandStrong),
+                style: GText.body2Bold(c.brandStrong),
+                items: [
+                  for (final o in options)
+                    DropdownMenuItem<String>(
+                      value: o.key,
+                      child: Text(o.value, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    ),
+                ],
+                onChanged: _isSaving ? null : _onPickBranch,
+              ),
+            ),
+          ),
+          if (campNote != null)
+            Text(
+              poolMissing ? '($campNote)' : '• $campNote',
+              style: GText.caption(poolMissing ? c.danger : c.textSecondary).copyWith(fontWeight: FontWeight.w600),
+            ),
+        ],
+      ),
+    );
+  }
   Widget _buildModeSegmentedSwitch(GComfortColors c) {
     Widget seg(AddMedicineMode m, IconData icon, String subtitleHint) {
       final selected = _mode == m;
@@ -1859,28 +2038,24 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
         label: '${m.label} mode: $subtitleHint',
         child: InkWell(
           onTap: () => _switchMode(m),
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(6),
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 180),
-            constraints: const BoxConstraints(minHeight: 44, minWidth: 126),
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            constraints: const BoxConstraints(minHeight: 34, minWidth: 112),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
             decoration: BoxDecoration(
               color: selected ? c.brand : Colors.transparent,
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(6),
             ),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(icon, size: 17, color: selected ? c.onBrand : c.textSecondary),
-                const SizedBox(width: 8),
+                Icon(icon, size: 16, color: selected ? c.onBrand : c.textSecondary),
+                const SizedBox(width: 6),
                 Text(
                   m.label,
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                    color: selected ? c.onBrand : c.textPrimary,
-                  ),
+                  style: GText.body2Bold(selected ? c.onBrand : c.textPrimary),
                 ),
                 if (m == AddMedicineMode.express && _expressList.isNotEmpty) ...[
                   const SizedBox(width: 6),
@@ -1888,7 +2063,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
                     padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                     decoration: BoxDecoration(
                       color: selected ? c.onBrand.withValues(alpha: 0.22) : c.brandSoft,
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(8),
                     ),
                     child: Text(
                       '${_expressList.length}',
@@ -1908,11 +2083,11 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
     }
 
     return Container(
-      padding: const EdgeInsets.all(4),
+      padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
         color: c.surfaceSunken,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: c.borderStrong),
+        borderRadius: OfficeErp.radius,
+        border: Border.all(color: c.border),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -1936,13 +2111,13 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
     }) {
       return InkWell(
         onTap: () => _switchMode(mode),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(8),
         child: Container(
           constraints: const BoxConstraints(minHeight: 74),
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
             color: c.surface,
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(8),
             border: Border.all(
               color: recommended ? c.brand : c.borderStrong,
               width: recommended ? 1.5 : 1,
@@ -2007,7 +2182,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: c.brandSoft,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(10),
         border: Border.all(color: c.brand.withValues(alpha: 0.3)),
       ),
       child: Column(
@@ -2100,7 +2275,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
           decoration: BoxDecoration(
             color: active ? c.brandSoft : c.surface,
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(8),
             border: Border.all(
               color: active ? c.brand : (done ? c.success.withValues(alpha: 0.4) : c.border),
               width: active ? 1.5 : 1,
@@ -2161,7 +2336,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
           padding: const EdgeInsets.all(18),
           decoration: BoxDecoration(
             color: c.surface,
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(10),
             border: Border.all(color: c.border),
           ),
           child: Column(
@@ -2269,7 +2444,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: c.surface,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(10),
         border: Border.all(color: c.border),
       ),
       child: Column(
@@ -2295,7 +2470,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
               color: c.brandSoft,
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(10),
               border: Border.all(color: c.brand.withValues(alpha: 0.3)),
             ),
             child: Wrap(
@@ -2382,15 +2557,15 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
                         fillColor: c.surfaceSunken,
                         contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                         border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
+                          borderRadius: BorderRadius.circular(8),
                           borderSide: BorderSide(color: c.borderStrong),
                         ),
                         enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
+                          borderRadius: BorderRadius.circular(8),
                           borderSide: BorderSide(color: c.borderStrong),
                         ),
                         focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
+                          borderRadius: BorderRadius.circular(8),
                           borderSide: BorderSide(color: c.brand, width: 2),
                         ),
                       ),
@@ -2436,7 +2611,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
               decoration: BoxDecoration(
                 color: c.successBg,
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(8),
                 border: Border.all(color: c.success.withValues(alpha: 0.35)),
               ),
               child: Row(
@@ -2581,7 +2756,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
                 disabledBackgroundColor: c.surfaceSunken,
                 disabledForegroundColor: c.textMuted,
                 elevation: 0,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
               ),
               onPressed: (hasValidInput && !_isSaving) ? _submitGuided : null,
               icon: _isSaving
@@ -2610,7 +2785,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
       padding: const EdgeInsets.all(28),
       decoration: BoxDecoration(
         color: c.surface,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(10),
         border: Border.all(color: c.border),
       ),
       child: Column(
@@ -2643,7 +2818,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
               color: c.surfaceSunken,
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(10),
               border: Border.all(color: c.border),
             ),
             child: Column(
@@ -2675,7 +2850,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
                     _infoTag(
                       c,
                       Icons.event_outlined,
-                      res.expiryDate.isNotEmpty ? 'Expiry: ${res.expiryDate}' : 'No expiry set',
+                      res.expiryDate.isNotEmpty ? 'Expiry: ${_shownExpiry(res.expiryDate)}' : 'No expiry set',
                       highlight: res.expiryDate.isEmpty ? c.warning : null,
                     ),
                   ],
@@ -2693,7 +2868,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
                     backgroundColor: c.brand,
                     foregroundColor: c.onBrand,
                     elevation: 0,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                   ),
                   onPressed: _resetGuidedToFind,
                   icon: const Icon(Icons.add_rounded, size: 20),
@@ -2706,7 +2881,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
                   style: OutlinedButton.styleFrom(
                     foregroundColor: c.textPrimary,
                     side: BorderSide(color: c.borderStrong),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                   ),
                   onPressed: _goBackToInventory,
                   icon: const Icon(Icons.inventory_2_outlined, size: 19),
@@ -2739,7 +2914,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: c.surface,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(10),
         border: Border.all(color: c.border),
       ),
       child: Column(
@@ -2776,7 +2951,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
                           [
                             if (r.dose.isNotEmpty) r.dose,
                             r.type,
-                            if (r.expiryDate.isNotEmpty) 'Exp: ${r.expiryDate}' else 'No expiry',
+                            if (r.expiryDate.isNotEmpty) 'Exp: ${_shownExpiry(r.expiryDate)}' else 'No expiry',
                           ].join(' • '),
                           style: TextStyle(fontSize: 12, color: c.textSecondary),
                         ),
@@ -2818,29 +2993,45 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
         final isWide = constraints.maxWidth >= 920;
 
         if (isWide) {
+          // The catalogue takes the room (names need it); the list keeps a steady width.
+          final listWidth = (constraints.maxWidth * 0.40).clamp(400.0, 540.0);
           return Padding(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(Gsp.sp4),
             child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Expanded(flex: 5, child: _buildExpressSearchPane(c, expandList: true)),
-                const SizedBox(width: 16),
-                Expanded(flex: 6, child: _buildExpressYourListPane(c, expandList: true)),
+                Expanded(child: _buildExpressSearchPane(c, expandList: true)),
+                const SizedBox(width: Gsp.sp3),
+                SizedBox(width: listWidth, child: _buildExpressYourListPane(c, expandList: true)),
               ],
             ),
           );
         }
 
-        return SingleChildScrollView(
-          padding: const EdgeInsets.all(14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _buildExpressSearchPane(c, expandList: false),
-              const SizedBox(height: 16),
-              _buildExpressYourListPane(c, expandList: false),
-            ],
-          ),
+        // Narrow: everything scrolls, the Add button stays pinned at the bottom.
+        return Column(
+          children: [
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(Gsp.sp3),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _buildExpressSearchPane(c, expandList: false),
+                    const SizedBox(height: Gsp.sp3),
+                    _buildExpressYourListPane(c, expandList: false, withFooter: false),
+                  ],
+                ),
+              ),
+            ),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: c.surface,
+                border: Border(top: BorderSide(color: c.border)),
+              ),
+              child: SafeArea(top: false, child: _buildExpressFooter(c)),
+            ),
+          ],
         );
       },
     );
@@ -2854,11 +3045,13 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
         : (hasQuery ? _searchCatalog(applyTypeFilter: false) : const <Map<String, dynamic>>[]);
 
     Widget listArea;
+    var isTable = false;
     if (!hasQuery && !_showFullList) {
       listArea = _buildSearchIdleHint(c, isExpress: true);
     } else if (results.isEmpty) {
       listArea = _buildNoMatchesState(c, query);
     } else {
+      isTable = true;
       listArea = _buildCatalogTable(
         c,
         results,
@@ -2866,72 +3059,220 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
         showAdminActions: _showFullList && _canManageCatalog,
       );
     }
+    // Hints and the "not found" box size to their content; in a fixed-height pane they
+    // may scroll instead of overflowing on short windows.
+    if (expandList && !isTable) {
+      listArea = SingleChildScrollView(child: listArea);
+    }
 
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: c.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: c.border),
-      ),
-      child: Column(
+    return OfficeErpCard(
+      expand: expandList,
+      title: 'Find & scan medicines',
+      subtitle: 'Scan box after box (Enter adds & clears) or search by name.',
+      toolbar: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: expandList ? MainAxisSize.max : MainAxisSize.min,
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Text(
-            'Find & scan medicines',
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: c.textPrimary),
-          ),
-          const SizedBox(height: 3),
-          Text(
-            'Scan box after box (Enter adds & clears) or search by name.',
-            style: TextStyle(fontSize: 13, color: c.textSecondary),
-          ),
-          const SizedBox(height: 12),
           _buildSearchField(c),
-          const SizedBox(height: 10),
-          _buildFullListToggleRow(c),
+          const SizedBox(height: Gsp.sp2),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  (hasQuery || _showFullList)
+                      ? 'Showing ${results.length} of ${_catalogItems.length} medicines'
+                      : '${_catalogItems.length} medicines in the catalogue',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GText.caption(c.textMuted).copyWith(fontWeight: FontWeight.w600),
+                ),
+              ),
+              const SizedBox(width: Gsp.sp2),
+              _fullListToggleButton(c),
+            ],
+          ),
           if (_showFullList) ...[
-            const SizedBox(height: 10),
+            const SizedBox(height: Gsp.sp1),
             _buildTypeFilterPills(c),
           ],
-          const SizedBox(height: 12),
-          if (hasQuery || _showFullList)
+        ],
+      ),
+      padding: const EdgeInsets.all(Gsp.sp3),
+      child: listArea,
+    );
+  }
+
+  /// Bulk settings for the whole list: expiry, quantity and stock month as compact
+  /// labelled rows. Same handlers as before (bulk expiry / bulk qty / book month).
+  Widget _buildExpressBulkSettings(GComfortColors c) {
+    final expiryIsQuick = _expressBulkExpiry != null &&
+        const [6, 12, 24, 36].any((m) {
+          final t = _addMonths(m);
+          final s = _expressBulkExpiry!;
+          return s.year == t.year && s.month == t.month && s.day == t.day;
+        });
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 2, bottom: Gsp.sp2),
+          child: Text('SAME FOR EVERY ITEM', style: GText.overline(c.textMuted)),
+        ),
+        _AddMedSettingRow(
+          icon: GIcons.event,
+          label: 'Expiry',
+          child: Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              _expiryQuickChip(c, '6 months', _addMonths(6), _expressBulkExpiry, _applyBulkExpiryToExpressList),
+              _expiryQuickChip(c, '1 year', _addMonths(12), _expressBulkExpiry, _applyBulkExpiryToExpressList),
+              _expiryQuickChip(c, '2 years', _addMonths(24), _expressBulkExpiry, _applyBulkExpiryToExpressList),
+              _expiryQuickChip(c, '3 years', _addMonths(36), _expressBulkExpiry, _applyBulkExpiryToExpressList),
+              _compactChip(
+                c,
+                icon: GIcons.calendar,
+                label: (_expressBulkExpiry != null && !expiryIsQuick)
+                    ? _formatDisplayDate(_expressBulkExpiry!)
+                    : 'Pick date',
+                selected: _expressBulkExpiry != null && !expiryIsQuick,
+                onTap: () async {
+                  final picked = await _openExpiryPicker(initialDate: _expressBulkExpiry);
+                  if (picked != null && mounted) _applyBulkExpiryToExpressList(picked);
+                },
+              ),
+              if (_expressBulkExpiry != null)
+                _clearIconButton(c, tooltip: 'Clear all dates', onTap: () => _applyBulkExpiryToExpressList(null)),
+            ],
+          ),
+        ),
+        const SizedBox(height: Gsp.sp2),
+        _AddMedSettingRow(
+          icon: GIcons.stock,
+          label: 'Quantity',
+          child: Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              for (final q in const [10, 20, 50, 100, 200, 500]) _qtyQuickChip(c, q),
+              SizedBox(
+                width: 92,
+                height: 32,
+                child: TextField(
+                  controller: _expressBulkQtyCtrl,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  style: GText.body2Bold(c.textPrimary),
+                  decoration: _compactInputDecoration(c, hint: 'Other qty'),
+                  onSubmitted: (v) => _applyBulkQtyToExpressList(int.tryParse(v.trim())),
+                ),
+              ),
+              _actionChipButton(
+                c,
+                label: 'Apply to all',
+                onTap: _isSaving
+                    ? null
+                    : () => _applyBulkQtyToExpressList(int.tryParse(_expressBulkQtyCtrl.text.trim())),
+              ),
+              if (_expressBulkQty != null)
+                _clearIconButton(c, tooltip: 'Clear all quantities', onTap: () => _applyBulkQtyToExpressList(null)),
+            ],
+          ),
+        ),
+        const SizedBox(height: Gsp.sp2),
+        _AddMedSettingRow(
+          icon: GIcons.ledger,
+          label: 'Stock month',
+          child: _bookMonthPicker(c, showLabel: false),
+        ),
+        const SizedBox(height: 2),
+      ],
+    );
+  }
+
+  /// Pinned footer: the warning line and the one primary button (same rules as before).
+  Widget _buildExpressFooter(GComfortColors c) {
+    final count = _expressList.length;
+    final invalidCount = _expressList.where((d) => (d.quantity <= 0 && d.expiryDate == null) || _isPastDate(d.expiryDate)).length;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(Gsp.sp3, Gsp.sp2 + 2, Gsp.sp3, Gsp.sp3),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (count > 0 && invalidCount > 0)
             Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Text(
-                'Showing ${results.length} of ${_catalogItems.length} medicines',
-                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: c.textSecondary),
+              padding: const EdgeInsets.only(bottom: Gsp.sp2),
+              child: Row(
+                children: [
+                  Icon(GIcons.warning, size: 16, color: c.warning),
+                  const SizedBox(width: Gsp.sp2),
+                  Expanded(
+                    child: Text(
+                      '$invalidCount item${invalidCount == 1 ? '' : 's'} need a quantity or valid future expiry date.',
+                      style: GText.body2Bold(c.warning),
+                    ),
+                  ),
+                ],
               ),
             ),
-          if (expandList) Expanded(child: listArea) else listArea,
+          SizedBox(
+            height: 46,
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: c.brand,
+                foregroundColor: c.onBrand,
+                disabledBackgroundColor: c.surfaceSunken,
+                disabledForegroundColor: c.textMuted,
+                elevation: 0,
+                shape: const RoundedRectangleBorder(borderRadius: OfficeErp.radius),
+              ),
+              onPressed: _canSubmitExpress ? _submitExpress : null,
+              icon: _isSaving
+                  ? SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(color: c.onBrand, strokeWidth: 2.5),
+                    )
+                  : const Icon(GIcons.checkCircle, size: 20),
+              label: Text(
+                _isSaving
+                    ? 'Saving...'
+                    : (count == 0
+                        ? 'Add medicines to Stock'
+                        : 'Add $count medicine${count == 1 ? '' : 's'} to Stock'),
+                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+              ),
+            ),
+          ),
         ],
       ),
     );
   }
 
-  Widget _buildExpressYourListPane(GComfortColors c, {required bool expandList}) {
+  Widget _buildExpressYourListPane(GComfortColors c, {required bool expandList, bool withFooter = true}) {
     final count = _expressList.length;
-    final invalidCount = _expressList.where((d) => (d.quantity <= 0 && d.expiryDate == null) || _isPastDate(d.expiryDate)).length;
 
-    final listContent = _expressList.isEmpty
+    Widget listContent = _expressList.isEmpty
         ? Center(
             child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 42, horizontal: 20),
+              padding: const EdgeInsets.symmetric(vertical: Gsp.sp6, horizontal: Gsp.sp4),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const GEmptyIllustration(GEmptyIllustrationKind.inventory, size: 140),
-                  const SizedBox(height: 12),
-                  Text(
-                    'Your list is empty',
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: c.textPrimary),
-                  ),
-                  const SizedBox(height: 4),
+                  const GEmptyIllustration(GEmptyIllustrationKind.inventory, size: 96),
+                  const SizedBox(height: Gsp.sp3),
+                  Text('Your list is empty', style: GText.body1Bold(c.textPrimary)),
+                  const SizedBox(height: 2),
                   Text(
                     'Scan barcodes or tap "+ Add" on medicines to build your batch.',
                     textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 13.5, color: c.textSecondary),
+                    style: GText.body2(c.textSecondary),
                   ),
                 ],
               ),
@@ -2941,194 +3282,37 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
             shrinkWrap: !expandList,
             physics: expandList ? null : const NeverScrollableScrollPhysics(),
             itemCount: _expressList.length,
-            separatorBuilder: (_, _) => const SizedBox(height: 10),
+            separatorBuilder: (_, _) => const SizedBox(height: Gsp.sp2),
             itemBuilder: (_, i) => _buildExpressDraftCard(c, _expressList[i]),
           );
+    if (expandList && _expressList.isEmpty) {
+      listContent = SingleChildScrollView(child: listContent);
+    }
 
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: c.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: c.border),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: expandList ? MainAxisSize.max : MainAxisSize.min,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Your list ($count)',
-                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: c.textPrimary),
-                ),
-              ),
-              if (count > 0)
-                TextButton.icon(
-                  style: TextButton.styleFrom(
-                    foregroundColor: c.danger,
-                    minimumSize: const Size(44, 44),
-                  ),
-                  onPressed: _isSaving ? null : _clearExpressList,
-                  icon: const Icon(Icons.delete_sweep_outlined, size: 18),
-                  label: const Text('Clear all', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700)),
-                ),
-            ],
+    return OfficeErpCard(
+      expand: expandList,
+      title: 'Your list ($count)',
+      subtitle: count == 0
+          ? 'Medicines you add show here.'
+          : 'Set quantity and expiry, then add them to stock.',
+      actions: [
+        if (count > 0)
+          TextButton.icon(
+            style: TextButton.styleFrom(
+              foregroundColor: c.danger,
+              minimumSize: const Size(36, 34),
+              padding: const EdgeInsets.symmetric(horizontal: Gsp.sp2),
+              visualDensity: VisualDensity.compact,
+            ),
+            onPressed: _isSaving ? null : _clearExpressList,
+            icon: const Icon(Icons.delete_sweep_rounded, size: 18),
+            label: Text('Clear all', style: GText.body2Bold(c.danger)),
           ),
-          if (count > 0) ...[
-            const SizedBox(height: 8),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: c.surfaceSunken,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: c.border),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Same expiry for everything on the list?',
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: c.textPrimary),
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      _expiryQuickChip(c, '6 months', _addMonths(6), _expressBulkExpiry, _applyBulkExpiryToExpressList),
-                      _expiryQuickChip(c, '1 year', _addMonths(12), _expressBulkExpiry, _applyBulkExpiryToExpressList),
-                      _expiryQuickChip(c, '2 years', _addMonths(24), _expressBulkExpiry, _applyBulkExpiryToExpressList),
-                      _expiryQuickChip(c, '3 years', _addMonths(36), _expressBulkExpiry, _applyBulkExpiryToExpressList),
-                      OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(
-                          minimumSize: const Size(44, 44),
-                          foregroundColor: c.brandStrong,
-                          side: BorderSide(color: c.brand.withValues(alpha: 0.4)),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                        ),
-                        onPressed: () async {
-                          final picked = await _openExpiryPicker(initialDate: _expressBulkExpiry);
-                          if (picked != null && mounted) _applyBulkExpiryToExpressList(picked);
-                        },
-                        icon: const Icon(Icons.calendar_today_rounded, size: 15),
-                        label: const Text('Pick date', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
-                      ),
-                      if (_expressBulkExpiry != null)
-                        _actionChipButton(
-                          c,
-                          label: 'Clear all dates',
-                          isMuted: true,
-                          onTap: () => _applyBulkExpiryToExpressList(null),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  Text(
-                    'Same quantity for everything on the list?',
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: c.textPrimary),
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      for (final q in const [10, 20, 50, 100, 200, 500])
-                        _qtyQuickChip(c, q),
-                      SizedBox(
-                        width: 120,
-                        height: 44,
-                        child: TextField(
-                          controller: _expressBulkQtyCtrl,
-                          keyboardType: TextInputType.number,
-                          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: c.textPrimary),
-                          decoration: InputDecoration(
-                            hintText: 'Other qty',
-                            isDense: true,
-                            filled: true,
-                            fillColor: c.surface,
-                            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                          ),
-                          onSubmitted: (v) => _applyBulkQtyToExpressList(int.tryParse(v.trim())),
-                        ),
-                      ),
-                      _actionChipButton(
-                        c,
-                        label: 'Apply to all',
-                        onTap: _isSaving
-                            ? null
-                            : () => _applyBulkQtyToExpressList(int.tryParse(_expressBulkQtyCtrl.text.trim())),
-                      ),
-                      if (_expressBulkQty != null)
-                        _actionChipButton(
-                          c,
-                          label: 'Clear all quantities',
-                          isMuted: true,
-                          onTap: () => _applyBulkQtyToExpressList(null),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  _bookMonthPicker(c),
-                ],
-              ),
-            ),
-          ],
-          const SizedBox(height: 12),
-          if (expandList) Expanded(child: listContent) else listContent,
-          const SizedBox(height: 14),
-          if (count > 0 && invalidCount > 0)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: Row(
-                children: [
-                  Icon(Icons.info_outline_rounded, size: 17, color: c.warning),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      '$invalidCount item${invalidCount == 1 ? '' : 's'} need a quantity or valid future expiry date.',
-                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: c.warning),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          SizedBox(
-            height: 54,
-            width: double.infinity,
-            child: ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: c.brand,
-                foregroundColor: c.onBrand,
-                disabledBackgroundColor: c.surfaceSunken,
-                disabledForegroundColor: c.textMuted,
-                elevation: 0,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-              ),
-              onPressed: _canSubmitExpress ? _submitExpress : null,
-              icon: _isSaving
-                  ? SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(color: c.onBrand, strokeWidth: 2.5),
-                    )
-                  : const Icon(Icons.check_circle_outline_rounded, size: 22),
-              label: Text(
-                _isSaving
-                    ? 'Saving...'
-                    : (count == 0
-                        ? 'Add medicines to Stock'
-                        : 'Add $count medicine${count == 1 ? '' : 's'} to Stock'),
-                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
-              ),
-            ),
-          ),
-        ],
-      ),
+      ],
+      toolbar: count > 0 ? _buildExpressBulkSettings(c) : null,
+      padding: const EdgeInsets.all(Gsp.sp3),
+      footer: withFooter ? _buildExpressFooter(c) : null,
+      child: listContent,
     );
   }
 
@@ -3139,16 +3323,28 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
     final exp = draft.expiryDate;
     final isPast = _isPastDate(exp);
     final isMissingBoth = qty <= 0 && exp == null;
-    final borderColor = isPast
-        ? c.danger.withValues(alpha: 0.65)
-        : (isMissingBoth ? c.warning.withValues(alpha: 0.55) : c.borderStrong);
+    final tone = isPast ? c.danger : (isMissingBoth ? c.warning : null);
+    final dose = _itemDose(item);
+
+    Widget statusLine(IconData? icon, String text, Color color, {bool bold = true}) {
+      final style = (bold ? GText.body2Bold(color) : GText.body2(color)).copyWith(fontSize: 12);
+      if (icon == null) return Text(text, style: style);
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(padding: const EdgeInsets.only(top: 1), child: Icon(icon, size: 14, color: color)),
+          const SizedBox(width: 6),
+          Expanded(child: Text(text, style: style)),
+        ],
+      );
+    }
 
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsetsDirectional.fromSTEB(Gsp.sp3, Gsp.sp2 + 2, Gsp.sp1, Gsp.sp2 + 2),
       decoration: BoxDecoration(
-        color: c.surfaceSunken,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: borderColor, width: (isPast || isMissingBoth) ? 1.5 : 1),
+        color: tone == null ? c.surface : tone.withValues(alpha: 0.05),
+        borderRadius: OfficeErp.radius,
+        border: Border.all(color: tone == null ? c.border : tone.withValues(alpha: 0.6)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -3156,25 +3352,29 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _barcodeChip(MasterProformaService.displayBarcode(_itemBarcode(item), _itemType(item))),
-              const SizedBox(width: 10),
+              Padding(
+                padding: const EdgeInsets.only(top: 1),
+                child: _barcodeChip(MasterProformaService.displayBarcode(_itemBarcode(item), _itemType(item))),
+              ),
+              const SizedBox(width: Gsp.sp2 + 2),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
                       _itemName(item),
-                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: c.textPrimary),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: GText.body2Bold(c.textPrimary),
                     ),
-                    const SizedBox(height: 4),
+                    const SizedBox(height: 3),
                     Wrap(
                       spacing: 6,
                       runSpacing: 4,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         _typeBadge(_itemType(item)),
-                        if (_itemDose(item).isNotEmpty)
-                          Text(_itemDose(item), style: TextStyle(fontSize: 12.5, color: c.textSecondary)),
+                        if (dose.isNotEmpty) Text(dose, style: GText.caption(c.textSecondary)),
                         _stockStatusPill(c, currentStock),
                       ],
                     ),
@@ -3183,165 +3383,120 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
               ),
               IconButton(
                 tooltip: 'Remove ${_itemName(item)} from list',
-                constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-                icon: Icon(Icons.close_rounded, color: c.danger, size: 20),
+                visualDensity: VisualDensity.compact,
+                constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                icon: Icon(GIcons.close, color: c.textMuted, size: 18),
                 onPressed: () => _removeExpressItem(draft.keyCode),
               ),
             ],
           ),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 12,
-            runSpacing: 10,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              // Quantity Stepper
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _stepperIconButton(
-                    c,
-                    icon: Icons.remove_rounded,
-                    tooltip: 'Decrease quantity',
-                    onTap: qty > 0
-                        ? () {
-                            final next = qty - 1;
-                            draft.qtyController.text = next > 0 ? '$next' : '';
-                          }
-                        : null,
-                    size: 44,
-                  ),
-                  const SizedBox(width: 6),
-                  Semantics(
-                    label: 'Quantity for ${_itemName(item)}',
-                    textField: true,
-                    child: SizedBox(
-                      width: 82,
-                      height: 44,
-                      child: TextField(
-                        controller: draft.qtyController,
-                        keyboardType: TextInputType.number,
-                        textAlign: TextAlign.center,
-                        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: c.textPrimary),
-                        decoration: InputDecoration(
-                          hintText: 'Qty',
-                          hintStyle: TextStyle(color: c.textMuted, fontSize: 13.5),
-                          filled: true,
-                          fillColor: c.surface,
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(10),
-                            borderSide: BorderSide(color: c.borderStrong),
-                          ),
-                          enabledBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(10),
-                            borderSide: BorderSide(color: c.borderStrong),
-                          ),
-                          focusedBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(10),
-                            borderSide: BorderSide(color: c.brand, width: 2),
-                          ),
+          const SizedBox(height: Gsp.sp2),
+          Padding(
+            padding: const EdgeInsetsDirectional.only(end: Gsp.sp2),
+            child: Wrap(
+              spacing: Gsp.sp3,
+              runSpacing: Gsp.sp2,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                // Quantity Stepper
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _stepperIconButton(
+                      c,
+                      icon: Icons.remove_rounded,
+                      tooltip: 'Decrease quantity',
+                      onTap: qty > 0
+                          ? () {
+                              final next = qty - 1;
+                              draft.qtyController.text = next > 0 ? '$next' : '';
+                            }
+                          : null,
+                      size: 34,
+                    ),
+                    const SizedBox(width: 4),
+                    Semantics(
+                      label: 'Quantity for ${_itemName(item)}',
+                      textField: true,
+                      child: SizedBox(
+                        width: 72,
+                        height: 34,
+                        child: TextField(
+                          controller: draft.qtyController,
+                          keyboardType: TextInputType.number,
+                          textAlign: TextAlign.center,
+                          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                          style: GText.body1Bold(c.textPrimary),
+                          decoration: _compactInputDecoration(c, hint: 'Qty'),
                         ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 6),
-                  _stepperIconButton(
-                    c,
-                    icon: Icons.add_rounded,
-                    tooltip: 'Increase quantity',
-                    onTap: () => draft.qtyController.text = '${qty + 1}',
-                    size: 44,
-                    primaryTint: true,
-                  ),
-                ],
-              ),
-              // Expiry Picker
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      minimumSize: const Size(44, 44),
-                      backgroundColor: c.surface,
-                      foregroundColor: isPast ? c.danger : (exp != null ? c.brandStrong : c.textSecondary),
-                      side: BorderSide(color: isPast ? c.danger : c.borderStrong),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    const SizedBox(width: 4),
+                    _stepperIconButton(
+                      c,
+                      icon: Icons.add_rounded,
+                      tooltip: 'Increase quantity',
+                      onTap: () => draft.qtyController.text = '${qty + 1}',
+                      size: 34,
+                      primaryTint: true,
                     ),
-                    onPressed: () async {
-                      final picked = await _openExpiryPicker(initialDate: exp);
-                      if (picked != null && mounted) {
-                        setState(() => draft.expiryDate = picked);
-                      }
-                    },
-                    icon: const Icon(Icons.calendar_today_rounded, size: 16),
-                    label: Text(
-                      exp != null ? _formatDisplayDate(exp) : 'Expiry date',
-                      style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
+                  ],
+                ),
+                // Expiry Picker
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox(
+                      height: 34,
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(44, 34),
+                          padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3),
+                          backgroundColor: c.surface,
+                          foregroundColor: isPast ? c.danger : (exp != null ? c.brandStrong : c.textSecondary),
+                          side: BorderSide(color: isPast ? c.danger : (exp != null ? c.brand : c.borderStrong)),
+                          shape: const RoundedRectangleBorder(borderRadius: OfficeErp.radius),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        onPressed: () async {
+                          final picked = await _openExpiryPicker(initialDate: exp);
+                          if (picked != null && mounted) {
+                            setState(() => draft.expiryDate = picked);
+                          }
+                        },
+                        icon: const Icon(GIcons.calendar, size: 15),
+                        label: Text(
+                          exp != null ? _formatDisplayDate(exp) : 'Expiry date',
+                          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                        ),
+                      ),
                     ),
-                  ),
-                  if (exp != null)
-                    IconButton(
-                      tooltip: 'Clear expiry date',
-                      constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-                      icon: Icon(Icons.clear_rounded, size: 18, color: c.textMuted),
-                      onPressed: () => setState(() => draft.expiryDate = null),
-                    ),
-                ],
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          if (isPast)
-            Row(
-              children: [
-                Icon(Icons.error_outline_rounded, size: 16, color: c.danger),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    'Expiry must be after this month.',
-                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: c.danger),
-                  ),
+                    if (exp != null)
+                      _clearIconButton(c, tooltip: 'Clear expiry date', onTap: () => setState(() => draft.expiryDate = null)),
+                  ],
                 ),
               ],
-            )
-          else if (isMissingBoth)
-            Row(
-              children: [
-                Icon(Icons.warning_amber_rounded, size: 16, color: c.warning),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    'Enter a quantity or pick an expiry date.',
-                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: c.warning),
-                  ),
-                ),
-              ],
-            )
-          else if (qty > 0 && exp == null)
-            Row(
-              children: [
-                Icon(Icons.warning_amber_rounded, size: 16, color: c.warning),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    'Stock after adding: $currentStock + $qty = ${currentStock + qty} • No expiry set (alerts disabled).',
-                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: c.warning),
-                  ),
-                ),
-              ],
-            )
-          else if (qty > 0)
-            Text(
-              'Stock after adding: $currentStock + $qty = ${currentStock + qty}',
-              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: c.success),
-            )
-          else
-            Text(
-              'Will update expiry date only (stock stays $currentStock).',
-              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: c.brandStrong),
             ),
+          ),
+          const SizedBox(height: 6),
+          Padding(
+            padding: const EdgeInsetsDirectional.only(end: Gsp.sp2),
+            child: isPast
+                ? statusLine(GIcons.error, 'Expiry must be after this month.', c.danger)
+                : isMissingBoth
+                    ? statusLine(GIcons.warning, 'Enter a quantity or pick an expiry date.', c.warning)
+                    : (qty > 0 && exp == null)
+                        ? statusLine(
+                            GIcons.warning,
+                            'Stock after adding: $currentStock + $qty = ${currentStock + qty} • No expiry set (alerts disabled).',
+                            c.warning,
+                            bold: false,
+                          )
+                        : qty > 0
+                            ? statusLine(null, 'Stock after adding: $currentStock + $qty = ${currentStock + qty}', c.success)
+                            : statusLine(null, 'Will update expiry date only (stock stays $currentStock).', c.brandStrong,
+                                bold: false),
+          ),
         ],
       ),
     );
@@ -3358,7 +3513,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
             padding: const EdgeInsets.all(24),
             decoration: BoxDecoration(
               color: c.surface,
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(10),
               border: Border.all(color: c.border),
             ),
             child: Column(
@@ -3394,7 +3549,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
                       padding: const EdgeInsets.all(14),
                       decoration: BoxDecoration(
                         color: c.surfaceSunken,
-                        borderRadius: BorderRadius.circular(12),
+                        borderRadius: BorderRadius.circular(8),
                         border: Border.all(color: c.border),
                       ),
                       child: Row(
@@ -3411,7 +3566,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
                                   [
                                     if (r.dose.isNotEmpty) r.dose,
                                     r.type,
-                                    if (r.expiryDate.isNotEmpty) 'Expiry: ${r.expiryDate}' else 'No expiry',
+                                    if (r.expiryDate.isNotEmpty) 'Expiry: ${_shownExpiry(r.expiryDate)}' else 'No expiry',
                                   ].join(' • '),
                                   style: TextStyle(fontSize: 12.5, color: c.textSecondary),
                                 ),
@@ -3447,7 +3602,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
                             backgroundColor: c.brand,
                             foregroundColor: c.onBrand,
                             elevation: 0,
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                           ),
                           onPressed: () {
                             setState(() {
@@ -3469,7 +3624,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
                           style: OutlinedButton.styleFrom(
                             foregroundColor: c.textPrimary,
                             side: BorderSide(color: c.borderStrong),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                           ),
                           onPressed: _goBackToInventory,
                           icon: const Icon(Icons.inventory_2_outlined, size: 19),
@@ -3491,6 +3646,10 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
   // SHARED BUILDING BLOCKS
   // ═══════════════════════════════════════════════════════════════════════════
   Widget _buildSearchField(GComfortColors c) {
+    OutlineInputBorder border(Color color, [double width = 1]) => OutlineInputBorder(
+          borderRadius: OfficeErp.radius,
+          borderSide: BorderSide(color: color, width: width),
+        );
     return Semantics(
       label: 'Search medicine by barcode or name',
       textField: true,
@@ -3500,21 +3659,19 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
         textInputAction: TextInputAction.search,
         onSubmitted: _handleSearchSubmitted,
         cursorColor: c.brand,
-        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: c.textPrimary),
+        style: GText.body1Bold(c.textPrimary),
         decoration: InputDecoration(
-          labelText: 'Barcode or medicine name',
-          labelStyle: TextStyle(color: c.textSecondary, fontSize: 14, fontWeight: FontWeight.w600),
+          isDense: true,
           hintText: 'Scan barcode (e.g. TAB-079 or 079) or type medicine name...',
-          hintStyle: TextStyle(color: c.textMuted, fontSize: 14.5, fontWeight: FontWeight.w400),
-          prefixIcon: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-            child: Icon(Icons.qr_code_scanner_rounded, color: c.brand, size: 24),
-          ),
+          hintStyle: GText.body2(c.textMuted),
+          prefixIcon: Icon(Icons.qr_code_scanner_rounded, color: c.brand, size: 20),
+          prefixIconConstraints: const BoxConstraints(minWidth: 42, minHeight: 40),
           suffixIcon: _searchCtrl.text.isNotEmpty
               ? IconButton(
                   tooltip: 'Clear search',
-                  constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-                  icon: Icon(Icons.close_rounded, color: c.textSecondary, size: 20),
+                  visualDensity: VisualDensity.compact,
+                  constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                  icon: Icon(GIcons.close, color: c.textSecondary, size: 18),
                   onPressed: () {
                     _searchCtrl.clear();
                     _focusSearch();
@@ -3523,117 +3680,102 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
               : null,
           filled: true,
           fillColor: c.surfaceSunken,
-          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(14),
-            borderSide: BorderSide(color: c.borderStrong),
-          ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(14),
-            borderSide: BorderSide(color: c.borderStrong),
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(14),
-            borderSide: BorderSide(color: c.brand, width: 2),
-          ),
+          contentPadding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: Gsp.sp3),
+          border: border(c.borderStrong),
+          enabledBorder: border(c.borderStrong),
+          focusedBorder: border(c.brand, 2),
+        ),
+      ),
+    );
+  }
+
+  /// "Show / Hide full list (n)" — a compact toggle used by both modes.
+  Widget _fullListToggleButton(GComfortColors c) {
+    return SizedBox(
+      height: 32,
+      child: OutlinedButton.icon(
+        style: OutlinedButton.styleFrom(
+          minimumSize: const Size(44, 32),
+          visualDensity: VisualDensity.compact,
+          backgroundColor: _showFullList ? c.brandSoft : c.surface,
+          foregroundColor: _showFullList ? c.brandStrong : c.textPrimary,
+          side: BorderSide(color: _showFullList ? c.brand : c.borderStrong),
+          shape: const RoundedRectangleBorder(borderRadius: OfficeErp.radius),
+          padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3),
+        ),
+        onPressed: () => setState(() => _showFullList = !_showFullList),
+        icon: Icon(_showFullList ? Icons.unfold_less_rounded : GIcons.listView, size: 16),
+        label: Text(
+          _showFullList
+              ? 'Hide full list (${_catalogItems.length})'
+              : 'Show full list (${_catalogItems.length})',
+          maxLines: 1,
+          softWrap: false,
+          style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
         ),
       ),
     );
   }
 
   Widget _buildFullListToggleRow(GComfortColors c) {
-    return Row(
-      children: [
-        OutlinedButton.icon(
-          style: OutlinedButton.styleFrom(
-            minimumSize: const Size(44, 44),
-            backgroundColor: _showFullList ? c.brandSoft : c.surfaceSunken,
-            foregroundColor: _showFullList ? c.brandStrong : c.textPrimary,
-            side: BorderSide(color: _showFullList ? c.brand : c.borderStrong),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-          ),
-          onPressed: () => setState(() => _showFullList = !_showFullList),
-          icon: Icon(
-            _showFullList ? Icons.unfold_less_rounded : Icons.view_list_rounded,
-            size: 19,
-          ),
-          label: Text(
-            _showFullList
-                ? 'Hide full list (${_catalogItems.length})'
-                : 'Show full list (${_catalogItems.length})',
-            style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
-          ),
-        ),
-      ],
-    );
+    return Row(children: [_fullListToggleButton(c)]);
   }
 
+  /// Medicines per type for the tabs, counted over the current search (display only;
+  /// the list itself still comes from [_searchCatalog]).
+  Map<String, int> _typeCounts() {
+    final base = _searchCatalog(applyTypeFilter: false);
+    final counts = <String, int>{for (final t in _availableTypes) t: 0};
+    counts['All'] = base.length;
+    for (final item in base) {
+      final t = _itemType(item);
+      if (counts.containsKey(t) && t != 'All') counts[t] = counts[t]! + 1;
+      if ((t == 'Drip') && counts.containsKey('Infusion')) counts['Infusion'] = counts['Infusion']! + 1;
+    }
+    return counts;
+  }
+
+  /// Type filter as one row of underlined tabs with counts (scrolls sideways when
+  /// there are more types than room).
   Widget _buildTypeFilterPills(GComfortColors c) {
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        children: [
-          for (int i = 0; i < _availableTypes.length; i++) ...[
-            if (i > 0) const SizedBox(width: 8),
-            Builder(builder: (_) {
-              final cat = _availableTypes[i];
-              final selected = _selectedTypeFilter == cat;
-              return InkWell(
-                onTap: () => setState(() => _selectedTypeFilter = cat),
-                borderRadius: BorderRadius.circular(22),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 160),
-                  constraints: const BoxConstraints(minHeight: 44),
-                  alignment: Alignment.center,
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: selected ? c.brand : c.surfaceSunken,
-                    borderRadius: BorderRadius.circular(22),
-                    border: Border.all(color: selected ? c.brand : c.borderStrong),
-                  ),
-                  child: Text(
-                    cat,
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      color: selected ? c.onBrand : c.textPrimary,
-                    ),
-                  ),
-                ),
-              );
-            }),
-          ],
-        ],
+    final counts = _typeCounts();
+    final selected = _availableTypes.indexOf(_selectedTypeFilter);
+    return Container(
+      decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border))),
+      child: OfficeErpTabs(
+        labels: _availableTypes,
+        selected: selected < 0 ? 0 : selected,
+        counts: [for (final t in _availableTypes) counts[t]],
+        onChanged: (i) => setState(() => _selectedTypeFilter = _availableTypes[i]),
       ),
     );
   }
 
   Widget _buildSearchIdleHint(GComfortColors c, {required bool isExpress}) {
     return Container(
-      padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 20),
+      padding: const EdgeInsets.symmetric(vertical: Gsp.sp6, horizontal: Gsp.sp5),
       decoration: BoxDecoration(
-        color: c.surfaceSunken,
-        borderRadius: BorderRadius.circular(14),
+        color: c.surfaceSunken.withValues(alpha: 0.5),
+        borderRadius: OfficeErp.radius,
         border: Border.all(color: c.border),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const GEmptyIllustration(GEmptyIllustrationKind.search, size: 128),
-          const SizedBox(height: 10),
+          const GEmptyIllustration(GEmptyIllustrationKind.search, size: 96),
+          const SizedBox(height: Gsp.sp3),
           Text(
             isExpress
                 ? 'Scan a barcode or type to find medicines'
                 : 'Start typing a medicine name or scan its barcode',
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: c.textPrimary),
+            style: GText.body1Bold(c.textPrimary),
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: 2),
           Text(
             'Or tap "Show full list (${_catalogItems.length})" above to browse by medicine type.',
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 13, color: c.textSecondary),
+            style: GText.body2(c.textSecondary),
           ),
         ],
       ),
@@ -3642,31 +3784,31 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
 
   Widget _buildNoMatchesState(GComfortColors c, String query) {
     return Container(
-      padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 20),
+      padding: const EdgeInsets.symmetric(vertical: Gsp.sp6, horizontal: Gsp.sp5),
       decoration: BoxDecoration(
-        color: c.surfaceSunken,
-        borderRadius: BorderRadius.circular(14),
+        color: c.surfaceSunken.withValues(alpha: 0.5),
+        borderRadius: OfficeErp.radius,
         border: Border.all(color: c.border),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.search_off_rounded, size: 42, color: c.textMuted),
-          const SizedBox(height: 10),
+          Icon(GIcons.searchOff, size: 36, color: c.textMuted),
+          const SizedBox(height: Gsp.sp2),
           Text(
             query.isEmpty
                 ? 'No medicines in this category'
                 : 'No medicine found for "$query"',
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800, color: c.textPrimary),
+            style: GText.body1Bold(c.textPrimary),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 4),
           Text(
             _canRegisterMedicine
                 ? 'Check the spelling or register it as a brand-new medicine in the catalog.'
                 : 'Check the spelling or barcode number. Only authorized supervisors/admins can register new medicines.',
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 13.5, color: c.textSecondary),
+            style: GText.body2(c.textSecondary),
           ),
           if (query.isNotEmpty)
             ProformaHiddenMatches(
@@ -3675,16 +3817,16 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
               hiddenItems: _hiddenCatalogItems,
             ),
           if (_canRegisterMedicine) ...[
-            const SizedBox(height: 16),
+            const SizedBox(height: Gsp.sp4),
             SizedBox(
-              height: 46,
+              height: 38,
               child: ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(
                   backgroundColor: c.brand,
                   foregroundColor: c.onBrand,
                   elevation: 0,
-                  padding: const EdgeInsets.symmetric(horizontal: 18),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  padding: const EdgeInsets.symmetric(horizontal: Gsp.sp4),
+                  shape: const RoundedRectangleBorder(borderRadius: OfficeErp.radius),
                 ),
                 onPressed: _openRegisterNewMedicine,
                 icon: const Icon(Icons.add_circle_outline_rounded, size: 19),
@@ -3697,8 +3839,9 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
     );
   }
 
-  /// Express list as a dense table: # · Barcode · Medicine · (Dose · Type on wide panes) ·
-  /// Stock · actions · Add. Header stays put while rows scroll.
+  /// Catalogue as a dense ERP table: # · Barcode · Medicine (2 lines + form · dose) ·
+  /// Stock · actions · Add. Header stays put while rows scroll. Below 460 px the # and
+  /// barcode columns fold into the medicine cell so the name keeps its room.
   Widget _buildCatalogTable(
     GComfortColors c,
     List<Map<String, dynamic>> results, {
@@ -3706,39 +3849,44 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
     required bool showAdminActions,
   }) {
     return LayoutBuilder(builder: (context, box) {
-      final wide = box.maxWidth >= 720;
-      const idxW = 40.0;
-      const barW = 72.0;
-      const doseW = 90.0;
-      const typeW = 96.0;
-      const stockW = 84.0;
-      final actW = showAdminActions ? 40.0 : 0.0;
-      const addW = 92.0;
+      final compact = box.maxWidth < 460;
+      final narrowAdd = box.maxWidth < 560;
+      const idxW = 34.0;
+      const barW = 80.0;
+      final stockW = compact ? 50.0 : 64.0;
+      final actW = showAdminActions ? 76.0 : 0.0;
+      final addW = narrowAdd ? 36.0 : 84.0;
+      const gap = Gsp.sp2;
 
-      TextStyle head() => TextStyle(
-            fontSize: 11,
-            fontWeight: FontWeight.w800,
-            letterSpacing: 0.4,
-            color: c.textMuted,
+      Widget head(String t, {TextAlign align = TextAlign.start}) => Text(
+            t,
+            maxLines: 1,
+            overflow: TextOverflow.clip,
+            softWrap: false,
+            textAlign: align,
+            style: GText.overline(c.textMuted),
           );
 
-      Widget header = Container(
+      final header = Container(
         height: 34,
-        padding: const EdgeInsets.symmetric(horizontal: 8),
+        padding: const EdgeInsets.symmetric(horizontal: Gsp.sp2),
         decoration: BoxDecoration(
           color: c.surfaceSunken,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(10)),
           border: Border(bottom: BorderSide(color: c.border)),
         ),
         child: Row(children: [
-          SizedBox(width: idxW, child: Text('#', style: head(), textAlign: TextAlign.center)),
-          SizedBox(width: barW, child: Text('BARCODE', style: head())),
-          Expanded(child: Text('MEDICINE', style: head())),
-          if (wide) SizedBox(width: doseW, child: Text('DOSE', style: head())),
-          if (wide) SizedBox(width: typeW, child: Text('TYPE', style: head())),
-          SizedBox(width: stockW, child: Text('STOCK', style: head(), textAlign: TextAlign.end)),
-          SizedBox(width: actW),
-          const SizedBox(width: addW),
+          if (!compact) ...[
+            SizedBox(width: idxW, child: head('#', align: TextAlign.center)),
+            const SizedBox(width: gap),
+            SizedBox(width: barW, child: head('BARCODE')),
+            const SizedBox(width: gap),
+          ],
+          Expanded(child: head('MEDICINE')),
+          const SizedBox(width: gap),
+          SizedBox(width: stockW, child: head('STOCK', align: TextAlign.end)),
+          if (showAdminActions) SizedBox(width: actW),
+          const SizedBox(width: gap),
+          SizedBox(width: addW),
         ]),
       );
 
@@ -3750,123 +3898,171 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
         final type = _itemType(item);
         final qty = _currentStockFor(item);
         final added = _isInExpressList(item);
-        final bg = added ? c.brandSoft : (i.isEven ? c.surface : c.surfaceSunken.withValues(alpha: 0.45));
-        return Material(
-          color: bg,
-          child: InkWell(
-            onTap: () => _toggleExpressItem(item),
-            child: Container(
-              constraints: const BoxConstraints(minHeight: 48),
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-              decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border.withValues(alpha: 0.6)))),
-              child: Row(children: [
-                SizedBox(
-                  width: idxW,
-                  child: Text('${i + 1}',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: c.textMuted,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      )),
+        final bg = added ? c.brandSoft : (i.isOdd ? c.surfaceSunken.withValues(alpha: 0.35) : c.surface);
+        final shownBarcode = MasterProformaService.displayBarcode(barcode, type);
+        final detail = [type, if (dose.isNotEmpty) dose].join(' · ');
+
+        final medicineCell = Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Tooltip(
+              message: dose.isEmpty ? name : '$name · $dose',
+              waitDuration: const Duration(milliseconds: 600),
+              child: Text(
+                name,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: GText.body2Bold(c.textPrimary).copyWith(height: 1.3),
+              ),
+            ),
+            const SizedBox(height: 2),
+            Row(children: [
+              if (compact) ...[
+                _barcodeChip(shownBarcode, dense: true),
+                const SizedBox(width: 6),
+              ],
+              Container(
+                width: 7,
+                height: 7,
+                decoration: BoxDecoration(color: _getTypeBadgeColor(type), shape: BoxShape.circle),
+              ),
+              const SizedBox(width: 5),
+              Flexible(
+                child: Text(
+                  detail,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GText.caption(c.textSecondary).copyWith(fontSize: 11.5),
                 ),
-                SizedBox(
-                  width: barW,
-                  child: Align(alignment: AlignmentDirectional.centerStart, child: _barcodeChip(MasterProformaService.displayBarcode(barcode, _itemType(item)))),
-                ),
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                    Text(name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: c.textPrimary)),
-                    if (!wide && (dose.isNotEmpty || type.isNotEmpty))
-                      Text(
-                        [if (dose.isNotEmpty) dose, if (type.isNotEmpty) type].join(' · '),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 11.5, color: c.textSecondary),
-                      ),
-                  ]),
-                ),
-                if (wide)
-                  SizedBox(
-                    width: doseW,
-                    child: Text(dose.isEmpty ? '—' : dose,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 12.5, color: c.textSecondary)),
+              ),
+            ]),
+          ],
+        );
+
+        final addButton = narrowAdd
+            ? InkWell(
+                onTap: () => _toggleExpressItem(item),
+                borderRadius: OfficeErp.radius,
+                child: Container(
+                  height: 32,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: added ? c.brand : c.surface,
+                    borderRadius: OfficeErp.radius,
+                    border: Border.all(color: c.brand),
                   ),
-                if (wide)
-                  SizedBox(
-                    width: typeW,
-                    child: Align(alignment: AlignmentDirectional.centerStart, child: _typeBadge(type)),
-                  ),
-                SizedBox(
-                  width: stockW,
                   child: Text(
-                    qty > 0 ? '$qty' : '—',
-                    textAlign: TextAlign.end,
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      color: qty > 0 ? c.success : c.textMuted,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
+                    added ? 'Added' : 'Add',
+                    style: GText.caption(added ? c.onBrand : c.brandStrong).copyWith(fontWeight: FontWeight.w700),
                   ),
                 ),
-                if (showAdminActions)
+              )
+            : SizedBox(
+                height: 32,
+                child: added
+                    ? FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: c.brand,
+                          foregroundColor: c.onBrand,
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          shape: const RoundedRectangleBorder(borderRadius: OfficeErp.radius),
+                        ),
+                        onPressed: () => _toggleExpressItem(item),
+                        icon: const Icon(GIcons.check, size: 15),
+                        label: const Text('Added', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+                      )
+                    : OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: c.brandStrong,
+                          backgroundColor: c.surface,
+                          side: BorderSide(color: c.brand),
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          shape: const RoundedRectangleBorder(borderRadius: OfficeErp.radius),
+                        ),
+                        onPressed: () => _toggleExpressItem(item),
+                        icon: const Icon(GIcons.add, size: 15),
+                        label: const Text('Add', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+                      ),
+              );
+
+        return RepaintBoundary(
+          child: Material(
+            color: bg,
+            child: InkWell(
+              hoverColor: c.textPrimary.withValues(alpha: 0.05),
+              onTap: () => _toggleExpressItem(item),
+              child: Container(
+                constraints: const BoxConstraints(minHeight: 52),
+                padding: const EdgeInsets.symmetric(horizontal: Gsp.sp2, vertical: 6),
+                decoration: BoxDecoration(
+                  border: Border(
+                    bottom: BorderSide(color: c.border.withValues(alpha: 0.7)),
+                    left: BorderSide(color: added ? c.brand : Colors.transparent, width: 3),
+                  ),
+                ),
+                child: Row(children: [
+                  if (!compact) ...[
+                    SizedBox(
+                      width: idxW,
+                      child: Text('${i + 1}',
+                          textAlign: TextAlign.center,
+                          style: GText.caption(c.textMuted).copyWith(
+                            fontWeight: FontWeight.w600,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          )),
+                    ),
+                    const SizedBox(width: gap),
+                    SizedBox(
+                      width: barW,
+                      child: Align(alignment: AlignmentDirectional.centerStart, child: _barcodeChip(shownBarcode)),
+                    ),
+                    const SizedBox(width: gap),
+                  ],
+                  Expanded(child: medicineCell),
+                  const SizedBox(width: gap),
                   SizedBox(
-                    width: actW,
-                    child: PopupMenuButton<String>(
-                      tooltip: 'More',
-                      icon: Icon(GIcons.more, size: 18, color: c.textMuted),
-                      onSelected: (v) {
-                        if (v == 'edit') _showEditCatalogMedicineDialog(item);
-                        if (v == 'delete') _showDeleteCatalogMedicineDialog(item);
-                        if (v == 'history') _showCatalogAuditDialog(item);
-                      },
-                      itemBuilder: (_) => [
-                        PopupMenuItem(value: 'edit', child: Row(children: [Icon(GIcons.edit, size: 17, color: c.brand), const SizedBox(width: 10), const Text('Edit catalog medicine')])),
-                        PopupMenuItem(value: 'history', child: Row(children: [Icon(GIcons.history, size: 17, color: c.textMuted), const SizedBox(width: 10), const Text('Audit history')])),
-                        PopupMenuItem(value: 'delete', child: Row(children: [Icon(GIcons.delete, size: 17, color: c.danger), const SizedBox(width: 10), const Text('Delete from catalog')])),
-                      ],
+                    width: stockW,
+                    child: Text(
+                      qty > 0 ? '$qty' : '—',
+                      textAlign: TextAlign.end,
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.fade,
+                      style: GText.body2Bold(qty > 0 ? c.success : c.textMuted).copyWith(
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
                     ),
                   ),
-                SizedBox(
-                  width: addW,
-                  child: Align(
-                    alignment: AlignmentDirectional.centerEnd,
-                    child: SizedBox(
-                      height: 34,
-                      child: added
-                          ? FilledButton.icon(
-                              style: FilledButton.styleFrom(
-                                backgroundColor: c.brand,
-                                foregroundColor: c.onBrand,
-                                padding: const EdgeInsets.symmetric(horizontal: 10),
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                              ),
-                              onPressed: () => _toggleExpressItem(item),
-                              icon: const Icon(GIcons.check, size: 15),
-                              label: const Text('Added', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
-                            )
-                          : OutlinedButton.icon(
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: c.brandStrong,
-                                side: BorderSide(color: c.brand),
-                                padding: const EdgeInsets.symmetric(horizontal: 10),
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                              ),
-                              onPressed: () => _toggleExpressItem(item),
-                              icon: const Icon(GIcons.add, size: 15),
-                              label: const Text('Add', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800)),
-                            ),
+                  if (showAdminActions)
+                    SizedBox(
+                      width: actW,
+                      child: PopupMenuButton<String>(
+                        tooltip: 'More',
+                        padding: EdgeInsets.zero,
+                        child: _moreLabel(c),
+                        onSelected: (v) {
+                          if (v == 'edit') _showEditCatalogMedicineDialog(item);
+                          if (v == 'delete') _showDeleteCatalogMedicineDialog(item);
+                          if (v == 'history') _showCatalogAuditDialog(item);
+                        },
+                        itemBuilder: (_) => [
+                          PopupMenuItem(value: 'edit', child: Row(children: [Icon(GIcons.edit, size: 17, color: c.brand), const SizedBox(width: 10), const Text('Edit catalog medicine')])),
+                          PopupMenuItem(value: 'history', child: Row(children: [Icon(GIcons.history, size: 17, color: c.textMuted), const SizedBox(width: 10), const Text('Audit history')])),
+                          PopupMenuItem(value: 'delete', child: Row(children: [Icon(GIcons.delete, size: 17, color: c.danger), const SizedBox(width: 10), const Text('Delete from catalog')])),
+                        ],
+                      ),
                     ),
+                  const SizedBox(width: gap),
+                  SizedBox(
+                    width: addW,
+                    child: Align(alignment: AlignmentDirectional.centerEnd, child: addButton),
                   ),
-                ),
-              ]),
+                ]),
+              ),
             ),
           ),
         );
@@ -3880,7 +4076,8 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
 
       return Container(
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(10),
+          color: c.surface,
+          borderRadius: OfficeErp.radius,
           border: Border.all(color: c.border),
         ),
         clipBehavior: Clip.antiAlias,
@@ -3912,8 +4109,8 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
     final isAdded = isExpress && _isInExpressList(item);
 
     return Material(
-      color: isAdded ? c.brandSoft : c.surfaceSunken,
-      borderRadius: BorderRadius.circular(12),
+      color: isAdded ? c.brandSoft : c.surface,
+      borderRadius: OfficeErp.radius,
       child: InkWell(
         onTap: () {
           if (isExpress) {
@@ -3922,68 +4119,66 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
             _selectForGuided(item);
           }
         },
-        borderRadius: BorderRadius.circular(12),
+        hoverColor: c.textPrimary.withValues(alpha: 0.04),
+        borderRadius: OfficeErp.radius,
         child: Container(
-          constraints: const BoxConstraints(minHeight: 72),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          constraints: const BoxConstraints(minHeight: 60),
+          padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: Gsp.sp2 + 2),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: OfficeErp.radius,
             border: Border.all(
-              color: isAdded ? c.brand : c.borderStrong,
+              color: isAdded ? c.brand : c.border,
               width: isAdded ? 1.5 : 1,
             ),
           ),
           child: Row(
             children: [
               _barcodeChip(MasterProformaService.displayBarcode(barcode, _itemType(item))),
-              const SizedBox(width: 12),
+              const SizedBox(width: Gsp.sp3),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
                       name,
-                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: c.textPrimary),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: GText.body1Bold(c.textPrimary),
                     ),
-                    const SizedBox(height: 5),
+                    const SizedBox(height: 3),
                     Wrap(
-                      spacing: 8,
-                      runSpacing: 5,
+                      spacing: 6,
+                      runSpacing: 4,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        if (dose.isNotEmpty)
-                          Text(dose, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: c.textSecondary)),
                         _typeBadge(type),
+                        if (dose.isNotEmpty)
+                          Text(dose, style: GText.caption(c.textSecondary).copyWith(fontSize: 12)),
                         _stockStatusPill(c, inStockQty),
                       ],
                     ),
                   ],
                 ),
               ),
-              if (showAdminActions) ...[
-                IconButton(
-                  tooltip: 'Edit catalog medicine',
-                  constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-                  icon: Icon(Icons.edit_note_rounded, color: c.brand, size: 20),
-                  onPressed: () => _showEditCatalogMedicineDialog(item),
+              if (showAdminActions)
+                PopupMenuButton<String>(
+                  tooltip: 'More',
+                  child: _moreLabel(c),
+                  onSelected: (v) {
+                    if (v == 'edit') _showEditCatalogMedicineDialog(item);
+                    if (v == 'delete') _showDeleteCatalogMedicineDialog(item);
+                    if (v == 'history') _showCatalogAuditDialog(item);
+                  },
+                  itemBuilder: (_) => [
+                    PopupMenuItem(value: 'edit', child: Row(children: [Icon(GIcons.edit, size: 17, color: c.brand), const SizedBox(width: 10), const Text('Edit catalog medicine')])),
+                    PopupMenuItem(value: 'history', child: Row(children: [Icon(GIcons.history, size: 17, color: c.textMuted), const SizedBox(width: 10), const Text('View audit history')])),
+                    PopupMenuItem(value: 'delete', child: Row(children: [Icon(GIcons.delete, size: 17, color: c.danger), const SizedBox(width: 10), const Text('Delete from catalog')])),
+                  ],
                 ),
-                IconButton(
-                  tooltip: 'Delete from catalog',
-                  constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-                  icon: Icon(Icons.delete_outline_rounded, color: c.danger, size: 19),
-                  onPressed: () => _showDeleteCatalogMedicineDialog(item),
-                ),
-                IconButton(
-                  tooltip: 'View audit history',
-                  constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-                  icon: Icon(Icons.history_rounded, color: c.textMuted, size: 19),
-                  onPressed: () => _showCatalogAuditDialog(item),
-                ),
-              ],
-              const SizedBox(width: 8),
+              const SizedBox(width: Gsp.sp2),
               if (isExpress)
                 SizedBox(
-                  height: 44,
+                  height: 36,
                   child: isAdded
                       ? ElevatedButton.icon(
                           style: ElevatedButton.styleFrom(
@@ -4011,14 +4206,14 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
                 )
               else
                 SizedBox(
-                  height: 44,
+                  height: 36,
                   child: ElevatedButton(
                     style: ElevatedButton.styleFrom(
                       backgroundColor: c.brand,
                       foregroundColor: c.onBrand,
                       elevation: 0,
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      padding: const EdgeInsets.symmetric(horizontal: Gsp.sp4),
+                      shape: const RoundedRectangleBorder(borderRadius: OfficeErp.radius),
                     ),
                     onPressed: () => _selectForGuided(item),
                     child: const Text('Select', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
@@ -4032,23 +4227,34 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
   }
 
   // ── Visual Chips & Controls ───────────────────────────────────────────────
-  Widget _barcodeChip(String barcode, {bool large = false}) {
+  /// Barcode tag (TAB-001). One line always: never wraps, at least 64 px wide.
+  Widget _barcodeChip(String barcode, {bool large = false, bool dense = false}) {
     final c = context.comfort;
     return Container(
-      padding: EdgeInsets.symmetric(horizontal: large ? 12 : 9, vertical: large ? 7 : 5),
+      constraints: BoxConstraints(minWidth: dense ? 0 : (large ? 76 : 64)),
+      padding: EdgeInsets.symmetric(
+        horizontal: large ? 10 : (dense ? 5 : 7),
+        vertical: large ? 5 : (dense ? 1 : 3),
+      ),
       decoration: BoxDecoration(
         color: c.brandSoft,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: c.brand.withValues(alpha: 0.35)),
+        borderRadius: BorderRadius.circular(5),
+        border: Border.all(color: c.brand.withValues(alpha: 0.30)),
       ),
       child: Text(
         // TAB-001 / SYP-401: form code from the catalogue when the caller passed a bare number.
         MasterProformaService.displayBarcodeFor(barcode),
+        maxLines: 1,
+        softWrap: false,
+        overflow: TextOverflow.fade,
+        textAlign: TextAlign.center,
         style: TextStyle(
-          fontFamily: 'monospace',
-          fontSize: large ? 14.5 : 13,
-          fontWeight: FontWeight.w800,
+          fontSize: large ? 14 : (dense ? 10.5 : 12),
+          fontWeight: FontWeight.w700,
+          letterSpacing: 0.3,
+          height: 1.25,
           color: c.brandStrong,
+          fontFeatures: const [FontFeature.tabularFigures()],
         ),
       ),
     );
@@ -4057,20 +4263,18 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
   Widget _stockStatusPill(GComfortColors c, int qty, {bool large = false}) {
     final inStock = qty > 0;
     return Container(
-      padding: EdgeInsets.symmetric(horizontal: large ? 12 : 9, vertical: large ? 6 : 3),
+      padding: EdgeInsets.symmetric(horizontal: large ? 10 : 7, vertical: large ? 4 : 1),
       decoration: BoxDecoration(
-        color: inStock ? c.successBg : c.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: inStock ? c.success.withValues(alpha: 0.4) : c.borderStrong,
-        ),
+        color: inStock ? c.success.withValues(alpha: 0.12) : c.surfaceSunken,
+        borderRadius: Gr.chip,
       ),
       child: Text(
         inStock ? 'In stock: $qty' : 'Not in stock',
-        style: TextStyle(
-          fontSize: large ? 13.5 : 12,
-          fontWeight: FontWeight.w700,
-          color: inStock ? c.success : c.textSecondary,
+        maxLines: 1,
+        softWrap: false,
+        style: GText.caption(inStock ? c.success : c.textSecondary).copyWith(
+          fontSize: large ? 12.5 : 11,
+          fontWeight: FontWeight.w600,
         ),
       ),
     );
@@ -4079,15 +4283,16 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
   Widget _typeBadge(String type) {
     final color = _getTypeBadgeColor(type);
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: color.withValues(alpha: 0.35)),
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(5),
       ),
       child: Text(
         type,
-        style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: color),
+        maxLines: 1,
+        softWrap: false,
+        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: color, height: 1.4),
       ),
     );
   }
@@ -4138,33 +4343,113 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
     required VoidCallback? onTap,
     bool isMuted = false,
   }) {
-    return OutlinedButton(
-      style: OutlinedButton.styleFrom(
-        minimumSize: const Size(56, 44),
-        backgroundColor: isMuted ? c.surfaceSunken : c.surface,
-        foregroundColor: isMuted ? c.textSecondary : c.brandStrong,
-        side: BorderSide(color: isMuted ? c.borderStrong : c.brand.withValues(alpha: 0.4)),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-        padding: const EdgeInsets.symmetric(horizontal: 14),
+    return SizedBox(
+      height: _chipHeight,
+      child: OutlinedButton(
+        style: OutlinedButton.styleFrom(
+          minimumSize: const Size(48, _chipHeight),
+          visualDensity: VisualDensity.compact,
+          backgroundColor: isMuted ? c.surfaceSunken : c.surface,
+          foregroundColor: isMuted ? c.textSecondary : c.brandStrong,
+          side: BorderSide(color: isMuted ? c.borderStrong : c.brand.withValues(alpha: 0.45)),
+          shape: const RoundedRectangleBorder(borderRadius: OfficeErp.radius),
+          padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3),
+        ),
+        onPressed: onTap,
+        child: Text(label, maxLines: 1, softWrap: false, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
       ),
+    );
+  }
+
+  static const double _chipHeight = 34;
+
+  /// One compact choice chip (selected = filled brand). Used by the quick quantity /
+  /// expiry choices and the "Pick date" button.
+  Widget _compactChip(
+    GComfortColors c, {
+    required String label,
+    required bool selected,
+    required VoidCallback? onTap,
+    IconData? icon,
+  }) {
+    return SizedBox(
+      height: _chipHeight,
+      child: OutlinedButton(
+        style: OutlinedButton.styleFrom(
+          minimumSize: const Size(40, _chipHeight),
+          visualDensity: VisualDensity.compact,
+          backgroundColor: selected ? c.brand : c.surface,
+          foregroundColor: selected ? c.onBrand : c.textPrimary,
+          disabledForegroundColor: c.textMuted,
+          side: BorderSide(color: selected ? c.brand : c.borderStrong),
+          shape: const RoundedRectangleBorder(borderRadius: OfficeErp.radius),
+          padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3 - 2),
+        ),
+        onPressed: onTap,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (icon != null) ...[
+              Icon(icon, size: 14, color: selected ? c.onBrand : c.brand),
+              const SizedBox(width: 5),
+            ],
+            Text(label, maxLines: 1, softWrap: false, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // Visible word, not a bare ✕ (user, 2026-12-05: no hover-only controls).
+  Widget _clearIconButton(GComfortColors c, {required String tooltip, required VoidCallback onTap}) {
+    return TextButton.icon(
+      style: TextButton.styleFrom(
+        visualDensity: VisualDensity.compact,
+        minimumSize: const Size(0, 32),
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        foregroundColor: c.textSecondary,
+      ),
+      icon: Icon(GIcons.close, size: 14, color: c.textMuted),
+      label: Text('Clear', semanticsLabel: tooltip, style: GText.caption(c.textSecondary).copyWith(fontWeight: FontWeight.w700)),
       onPressed: onTap,
-      child: Text(label, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700)),
+    );
+  }
+
+  /// "More ▾" instead of a bare ⋮ (user, 2026-12-05).
+  Widget _moreLabel(GComfortColors c) => Container(
+        height: 30,
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        decoration: BoxDecoration(borderRadius: OfficeErp.radius, border: Border.all(color: c.border)),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Text('More', style: GText.caption(c.textPrimary).copyWith(fontWeight: FontWeight.w700)),
+          Icon(GIcons.chevronDown, size: 14, color: c.textSecondary),
+        ]),
+      );
+
+  InputDecoration _compactInputDecoration(GComfortColors c, {required String hint}) {
+    OutlineInputBorder border(Color color, [double width = 1]) => OutlineInputBorder(
+          borderRadius: OfficeErp.radius,
+          borderSide: BorderSide(color: color, width: width),
+        );
+    return InputDecoration(
+      hintText: hint,
+      hintStyle: GText.body2(c.textMuted),
+      isDense: true,
+      filled: true,
+      fillColor: c.surface,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+      border: border(c.borderStrong),
+      enabledBorder: border(c.borderStrong),
+      focusedBorder: border(c.brand, 2),
     );
   }
 
   Widget _qtyQuickChip(GComfortColors c, int qty) {
-    final isMatch = _expressBulkQty == qty;
-    return OutlinedButton(
-      style: OutlinedButton.styleFrom(
-        minimumSize: const Size(44, 44),
-        backgroundColor: isMatch ? c.brand : c.surface,
-        foregroundColor: isMatch ? c.onBrand : c.textPrimary,
-        side: BorderSide(color: isMatch ? c.brand : c.borderStrong),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-        padding: const EdgeInsets.symmetric(horizontal: 14),
-      ),
-      onPressed: _isSaving ? null : () => _applyBulkQtyToExpressList(qty),
-      child: Text('$qty', style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700)),
+    return _compactChip(
+      c,
+      label: '$qty',
+      selected: _expressBulkQty == qty,
+      onTap: _isSaving ? null : () => _applyBulkQtyToExpressList(qty),
     );
   }
 
@@ -4179,18 +4464,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
         selected.year == targetDate.year &&
         selected.month == targetDate.month &&
         selected.day == targetDate.day;
-    return OutlinedButton(
-      style: OutlinedButton.styleFrom(
-        minimumSize: const Size(44, 44),
-        backgroundColor: isMatch ? c.brand : c.surface,
-        foregroundColor: isMatch ? c.onBrand : c.textPrimary,
-        side: BorderSide(color: isMatch ? c.brand : c.borderStrong),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-        padding: const EdgeInsets.symmetric(horizontal: 14),
-      ),
-      onPressed: () => onSelected(targetDate),
-      child: Text(label, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700)),
-    );
+    return _compactChip(c, label: label, selected: isMatch, onTap: () => onSelected(targetDate));
   }
 
   Widget _infoTag(GComfortColors c, IconData icon, String label, {Color? highlight}) {
@@ -4324,5 +4598,47 @@ class _AddMedDialogShell extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// One labelled row of the express "same for every item" card: icon + label in a
+/// fixed column on the left, controls on the right. Below 440 px the label sits
+/// above the controls.
+class _AddMedSettingRow extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final Widget child;
+
+  const _AddMedSettingRow({required this.icon, required this.label, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.comfort;
+    final head = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 14, color: c.textMuted),
+        const SizedBox(width: 6),
+        Flexible(
+          child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.body2Bold(c.textSecondary)),
+        ),
+      ],
+    );
+    return LayoutBuilder(builder: (context, box) {
+      if (box.maxWidth < 440) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [head, const SizedBox(height: 6), child],
+        );
+      }
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(width: 108, child: Padding(padding: const EdgeInsets.only(top: 8), child: head)),
+          Expanded(child: child),
+        ],
+      );
+    });
   }
 }

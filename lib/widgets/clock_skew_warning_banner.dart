@@ -22,8 +22,8 @@ class _ClockSkewWarningBannerState extends State<ClockSkewWarningBanner> {
     if (_isDialogActive) return;
     _isDialogActive = true;
 
-    final localTimeStr = DateFormat('hh:mm:ss a (dd MMM yyyy)').format(info.localTime);
-    final serverTimeStr = DateFormat('hh:mm:ss a (dd MMM yyyy)').format(info.authoritativeTime);
+    final localTimeStr = DateFormat('hh:mm:ss a (dd-MM-yyyy)').format(info.localTime);
+    final serverTimeStr = DateFormat('hh:mm:ss a (dd-MM-yyyy)').format(info.authoritativeTime);
 
     showDialog(
       context: context,
@@ -156,7 +156,7 @@ class _ClockSkewWarningBannerState extends State<ClockSkewWarningBanner> {
                   if (syncTime != null) {
                     AppToast.showSnackBar(context,
                       SnackBar(
-                        content: Text('🌐 Internet Date & Time synced: ${DateFormat('hh:mm:ss a (dd MMM yyyy)').format(syncTime)}'),
+                        content: Text('🌐 Internet Date & Time synced: ${DateFormat('hh:mm:ss a (dd-MM-yyyy)').format(syncTime)}'),
                         backgroundColor: c.success,
                       ),
                     );

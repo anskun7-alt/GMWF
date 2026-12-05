@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:gmwf/design/design_system.dart';
 import 'package:intl/intl.dart';
 import '../../services/finance_local_storage.dart';
@@ -101,7 +102,7 @@ class _OffboardDialogState extends State<OffboardDialog> {
   }
 
   Future<void> _pickDate() async {
-    final picked = await showDatePicker(
+    final picked = await showGmwfDatePicker(
       context: context,
       initialDate: _effectiveDate,
       firstDate: DateTime(2020),
@@ -113,7 +114,7 @@ class _OffboardDialogState extends State<OffboardDialog> {
   }
 
   Future<void> _pickTime() async {
-    final picked = await showTimePicker(
+    final picked = await showGmwfTimePicker(
       context: context,
       initialTime: _effectiveTime,
     );
@@ -463,7 +464,7 @@ class _OffboardDialogState extends State<OffboardDialog> {
                         Expanded(
                           child: pickerBox(
                             label: 'Effective Date *',
-                            value: DateFormat('dd MMM yyyy').format(_effectiveDate),
+                            value: DateFormat('dd-MM-yyyy').format(_effectiveDate),
                             icon: Icons.calendar_today_rounded,
                             onTap: _pickDate,
                           ),

@@ -12,6 +12,7 @@
 // P · L · A toggles as the Daily Log. Colours come only from the theme.
 
 import 'dart:async';
+import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' show GIcons;
 import 'package:hive_flutter/hive_flutter.dart';
@@ -191,7 +192,7 @@ class _MadrassaTeachersViewState extends State<MadrassaTeachersView> {
 
   // ── Date Navigation ────────────────────────────────────────────────────────
   Future<void> _pickDate() async {
-    final picked = await showDatePicker(
+    final picked = await showGmwfDatePicker(
       context: context,
       initialDate: _selectedDate,
       firstDate: DateTime(2020),
@@ -365,7 +366,7 @@ class _MadrassaTeachersViewState extends State<MadrassaTeachersView> {
                 GIcons.event,
                 c.info,
                 urdu ? 'رخصت کی وجہ' : 'Leave reason required',
-                '$teacherName • ${DateFormat('d MMM yyyy').format(_selectedDate)}',
+                '$teacherName • ${DateFormat('dd-MM-yyyy').format(_selectedDate)}',
               ),
               content: SizedBox(
                 width: 420,

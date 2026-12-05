@@ -222,7 +222,7 @@ class PatientAuditHistoryDialog extends StatelessWidget {
     if (tsStr.isNotEmpty) {
       dt = DateTime.tryParse(tsStr)?.toLocal();
     }
-    final timeFormatted = dt != null ? DateFormat('dd MMM yyyy, hh:mm a').format(dt) : 'Recent';
+    final timeFormatted = dt != null ? DateFormat('dd-MM-yyyy, hh:mm a').format(dt) : 'Recent';
 
     Color actColor = c.info;
     IconData actIcon = Icons.edit_rounded;

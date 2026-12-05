@@ -11,6 +11,7 @@
 // context.comfort only.
 
 import 'package:flutter/material.dart';
+import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
 import 'package:gmwf/design/components/app_toast.dart';
 import 'package:gmwf/widgets/erp/office_erp.dart';
@@ -465,7 +466,7 @@ class _DonorRegistryWidgetState extends ConsumerState<DonorRegistryWidget> {
                     controller: joinedSinceCtrl,
                     readOnly: true,
                     onTap: () async {
-                      final d = await showDatePicker(
+                      final d = await showGmwfDatePicker(
                         context: context,
                         initialDate: DateTime.now(),
                         firstDate: DateTime(1980),
@@ -1284,7 +1285,7 @@ void showEditDonorDialog(BuildContext context, DonorRecord d) {
                   controller: joinedSinceCtrl,
                   readOnly: true,
                   onTap: () async {
-                    final dt = await showDatePicker(
+                    final dt = await showGmwfDatePicker(
                       context: context,
                       initialDate: DateTime.tryParse(joinedSinceCtrl.text) ?? DateTime.now(),
                       firstDate: DateTime(1980),

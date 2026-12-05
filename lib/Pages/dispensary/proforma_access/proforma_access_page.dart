@@ -512,82 +512,118 @@ class _ProformaAccessPageState extends State<ProformaAccessPage> {
   Widget _typeTab(GComfortColors c) {
     final types = _types.where((t) => t != 'All').toList();
     final editable = _branches.where((b) => _canChange(b['id']!)).toList();
-    final columns = <OfficeErpColumn<String>>[
-      OfficeErpColumn(
-        label: 'Type',
-        flex: 3,
-        sortValue: (t) => t.toLowerCase(),
-        cell: (t) => Row(children: [
-          Flexible(child: Text(t, overflow: TextOverflow.ellipsis, style: GText.body2(c.textPrimary).copyWith(fontWeight: FontWeight.w600))),
-          const SizedBox(width: Gsp.sp2),
-          Text('${_codesOfType(t).length}', style: GText.caption(c.textMuted)),
-        ]),
-      ),
-      for (final b in _branches)
-        OfficeErpColumn(
-          label: b['name']!,
-          width: 150,
-          sortValue: (t) => _codesOfType(t).where((x) => ProformaBranchAccess.isHidden(b['id'], x)).length,
-          cell: (t) => _typeCell(c, t, b),
-        ),
-    ];
     return OfficeErpCard(
-      toolbar: OfficeErpToolbar(
-        filters: [
-          Text(
-            'Click a cell to show or hide a whole type in that branch. Stock and history are kept.',
-            style: GText.caption(c.textMuted),
+      toolbar: Row(children: [
+        Icon(GIcons.info, size: 18, color: c.info),
+        const SizedBox(width: Gsp.sp2),
+        Expanded(
+          child: Text(
+            'Each card is one type of medicine. Turn a branch OFF to hide that whole type there, ON to show it. '
+            'Stock and history are always kept.',
+            style: GText.body2(c.textSecondary),
           ),
-        ],
-        trailing: [
-          FilledButton.icon(
-            onPressed: editable.isEmpty || types.isEmpty ? null : () => _typeDialog(types, editable),
-            icon: const Icon(GIcons.layers, size: 18),
-            label: const Text('Show / hide a type'),
-          ),
-        ],
-      ),
-      child: OfficeErpTable<String>(
-        columns: columns,
-        rows: types,
-        rowKey: (t) => t,
-        minWidth: 260 + 150.0 * _branches.length,
-        pageSizes: const [50, 100],
-        onRowTap: (t) => setState(() {
-          _type = t;
-          _tab = 1;
-        }),
-        empty: Padding(
-          padding: const EdgeInsets.all(Gsp.sp6),
-          child: Text('No medicines in the proforma yet.', style: GText.body2(c.textMuted)),
         ),
-      ),
+        const SizedBox(width: Gsp.sp3),
+        FilledButton.icon(
+          onPressed: editable.isEmpty || types.isEmpty ? null : () => _typeDialog(types, editable),
+          icon: const Icon(GIcons.layers, size: 18),
+          label: const Text('Change several branches at once'),
+        ),
+      ]),
+      child: types.isEmpty
+          ? Padding(
+              padding: const EdgeInsets.all(Gsp.sp6),
+              child: Text('No medicines in the proforma yet.', style: GText.body2(c.textMuted)),
+            )
+          : SingleChildScrollView(
+              padding: const EdgeInsets.all(Gsp.sp4),
+              child: LayoutBuilder(builder: (context, box) {
+                final cols = (box.maxWidth / 360).floor().clamp(1, 4);
+                final w = (box.maxWidth - Gsp.sp3 * (cols - 1)) / cols;
+                return Wrap(
+                  spacing: Gsp.sp3,
+                  runSpacing: Gsp.sp3,
+                  children: [for (final t in types) SizedBox(width: w, child: _typeCard(c, t))],
+                );
+              }),
+            ),
     );
   }
 
-  Widget _typeCell(GComfortColors c, String type, Map<String, String> b) {
+  /// One type: its name and size, then one row per branch with a labelled switch.
+  Widget _typeCard(GComfortColors c, String type) {
     final codes = _codesOfType(type);
+    return Container(
+      decoration: BoxDecoration(
+        color: c.surface,
+        borderRadius: OfficeErp.radius,
+        border: Border.all(color: c.border),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(Gsp.sp4, Gsp.sp3, Gsp.sp3, Gsp.sp2),
+          child: Row(children: [
+            Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(color: c.brand.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(8)),
+              child: Icon(GIcons.medicine, size: 18, color: c.brand),
+            ),
+            const SizedBox(width: Gsp.sp3),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(type, style: GText.body1Bold(c.textPrimary)),
+                Text('${codes.length} medicine${codes.length == 1 ? '' : 's'}', style: GText.caption(c.textMuted)),
+              ]),
+            ),
+            TextButton.icon(
+              onPressed: () => setState(() {
+                _type = type;
+                _tab = 1;
+              }),
+              icon: const Icon(GIcons.listView, size: 16),
+              label: const Text('See list'),
+            ),
+          ]),
+        ),
+        Divider(height: 1, color: c.border),
+        for (final b in _branches) _typeBranchRow(c, type, codes, b),
+        const SizedBox(height: Gsp.sp1),
+      ]),
+    );
+  }
+
+  Widget _typeBranchRow(GComfortColors c, String type, List<String> codes, Map<String, String> b) {
     final total = codes.length;
     final hidden = codes.where((x) => ProformaBranchAccess.isHidden(b['id'], x)).length;
     final can = _canChange(b['id']!);
-    final (String label, Color color, IconData icon) = hidden == 0
-        ? ('All shown', c.success, GIcons.visibility)
+    final allShown = hidden == 0;
+    final (String status, Color tone, IconData icon) = allShown
+        ? ('Shown', c.success, GIcons.visibility)
         : hidden == total
-            ? ('All hidden', c.danger, GIcons.visibilityOff)
+            ? ('Hidden', c.danger, GIcons.visibilityOff)
             : ('${total - hidden} of $total shown', c.warning, GIcons.visibility);
-    final chip = OfficeErpChip(label, color: color, icon: icon);
-    if (!can) return Tooltip(message: 'You can change your own branch only', child: chip);
-    return PopupMenuButton<bool>(
-      tooltip: '$type in ${b['name']}',
-      onSelected: (show) => _setType(type, [b['id']!], show),
-      itemBuilder: (_) => [
-        PopupMenuItem(value: true, enabled: hidden > 0, child: Text('Show all $type in ${b['name']}')),
-        PopupMenuItem(value: false, enabled: hidden < total, child: Text('Hide all $type in ${b['name']}')),
-      ],
-      child: chip,
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(Gsp.sp4, Gsp.sp1, Gsp.sp2, Gsp.sp1),
+      child: Row(children: [
+        Expanded(child: Text(b['name']!, overflow: TextOverflow.ellipsis, style: GText.body2(c.textPrimary))),
+        Icon(icon, size: 16, color: tone),
+        const SizedBox(width: 6),
+        Text(status, style: GText.body2(tone).copyWith(fontWeight: FontWeight.w600)),
+        const SizedBox(width: Gsp.sp2),
+        Switch(
+          value: allShown,
+          // ON = every medicine of this type shown; turning it on from "some hidden" shows all.
+          onChanged: can ? (v) => _setType(type, [b['id']!], v) : null,
+        ),
+        if (!can)
+          Padding(
+            padding: const EdgeInsets.only(left: 4),
+            child: Text('view only', style: GText.caption(c.textMuted)),
+          ),
+      ]),
     );
   }
-
   Future<void> _typeDialog(List<String> types, List<Map<String, String>> editable) async {
     String type = types.contains('Infusion') ? 'Infusion' : types.first;
     final picked = <String>{};
@@ -667,7 +703,7 @@ class _ProformaAccessPageState extends State<ProformaAccessPage> {
 
   String _when(Object? iso) {
     final d = DateTime.tryParse((iso ?? '').toString());
-    return d == null ? '' : DateFormat('d MMM yyyy, h:mm a').format(d.toLocal());
+    return d == null ? '' : DateFormat('dd-MM-yyyy, h:mm a').format(d.toLocal());
   }
 
   Widget _medicinePanel(GComfortColors c, String code, {bool inSheet = false}) {

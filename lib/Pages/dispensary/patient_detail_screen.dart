@@ -1075,7 +1075,7 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
     final rawDob = data['dob'] ?? data['dateOfBirth'];
     final DateTime? dobDt = LocalStorageService.tryParseDob(rawDob);
     final dobString = dobDt != null
-        ? DateFormat('dd MMM yyyy').format(dobDt)
+        ? DateFormat('dd-MM-yyyy').format(dobDt)
         : 'N/A';
     final joined = _parseDate(data['createdAt']);
 

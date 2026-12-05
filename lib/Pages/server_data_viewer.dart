@@ -113,7 +113,7 @@ class _ServerDataViewerState extends State<ServerDataViewer> {
     bool same(DateTime a, DateTime b) => a.year == b.year && a.month == b.month && a.day == b.day;
     if (same(dt, now)) return 'Today (${DateFormat('d MMM').format(dt)})';
     if (same(dt, now.subtract(const Duration(days: 1)))) return 'Yesterday (${DateFormat('d MMM').format(dt)})';
-    return DateFormat('d MMM yyyy').format(dt);
+    return DateFormat('dd-MM-yyyy').format(dt);
   }
 
   static String _time(String iso) {
@@ -286,7 +286,7 @@ class _ServerDataViewerState extends State<ServerDataViewer> {
           ('Type', (r.data['queueType'] ?? r.data['category'] ?? '').toString()),
           ('Saved by', r.by),
           ('Saved at', switch (DateTime.tryParse(r.createdAt)) {
-            final t? => DateFormat('d MMM yyyy, h:mm:ss a').format(t.toLocal()),
+            final t? => DateFormat('dd-MM-yyyy, h:mm:ss a').format(t.toLocal()),
             null => r.createdAt,
           }),
           ('Branch', (r.data['branchId'] ?? '').toString()),

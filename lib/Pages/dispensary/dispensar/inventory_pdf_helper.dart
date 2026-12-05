@@ -139,7 +139,7 @@ class InventoryPdfHelper {
       });
 
     // ── Metadata ──────────────────────────────────────────────────────────
-    final dateStr  = DateFormat('dd-MMM-yyyy').format(DateTime.now());
+    final dateStr  = DateFormat('dd-MM-yyyy').format(DateTime.now());
     final timeStr  = DateFormat('hh:mm a').format(DateTime.now());
     final totalMed = sorted.length;
     final totalQty = sorted.fold<int>(

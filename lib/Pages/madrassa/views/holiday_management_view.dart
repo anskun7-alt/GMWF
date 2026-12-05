@@ -4,6 +4,7 @@
 // desktop, compact rows on phones). Add opens a small dialog; delete asks first.
 
 import 'package:flutter/material.dart';
+import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:intl/intl.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' show GIcons;
 import '../../../design/design_system.dart';
@@ -97,7 +98,7 @@ class _HolidayManagementViewState extends State<HolidayManagementView> {
                   InkWell(
                     borderRadius: MadrassaErp.radius,
                     onTap: () async {
-                      final picked = await showDatePicker(
+                      final picked = await showGmwfDatePicker(
                         context: context,
                         initialDate: selectedDate ?? DateTime.now(),
                         firstDate: DateTime(2020),
@@ -121,7 +122,7 @@ class _HolidayManagementViewState extends State<HolidayManagementView> {
                         children: [
                           Expanded(
                             child: Text(
-                              selectedDate == null ? context.t('Select Date') : DateFormat('EEE d MMM yyyy').format(selectedDate!),
+                              selectedDate == null ? context.t('Select Date') : DateFormat('EEE, dd-MM-yyyy').format(selectedDate!),
                               style: GText.body2(selectedDate == null ? c.textMuted : c.textPrimary),
                             ),
                           ),
@@ -315,7 +316,7 @@ class _HolidayManagementViewState extends State<HolidayManagementView> {
                 final hId = h['id']?.toString() ?? '';
                 final past = parsedDate != null && DateUtils.dateOnly(parsedDate).isBefore(today);
                 return _row(context, name: name, date: parsedDate, rawDate: dateStr, past: past, narrow: narrow, onDelete: () {
-                  _confirmDelete(hId, name, parsedDate != null ? DateFormat('d MMM yyyy').format(parsedDate) : dateStr);
+                  _confirmDelete(hId, name, parsedDate != null ? DateFormat('dd-MM-yyyy').format(parsedDate) : dateStr);
                 });
               },
             );
@@ -419,7 +420,7 @@ class _HolidayManagementViewState extends State<HolidayManagementView> {
       child: Row(children: [
         SizedBox(
           width: _dateW,
-          child: Text(date == null ? rawDate : DateFormat('dd MMM yyyy').format(date),
+          child: Text(date == null ? rawDate : DateFormat('dd-MM-yyyy').format(date),
               style: GText.body2Bold(nameColor).copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
         ),
         SizedBox(width: _dayW, child: Text(date == null ? '' : DateFormat('EEEE').format(date), style: GText.body2(c.textSecondary))),

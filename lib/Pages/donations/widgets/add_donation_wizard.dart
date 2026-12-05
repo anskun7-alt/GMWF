@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' show GIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -612,7 +613,7 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
           // Date Chip (Supports selecting previous dates anytime)
           InkWell(
             onTap: () async {
-              final picked = await showDatePicker(
+              final picked = await showGmwfDatePicker(
                 context: context,
                 initialDate: _selectedDate,
                 firstDate: DateTime(2020),
@@ -640,7 +641,7 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
                   ),
                   const SizedBox(width: 5),
                   Text(
-                    DateFormat('dd MMM yyyy').format(_selectedDate),
+                    DateFormat('dd-MM-yyyy').format(_selectedDate),
                     style: TextStyle(
                       fontSize: 11.5,
                       fontWeight: FontWeight.bold,
@@ -796,7 +797,7 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
             ),
             InkWell(
               onTap: () async {
-                final picked = await showDatePicker(
+                final picked = await showGmwfDatePicker(
                   context: context,
                   initialDate: _selectedDate,
                   firstDate: DateTime(2020),
@@ -823,7 +824,7 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
                     ),
                     const SizedBox(width: 5),
                     Text(
-                      isBackdated ? 'Backdated: ${DateFormat('dd MMM').format(_selectedDate)}' : DateFormat('dd MMM yyyy').format(_selectedDate),
+                      isBackdated ? 'Backdated: ${DateFormat('dd MMM').format(_selectedDate)}' : DateFormat('dd-MM-yyyy').format(_selectedDate),
                       style: TextStyle(
                         fontSize: 11.5,
                         fontWeight: FontWeight.bold,
@@ -1620,7 +1621,7 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
             Expanded(
               child: InkWell(
                 onTap: () async {
-                  final picked = await showDatePicker(
+                  final picked = await showGmwfDatePicker(
                     context: context,
                     initialDate: _selectedDate,
                     firstDate: DateTime(2020),
@@ -1645,7 +1646,7 @@ class _AddDonationWizardState extends State<AddDonationWizard> {
                           children: [
                             Text('Date', style: TextStyle(fontSize: 9.5, color: c.textSecondary)),
                             Text(
-                              DateFormat('dd MMM yyyy').format(_selectedDate),
+                              DateFormat('dd-MM-yyyy').format(_selectedDate),
                               style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: c.textPrimary),
                               overflow: TextOverflow.ellipsis,
                             ),

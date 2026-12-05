@@ -472,7 +472,7 @@ class _Banner extends StatelessWidget {
 
 String _date(String ymd) {
   final d = DateTime.tryParse(ymd);
-  return d == null ? (ymd.isEmpty ? '—' : ymd) : DateFormat('d MMM yyyy').format(d);
+  return d == null ? (ymd.isEmpty ? '—' : ymd) : DateFormat('dd-MM-yyyy').format(d);
 }
 
 // ── Record panel ────────────────────────────────────────────────────────────

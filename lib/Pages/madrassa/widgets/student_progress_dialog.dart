@@ -226,7 +226,7 @@ class _StudentProgressDialogState extends State<StudentProgressDialog> with Sing
                         _pill(context, Icons.auto_stories_rounded, isQComp ? 'قاعدہ مکمل' : 'قاعدہ سبق $qLessonNum/21',
                             tone: isQComp ? c.success : c.info),
                       if (widget.joinDate != null)
-                        _pill(context, Icons.calendar_today_outlined, 'Joined ${DateFormat('d MMM yyyy').format(widget.joinDate!)}'),
+                        _pill(context, Icons.calendar_today_outlined, 'Joined ${DateFormat('dd-MM-yyyy').format(widget.joinDate!)}'),
                     ]),
                   ]),
                 ),

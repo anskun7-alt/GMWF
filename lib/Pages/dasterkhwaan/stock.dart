@@ -910,7 +910,7 @@ class _StockAuditTable extends StatefulWidget {
 class _StockAuditTableState extends State<_StockAuditTable> {
   late final DebouncedBoxListenable _listenable;
   List<_AuditRow> _rows = const [];
-  final DateFormat _fmt = DateFormat('dd MMM yyyy, hh:mm a');
+  final DateFormat _fmt = DateFormat('dd-MM-yyyy, hh:mm a');
 
   @override
   void initState() {

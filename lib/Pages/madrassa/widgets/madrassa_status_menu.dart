@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:gmwf/design/components/app_toast.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -197,7 +198,7 @@ class StatusActionMenu extends StatelessWidget {
                             child: InkWell(
                               borderRadius: BorderRadius.circular(8),
                               onTap: () async {
-                                final picked = await showDatePicker(
+                                final picked = await showGmwfDatePicker(
                                   context: ctx,
                                   initialDate: selectedDate ?? DateTime.now(),
                                   firstDate: DateTime(2000),
@@ -220,7 +221,7 @@ class StatusActionMenu extends StatelessWidget {
                                     const SizedBox(width: 10),
                                     Text(
                                       selectedDate != null
-                                          ? DateFormat('d MMM yyyy').format(selectedDate!)
+                                          ? DateFormat('dd-MM-yyyy').format(selectedDate!)
                                           : (ctx.isUrdu ? 'کوئی تاریخ منتخب نہیں' : 'No date selected'),
                                       style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: c.textPrimary),
                                     ),
@@ -304,7 +305,7 @@ class StatusActionMenu extends StatelessWidget {
       final customReason = reasonCtrl.text.trim();
       String baseReason = statusLabelEn;
       if (requiresDate && selectedDate != null) {
-        baseReason = '$statusLabelEn on ${DateFormat('d MMM yyyy').format(selectedDate!)}';
+        baseReason = '$statusLabelEn on ${DateFormat('dd-MM-yyyy').format(selectedDate!)}';
       }
       final finalReason = customReason.isEmpty ? baseReason : '$baseReason: $customReason';
 
@@ -591,7 +592,7 @@ class StatusActionMenu extends StatelessWidget {
                                       ),
                                       const SizedBox(height: 2),
                                       Text(
-                                        DateFormat('dd MMMM yyyy, hh:mm a').format(logDate),
+                                        DateFormat('dd-MM-yyyy, hh:mm a').format(logDate),
                                         style: TextStyle(color: c.textMuted, fontSize: 10.5),
                                       ),
                                     ],

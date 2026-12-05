@@ -1,6 +1,7 @@
 // lib/pages/dispensary/dispensar/inventory_update.dart
 
 import 'package:gmwf/services/branch_lock.dart';
+import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:gmwf/utils/formatters.dart' show ExpiryInputFormatter;
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -3660,7 +3661,7 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
                                   Expanded(
                                     child: InkWell(
                                       onTap: () async {
-                                        final picked = await showDatePicker(
+                                        final picked = await showGmwfDatePicker(
                                           context: ctx,
                                           initialDate: newExpiryDate,
                                           firstDate: DateTime(DateTime.now().year, DateTime.now().month + 1, 1),
@@ -4947,7 +4948,7 @@ class _EditRequestSheetState extends State<_EditRequestSheet> {
     final first = DateTime(now.year, now.month + 1, 1);
     final current = parseExpiryMonth(_expiryCtrl.text);
     final initial = (current != null && !current.isBefore(first)) ? current : first;
-    final picked = await showDatePicker(
+    final picked = await showGmwfDatePicker(
       context: context,
       initialDate: initial,
       firstDate: first,

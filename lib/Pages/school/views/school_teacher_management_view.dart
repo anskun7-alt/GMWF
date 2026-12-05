@@ -294,7 +294,7 @@ class _TeacherPanel extends StatelessWidget {
           ('Classes', t.assignedGrades.join(', ')),
           ('Subjects', t.subjects.join(', ')),
           ('Pay grade', t.salaryGrade),
-          ('Joined', joined == null ? t.joiningDate : DateFormat('d MMM yyyy').format(joined)),
+          ('Joined', joined == null ? t.joiningDate : DateFormat('dd-MM-yyyy').format(joined)),
         ]),
         SchoolErpFacts(title: 'Contact', facts: [
           ('Phone', t.phone),

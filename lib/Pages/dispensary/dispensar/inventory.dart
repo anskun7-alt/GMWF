@@ -34,6 +34,8 @@ import 'package:gmwf/services/stock/stock_month_book.dart';
 import 'expiry_page.dart';
 import 'package:gmwf/services/stock/stock_authority.dart';
 import 'package:gmwf/services/stock/stock_ledger.dart';
+import 'package:gmwf/services/stock/proforma_branch_access.dart';
+import 'package:gmwf/widgets/gmwf_select.dart';
 import 'package:gmwf/services/stock/stock_movement.dart';
 import 'package:gmwf/services/stock/stock_log.dart';
 import 'package:gmwf/services/stock/stock_pool.dart';
@@ -308,6 +310,44 @@ class _InventoryPageState extends State<InventoryPage>
     'Drip Set', 'Syringe', 'Cannula', 'Needle', 'Nebulization', 'Dressing Item', 'Consumables', 'Others',
   ];
 
+  // ── Proforma per branch (user, 2026-12-05) ────────────────────────────────
+  // Medicines HQ hid for this branch are left out of the list, and a type whose catalogue
+  // medicines are ALL hidden (e.g. infusions outside Karachi) is left out of the type filter.
+  // Stock is never touched. Higher authority can show them again with "Show hidden".
+  List<String> _typeOptions = const [];
+  Map<String, int> _typeCounts = const {};
+  int _hiddenInList = 0;
+  bool _showHiddenMeds = false;
+
+  /// Branch whose hiding applies (null in All Branches mode: nothing is hidden there).
+  String? get _hideBranch => _isAllBranchesMode ? null : _effectiveBranchId;
+
+  String _typeOptionsKey = '';
+
+  List<String> _computeTypeOptions() {
+    final b = _hideBranch;
+    final key = '$b|${ProformaBranchAccess.revision.value}|$_showHiddenMeds';
+    if (key == _typeOptionsKey && _typeOptions.isNotEmpty) return _typeOptions;
+    _typeOptionsKey = key;
+    if (b == null || _showHiddenMeds) return _types;
+    final hidden = ProformaBranchAccess.hiddenBarcodes(b);
+    if (hidden.isEmpty) return _types;
+    final cat = MasterProformaService.getAllProformaItems();
+    return [
+      for (final t in _types)
+        if (t == 'All' ||
+            _typeShown(ProformaBranchAccess.barcodesOfType(t, catalogue: cat), hidden))
+          t,
+    ];
+  }
+
+  static bool _typeShown(List<String> codes, Set<String> hidden) => codes.isEmpty || codes.any((c) => !hidden.contains(c));
+
+  void _onProformaAccessChanged() {
+    if (!mounted) return;
+    setState(_processData);
+  }
+
   @override
   void initState() {
     super.initState();
@@ -355,6 +395,7 @@ class _InventoryPageState extends State<InventoryPage>
 
     CampSessionService.activeCampNotifier.addListener(_onActiveCampChanged);
     RealtimeManager.isLanHealthyNotifier.addListener(_onLanHealthChanged);
+    ProformaBranchAccess.revision.addListener(_onProformaAccessChanged);
 
     _initSync();
     if (!_isAllBranchesMode && initBranch.contains('karachi')) {
@@ -726,6 +767,7 @@ class _InventoryPageState extends State<InventoryPage>
     _debounceLoadTimer?.cancel();
     CampSessionService.activeCampNotifier.removeListener(_onActiveCampChanged);
     RealtimeManager.isLanHealthyNotifier.removeListener(_onLanHealthChanged);
+    ProformaBranchAccess.revision.removeListener(_onProformaAccessChanged);
     try {
       _stockListenable?.removeListener(_debouncedLoadDataFromHive);
       _stockListenable = null;
@@ -837,9 +879,33 @@ class _InventoryPageState extends State<InventoryPage>
     _groupedBatches = batches;
     final officialBarcodes = _filterMissingBarcodeOnly ? MasterProformaService.getOfficialBarcodes() : const <String>{};
 
+    _typeOptions = _computeTypeOptions();
+    if (!_typeOptions.contains(_filterType)) _filterType = 'All';
+    final hideBranch = _hideBranch;
+    final hiddenKeys = <Map<String, dynamic>>{};
+    if (hideBranch != null) {
+      for (final b in batches) {
+        if (ProformaBranchAccess.isItemHidden(hideBranch, b)) hiddenKeys.add(b);
+      }
+    }
+    _hiddenInList = hiddenKeys.length;
+    final dropHidden = hiddenKeys.isNotEmpty && !_showHiddenMeds;
+    final typeCounts = <String, int>{};
+    var listed = 0;
+    for (final b in batches) {
+      if (((b['quantity'] as num?)?.toInt() ?? 0) < 0) continue;
+      if (dropHidden && hiddenKeys.contains(b)) continue;
+      listed++;
+      final ty = (b['type'] ?? '').toString();
+      typeCounts[ty] = (typeCounts[ty] ?? 0) + 1;
+    }
+    typeCounts['All'] = listed;
+    _typeCounts = typeCounts;
+
     var preFiltered = batches.where((b) {
       final qty = (b['quantity'] as num?)?.toInt() ?? 0;
       if (qty < 0) return false;
+      if (dropHidden && hiddenKeys.contains(b)) return false;
       if (_filterMissingBarcodeOnly && !_isBatchMissingOfficialBarcode(b, officialBarcodes)) {
         return false;
       }
@@ -859,6 +925,7 @@ class _InventoryPageState extends State<InventoryPage>
       preFiltered = batches.where((b) {
         final qty = (b['quantity'] as num?)?.toInt() ?? 0;
         if (qty < 0) return false;
+        if (dropHidden && hiddenKeys.contains(b)) return false;
         if (_filterMissingBarcodeOnly && !_isBatchMissingOfficialBarcode(b, officialBarcodes)) {
           return false;
         }
@@ -2585,7 +2652,7 @@ class _InventoryPageState extends State<InventoryPage>
     final title = (rows.first['name'] ?? 'Medicine').toString();
     final total = batches.fold<double>(0, (s, b) => s + (StockReader.qty(b) > 0 ? StockReader.qty(b) : 0));
     String f(num v) => v == v.roundToDouble() ? NumberFormat('#,###').format(v) : v.toStringAsFixed(1);
-    String day(DateTime? t) => t == null ? '—' : DateFormat('d MMM yyyy').format(t.toLocal());
+    String day(DateTime? t) => t == null ? '—' : DateFormat('dd-MM-yyyy').format(t.toLocal());
     DateTime? expiryOf(Map<String, dynamic> b) {
       final raw = (b['expiryDate'] ?? '').toString().trim();
       if (raw.isEmpty) return null;
@@ -4078,52 +4145,24 @@ class _InventoryPageState extends State<InventoryPage>
       );
     }
 
+    // Shared dropdown look (lib/widgets/gmwf_select.dart): the button says what it filters.
     Widget buildDropdownChip({
       required String value,
       required List<String> items,
       required IconData icon,
       required ValueChanged<String?> onChanged,
+      required String label,
+      Map<String, int>? counts,
     }) {
-      return Container(
+      return GmwfSelect<String>(
+        label: label,
+        icon: icon,
         height: ctrlHeight,
-        padding: const EdgeInsets.symmetric(horizontal: 8),
-        decoration: BoxDecoration(
-          color: c.surfaceSunken,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: c.border),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 15, color: c.brand),
-            const SizedBox(width: 5),
-            DropdownButtonHideUnderline(
-              child: DropdownButton<String>(
-                value: items.contains(value) ? value : items.first,
-                isDense: true,
-                dropdownColor: c.surface,
-                icon: Icon(Icons.keyboard_arrow_down_rounded, size: 18, color: c.textSecondary),
-                onChanged: onChanged,
-                items: items
-                    .map((v) => DropdownMenuItem(
-                          value: v,
-                          child: Text(
-                            v,
-                            style: TextStyle(
-                              fontSize: isCompact ? 12 : 12.5,
-                              fontWeight: FontWeight.w600,
-                              color: c.textPrimary,
-                            ),
-                          ),
-                        ))
-                    .toList(),
-              ),
-            ),
-          ],
-        ),
+        value: items.contains(value) ? value : items.first,
+        items: [for (final v in items) GmwfSelectItem(v, v, count: counts?[v])],
+        onChanged: onChanged,
       );
     }
-
     Widget buildCampBar() {
       return Container(
         padding: const EdgeInsets.all(3),
@@ -4319,8 +4358,10 @@ class _InventoryPageState extends State<InventoryPage>
     }
 
     final typeDropdown = buildDropdownChip(
+      label: 'Type',
       value: _filterType,
-      items: _types,
+      items: _typeOptions.isEmpty ? _types : _typeOptions,
+      counts: _typeCounts,
       icon: GIcons.catalogue,
       onChanged: (val) {
         if (val != null) {
@@ -4334,6 +4375,7 @@ class _InventoryPageState extends State<InventoryPage>
     );
 
     final batchDropdown = buildDropdownChip(
+      label: 'Expiry',
       value: _filterBatch,
       items: _batchKeys,
       icon: GIcons.layers,
@@ -4386,6 +4428,7 @@ class _InventoryPageState extends State<InventoryPage>
                       batchDropdown,
                       const SizedBox(width: 6),
                       _buildMergeFormulaCheckButton(isCompact: true),
+                      if (_hiddenInList > 0 && _isHigherAuthority) _buildShowHiddenButton(),
                       const SizedBox(width: 6),
                       _needsLookChip(),
                       if (_isHigherAuthority) ...[
@@ -4422,6 +4465,7 @@ class _InventoryPageState extends State<InventoryPage>
                       batchDropdown,
                       const SizedBox(width: 6),
                       _buildMergeFormulaCheckButton(isCompact: false),
+                      if (_hiddenInList > 0 && _isHigherAuthority) _buildShowHiddenButton(),
                       const SizedBox(width: 6),
                       _needsLookChip(),
                       if (hasMissingChip) ...[
@@ -4460,6 +4504,7 @@ class _InventoryPageState extends State<InventoryPage>
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         _buildMergeFormulaCheckButton(isCompact: false),
+                      if (_hiddenInList > 0 && _isHigherAuthority) _buildShowHiddenButton(),
                         _needsLookChip(),
                         if (hasMissingChip) missingChip,
                         if (showInlineCampBar) buildCampBar(),
@@ -4470,6 +4515,31 @@ class _InventoryPageState extends State<InventoryPage>
                 );
               },
             ),
+    );
+  }
+
+  /// "Hidden here (n)" / "Showing hidden (n)": medicines HQ hid for this branch, shown again
+  /// on request (higher authority only). Visible word, no hover needed.
+  Widget _buildShowHiddenButton() {
+    final c = context.comfort;
+    final on = _showHiddenMeds;
+    return OutlinedButton.icon(
+      onPressed: () => setState(() {
+        _showHiddenMeds = !_showHiddenMeds;
+        _displayLimit = 50;
+        _processData();
+      }),
+      style: OutlinedButton.styleFrom(
+        minimumSize: const Size(0, 34),
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        backgroundColor: on ? c.warning.withValues(alpha: 0.10) : null,
+        side: BorderSide(color: on ? c.warning : c.border),
+      ),
+      icon: Icon(on ? GIcons.visibility : GIcons.visibilityOff, size: 15, color: on ? c.warning : c.textSecondary),
+      label: Text(
+        on ? 'Showing hidden ($_hiddenInList)' : 'Hidden here ($_hiddenInList) · show',
+        style: GText.caption(on ? c.warning : c.textPrimary).copyWith(fontWeight: FontWeight.w700),
+      ),
     );
   }
 
@@ -5949,7 +6019,7 @@ class _InventoryPageState extends State<InventoryPage>
           String? lastDay;
           for (final e in list) {
             final t = _logTime(e);
-            final day = t == null ? 'Unknown date' : DateFormat('EEEE, d MMM yyyy').format(t);
+            final day = t == null ? 'Unknown date' : DateFormat('EEEE, dd-MM-yyyy').format(t);
             if (day != lastDay) {
               rows.add(Padding(
                 padding: const EdgeInsets.fromLTRB(2, 12, 2, 6),
@@ -6378,7 +6448,7 @@ class _InventoryPageState extends State<InventoryPage>
                   size: 14, color: c.textMuted),
               const SizedBox(width: 6),
               Text(
-                DateFormat('dd MMM yyyy, hh:mm a')
+                DateFormat('dd-MM-yyyy, hh:mm a')
                     .format(ts.toDate()),
                 style:
                     TextStyle(fontSize: 12, color: c.textSecondary),
@@ -6463,7 +6533,7 @@ class _InventoryPageState extends State<InventoryPage>
                           size: 12, color: c.textMuted),
                       const SizedBox(width: 5),
                       Text(
-                        DateFormat('dd MMM yyyy, hh:mm a').format(
+                        DateFormat('dd-MM-yyyy, hh:mm a').format(
                             (data['reviewedAt'] as Timestamp).toDate()),
                         style: TextStyle(
                             fontSize: 11, color: c.textSecondary),

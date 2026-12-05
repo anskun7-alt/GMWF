@@ -10,6 +10,7 @@
 //   • widgets/cook_dialog.dart   — food logging (cook / received / saved)
 
 import 'package:gmwf/utils/debounced_box_listenable.dart';
+import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:gmwf/design/components/decorative_image.dart' show GDecor;
 import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast, GDecor;
 import 'package:gmwf/widgets/erp/office_erp.dart';
@@ -106,7 +107,7 @@ class _DasterkhwaanKitchenState extends State<DasterkhwaanKitchen>
   String? _role;
 
   final DateFormat _dateFmt    = DateFormat('yyyy-MM-dd');
-  final DateFormat _displayFmt = DateFormat('dd MMM yyyy');
+  final DateFormat _displayFmt = DateFormat('dd-MM-yyyy');
   String get today => _dateFmt.format(DateTime.now()); // not frozen at screen open: tokens after midnight went to yesterday
 
   List<StockItem> _allStockItems = [];
@@ -2603,7 +2604,7 @@ class _HistoryTabState extends State<_HistoryTab> {
       Flexible(
         child: OutlinedButton.icon(
           onPressed: () async {
-            final picked = await showDatePicker(
+            final picked = await showGmwfDatePicker(
               context: context,
               initialDate: _selectedDate,
               firstDate: DateTime(2024),

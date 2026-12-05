@@ -7,6 +7,7 @@
 // Data, saving and sync are unchanged. Colours come from context.comfort only.
 
 import 'package:gmwf/utils/debounced_box_listenable.dart';
+import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
 import 'package:gmwf/design/components/app_toast.dart';
@@ -58,8 +59,8 @@ class _DasterkhwaanFoodLogScreenState extends State<DasterkhwaanFoodLogScreen> {
   DateTime _selectedDate = DateTime.now();
   String? _selectedId;
   final DateFormat _dateFmt = DateFormat('yyyy-MM-dd');
-  final DateFormat _displayDateFmt = DateFormat('EEE, dd MMM yyyy');
-  final DateFormat _shortDateFmt = DateFormat('dd MMM yyyy');
+  final DateFormat _displayDateFmt = DateFormat('EEE, dd-MM-yyyy');
+  final DateFormat _shortDateFmt = DateFormat('dd-MM-yyyy');
   final DateFormat _timeFmt = DateFormat('hh:mm a');
 
   @override
@@ -352,7 +353,7 @@ class _DasterkhwaanFoodLogScreenState extends State<DasterkhwaanFoodLogScreen> {
   }
 
   Future<void> _pickDate() async {
-    final picked = await showDatePicker(
+    final picked = await showGmwfDatePicker(
       context: context,
       initialDate: _selectedDate,
       firstDate: DateTime(2023),

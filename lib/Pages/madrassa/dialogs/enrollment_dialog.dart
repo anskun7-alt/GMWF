@@ -1,5 +1,6 @@
 // Imports
 import 'dart:async';
+import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:flutter/material.dart';
@@ -704,7 +705,7 @@ void showAddStudentDialog(
                 const SizedBox(height: 10),
                 InkWell(
                   onTap: () async {
-                    final d = await showDatePicker(
+                    final d = await showGmwfDatePicker(
                       context: context,
                       initialDate: joinDate,
                       firstDate: DateTime(2020),
@@ -714,7 +715,7 @@ void showAddStudentDialog(
                   },
                   child: IgnorePointer(
                     child: _tf(
-                      TextEditingController(text: DateFormat('dd MMMM yyyy').format(joinDate)),
+                      TextEditingController(text: DateFormat('dd-MM-yyyy').format(joinDate)),
                       context.l.joinDate,
                       Icons.calendar_today,
                       context,

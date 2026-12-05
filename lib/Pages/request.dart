@@ -1,4 +1,5 @@
 import 'package:gmwf/utils/debounced_box_listenable.dart';
+import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:gmwf/services/cloud/cloud_db.dart';
 import 'package:gmwf/services/cloud/lan_firestore_gate.dart';
 import 'package:gmwf/services/network_health_service.dart';
@@ -919,7 +920,7 @@ class _StableRequestTabState extends State<_StableRequestTab>
     if (d.inMinutes < 60) return '${d.inMinutes} min ago';
     if (d.inHours < 24) return '${d.inHours} h ago';
     if (d.inDays < 31) return '${d.inDays} day${d.inDays == 1 ? '' : 's'} ago';
-    return DateFormat('dd MMM yyyy').format(when);
+    return DateFormat('dd-MM-yyyy').format(when);
   }
 
   /// One table row: the request plus what the card used to work out per request.
@@ -1238,7 +1239,7 @@ class _StableRequestTabState extends State<_StableRequestTab>
               width: 110,
               sortValue: (r) => r.when?.millisecondsSinceEpoch ?? 0,
               cell: (r) => Tooltip(
-                message: r.when == null ? '' : DateFormat('dd MMM yyyy, hh:mm a').format(r.when!),
+                message: r.when == null ? '' : DateFormat('dd-MM-yyyy, hh:mm a').format(r.when!),
                 child: OfficeErpCell.mono(context, _ago(r.when), color: c.textSecondary),
               ),
             ),
@@ -1449,7 +1450,7 @@ class _StableRequestTabState extends State<_StableRequestTab>
             ('Type', _typeLabel(requestType)),
             ('Requested by', r.name),
             ('Camp / branch', r.place),
-            ('Requested', r.when == null ? '' : DateFormat('dd MMM yyyy, hh:mm a').format(r.when!)),
+            ('Requested', r.when == null ? '' : DateFormat('dd-MM-yyyy, hh:mm a').format(r.when!)),
             if (amountText.isNotEmpty) ('Amount', amountText),
             if (widget.status == 'approved') ('Approved by', '${approverName ?? '—'}'),
             if (widget.status == 'rejected') ('Rejected by', '${approverName ?? '—'}'),
@@ -3646,7 +3647,7 @@ class _StableRequestTabState extends State<_StableRequestTab>
       builder: (context) =>
           StatefulBuilder(builder: (context, setState) {
         Future<void> pickDate() async {
-          final d = await showDatePicker(
+          final d = await showGmwfDatePicker(
             context: context,
             initialDate: pickedDate ?? DateTime.now(),
             firstDate: DateTime(2000),

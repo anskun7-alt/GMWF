@@ -5,6 +5,7 @@
 // Report-only (absences are flagged on parent report cards; no fee effect).
 
 import 'package:flutter/material.dart';
+import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:gmwf_ui/gmwf_ui.dart';
 import 'package:intl/intl.dart' show DateFormat;
 
@@ -113,7 +114,7 @@ class _DailyEventsTabState extends State<DailyEventsTab> {
                 const SizedBox(height: Gsp.sp3),
                 InkWell(
                   onTap: () async {
-                    final picked = await showDatePicker(
+                    final picked = await showGmwfDatePicker(
                       context: dctx,
                       initialDate: date,
                       firstDate: DateTime(2020),
@@ -123,7 +124,7 @@ class _DailyEventsTabState extends State<DailyEventsTab> {
                   },
                   child: InputDecorator(
                     decoration: const InputDecoration(labelText: 'Date', suffixIcon: Icon(GIcons.calendar, size: 18), isDense: true),
-                    child: Text(DateFormat('EEEE, d MMM yyyy').format(date), style: GText.body2(c.textPrimary)),
+                    child: Text(DateFormat('EEEE, dd-MM-yyyy').format(date), style: GText.body2(c.textPrimary)),
                   ),
                 ),
                 const SizedBox(height: Gsp.sp3),

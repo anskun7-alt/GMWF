@@ -896,7 +896,7 @@ class FinanceReportHelper {
 
       for (var d = 1; d <= daysInMonth; d++) {
         final date = DateTime(yr, mo, d);
-        final dateStr = DateFormat('dd MMM yyyy (EEE)').format(date);
+        final dateStr = DateFormat('dd-MM-yyyy (EEE)').format(date);
         final st = dailyStatus[d] ?? {};
         final statusRaw = st['status']?.toString().toLowerCase() ?? '';
         final isSunday = date.weekday == DateTime.sunday;
@@ -1756,7 +1756,7 @@ class FinanceReportHelper {
                       ),
                       pw.SizedBox(height: 2),
                       pw.Text(
-                        'Generated: ${DateFormat('dd MMM yyyy, hh:mm a').format(DateTime.now())}',
+                        'Generated: ${DateFormat('dd-MM-yyyy, hh:mm a').format(DateTime.now())}',
                         style: const pw.TextStyle(fontSize: 7.5, color: GmwfPdfColors.text2),
                       ),
                       pw.Text(
@@ -2010,7 +2010,7 @@ class FinanceReportHelper {
         double dayTotal = 0.0;
 
         // Day sub-header
-        final dayLabel = DateFormat('EEEE, d MMM yyyy')
+        final dayLabel = DateFormat('EEEE, dd-MM-yyyy')
             .format(DateTime.parse(dateKey));
         sheet.appendRow([xl.TextCellValue('── $dayLabel ──')]);
 

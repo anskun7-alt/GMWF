@@ -495,7 +495,7 @@ class _BiometricDevicesPageState extends State<BiometricDevicesPage> {
         if (d.retired)
           OfficeErpFacts(title: 'Retired', facts: [
             ('Reason', d.retiredReason),
-            ('When', d.retiredAt == null ? '' : DateFormat('d MMM yyyy').format(d.retiredAt!)),
+            ('When', d.retiredAt == null ? '' : DateFormat('dd-MM-yyyy').format(d.retiredAt!)),
             ('By', d.retiredBy),
           ]),
       ],
@@ -792,7 +792,7 @@ class _BiometricDevicesPageState extends State<BiometricDevicesPage> {
           ('ID', r.entityId),
           ('Branch', BiometricDeviceRules.branchName(r.branchId)),
           ('Details', r.detail),
-          if (cr != null) ('Linked on', DateFormat('d MMM yyyy').format(cr.enrolledAt)),
+          if (cr != null) ('Linked on', DateFormat('dd-MM-yyyy').format(cr.enrolledAt)),
           if (cr != null && cr.pinHistory.isNotEmpty) ('Old PINs', cr.pinHistory.join(', ')),
         ]),
         if (cr != null) ...[

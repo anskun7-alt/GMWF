@@ -12,6 +12,7 @@
 
 import 'package:gmwf/design/components/app_toast.dart' as toast; // the app's notifications
 import 'dart:async';
+import 'package:gmwf/widgets/gmwf_pickers.dart';
 
 import 'package:flutter/material.dart';
 import 'package:hive_flutter/hive_flutter.dart';
@@ -146,7 +147,7 @@ class _ExpiryPageState extends State<ExpiryPage> {
     if (_busy) return;
     final now = DateTime.now();
     final initial = r.month ?? DateTime(now.year + 1, now.month, 1);
-    final picked = await showDatePicker(
+    final picked = await showGmwfDatePicker(
       context: context,
       initialDate: initial.isBefore(DateTime(2020)) ? DateTime(2020) : initial,
       firstDate: DateTime(2020, 1, 1),

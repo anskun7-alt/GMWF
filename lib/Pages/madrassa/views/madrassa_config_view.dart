@@ -916,8 +916,8 @@ if (importResult.type == MadrassaCsvType.dailyLogs) {
               Expanded(
                 child: Text(
                   urdu
-                      ? 'پی ٹی ایم: ${DateFormat('EEEE d MMMM yyyy').format(getPtmDate())}'
-                      : 'PTM falls on ${DateFormat('EEEE d MMMM yyyy').format(getPtmDate())}',
+                      ? 'پی ٹی ایم: ${DateFormat('EEEE, dd-MM-yyyy').format(getPtmDate())}'
+                      : 'PTM falls on ${DateFormat('EEEE, dd-MM-yyyy').format(getPtmDate())}',
                   style: GText.caption(c.textSecondary).copyWith(fontFamilyFallback: const ['Noori']),
                 ),
               ),

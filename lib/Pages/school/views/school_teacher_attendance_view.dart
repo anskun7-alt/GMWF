@@ -8,6 +8,7 @@
 // Holidays, weekly days off and future days cannot be marked.
 
 import 'package:flutter/material.dart';
+import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:gmwf_ui/gmwf_ui.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:intl/intl.dart' show DateFormat;
@@ -143,7 +144,7 @@ class _SchoolTeacherAttendanceViewState extends State<SchoolTeacherAttendanceVie
           onPrev: () => _goTo(_date.subtract(const Duration(days: 1))),
           onNext: SchoolDailyRules.day(_date).isBefore(SchoolDailyRules.day(DateTime.now())) ? () => _goTo(_date.add(const Duration(days: 1))) : null,
           onTap: () async {
-            final p = await showDatePicker(context: context, initialDate: _date, firstDate: DateTime(2020), lastDate: DateTime.now());
+            final p = await showGmwfDatePicker(context: context, initialDate: _date, firstDate: DateTime(2020), lastDate: DateTime.now());
             if (p != null) await _goTo(p);
           },
         ),

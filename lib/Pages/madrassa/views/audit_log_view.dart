@@ -278,7 +278,7 @@ class _AuditLogViewState extends State<AuditLogView> {
       );
     if (e.time == null) return row;
     return Tooltip(
-      message: DateFormat('d MMM yyyy, h:mm a').format(e.time!),
+      message: DateFormat('dd-MM-yyyy, h:mm a').format(e.time!),
       waitDuration: const Duration(milliseconds: 600),
       child: row,
     );

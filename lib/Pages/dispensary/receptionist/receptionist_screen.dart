@@ -1477,7 +1477,7 @@ class _ReceptionistScreenState extends State<ReceptionistScreen>
     shareTextToWhatsApp(buildCollectionSummary(
       tally: tally,
       place: place,
-      date: DateFormat('d MMM yyyy').format(DateTime.now()),
+      date: DateFormat('dd-MM-yyyy').format(DateTime.now()),
       shift: _selectedSessionFilter,
       username: (_username?.isNotEmpty == true) ? _username! : widget.receptionistName,
       isKarachi: _isKarachi,

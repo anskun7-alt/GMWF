@@ -495,7 +495,7 @@ class _SlipForm extends StatelessWidget {
   Widget build(BuildContext context) {
     final c      = context.comfort;
     final sunday = monday.add(const Duration(days: 6));
-    final weekStr = '${DateFormat("dd MMM").format(monday)} – ${DateFormat("dd MMM yyyy").format(sunday)}';
+    final weekStr = '${DateFormat("dd MMM").format(monday)} – ${DateFormat("dd-MM-yyyy").format(sunday)}';
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(24),

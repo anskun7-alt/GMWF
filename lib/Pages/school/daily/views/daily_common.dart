@@ -134,7 +134,7 @@ class DailyBanner extends StatelessWidget {
   }
 }
 
-String dailyDayLabel(DateTime d) => DateFormat('EEE d MMM yyyy').format(d);
+String dailyDayLabel(DateTime d) => DateFormat('EEE, dd-MM-yyyy').format(d);
 String dailyMonthLabel(DateTime d) => DateFormat('MMMM yyyy').format(d);
 String dailyShortDate(String ymd) {
   final d = DateTime.tryParse(ymd);

@@ -661,14 +661,14 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
     final endDateRaw = hol['endDate'];
     DateTime? parsedDate;
     if (dateRaw is String) parsedDate = DateTime.tryParse(dateRaw);
-    final dateStr = parsedDate != null ? DateFormat('EEEE, dd MMM yyyy').format(parsedDate) : (dateRaw?.toString() ?? '');
+    final dateStr = parsedDate != null ? DateFormat('EEEE, dd-MM-yyyy').format(parsedDate) : (dateRaw?.toString() ?? '');
 
     String dateDisplay = dateStr;
     if (endDateRaw != null && endDateRaw.toString().isNotEmpty) {
       DateTime? endParsed = DateTime.tryParse(endDateRaw.toString());
       if (endParsed != null && parsedDate != null && !endParsed.isAtSameMomentAs(parsedDate)) {
         final days = endParsed.difference(parsedDate).inDays + 1;
-        dateDisplay = '${DateFormat('dd MMM').format(parsedDate)} - ${DateFormat('dd MMM yyyy').format(endParsed)} ($days Days)';
+        dateDisplay = '${DateFormat('dd MMM').format(parsedDate)} - ${DateFormat('dd-MM-yyyy').format(endParsed)} ($days Days)';
       }
     }
 

@@ -1,9 +1,9 @@
 // lib/pages/branches.dart
 
 import 'dart:async';
-import 'dart:ui' as ui;
+import 'dart:math' as math;
 import 'package:gmwf_ui/gmwf_ui.dart'
-    show GComfortColors, GComfortColorsContext, GEmptyIllustration, GEmptyIllustrationKind, GIcons, GText, Gsp;
+    show GComfortColors, GComfortColorsContext, GEmptyIllustration, GEmptyIllustrationKind, GIcons, GText, Gr, Gsp;
 import 'package:flutter/material.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:gmwf/design/components/app_toast.dart';
@@ -199,9 +199,6 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
   String _chartRange = '7d'; // '7d', '14d', '30d', 'month'
   bool _showBarChart = false;
   String _selectedCampFilter = 'all'; // 'all', 'haji', 'saddar'
-  // Hover changes repaint only the chart; a setState rebuilt the whole page
-  // (patient search scan, peak record lookup) on every mouse move.
-  final ValueNotifier<int?> _hoveredChartIndex = ValueNotifier<int?>(null);
   final TextEditingController _searchController = TextEditingController();
 
   // ── Patient records section (Office ERP kit, 2026-12-03) ──
@@ -445,7 +442,6 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
     _deepSearchGen++;
     _perfGen++;
     _searchController.dispose();
-    _hoveredChartIndex.dispose();
     super.dispose();
   }
 
@@ -768,13 +764,13 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         _buildHeader(context, t, branchMaps, branchId),
-                        const SizedBox(height: 16),
+                        const SizedBox(height: Gsp.sp5),
                         _buildMetricsCards(context, t, branchId),
                         if (!_isSupervisorUser) ...[
-                          const SizedBox(height: 16),
+                          const SizedBox(height: Gsp.sp4),
                           _buildMiddleSection(context, t, branchId),
                         ],
-                        const SizedBox(height: 20),
+                        const SizedBox(height: Gsp.sp5),
                         // Own Consumer: records updates (every LAN message today) rebuild
                         // only this section, not the header, KPI cards and charts.
                         Consumer(
@@ -791,6 +787,112 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
           ),
         );
       },
+    );
+  }
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // Shared dashboard pieces (look only, 2026-12-05): one card shell, one
+  // segmented control and one legend chip for the whole summary.
+  // ───────────────────────────────────────────────────────────────────────────
+
+  static final NumberFormat _fmtCount = NumberFormat('#,###');
+
+  Widget _dashCard({required Widget child, EdgeInsetsGeometry padding = const EdgeInsets.all(Gsp.sp4)}) {
+    return Container(
+      padding: padding,
+      decoration: BoxDecoration(
+        color: c.surface,
+        borderRadius: Gr.card,
+        border: Border.all(color: c.border),
+        boxShadow: [
+          BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 12, offset: const Offset(0, 2)),
+        ],
+      ),
+      child: child,
+    );
+  }
+
+  /// Pill-shaped segmented control: (label, icon, active, onTap, tooltip).
+  Widget _segmented(List<(String, IconData?, bool, VoidCallback, String?)> items) {
+    return Container(
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: c.surfaceSunken,
+        borderRadius: Gr.input,
+        border: Border.all(color: c.border),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final (label, icon, active, onTap, tip) in items)
+            _segmentButton(label: label, icon: icon, active: active, onTap: onTap, tooltip: tip),
+        ],
+      ),
+    );
+  }
+
+  Widget _segmentButton({
+    required String label,
+    IconData? icon,
+    required bool active,
+    required VoidCallback onTap,
+    String? tooltip,
+  }) {
+    final fg = active ? c.textPrimary : c.textSecondary;
+    final button = InkWell(
+      onTap: onTap,
+      borderRadius: Gr.button,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        curve: Curves.easeOutCubic,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: active ? c.surface : Colors.transparent,
+          borderRadius: Gr.button,
+          border: Border.all(color: active ? c.border : Colors.transparent),
+          boxShadow: active
+              ? [BoxShadow(color: Colors.black.withValues(alpha: 0.06), blurRadius: 4, offset: const Offset(0, 1))]
+              : null,
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (icon != null) ...[
+              Icon(icon, size: 14, color: active ? c.brand : c.textMuted),
+              const SizedBox(width: 5),
+            ],
+            Text(
+              label,
+              style: GText.label(fg).copyWith(fontWeight: active ? FontWeight.w700 : FontWeight.w500, letterSpacing: 0),
+            ),
+          ],
+        ),
+      ),
+    );
+    return tooltip == null ? button : Tooltip(message: tooltip, child: button);
+  }
+
+  Widget _legendChip(String label, int total, Color? color) {
+    final tone = color ?? c.textSecondary;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: color == null ? c.surfaceSunken : tone.withValues(alpha: 0.08),
+        borderRadius: Gr.chip,
+        border: Border.all(color: color == null ? c.border : tone.withValues(alpha: 0.22)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (color != null) ...[
+            Container(width: 8, height: 8, decoration: BoxDecoration(color: tone, shape: BoxShape.circle)),
+            const SizedBox(width: 6),
+          ],
+          Text(label, style: GText.caption(c.textSecondary).copyWith(fontWeight: FontWeight.w600)),
+          const SizedBox(width: 6),
+          Text(_fmtCount.format(total), style: GText.label(c.textPrimary).copyWith(fontWeight: FontWeight.w700, letterSpacing: 0)),
+        ],
+      ),
     );
   }
 
@@ -814,115 +916,114 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final isNarrow = constraints.maxWidth < 900;
+        final isNarrow = constraints.maxWidth < 1100;
 
+        final titleBlock = Row(
+          children: [
+            Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                color: c.brand.withValues(alpha: 0.12),
+                borderRadius: Gr.input,
+                border: Border.all(color: c.brand.withValues(alpha: 0.22)),
+              ),
+              child: Icon(GIcons.branch, size: 20, color: c.brand),
+            ),
+            const SizedBox(width: Gsp.sp3),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          "$_selectedBranchName Overview",
+                          style: (constraints.maxWidth < 650 ? GText.h2(c.textPrimary) : GText.h1(c.textPrimary))
+                              .copyWith(fontWeight: FontWeight.w800),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      if (branches.length > 1 && canSwitchBranches) ...[
+                        const SizedBox(width: Gsp.sp1),
+                        PopupMenuButton<String>(
+                          tooltip: 'Switch Branch',
+                          position: PopupMenuPosition.under,
+                          onSelected: (bId) {
+                            setState(() {
+                              _selectedBranchId = bId;
+                            });
+                            ref.read(selectedBranchTabIdProvider.notifier).state = bId;
+                          },
+                          itemBuilder: (ctx) => branches.map((b) => PopupMenuItem(
+                            value: b['id'] as String,
+                            child: Row(
+                              children: [
+                                Icon(
+                                  GIcons.branch,
+                                  size: 16,
+                                  color: b['id'] == currentBranchId ? ctx.comfort.brand : ctx.comfort.textSecondary,
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  b['name'] as String,
+                                  style: TextStyle(
+                                    fontWeight: b['id'] == currentBranchId ? FontWeight.bold : FontWeight.normal,
+                                    color: b['id'] == currentBranchId ? ctx.comfort.brand : ctx.comfort.textPrimary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          )).toList(),
+                          child: Container(
+                            width: 28,
+                            height: 28,
+                            decoration: BoxDecoration(
+                              color: c.surface,
+                              borderRadius: Gr.button,
+                              border: Border.all(color: c.border),
+                            ),
+                            child: Icon(GIcons.chevronDown, size: 18, color: c.textSecondary),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    "Monitor performance and operations across all departments.",
+                    style: GText.body2(c.textSecondary),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        );
+
+        if (!isNarrow) {
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(child: titleBlock),
+              const SizedBox(width: Gsp.sp4),
+              _buildHeaderActionButtons(context, t, dateRangeLabel, currentBranchId),
+            ],
+          );
+        }
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Flexible(
-                            child: Text(
-                              "$_selectedBranchName Overview",
-                              style: TextStyle(
-                                fontSize: isNarrow ? 20 : 24,
-                                fontWeight: FontWeight.w800,
-                                color: c.textPrimary,
-                                letterSpacing: -0.5,
-                              ),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          if (branches.length > 1 && canSwitchBranches) ...[
-                            const SizedBox(width: 8),
-                            PopupMenuButton<String>(
-                              icon: Icon(Icons.keyboard_arrow_down_rounded, color: context.comfort.textSecondary),
-                              tooltip: 'Switch Branch',
-                              onSelected: (bId) {
-                                setState(() {
-                                  _selectedBranchId = bId;
-                                });
-                                ref.read(selectedBranchTabIdProvider.notifier).state = bId;
-                              },
-                              itemBuilder: (ctx) => branches.map((b) => PopupMenuItem(
-                                value: b['id'] as String,
-                                child: Row(
-                                  children: [
-                                    Icon(
-                                      Icons.store_rounded,
-                                      size: 16,
-                                      color: b['id'] == currentBranchId ? ctx.comfort.brand : ctx.comfort.textSecondary,
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Text(
-                                      b['name'] as String,
-                                      style: TextStyle(
-                                        fontWeight: b['id'] == currentBranchId ? FontWeight.bold : FontWeight.normal,
-                                        color: b['id'] == currentBranchId ? ctx.comfort.brand : ctx.comfort.textPrimary,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              )).toList(),
-                            ),
-                          ],
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        "Monitor performance and operations across all departments.",
-                        style: TextStyle(fontSize: 13, color: c.textSecondary),
-                      ),
-                    ],
-                  ),
-                ),
-                if (!isNarrow) _buildHeaderActionButtons(context, t, dateRangeLabel, currentBranchId),
-              ],
-            ),
-            if (isNarrow) ...[
-              const SizedBox(height: 14),
-              _buildHeaderActionButtons(context, t, dateRangeLabel, currentBranchId),
-            ],
+            titleBlock,
+            const SizedBox(height: Gsp.sp3),
+            _buildHeaderActionButtons(context, t, dateRangeLabel, currentBranchId),
           ],
         );
       },
-    );
-  }
-
-  Widget _buildDatePresetChip(String label, bool isSelected, VoidCallback onTap, RoleThemeData t) {
-    final fillColor = isSelected
-        ? Color.alphaBlend(c.brand.withValues(alpha: 0.17), c.surface)
-        : c.surface;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(8),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-        decoration: BoxDecoration(
-          color: fillColor,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(
-            color: isSelected ? c.brand : c.border,
-            width: isSelected ? 1.5 : 1,
-          ),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 11.5,
-            fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
-            color: isSelected ? c.brand : c.textSecondary,
-          ),
-        ),
-      ),
     );
   }
 
@@ -931,7 +1032,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
     final now = DateTime.now();
     final todayStart = DateTime(now.year, now.month, now.day);
     final isToday = range.isToday || (range.start != null && range.start!.isAtSameMomentAs(todayStart) && range.end != null && range.end!.isAtSameMomentAs(todayStart));
-    
+
     final sevenDaysAgo = todayStart.subtract(const Duration(days: 7));
     final is7Days = !isToday && range.start != null && range.start!.isAtSameMomentAs(sevenDaysAgo);
 
@@ -946,74 +1047,43 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
 
     final isCustom = !isToday && !is7Days && !isThisMonth && !is30Days && !isAllTime;
 
+    void pick(DateRange r) {
+      ref.read(branchDateRangeProvider.notifier).state = r;
+      setState(() {});
+    }
+
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       physics: const BouncingScrollPhysics(),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          _buildDatePresetChip("Today", isToday, () {
-            ref.read(branchDateRangeProvider.notifier).state = const DateRange();
-            setState(() {});
-          }, t),
-          const SizedBox(width: 6),
-          _buildDatePresetChip("7 Days", is7Days, () {
-            ref.read(branchDateRangeProvider.notifier).state = DateRange(
-              start: sevenDaysAgo,
-              end: todayStart,
-            );
-            setState(() {});
-          }, t),
-          const SizedBox(width: 6),
-          _buildDatePresetChip("This Month", isThisMonth, () {
-            ref.read(branchDateRangeProvider.notifier).state = DateRange(
-              start: monthStart,
-              end: todayStart,
-            );
-            setState(() {});
-          }, t),
-          const SizedBox(width: 6),
-          _buildDatePresetChip("30 Days", is30Days, () {
-            ref.read(branchDateRangeProvider.notifier).state = DateRange(
-              start: thirtyDaysAgo,
-              end: todayStart,
-            );
-            setState(() {});
-          }, t),
-          const SizedBox(width: 6),
-          _buildDatePresetChip("All Time", isAllTime, () {
-            ref.read(branchDateRangeProvider.notifier).state = DateRange(
-              start: allTimeStart,
-              end: todayStart,
-            );
-            setState(() {});
-          }, t),
-          const SizedBox(width: 8),
+          _segmented([
+            ('Today', null, isToday, () => pick(const DateRange()), null),
+            ('7 Days', null, is7Days, () => pick(DateRange(start: sevenDaysAgo, end: todayStart)), null),
+            ('This Month', null, isThisMonth, () => pick(DateRange(start: monthStart, end: todayStart)), null),
+            ('30 Days', null, is30Days, () => pick(DateRange(start: thirtyDaysAgo, end: todayStart)), null),
+            ('All Time', null, isAllTime, () => pick(DateRange(start: allTimeStart, end: todayStart)), null),
+          ]),
+          const SizedBox(width: Gsp.sp2),
           // Custom Date Range Selector
           OutlinedButton.icon(
             onPressed: () => _showDateRangePicker(context, t),
-            icon: Icon(Icons.calendar_month_rounded, size: 13, color: isCustom ? c.brand : c.textSecondary),
+            icon: Icon(GIcons.calendar, size: 15, color: isCustom ? c.brand : c.textSecondary),
             label: Text(
               isCustom ? dateRangeLabel : "Custom",
-              style: TextStyle(
-                fontSize: 11.5,
-                fontWeight: isCustom ? FontWeight.w800 : FontWeight.w600,
-                color: isCustom ? c.brand : c.textPrimary,
-              ),
+              style: GText.label(isCustom ? c.brand : c.textPrimary)
+                  .copyWith(fontWeight: isCustom ? FontWeight.w700 : FontWeight.w600, letterSpacing: 0),
             ),
             style: OutlinedButton.styleFrom(
-              backgroundColor: isCustom
-                  ? Color.alphaBlend(
-                      c.brand.withValues(alpha: 0.16),
-                      c.surface,
-                    )
-                  : c.surface,
-              side: BorderSide(color: isCustom ? c.brand : c.border),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+              backgroundColor: isCustom ? Color.alphaBlend(c.brand.withValues(alpha: 0.12), c.surface) : c.surface,
+              side: BorderSide(color: isCustom ? c.brand.withValues(alpha: 0.6) : c.border),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              minimumSize: const Size(0, 36),
+              shape: RoundedRectangleBorder(borderRadius: Gr.input),
             ),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: Gsp.sp2),
           // Sync & Refresh Button
           IconButton(
             onPressed: () {
@@ -1024,13 +1094,14 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
               AppToast.show(message: 'Refreshing $_selectedBranchName data from Firestore...', kind: GToastKind.success);
               setState(() {});
             },
-            icon: Icon(Icons.sync_rounded, size: 16, color: c.brand),
+            icon: Icon(GIcons.sync, size: 17, color: c.brand),
             tooltip: 'Sync & Refresh from Firestore',
             style: IconButton.styleFrom(
-              backgroundColor: c.brand.withValues(alpha: 0.12),
+              backgroundColor: c.brand.withValues(alpha: 0.10),
+              minimumSize: const Size(36, 36),
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
-                side: BorderSide(color: c.brand.withValues(alpha: 0.3)),
+                borderRadius: Gr.input,
+                side: BorderSide(color: c.brand.withValues(alpha: 0.28)),
               ),
               padding: const EdgeInsets.all(8),
             ),
@@ -1041,7 +1112,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
   }
 
   // ───────────────────────────────────────────────────────────────────────────
-  // 2. Top 4 KPI Summary Cards (Tokens, Prescriptions, Dispensary, Peak Record)
+  // 2. Top KPI Summary Cards (Tokens, Prescriptions, Dispensary, Peak Record, Collection)
   // ───────────────────────────────────────────────────────────────────────────
 
   Widget _buildMetricsCards(BuildContext context, RoleThemeData t, String branchId) {
@@ -1098,14 +1169,21 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
         ? "${CampSessionService.getCampLabel(effCamp)} Peak"
         : "${_selectedBranchName.isNotEmpty ? _selectedBranchName : 'Branch'} Peak";
 
+    // Sparklines: the day figures the performance card already counted for this
+    // branch (no extra counting here; none until that count has landed).
+    final perf = (_cachedPerfData != null && (_cachedPerfKey ?? '').startsWith('$branchId|')) ? _cachedPerfData : null;
+    List<double>? series(String key) {
+      final v = perf?[key];
+      return (v is List<double> && v.length >= 2) ? v : null;
+    }
+
         return LayoutBuilder(
           builder: (context, constraints) {
             final c = context.comfort;
-            final isWide = constraints.maxWidth >= 980;
-            final isMedium = constraints.maxWidth >= 620;
-            final cardWidth = isWide
-                ? (constraints.maxWidth - 48) / 5
-                : (isMedium ? (constraints.maxWidth - 12) / 2 : constraints.maxWidth);
+            final w = constraints.maxWidth;
+            final cols = w >= 1180 ? 5 : (w >= 760 ? 3 : (w >= 460 ? 2 : 1));
+            const gap = Gsp.sp3;
+            final cardWidth = ((w - gap * (cols - 1)) / cols).floorToDouble();
 
             final tokensColor = c.chart1;
             final revenueColor = c.chart2;
@@ -1114,8 +1192,8 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
             final peakColor = c.chart4;
 
             return Wrap(
-              spacing: 12,
-              runSpacing: 12,
+              spacing: gap,
+              runSpacing: gap,
               children: [
                 SizedBox(
                   width: cardWidth,
@@ -1125,12 +1203,13 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                     trendText: "Today",
                     isPositiveTrend: true,
                     badgeColor: tokensColor,
-                    badgeIcon: Icons.people_alt_rounded,
+                    badgeIcon: GIcons.token,
                     subItems: [
                       {'label': BranchLabels.isKarachiBranch(branchId) ? BranchLabels.karachiZakatLabel : 'Zakat (Rs 20)', 'val': NumberFormat('#,###').format(zakatTokens)},
                       {'label': BranchLabels.isKarachiBranch(branchId) ? BranchLabels.karachiNonZakatLabel : 'Non-Zakat (Rs 100)', 'val': NumberFormat('#,###').format(nonZakatTokens)},
                       {'label': 'GMWF (Free)', 'val': NumberFormat('#,###').format(gmwfTokens)},
                     ],
+                    spark: series('tokens'),
                     t: t,
                   ),
                 ),
@@ -1139,14 +1218,15 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                   child: _buildKpiCard(
                     title: "Total Prescriptions",
                     mainCount: NumberFormat('#,###').format(prescribed),
-                    trendText: "+8% vs yest",
+                    trendText: "Today",
                     isPositiveTrend: true,
                     badgeColor: prescColor,
-                    badgeIcon: Icons.assignment_rounded,
+                    badgeIcon: GIcons.prescription,
                     subItems: [
                       {'label': 'Waiting', 'val': NumberFormat('#,###').format(waitingDoctor)},
                       {'label': 'Prescribed', 'val': NumberFormat('#,###').format(prescribed)},
                     ],
+                    spark: series('prescriptions'),
                     t: t,
                   ),
                 ),
@@ -1155,14 +1235,15 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                   child: _buildKpiCard(
                     title: "Total Dispensary",
                     mainCount: NumberFormat('#,###').format(dispensed),
-                    trendText: "+5% vs yest",
+                    trendText: "Today",
                     isPositiveTrend: true,
                     badgeColor: dispColor,
-                    badgeIcon: Icons.medication_liquid_rounded,
+                    badgeIcon: GIcons.pharmacy,
                     subItems: [
                       {'label': 'Pending', 'val': NumberFormat('#,###').format(pendingDisp)},
                       {'label': 'Dispensed', 'val': NumberFormat('#,###').format(dispensed)},
                     ],
+                    spark: series('dispensary'),
                     t: t,
                   ),
                 ),
@@ -1174,7 +1255,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                     trendText: records.isNewRecordToday ? "🔥 Record Broken Today!" : peakDate,
                     isPositiveTrend: true,
                     badgeColor: peakColor,
-                    badgeIcon: Icons.emoji_events_rounded,
+                    badgeIcon: GIcons.star,
                     subItems: [
                       {'label': 'Record Date', 'val': peakDate},
                       {'label': 'Today Dealt', 'val': NumberFormat('#,###').format(totalTokens)},
@@ -1190,7 +1271,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                     trendText: "Revenue",
                     isPositiveTrend: true,
                     badgeColor: revenueColor,
-                    badgeIcon: Icons.account_balance_wallet_rounded,
+                    badgeIcon: GIcons.money,
                     subItems: [
                       {'label': BranchLabels.text('Zakat Rec.', branchId), 'val': 'Rs $fmtZakat'},
                       {'label': BranchLabels.text('Non-Zakat Rec.', branchId), 'val': 'Rs $fmtNonZakat'},
@@ -1214,188 +1295,145 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
     required IconData badgeIcon,
     required List<Map<String, String>> subItems,
     required RoleThemeData t,
+    List<double>? spark,
   }) {
-    final trendColor = isPositiveTrend
-        ? c.success
-        : c.danger;
+    // An arrow only for a real "+n% / -n%" text; "Today", "Revenue" or a date get a plain tag.
+    final signed = trendText.startsWith('+') || trendText.startsWith('-');
+    final trendColor = signed ? (isPositiveTrend ? c.success : c.danger) : badgeColor;
 
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(16),
-      child: Container(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [
-              Color.alphaBlend(
-                badgeColor.withValues(alpha: 0.06),
-                c.surface,
-              ),
-              c.surface,
-            ],
-          ),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: badgeColor.withValues(alpha: 0.24),
-            width: 1,
-          ),
-        ),
-        child: Stack(
-          children: [
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              height: 2.5,
-              child: DecoratedBox(
+    return _dashCard(
+      padding: const EdgeInsets.fromLTRB(Gsp.sp4, Gsp.sp3, Gsp.sp4, Gsp.sp3),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 28,
+                height: 28,
                 decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [
-                      badgeColor,
-                      badgeColor.withValues(alpha: 0.45),
-                    ],
-                  ),
+                  color: badgeColor.withValues(alpha: 0.14),
+                  borderRadius: Gr.button,
+                ),
+                child: Icon(badgeIcon, color: badgeColor, size: 15),
+              ),
+              const SizedBox(width: Gsp.sp2),
+              Expanded(
+                child: Text(
+                  title,
+                  style: GText.label(c.textSecondary).copyWith(letterSpacing: 0),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Container(
-                        width: 34,
-                        height: 34,
-                        decoration: BoxDecoration(
-                          color: badgeColor.withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(
-                            color: badgeColor.withValues(alpha: 0.32),
-                            width: 1,
-                          ),
-                        ),
-                        child: Icon(badgeIcon, color: badgeColor, size: 17),
-                      ),
-                      const SizedBox(width: 9),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              title,
-                              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c.textSecondary),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            const SizedBox(height: 3),
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.center,
-                              children: [
-                                Flexible(
-                                  child: FittedBox(
-                                    fit: BoxFit.scaleDown,
-                                    alignment: Alignment.centerLeft,
-                                    child: Text(
-                                      mainCount,
-                                      style: TextStyle(
-                                        fontSize: 22,
-                                        fontWeight: FontWeight.w900,
-                                        color: c.textPrimary,
-                                        letterSpacing: -0.5,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                                if (trendText.isNotEmpty) ...[
-                                  const SizedBox(width: 6),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 5.5, vertical: 2),
-                                    decoration: BoxDecoration(
-                                      color: trendColor.withValues(alpha: 0.15),
-                                      borderRadius: BorderRadius.circular(6),
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(
-                                          isPositiveTrend ? Icons.arrow_upward_rounded : Icons.arrow_downward_rounded,
-                                          size: 10,
-                                          color: trendColor,
-                                        ),
-                                        const SizedBox(width: 2),
-                                        Text(
-                                          trendText,
-                                          style: TextStyle(
-                                            fontSize: 9,
-                                            fontWeight: FontWeight.w700,
-                                            color: trendColor,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  Container(
-                    padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 8),
+              if (trendText.isNotEmpty) ...[
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                     decoration: BoxDecoration(
-                      color: c.surfaceSunken,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: c.border, width: 0.8),
+                      color: trendColor.withValues(alpha: 0.12),
+                      borderRadius: Gr.chip,
                     ),
                     child: Row(
-                      children: subItems.map((item) {
-                        return Expanded(
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 2),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                FittedBox(
-                                  fit: BoxFit.scaleDown,
-                                  child: Text(
-                                    item['label'] ?? '',
-                                    style: TextStyle(fontSize: 10, fontWeight: FontWeight.w500, color: c.textMuted),
-                                    textAlign: TextAlign.center,
-                                  ),
-                                ),
-                                const SizedBox(height: 3),
-                                FittedBox(
-                                  fit: BoxFit.scaleDown,
-                                  child: Text(
-                                    item['val'] ?? '0',
-                                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: c.textPrimary),
-                                    textAlign: TextAlign.center,
-                                  ),
-                                ),
-                              ],
-                            ),
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (signed) ...[
+                          Icon(
+                            isPositiveTrend ? GIcons.trendUp : GIcons.trendDown,
+                            size: 11,
+                            color: trendColor,
                           ),
-                        );
-                      }).toList(),
+                          const SizedBox(width: 3),
+                        ],
+                        Flexible(
+                          child: Text(
+                            trendText,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: GText.micro(trendColor).copyWith(letterSpacing: 0, fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: Gsp.sp2),
+          SizedBox(
+            height: 34,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Text(
+                      mainCount,
+                      style: GText.statLg(c.textPrimary).copyWith(fontSize: 26, fontWeight: FontWeight.w800, height: 1.1),
+                    ),
+                  ),
+                ),
+                if (spark != null) ...[
+                  const SizedBox(width: Gsp.sp2),
+                  Tooltip(
+                    message: 'Last ${spark.length} days',
+                    child: SizedBox(
+                      width: 76,
+                      height: 30,
+                      child: CustomPaint(painter: _SparklinePainter(spark, badgeColor)),
                     ),
                   ),
                 ],
-              ),
+              ],
             ),
-          ],
-        ),
+          ),
+          const SizedBox(height: Gsp.sp3),
+          Container(
+            padding: const EdgeInsets.only(top: Gsp.sp2),
+            decoration: BoxDecoration(border: Border(top: BorderSide(color: c.border))),
+            child: Row(
+              children: [
+                for (var i = 0; i < subItems.length; i++) ...[
+                  if (i > 0) Container(width: 1, height: 22, color: c.border, margin: const EdgeInsets.symmetric(horizontal: 6)),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          subItems[i]['label'] ?? '',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GText.micro(c.textMuted).copyWith(letterSpacing: 0, fontWeight: FontWeight.w500),
+                        ),
+                        const SizedBox(height: 1),
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: AlignmentDirectional.centerStart,
+                          child: Text(
+                            subItems[i]['val'] ?? '0',
+                            style: GText.label(c.textPrimary).copyWith(fontWeight: FontWeight.w700, letterSpacing: 0),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
 
   // ───────────────────────────────────────────────────────────────────────────
-  // 3. Middle Section (Performance Overview Multi-line Chart & Quick Actions)
+  // 3. Middle Section (Performance Overview chart & Token Mix / Pipeline)
   // ───────────────────────────────────────────────────────────────────────────
 
   Widget _buildMiddleSection(BuildContext context, RoleThemeData t, String branchId) {
@@ -1407,26 +1445,54 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
         );
         final mixCard = _buildTokenMixAndPipelineCard(context, t, branchId);
         if (constraints.maxWidth >= 980) {
-          return IntrinsicHeight(
+          // One fixed height for both cards: the chart fills its card and the
+          // two cards always line up (no IntrinsicHeight measuring pass).
+          final mixWidth = (constraints.maxWidth * 0.32).clamp(320.0, 440.0);
+          return SizedBox(
+            height: 420,
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Expanded(flex: 2, child: perfCard),
-                const SizedBox(width: 14),
-                Expanded(flex: 1, child: mixCard),
+                Expanded(child: perfCard),
+                const SizedBox(width: Gsp.sp4),
+                SizedBox(width: mixWidth, child: mixCard),
               ],
             ),
           );
         }
         return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            perfCard,
-            const SizedBox(height: 14),
+            SizedBox(height: constraints.maxWidth < 650 ? 440 : 400, child: perfCard),
+            const SizedBox(height: Gsp.sp4),
             mixCard,
           ],
         );
       },
     );
+  }
+
+  /// A round axis top and step for counts (1, 2, 5 × 10ⁿ), with a little room
+  /// above the highest point for the hover dot.
+  static (double, double) _niceAxis(double rawMax) {
+    if (rawMax <= 0) return (4, 1);
+    final rough = rawMax / 4;
+    final mag = math.pow(10, (math.log(rough) / math.ln10).floor()).toDouble();
+    final n = rough / mag;
+    final nice = n <= 1 ? 1.0 : (n <= 2 ? 2.0 : (n <= 5 ? 5.0 : 10.0));
+    var interval = nice * mag;
+    if (interval < 1) interval = 1;
+    var top = (rawMax / interval).ceil() * interval;
+    if (top - rawMax < interval * 0.15) top += interval;
+    return (top, interval);
+  }
+
+  static String _compactCount(double v) {
+    if (v >= 1000) {
+      final k = v / 1000;
+      return '${k == k.roundToDouble() ? k.toInt() : k.toStringAsFixed(1)}k';
+    }
+    return v.toInt().toString();
   }
 
   Widget _buildPerformanceChartCard(BuildContext context, RoleThemeData t, String branchId, WidgetRef cardRef) {
@@ -1446,132 +1512,176 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
     final prescColor = c.chart3;
     final dispColor = c.info;
 
-    double maxY = 4;
+    double rawMax = 0;
     for (final v in [...tokensData, ...prescData, ...dispData]) {
-      if (v > maxY) maxY = v;
+      if (v > rawMax) rawMax = v;
     }
-    maxY = (maxY * 1.18).ceilToDouble();
+    final (maxY, interval) = _niceAxis(rawMax);
+    final counting = _perfComputingKey != null;
 
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: c.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: c.border, width: 1),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Performance Overview',
-                      style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800, color: c.textPrimary),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      _selectedCampFilter == 'haji'
-                          ? 'Haji Camp Dispensary Data'
-                          : (_selectedCampFilter == 'saddar' ? 'Saddar Dispensary Data' : 'Collective Branch Performance'),
-                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: c.brand),
-                    ),
-                  ],
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.all(2),
-                decoration: BoxDecoration(
-                  color: c.surfaceSunken,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: c.border),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _chartModeButton(t, label: 'Trend', icon: Icons.show_chart_rounded, active: !_showBarChart, onTap: () => setState(() => _showBarChart = false)),
-                    _chartModeButton(t, label: 'Bars', icon: Icons.bar_chart_rounded, active: _showBarChart, onTap: () => setState(() => _showBarChart = true)),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 10),
-              DropdownButtonHideUnderline(
-                child: DropdownButton<String>(
-                  value: _chartRange,
-                  isDense: true,
-                  dropdownColor: c.surface,
-                  icon: Icon(Icons.keyboard_arrow_down_rounded, size: 18, color: c.textSecondary),
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: c.textPrimary),
-                  items: const [
-                    DropdownMenuItem(value: '7d', child: Text('Last 7 Days')),
-                    DropdownMenuItem(value: '14d', child: Text('Last 14 Days')),
-                    DropdownMenuItem(value: '30d', child: Text('Last 30 Days')),
-                    DropdownMenuItem(value: 'month', child: Text('This Month')),
-                  ],
-                  onChanged: (val) {
-                    if (val != null) setState(() => _chartRange = val);
-                  },
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              _buildTotalMetricBadge(label: 'Tokens', count: tokensTotal, color: tokensColor, icon: Icons.confirmation_number_outlined, t: t),
-              _buildTotalMetricBadge(label: 'Prescriptions', count: prescTotal, color: prescColor, icon: Icons.medical_services_outlined, t: t),
-              _buildTotalMetricBadge(label: 'Dispensed', count: dispTotal, color: dispColor, icon: Icons.medication_outlined, t: t),
-              _buildTotalMetricBadge(label: 'Total Activity', count: tokensTotal + prescTotal + dispTotal, color: c.brand, icon: Icons.query_stats_rounded, t: t),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Container(
-            height: 215,
-            width: double.infinity,
-            padding: const EdgeInsets.fromLTRB(10, 14, 14, 8),
-            decoration: BoxDecoration(
-              color: c.surface,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: c.border),
-            ),
-            child: tokensData.isEmpty
-                ? Center(child: Text('No chart data for this period', style: TextStyle(color: c.textSecondary, fontSize: 12)))
-                : (_showBarChart
-                    ? _buildFlBarChart(t, labels, tokensData, prescData, dispData, tokensColor, prescColor, dispColor, maxY)
-                    : _buildFlLineChart(t, labels, tokensData, prescData, dispData, tokensColor, prescColor, dispColor, maxY)),
-          ),
-        ],
-      ),
-    );
-  }
+    final subtitle = _selectedCampFilter == 'haji'
+        ? 'Haji Camp Dispensary Data'
+        : (_selectedCampFilter == 'saddar' ? 'Saddar Dispensary Data' : 'Collective Branch Performance');
 
-  Widget _chartModeButton(RoleThemeData t, {required String label, required IconData icon, required bool active, required VoidCallback onTap}) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(8),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-        decoration: BoxDecoration(
-          color: active ? c.brand.withValues(alpha: 0.14) : Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Row(
+    final modeControl = _segmented([
+      ('Trend', GIcons.trendUp, !_showBarChart, () => setState(() => _showBarChart = false), 'Smooth lines'),
+      ('Bars', GIcons.chart, _showBarChart, () => setState(() => _showBarChart = true), 'Grouped bars'),
+    ]);
+    final rangeControl = _segmented([
+      ('7D', null, _chartRange == '7d', () => setState(() => _chartRange = '7d'), 'Last 7 Days'),
+      ('14D', null, _chartRange == '14d', () => setState(() => _chartRange = '14d'), 'Last 14 Days'),
+      ('30D', null, _chartRange == '30d', () => setState(() => _chartRange = '30d'), 'Last 30 Days'),
+      ('Month', null, _chartRange == 'month', () => setState(() => _chartRange = 'month'), 'This Month'),
+    ]);
+
+    final titleBlock = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 14, color: active ? c.brand : c.textSecondary),
-            const SizedBox(width: 4),
-            Text(label, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: active ? c.brand : c.textSecondary)),
+            Flexible(
+              child: Text(
+                'Performance Overview',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: GText.h3(c.textPrimary).copyWith(fontWeight: FontWeight.w700),
+              ),
+            ),
+            if (counting) ...[
+              const SizedBox(width: Gsp.sp2),
+              SizedBox(
+                width: 12,
+                height: 12,
+                child: CircularProgressIndicator(strokeWidth: 1.6, color: c.textMuted),
+              ),
+            ],
           ],
+        ),
+        const SizedBox(height: 2),
+        Text(subtitle, style: GText.caption(c.brand).copyWith(fontWeight: FontWeight.w600)),
+      ],
+    );
+
+    return _dashCard(
+      padding: const EdgeInsets.fromLTRB(Gsp.sp5, Gsp.sp4, Gsp.sp5, Gsp.sp3),
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final stackHeader = box.maxWidth < 640;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (stackHeader) ...[
+                titleBlock,
+                const SizedBox(height: Gsp.sp3),
+                Wrap(spacing: Gsp.sp2, runSpacing: Gsp.sp2, children: [modeControl, rangeControl]),
+              ] else
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: titleBlock),
+                    const SizedBox(width: Gsp.sp3),
+                    modeControl,
+                    const SizedBox(width: Gsp.sp2),
+                    rangeControl,
+                  ],
+                ),
+              const SizedBox(height: Gsp.sp3),
+              Wrap(
+                spacing: Gsp.sp2,
+                runSpacing: Gsp.sp2,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  _legendChip('Tokens', tokensTotal, tokensColor),
+                  _legendChip('Prescriptions', prescTotal, prescColor),
+                  _legendChip('Dispensed', dispTotal, dispColor),
+                  _legendChip('Total Activity', tokensTotal + prescTotal + dispTotal, null),
+                ],
+              ),
+              const SizedBox(height: Gsp.sp3),
+              Expanded(
+                child: tokensData.isEmpty
+                    ? Center(child: Text('No chart data for this period', style: GText.body2(c.textSecondary)))
+                    : AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 220),
+                        child: KeyedSubtree(
+                          key: ValueKey(_showBarChart),
+                          child: _showBarChart
+                              ? _buildFlBarChart(t, labels, tokensData, prescData, dispData, tokensColor, prescColor, dispColor, maxY, interval)
+                              : _buildFlLineChart(t, labels, tokensData, prescData, dispData, tokensColor, prescColor, dispColor, maxY, interval),
+                        ),
+                      ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  /// Shared axes / grid for both chart modes.
+  FlTitlesData _chartTitles(List<String> labels, double interval) {
+    final step = labels.length <= 8 ? 1 : (labels.length / 7).ceil();
+    return FlTitlesData(
+      topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+      rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+      leftTitles: AxisTitles(
+        sideTitles: SideTitles(
+          showTitles: true,
+          reservedSize: 36,
+          interval: interval,
+          getTitlesWidget: (val, meta) {
+            if (val % 1 != 0) return const SizedBox.shrink();
+            return SideTitleWidget(
+              meta: meta,
+              space: 8,
+              child: Text(
+                _compactCount(val),
+                style: GText.micro(c.textMuted).copyWith(fontWeight: FontWeight.w500, letterSpacing: 0),
+              ),
+            );
+          },
+        ),
+      ),
+      bottomTitles: AxisTitles(
+        sideTitles: SideTitles(
+          showTitles: true,
+          reservedSize: 26,
+          interval: 1,
+          getTitlesWidget: (val, meta) {
+            final i = val.round();
+            if ((val - i).abs() > 0.01 || i < 0 || i >= labels.length || i % step != 0) return const SizedBox.shrink();
+            return SideTitleWidget(
+              meta: meta,
+              space: 8,
+              child: Text(
+                labels[i],
+                style: GText.micro(c.textSecondary).copyWith(fontWeight: FontWeight.w500, letterSpacing: 0),
+              ),
+            );
+          },
         ),
       ),
     );
   }
+
+  FlGridData _chartGrid(double interval) => FlGridData(
+        show: true,
+        drawVerticalLine: false,
+        horizontalInterval: interval,
+        getDrawingHorizontalLine: (_) => FlLine(color: c.border.withValues(alpha: 0.8), strokeWidth: 1, dashArray: const [3, 5]),
+      );
+
+  /// One line of the hover card: coloured dot, series name, value.
+  List<TextSpan> _tooltipLine(String name, double value, Color color, {bool last = true}) => [
+        TextSpan(text: '●  ', style: TextStyle(color: color, fontSize: 11, height: 1.6)),
+        TextSpan(text: '$name  ', style: TextStyle(color: c.textSecondary, fontSize: 11.5, fontWeight: FontWeight.w500, height: 1.6)),
+        TextSpan(text: _fmtCount.format(value.toInt()), style: TextStyle(color: c.textPrimary, fontSize: 11.5, fontWeight: FontWeight.w800, height: 1.6)),
+        if (!last) const TextSpan(text: '\n'),
+      ];
+
+  TextStyle get _tooltipHeader => TextStyle(color: c.textPrimary, fontSize: 11.5, fontWeight: FontWeight.w700, height: 1.4);
 
   Widget _buildFlLineChart(
     RoleThemeData t,
@@ -1583,96 +1693,99 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
     Color prescColor,
     Color dispColor,
     double maxY,
+    double interval,
   ) {
-    final step = labels.length > 10 ? (labels.length / 6).ceil() : 1;
+    const names = ['Tokens', 'Prescribed', 'Dispensed'];
+    final showDots = tokensData.length <= 10;
+
+    LineChartBarData series(List<double> data, Color color, double fillAlpha, {double width = 2.4, List<int>? dash}) {
+      return LineChartBarData(
+        spots: [for (var i = 0; i < data.length; i++) FlSpot(i.toDouble(), data[i])],
+        isCurved: true,
+        curveSmoothness: 0.3,
+        preventCurveOverShooting: true,
+        isStrokeCapRound: true,
+        color: color,
+        barWidth: width,
+        dashArray: dash,
+        dotData: FlDotData(
+          show: showDots,
+          getDotPainter: (spot, percent, bar, index) => FlDotCirclePainter(
+            radius: 2.8,
+            color: c.surface,
+            strokeWidth: 2,
+            strokeColor: color,
+          ),
+        ),
+        belowBarData: BarAreaData(
+          show: true,
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [color.withValues(alpha: fillAlpha), color.withValues(alpha: 0.0)],
+          ),
+        ),
+      );
+    }
+
     return LineChart(
       LineChartData(
+        minX: 0,
+        maxX: math.max(1, labels.length - 1).toDouble(),
         minY: 0,
         maxY: maxY,
-        gridData: FlGridData(
-          show: true,
-          drawVerticalLine: false,
-          getDrawingHorizontalLine: (_) => FlLine(color: c.border, strokeWidth: 1, dashArray: [4, 4]),
-        ),
-        borderData: FlBorderData(show: false),
-        titlesData: FlTitlesData(
-          topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-          rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-          leftTitles: AxisTitles(
-            sideTitles: SideTitles(
-              showTitles: true,
-              reservedSize: 34,
-              getTitlesWidget: (val, meta) {
-                if (val == meta.max && val % 1 != 0) return const SizedBox.shrink();
-                return Text(
-                  val.toInt().toString(),
-                  style: TextStyle(fontSize: 10, color: c.textMuted, fontWeight: FontWeight.w600),
-                );
-              },
-            ),
-          ),
-          bottomTitles: AxisTitles(
-            sideTitles: SideTitles(
-              showTitles: true,
-              reservedSize: 22,
-              interval: 1,
-              getTitlesWidget: (val, _) {
-                final i = val.toInt();
-                if (i < 0 || i >= labels.length || i % step != 0) return const SizedBox.shrink();
-                return Padding(
-                  padding: const EdgeInsets.only(top: 6),
-                  child: Text(labels[i], style: TextStyle(fontSize: 10, color: c.textSecondary, fontWeight: FontWeight.w600)),
-                );
-              },
-            ),
-          ),
-        ),
+        gridData: _chartGrid(interval),
+        borderData: FlBorderData(show: true, border: Border(bottom: BorderSide(color: c.border))),
+        titlesData: _chartTitles(labels, interval),
         lineTouchData: LineTouchData(
+          getTouchedSpotIndicator: (bar, indexes) => indexes
+              .map((_) => TouchedSpotIndicatorData(
+                    FlLine(color: c.textMuted.withValues(alpha: 0.45), strokeWidth: 1, dashArray: const [3, 3]),
+                    FlDotData(
+                      show: true,
+                      getDotPainter: (spot, percent, b, index) => FlDotCirclePainter(
+                        radius: 4.5,
+                        color: b.color ?? c.brand,
+                        strokeWidth: 2.5,
+                        strokeColor: c.surface,
+                      ),
+                    ),
+                  ))
+              .toList(),
           touchTooltipData: LineTouchTooltipData(
-            getTooltipColor: (_) => c.surface,
+            getTooltipColor: (_) => c.surfaceRaised,
             tooltipBorder: BorderSide(color: c.border),
-            getTooltipItems: (spots) => spots.map((s) {
-              final name = s.barIndex == 0 ? 'Tokens' : (s.barIndex == 1 ? 'Prescribed' : 'Dispensed');
-              return LineTooltipItem('$name: ${s.y.toInt()}', TextStyle(color: s.bar.color ?? c.textPrimary, fontWeight: FontWeight.w700, fontSize: 11.5));
-            }).toList(),
+            tooltipBorderRadius: Gr.input,
+            tooltipPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            tooltipMargin: 14,
+            maxContentWidth: 200,
+            fitInsideHorizontally: true,
+            fitInsideVertically: true,
+            getTooltipItems: (spots) {
+              return [
+                for (var k = 0; k < spots.length; k++)
+                  LineTooltipItem(
+                    k == 0 ? '${labels.isEmpty ? '' : labels[spots[k].x.round().clamp(0, labels.length - 1)]}\n' : '',
+                    _tooltipHeader,
+                    textAlign: TextAlign.start,
+                    children: _tooltipLine(
+                      names[spots[k].barIndex.clamp(0, 2)],
+                      spots[k].y,
+                      spots[k].bar.color ?? c.textPrimary,
+                    ),
+                  ),
+              ];
+            },
           ),
         ),
         lineBarsData: [
-          LineChartBarData(
-            spots: [for (var i = 0; i < tokensData.length; i++) FlSpot(i.toDouble(), tokensData[i])],
-            isCurved: true,
-            preventCurveOverShooting: true,
-            color: tokensColor,
-            barWidth: 2.6,
-            dotData: FlDotData(show: tokensData.length <= 14),
-            belowBarData: BarAreaData(
-              show: true,
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [tokensColor.withValues(alpha: 0.18), tokensColor.withValues(alpha: 0.0)],
-              ),
-            ),
-          ),
-          LineChartBarData(
-            spots: [for (var i = 0; i < prescData.length; i++) FlSpot(i.toDouble(), prescData[i])],
-            isCurved: true,
-            preventCurveOverShooting: true,
-            color: prescColor,
-            barWidth: 2.2,
-            dotData: const FlDotData(show: false),
-          ),
-          LineChartBarData(
-            spots: [for (var i = 0; i < dispData.length; i++) FlSpot(i.toDouble(), dispData[i])],
-            isCurved: true,
-            preventCurveOverShooting: true,
-            color: dispColor,
-            barWidth: 2.2,
-            dashArray: [5, 3],
-            dotData: const FlDotData(show: false),
-          ),
+          series(tokensData, tokensColor, 0.26, width: 2.8),
+          series(prescData, prescColor, 0.14),
+          series(dispData, dispColor, 0.08, dash: const [6, 4]),
         ],
       ),
+      duration: const Duration(milliseconds: 280),
+      curve: Curves.easeOutCubic,
     );
   }
 
@@ -1686,70 +1799,79 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
     Color prescColor,
     Color dispColor,
     double maxY,
+    double interval,
   ) {
-    final step = labels.length > 10 ? (labels.length / 6).ceil() : 1;
-    final barW = labels.length > 14 ? 6.0 : 12.0;
-    return BarChart(
-      BarChartData(
-        minY: 0,
-        maxY: maxY,
-        gridData: FlGridData(
-          show: true,
-          drawVerticalLine: false,
-          getDrawingHorizontalLine: (_) => FlLine(color: c.border, strokeWidth: 1, dashArray: [4, 4]),
-        ),
-        borderData: FlBorderData(show: false),
-        titlesData: FlTitlesData(
-          topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-          rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-          leftTitles: AxisTitles(
-            sideTitles: SideTitles(
-              showTitles: true,
-              reservedSize: 34,
-              getTitlesWidget: (val, meta) {
-                if (val == meta.max && val % 1 != 0) return const SizedBox.shrink();
-                return Text(val.toInt().toString(), style: TextStyle(fontSize: 10, color: c.textMuted, fontWeight: FontWeight.w600));
-              },
+    const names = ['Tokens', 'Prescribed', 'Dispensed'];
+    final colors = [tokensColor, prescColor, dispColor];
+    return LayoutBuilder(
+      builder: (context, box) {
+        final n = math.max(1, tokensData.length);
+        final groupW = (box.maxWidth - 44) / n;
+        final barW = ((groupW * 0.62) / 3).clamp(2.5, 14.0);
+        final space = (barW * 0.25).clamp(1.0, 3.0);
+        final radius = BorderRadius.vertical(top: Radius.circular(math.min(4.0, barW / 2)));
+
+        BarChartRodData rod(double y, Color color) => BarChartRodData(
+              toY: y,
+              width: barW,
+              borderRadius: radius,
+              gradient: LinearGradient(
+                begin: Alignment.bottomCenter,
+                end: Alignment.topCenter,
+                colors: [color.withValues(alpha: 0.7), color],
+              ),
+            );
+
+        return BarChart(
+          BarChartData(
+            minY: 0,
+            maxY: maxY,
+            alignment: BarChartAlignment.spaceAround,
+            gridData: _chartGrid(interval),
+            borderData: FlBorderData(show: true, border: Border(bottom: BorderSide(color: c.border))),
+            titlesData: _chartTitles(labels, interval),
+            barTouchData: BarTouchData(
+              touchTooltipData: BarTouchTooltipData(
+                getTooltipColor: (_) => c.surfaceRaised,
+                tooltipBorder: BorderSide(color: c.border),
+                tooltipBorderRadius: Gr.input,
+                tooltipPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                tooltipMargin: 10,
+                maxContentWidth: 200,
+                fitInsideHorizontally: true,
+                fitInsideVertically: true,
+                getTooltipItem: (group, groupIndex, r, rodIndex) {
+                  final i = group.x;
+                  final rods = group.barRods;
+                  return BarTooltipItem(
+                    '${i >= 0 && i < labels.length ? labels[i] : ''}\n',
+                    _tooltipHeader,
+                    textAlign: TextAlign.start,
+                    children: [
+                      for (var k = 0; k < rods.length && k < 3; k++)
+                        ..._tooltipLine(names[k], rods[k].toY, colors[k], last: k == rods.length - 1 || k == 2),
+                    ],
+                  );
+                },
+              ),
             ),
+            barGroups: [
+              for (var i = 0; i < tokensData.length; i++)
+                BarChartGroupData(
+                  x: i,
+                  barsSpace: space,
+                  barRods: [
+                    rod(tokensData[i], tokensColor),
+                    rod(i < prescData.length ? prescData[i] : 0, prescColor),
+                    rod(i < dispData.length ? dispData[i] : 0, dispColor),
+                  ],
+                ),
+            ],
           ),
-          bottomTitles: AxisTitles(
-            sideTitles: SideTitles(
-              showTitles: true,
-              reservedSize: 22,
-              getTitlesWidget: (val, _) {
-                final i = val.toInt();
-                if (i < 0 || i >= labels.length || i % step != 0) return const SizedBox.shrink();
-                return Padding(
-                  padding: const EdgeInsets.only(top: 6),
-                  child: Text(labels[i], style: TextStyle(fontSize: 10, color: c.textSecondary, fontWeight: FontWeight.w600)),
-                );
-              },
-            ),
-          ),
-        ),
-        barTouchData: BarTouchData(
-          touchTooltipData: BarTouchTooltipData(
-            getTooltipColor: (_) => c.surface,
-            tooltipBorder: BorderSide(color: c.border),
-            getTooltipItem: (group, groupIndex, rod, rodIndex) {
-              final name = rodIndex == 0 ? 'Tokens' : (rodIndex == 1 ? 'Prescribed' : 'Dispensed');
-              return BarTooltipItem('$name: ${rod.toY.toInt()}', TextStyle(color: rod.color ?? c.textPrimary, fontWeight: FontWeight.w700, fontSize: 11.5));
-            },
-          ),
-        ),
-        barGroups: [
-          for (var i = 0; i < tokensData.length; i++)
-            BarChartGroupData(
-              x: i,
-              barsSpace: 2,
-              barRods: [
-                BarChartRodData(toY: tokensData[i], color: tokensColor, width: barW, borderRadius: const BorderRadius.vertical(top: Radius.circular(3))),
-                BarChartRodData(toY: i < prescData.length ? prescData[i] : 0, color: prescColor, width: barW, borderRadius: const BorderRadius.vertical(top: Radius.circular(3))),
-                BarChartRodData(toY: i < dispData.length ? dispData[i] : 0, color: dispColor, width: barW, borderRadius: const BorderRadius.vertical(top: Radius.circular(3))),
-              ],
-            ),
-        ],
-      ),
+          duration: const Duration(milliseconds: 280),
+          curve: Curves.easeOutCubic,
+        );
+      },
     );
   }
 
@@ -1777,98 +1899,176 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
     final queueCount = waiting + pendingDisp;
     final queuePct = total > 0 ? (queueCount / total).clamp(0.0, 1.0) : 0.0;
 
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: c.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: c.border, width: 1),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('Token Mix & Pipeline', style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800, color: c.textPrimary)),
-          const SizedBox(height: 2),
-          Text('Category split & stage completion', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: c.textSecondary)),
-          const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: c.surface,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: c.border),
+    Widget donut(double size) {
+      // Ring and hole are worked out from the space given, so the ring always
+      // fits inside its box (it was cut off at the top before).
+      final ring = (size * 0.13).clamp(10.0, 26.0);
+      final hole = math.max(0.0, size / 2 - ring - 2);
+      return SizedBox.square(
+        dimension: size,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            PieChart(
+              PieChartData(
+                startDegreeOffset: -90,
+                centerSpaceRadius: hole,
+                sectionsSpace: hasMix ? 2 : 0,
+                pieTouchData: PieTouchData(enabled: false),
+                borderData: FlBorderData(show: false),
+                sections: hasMix
+                    ? [
+                        if (zakat > 0) PieChartSectionData(value: zakat.toDouble(), color: zakatColor, radius: ring, showTitle: false),
+                        if (nonZakat > 0) PieChartSectionData(value: nonZakat.toDouble(), color: nonZakatColor, radius: ring, showTitle: false),
+                        if (gmwf > 0) PieChartSectionData(value: gmwf.toDouble(), color: gmwfColor, radius: ring, showTitle: false),
+                      ]
+                    : [PieChartSectionData(value: 1, color: c.border, radius: ring, showTitle: false)],
+              ),
             ),
-            child: Column(
+            Padding(
+              padding: EdgeInsets.all(ring + 6),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      NumberFormat('#,###').format(total),
+                      style: GText.statLg(c.textPrimary).copyWith(fontSize: (size * 0.15).clamp(16.0, 28.0), fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                  Text('tokens', style: GText.caption(c.textMuted)),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final chips = Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      alignment: WrapAlignment.center,
+      children: [
+        _mixPillChip(t, BranchLabels.zakat(branchId), zakat, zakatColor),
+        _mixPillChip(t, BranchLabels.nonZakat(branchId), nonZakat, nonZakatColor),
+        _mixPillChip(t, 'Free', gmwf, gmwfColor),
+      ],
+    );
+
+    final pipeline = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text('PIPELINE', style: GText.overline(c.textMuted)),
+        const SizedBox(height: Gsp.sp2),
+        _pipelineProgressRow(t, 'Doctor Prescribed', prescribed, total, prescPct, gmwfColor),
+        const SizedBox(height: Gsp.sp3),
+        _pipelineProgressRow(t, 'Medicine Dispensed', dispensed, total, dispPct, dispColor),
+        const SizedBox(height: Gsp.sp3),
+        _pipelineProgressRow(t, 'Active Queue (Wait + Disp)', queueCount, total, queuePct, warnColor),
+      ],
+    );
+
+    final header = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text('Token Mix & Pipeline', style: GText.h3(c.textPrimary).copyWith(fontWeight: FontWeight.w700)),
+        const SizedBox(height: 2),
+        Text('Category split & stage completion', style: GText.caption(c.textSecondary).copyWith(fontWeight: FontWeight.w600)),
+      ],
+    );
+
+    return _dashCard(
+      padding: const EdgeInsets.fromLTRB(Gsp.sp5, Gsp.sp4, Gsp.sp5, Gsp.sp4),
+      child: LayoutBuilder(
+        builder: (context, box) {
+          if (box.hasBoundedHeight) {
+            // Beside the chart: same height as the chart card, the donut takes the
+            // room left over and stays a full circle.
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                SizedBox(
-                  width: 112,
-                  height: 112,
-                  child: Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      PieChart(
-                        PieChartData(
-                          centerSpaceRadius: 36,
-                          sectionsSpace: hasMix ? 3 : 0,
-                          sections: hasMix
-                              ? [
-                                  if (zakat > 0) PieChartSectionData(value: zakat.toDouble(), color: zakatColor, radius: 16, showTitle: false),
-                                  if (nonZakat > 0) PieChartSectionData(value: nonZakat.toDouble(), color: nonZakatColor, radius: 16, showTitle: false),
-                                  if (gmwf > 0) PieChartSectionData(value: gmwf.toDouble(), color: gmwfColor, radius: 16, showTitle: false),
-                                ]
-                              : [PieChartSectionData(value: 1, color: c.border, radius: 15, showTitle: false)],
-                        ),
-                      ),
-                      Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(NumberFormat('#,###').format(total), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: c.textPrimary)),
-                          Text('tokens', style: TextStyle(fontSize: 10, color: c.textSecondary)),
-                        ],
-                      ),
-                    ],
+                header,
+                const SizedBox(height: Gsp.sp3),
+                Expanded(
+                  child: LayoutBuilder(
+                    builder: (context, b) {
+                      final s = math.min(math.min(b.maxWidth, b.maxHeight), 210.0);
+                      if (s < 56) return const SizedBox.shrink();
+                      return Center(child: donut(s));
+                    },
                   ),
                 ),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  alignment: WrapAlignment.center,
+                const SizedBox(height: Gsp.sp3),
+                chips,
+                const SizedBox(height: Gsp.sp4),
+                Divider(height: 1, color: c.border),
+                const SizedBox(height: Gsp.sp3),
+                pipeline,
+              ],
+            );
+          }
+          if (box.maxWidth >= 560) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                header,
+                const SizedBox(height: Gsp.sp4),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    _mixPillChip(t, 'Zakat', zakat, zakatColor),
-                    _mixPillChip(t, 'Non-Zakat', nonZakat, nonZakatColor),
-                    _mixPillChip(t, 'Free', gmwf, gmwfColor),
+                    SizedBox(
+                      width: 220,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [donut(160), const SizedBox(height: Gsp.sp3), chips],
+                      ),
+                    ),
+                    const SizedBox(width: Gsp.sp6),
+                    Expanded(child: pipeline),
                   ],
                 ),
               ],
-            ),
-          ),
-          const SizedBox(height: 14),
-          _pipelineProgressRow(t, 'Doctor Prescribed', prescribed, total, prescPct, gmwfColor),
-          const SizedBox(height: 10),
-          _pipelineProgressRow(t, 'Medicine Dispensed', dispensed, total, dispPct, dispColor),
-          const SizedBox(height: 10),
-          _pipelineProgressRow(t, 'Active Queue (Wait + Disp)', queueCount, total, queuePct, warnColor),
-        ],
+            );
+          }
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              header,
+              const SizedBox(height: Gsp.sp4),
+              Center(child: donut(160)),
+              const SizedBox(height: Gsp.sp3),
+              chips,
+              const SizedBox(height: Gsp.sp4),
+              Divider(height: 1, color: c.border),
+              const SizedBox(height: Gsp.sp3),
+              pipeline,
+            ],
+          );
+        },
       ),
     );
   }
 
   Widget _mixPillChip(RoleThemeData t, String label, int count, Color color) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
       decoration: BoxDecoration(
-        color: c.surfaceSunken,
-        borderRadius: BorderRadius.circular(99),
-        border: Border.all(color: c.border),
+        color: color.withValues(alpha: 0.08),
+        borderRadius: Gr.chip,
+        border: Border.all(color: color.withValues(alpha: 0.22)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           Container(width: 8, height: 8, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
           const SizedBox(width: 6),
-          Text('$label  ', style: TextStyle(fontSize: 11, color: c.textSecondary, fontWeight: FontWeight.w600)),
-          Text('$count', style: TextStyle(fontSize: 11, color: c.textPrimary, fontWeight: FontWeight.w800)),
+          Text(label, style: GText.caption(c.textSecondary).copyWith(fontWeight: FontWeight.w600)),
+          const SizedBox(width: 6),
+          Text(_fmtCount.format(count), style: GText.caption(c.textPrimary).copyWith(fontWeight: FontWeight.w800)),
         ],
       ),
     );
@@ -1876,60 +2076,64 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
 
   Widget _pipelineProgressRow(RoleThemeData t, String label, int count, int total, double pct, Color color) {
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
       children: [
         Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(label, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: c.textSecondary)),
-            Text('$count / $total (${(pct * 100).round()}%)', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: c.textPrimary)),
+            Container(
+              width: 8,
+              height: 8,
+              decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(2)),
+            ),
+            const SizedBox(width: Gsp.sp2),
+            Expanded(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: GText.caption(c.textSecondary).copyWith(fontWeight: FontWeight.w600),
+              ),
+            ),
+            Text('$count / $total', style: GText.label(c.textPrimary).copyWith(letterSpacing: 0)),
+            const SizedBox(width: 6),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+              decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: Gr.chip),
+              child: Text(
+                '${(pct * 100).round()}%',
+                style: GText.micro(color).copyWith(fontWeight: FontWeight.w700, letterSpacing: 0),
+              ),
+            ),
           ],
         ),
-        const SizedBox(height: 5),
+        const SizedBox(height: 6),
         ClipRRect(
-          borderRadius: BorderRadius.circular(99),
-          child: LinearProgressIndicator(
-            value: pct,
-            minHeight: 7,
-            backgroundColor: c.surfaceSunken,
-            valueColor: AlwaysStoppedAnimation<Color>(color),
+          borderRadius: Gr.chip,
+          child: SizedBox(
+            height: 6,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                ColoredBox(color: c.surfaceSunken),
+                FractionallySizedBox(
+                  alignment: AlignmentDirectional.centerStart,
+                  widthFactor: pct,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      borderRadius: Gr.chip,
+                      gradient: LinearGradient(colors: [color.withValues(alpha: 0.65), color]),
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ],
     );
   }
 
-  Widget _buildTotalMetricBadge({
-    required String label,
-    required int count,
-    required Color color,
-    required IconData icon,
-    required RoleThemeData t,
-  }) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-      decoration: BoxDecoration(
-        color: Color.alphaBlend(color.withValues(alpha: 0.14), c.surface),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: color.withValues(alpha: 0.33), width: 1.2),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 14, color: color),
-          const SizedBox(width: 7),
-          Text(
-            "$label: ",
-            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c.textSecondary),
-          ),
-          Text(
-            NumberFormat('#,###').format(count),
-            style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w900, color: color),
-          ),
-        ],
-      ),
-    );
-  }
 
 
   // ───────────────────────────────────────────────────────────────────────────
@@ -2010,7 +2214,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
             final dk = d['dateKey']?.toString() ?? '';
             if (dk.length == 6) {
               try {
-                d['dispenseDate'] = DateFormat('dd MMM yyyy').format(LocalStorageService.parseDdMMyy(dk));
+                d['dispenseDate'] = DateFormat('dd-MM-yyyy').format(LocalStorageService.parseDdMMyy(dk));
               } catch (_) {
                 d['dispenseDate'] = dk;
               }
@@ -2359,7 +2563,12 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
     }
 
     return Container(
-      decoration: BoxDecoration(color: c.surface, borderRadius: OfficeErp.radius, border: Border.all(color: c.border)),
+      decoration: BoxDecoration(
+        color: c.surface,
+        borderRadius: Gr.card,
+        border: Border.all(color: c.border),
+        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 12, offset: const Offset(0, 2))],
+      ),
       clipBehavior: Clip.antiAlias,
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         // Title bar
@@ -2769,525 +2978,73 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Custom Painters for Sparklines and Performance Charts
+// Small sparkline for the KPI cards (smooth line + soft fill, last point marked).
 // ─────────────────────────────────────────────────────────────────────────────
 
+class _SparklinePainter extends CustomPainter {
+  _SparklinePainter(this.values, this.color);
 
-
-
-class _PerformanceMultiLinePainter extends CustomPainter {
-  final GComfortColors theme;
-  final Color tokensColor;
-  final Color prescriptionsColor;
-  final Color dispensaryColor;
-  final List<double> tokensData;
-  final List<double> prescriptionsData;
-  final List<double> dispensaryData;
-  final List<String> dateLabels;
-  final int? hoveredIndex;
-
-  const _PerformanceMultiLinePainter({
-    required this.theme,
-    required this.tokensColor,
-    required this.prescriptionsColor,
-    required this.dispensaryColor,
-    required this.tokensData,
-    required this.prescriptionsData,
-    required this.dispensaryData,
-    required this.dateLabels,
-    this.hoveredIndex,
-  });
+  final List<double> values;
+  final Color color;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final gridPaint = Paint()
-      ..color = theme.border.withValues(alpha: 0.55)
-      ..strokeWidth = 1;
-
-    // Available chart curve height (leaving 26px for date labels at bottom)
-    final h = size.height - 28;
-
-    // Draw horizontal grid lines
-    const gridLines = 4;
-    final yStep = h / gridLines;
-    for (int i = 0; i <= gridLines; i++) {
-      final y = i * yStep;
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
+    if (values.length < 2 || size.isEmpty) return;
+    var maxV = values.first;
+    var minV = values.first;
+    for (final v in values) {
+      if (v > maxV) maxV = v;
+      if (v < minV) minV = v;
     }
-
-    if (tokensData.isEmpty) return;
-
-    double maxVal = 1.0;
-    for (final v in [...tokensData, ...prescriptionsData, ...dispensaryData]) {
-      if (v > maxVal) maxVal = v;
+    final span = (maxV - minV).abs() < 1e-9 ? 1.0 : (maxV - minV);
+    final dx = size.width / (values.length - 1);
+    final usable = size.height - 6;
+    final pts = <Offset>[
+      for (var i = 0; i < values.length; i++) Offset(i * dx, 3 + usable - ((values[i] - minV) / span) * usable),
+    ];
+    final line = Path()..moveTo(pts.first.dx, pts.first.dy);
+    for (var i = 1; i < pts.length; i++) {
+      final p0 = pts[i - 1];
+      final p1 = pts[i];
+      final mx = (p0.dx + p1.dx) / 2;
+      line.cubicTo(mx, p0.dy, mx, p1.dy, p1.dx, p1.dy);
     }
-
-    // Leave comfortable margin at top so point number badges never clip off
-    List<double> normalize(List<double> raw) {
-      return raw.map((v) => (1.0 - ((v / maxVal) * 0.68 + 0.16)).clamp(0.06, 0.94)).toList();
-    }
-
-    final normTokens = normalize(tokensData);
-    final normPresc = normalize(prescriptionsData);
-    final normDisp = normalize(dispensaryData);
-
-    // Draw curves
-    _drawSmoothCurve(canvas, size, h, normTokens, tokensColor, true);
-    _drawSmoothCurve(canvas, size, h, normPresc, prescriptionsColor, true);
-    _drawSmoothCurve(canvas, size, h, normDisp, dispensaryColor, true);
-
-    // Draw bottom date labels
-    if (dateLabels.isNotEmpty) {
-      final int step = (dateLabels.length / 7).ceil().clamp(1, 10);
-      final double xStep = size.width / (dateLabels.length - 1).clamp(1, 9999);
-
-      for (int i = 0; i < dateLabels.length; i += step) {
-        final tp = TextPainter(
-          text: TextSpan(
-            text: dateLabels[i],
-            style: TextStyle(
-              fontSize: 9.5,
-              fontWeight: FontWeight.w600,
-              color: theme.textSecondary.withValues(alpha: 0.85),
-            ),
-          ),
-          textDirection: ui.TextDirection.ltr,
-        )..layout();
-        final double xPos = (i * xStep - (tp.width / 2)).clamp(2.0, size.width - tp.width - 2.0);
-        tp.paint(canvas, Offset(xPos, size.height - 14));
-      }
-    }
-
-    // Draw numbers on each point
-    _drawPointNumbers(canvas, size, h, normTokens, normPresc, normDisp);
-
-    // Draw hover indicator & inspection card if active
-    _drawHoverTooltip(canvas, size, h, normTokens, normPresc, normDisp);
-  }
-
-  void _drawPointNumbers(
-    Canvas canvas,
-    Size size,
-    double h,
-    List<double> normTokens,
-    List<double> normPresc,
-    List<double> normDisp,
-  ) {
-    final int n = tokensData.length;
-    if (n == 0) return;
-    final double xStep = size.width / (n - 1).clamp(1, 9999);
-
-    for (int i = 0; i < n; i++) {
-      if (hoveredIndex == i) continue; // Hover tooltip renders full breakdown
-
-      final x = i * xStep;
-      final tVal = tokensData[i].toInt();
-      final pVal = prescriptionsData[i].toInt();
-      final dVal = dispensaryData[i].toInt();
-
-      final yT = normTokens[i] * h;
-      final yP = normPresc[i] * h;
-      final yD = normDisp[i] * h;
-      final minY = [yT, yP, yD].reduce((a, b) => a < b ? a : b);
-
-      // Case 1: All three are zero
-      if (tVal == 0 && pVal == 0 && dVal == 0) {
-        _paintBadge(
-          canvas: canvas,
-          size: size,
-          x: x,
-          y: yT - 8,
-          text: '0',
-          textColor: theme.textMuted.withValues(alpha: 0.55),
-          bgColor: Colors.transparent,
-          borderColor: Colors.transparent,
-          isZero: true,
-        );
-        continue;
-      }
-
-      // Case 2: All three series are equal and > 0
-      if (tVal == pVal && pVal == dVal) {
-        _paintBadge(
-          canvas: canvas,
-          size: size,
-          x: x,
-          y: yT - 16,
-          text: '$tVal',
-          textColor: theme.textPrimary,
-          bgColor: theme.surfaceSunken,
-          borderColor: tokensColor.withValues(alpha: 0.70),
-          isBold: true,
-        );
-        continue;
-      }
-
-      // Case 3: Only one series has activity (> 0)
-      if (tVal > 0 && pVal == 0 && dVal == 0) {
-        _paintBadge(
-          canvas: canvas,
-          size: size,
-          x: x,
-          y: yT - 15,
-          text: 'T: $tVal',
-          textColor: tokensColor,
-          bgColor: theme.surface,
-          borderColor: tokensColor.withValues(alpha: 0.60),
-          isBold: true,
-        );
-        continue;
-      }
-      if (pVal > 0 && tVal == 0 && dVal == 0) {
-        _paintBadge(
-          canvas: canvas,
-          size: size,
-          x: x,
-          y: yP - 15,
-          text: 'Rx: $pVal',
-          textColor: prescriptionsColor,
-          bgColor: theme.surface,
-          borderColor: prescriptionsColor.withValues(alpha: 0.60),
-          isBold: true,
-        );
-        continue;
-      }
-      if (dVal > 0 && tVal == 0 && pVal == 0) {
-        _paintBadge(
-          canvas: canvas,
-          size: size,
-          x: x,
-          y: yD - 15,
-          text: 'D: $dVal',
-          textColor: dispensaryColor,
-          bgColor: theme.surface,
-          borderColor: dispensaryColor.withValues(alpha: 0.60),
-          isBold: true,
-        );
-        continue;
-      }
-
-      // Case 4: Multiple non-zero values that differ:
-      // Render clean, non-overlapping multi-value pill above highest point
-      final spans = <InlineSpan>[];
-      if (tVal > 0) {
-        spans.add(TextSpan(
-          text: 'T:$tVal',
-          style: TextStyle(
-            color: tokensColor,
-            fontWeight: FontWeight.w800,
-            fontSize: 9.5,
-          ),
-        ));
-      }
-      if (pVal > 0) {
-        if (spans.isNotEmpty) spans.add(const TextSpan(text: '  ', style: TextStyle(fontSize: 8)));
-        spans.add(TextSpan(
-          text: 'Rx:$pVal',
-          style: TextStyle(
-            color: prescriptionsColor,
-            fontWeight: FontWeight.w800,
-            fontSize: 9.5,
-          ),
-        ));
-      }
-      if (dVal > 0) {
-        if (spans.isNotEmpty) spans.add(const TextSpan(text: '  ', style: TextStyle(fontSize: 8)));
-        spans.add(TextSpan(
-          text: 'D:$dVal',
-          style: TextStyle(
-            color: dispensaryColor,
-            fontWeight: FontWeight.w800,
-            fontSize: 9.5,
-          ),
-        ));
-      }
-
-      final tp = TextPainter(
-        text: TextSpan(children: spans),
-        textDirection: ui.TextDirection.ltr,
-      )..layout();
-
-      final pillW = tp.width + 10;
-      final pillH = tp.height + 4;
-      final pillX = (x - pillW / 2).clamp(4.0, size.width - pillW - 4.0);
-      final pillY = (minY - 17).clamp(3.0, size.height - pillH - 3.0);
-
-      final rrect = RRect.fromRectAndRadius(
-        Rect.fromLTWH(pillX, pillY, pillW, pillH),
-        const Radius.circular(6),
-      );
-      canvas.drawRRect(
-        rrect,
-        Paint()..color = theme.surfaceSunken,
-      );
-      canvas.drawRRect(
-        rrect,
-        Paint()
-          ..color = theme.border.withValues(alpha: 0.85)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.0,
-      );
-
-      tp.paint(
-        canvas,
-        Offset(pillX + (pillW - tp.width) / 2, pillY + (pillH - tp.height) / 2),
-      );
-    }
-  }
-
-  void _drawHoverTooltip(
-    Canvas canvas,
-    Size size,
-    double h,
-    List<double> normTokens,
-    List<double> normPresc,
-    List<double> normDisp,
-  ) {
-    if (hoveredIndex == null) return;
-    final int idx = hoveredIndex!;
-    if (idx < 0 || idx >= tokensData.length) return;
-
-    final double xStep = size.width / (tokensData.length - 1).clamp(1, 9999);
-    final double x = idx * xStep;
-
-    // 1. Vertical indicator line
-    final linePaint = Paint()
-      ..color = theme.brand.withValues(alpha: 0.43)
-      ..strokeWidth = 1.5
-      ..style = PaintingStyle.stroke;
-    canvas.drawLine(Offset(x, 0), Offset(x, h), linePaint);
-
-    final tVal = tokensData[idx].toInt();
-    final pVal = prescriptionsData[idx].toInt();
-    final dVal = dispensaryData[idx].toInt();
-
-    final yT = normTokens[idx] * h;
-    final yP = normPresc[idx] * h;
-    final yD = normDisp[idx] * h;
-
-    // Highlight circles on each series dot
-    final ringPaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.0;
-
-    ringPaint.color = tokensColor;
-    canvas.drawCircle(Offset(x, yT), 5.5, ringPaint);
-    ringPaint.color = prescriptionsColor;
-    canvas.drawCircle(Offset(x, yP), 5.5, ringPaint);
-    ringPaint.color = dispensaryColor;
-    canvas.drawCircle(Offset(x, yD), 5.5, ringPaint);
-
-    // 2. Floating Tooltip Card
-    final dateStr = idx < dateLabels.length ? dateLabels[idx] : '';
-    final tooltipSpan = TextSpan(
-      children: [
-        if (dateStr.isNotEmpty)
-          TextSpan(
-            text: '$dateStr\n',
-            style: TextStyle(
-              fontSize: 10.5,
-              fontWeight: FontWeight.w800,
-              color: theme.textPrimary,
-            ),
-          ),
-        TextSpan(
-          text: 'Tokens: $tVal  ',
-          style: TextStyle(
-            fontSize: 10,
-            fontWeight: FontWeight.w700,
-            color: tokensColor,
-          ),
-        ),
-        TextSpan(
-          text: 'Rx: $pVal  ',
-          style: TextStyle(
-            fontSize: 10,
-            fontWeight: FontWeight.w700,
-            color: prescriptionsColor,
-          ),
-        ),
-        TextSpan(
-          text: 'Disp: $dVal',
-          style: TextStyle(
-            fontSize: 10,
-            fontWeight: FontWeight.w700,
-            color: dispensaryColor,
-          ),
-        ),
-      ],
-    );
-
-    final tp = TextPainter(
-      text: tooltipSpan,
-      textAlign: TextAlign.center,
-      textDirection: ui.TextDirection.ltr,
-    )..layout();
-
-    final cardW = tp.width + 16;
-    final cardH = tp.height + 12;
-    final cardX = (x - cardW / 2).clamp(6.0, size.width - cardW - 6.0);
-    final minY = [yT, yP, yD].reduce((a, b) => a < b ? a : b);
-    var cardY = minY - cardH - 12;
-    if (cardY < 4) cardY = minY + 16;
-
-    final rrect = RRect.fromRectAndRadius(
-      Rect.fromLTWH(cardX, cardY, cardW, cardH),
-      const Radius.circular(8),
-    );
-
-    canvas.drawRRect(
-      rrect.shift(const Offset(0, 3)),
+    final fill = Path.from(line)
+      ..lineTo(pts.last.dx, size.height)
+      ..lineTo(pts.first.dx, size.height)
+      ..close();
+    canvas.drawPath(
+      fill,
       Paint()
-        ..color = theme.textPrimary.withValues(alpha: 0.20)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5),
-    );
-
-    canvas.drawRRect(
-      rrect,
-      Paint()..color = theme.surface,
-    );
-
-    canvas.drawRRect(
-      rrect,
-      Paint()
-        ..color = theme.brand.withValues(alpha: 0.45)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.2,
-    );
-
-    tp.paint(
-      canvas,
-      Offset(cardX + (cardW - tp.width) / 2, cardY + (cardH - tp.height) / 2),
-    );
-  }
-
-  void _paintBadge({
-    required Canvas canvas,
-    required Size size,
-    required double x,
-    required double y,
-    required String text,
-    required Color textColor,
-    required Color bgColor,
-    required Color borderColor,
-    bool isZero = false,
-    bool isBold = false,
-  }) {
-    final tp = TextPainter(
-      text: TextSpan(
-        text: text,
-        style: TextStyle(
-          fontSize: isZero ? 8.5 : (isBold ? 10.5 : 9.5),
-          fontWeight: isZero ? FontWeight.w500 : (isBold ? FontWeight.w900 : FontWeight.w800),
-          color: textColor,
-          letterSpacing: -0.2,
-        ),
-      ),
-      textDirection: ui.TextDirection.ltr,
-    )..layout();
-
-    final pillW = tp.width + (isZero ? 4 : 8);
-    final pillH = tp.height + (isZero ? 2 : 4);
-    final pillX = (x - pillW / 2).clamp(3.0, size.width - pillW - 3.0);
-    final pillY = (y - pillH / 2).clamp(2.0, size.height - pillH - 2.0);
-
-    if (bgColor != Colors.transparent) {
-      final rrect = RRect.fromRectAndRadius(
-        Rect.fromLTWH(pillX, pillY, pillW, pillH),
-        const Radius.circular(6),
-      );
-      canvas.drawRRect(rrect, Paint()..color = bgColor);
-      if (borderColor != Colors.transparent) {
-        canvas.drawRRect(
-          rrect,
-          Paint()
-            ..color = borderColor
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.0,
-        );
-      }
-    }
-
-    tp.paint(
-      canvas,
-      Offset(pillX + (pillW - tp.width) / 2, pillY + (pillH - tp.height) / 2),
-    );
-  }
-
-  void _drawSmoothCurve(Canvas canvas, Size size, double h, List<double> normalizedPoints, Color color, bool fillArea) {
-    if (normalizedPoints.isEmpty) return;
-
-    final xStep = size.width / (normalizedPoints.length - 1).clamp(1, 9999);
-
-    final path = Path();
-    final fillPath = Path();
-
-    path.moveTo(0, normalizedPoints[0] * h);
-    fillPath.moveTo(0, h);
-    fillPath.lineTo(0, normalizedPoints[0] * h);
-
-    for (int i = 0; i < normalizedPoints.length - 1; i++) {
-      final x1 = i * xStep;
-      final y1 = normalizedPoints[i] * h;
-      final x2 = (i + 1) * xStep;
-      final y2 = normalizedPoints[i + 1] * h;
-
-      final cx1 = x1 + (x2 - x1) / 2;
-      final cy1 = y1;
-      final cx2 = x1 + (x2 - x1) / 2;
-      final cy2 = y2;
-
-      path.cubicTo(cx1, cy1, cx2, cy2, x2, y2);
-      fillPath.cubicTo(cx1, cy1, cx2, cy2, x2, y2);
-    }
-
-    fillPath.lineTo(size.width, h);
-    fillPath.close();
-
-    if (fillArea) {
-      final gradientPaint = Paint()
         ..shader = LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [
-            color.withValues(alpha: 0.22),
-            color.withValues(alpha: 0.0),
-          ],
-        ).createShader(Rect.fromLTWH(0, 0, size.width, h));
-      canvas.drawPath(fillPath, gradientPaint);
-    }
-
-    final strokePaint = Paint()
-      ..color = color
-      ..strokeWidth = 2.5
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round;
-    canvas.drawPath(path, strokePaint);
-
-    // Draw dots
-    final dotPaint = Paint()..color = color;
-    final dotRing = Paint()..color = theme.surface;
-    for (int i = 0; i < normalizedPoints.length; i++) {
-      final x = i * xStep;
-      final y = normalizedPoints[i] * h;
-      canvas.drawCircle(Offset(x, y), 3.6, dotRing);
-      canvas.drawCircle(Offset(x, y), 2.5, dotPaint);
-    }
+          colors: [color.withValues(alpha: 0.24), color.withValues(alpha: 0.0)],
+        ).createShader(Offset.zero & size),
+    );
+    canvas.drawPath(
+      line,
+      Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.8
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round,
+    );
+    canvas.drawCircle(pts.last, 2.6, Paint()..color = color);
   }
 
   @override
-  bool shouldRepaint(covariant _PerformanceMultiLinePainter oldDelegate) {
-    return oldDelegate.theme != theme ||
-        oldDelegate.tokensColor != tokensColor ||
-        oldDelegate.prescriptionsColor != prescriptionsColor ||
-        oldDelegate.dispensaryColor != dispensaryColor ||
-        oldDelegate.hoveredIndex != hoveredIndex ||
-        oldDelegate.tokensData != tokensData ||
-        oldDelegate.prescriptionsData != prescriptionsData ||
-        oldDelegate.dispensaryData != dispensaryData ||
-        oldDelegate.dateLabels != dateLabels;
+  bool shouldRepaint(covariant _SparklinePainter old) {
+    if (old.color != color || old.values.length != values.length) return true;
+    if (identical(old.values, values)) return false;
+    for (var i = 0; i < values.length; i++) {
+      if (old.values[i] != values[i]) return true;
+    }
+    return false;
   }
 }
+
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Patient records: one row per record, values worked out once (lazily) instead

@@ -11,7 +11,7 @@ import '../../../../services/image_upload_service.dart';
 import '../library_models.dart';
 import '../library_rules.dart';
 
-String libraryDate(DateTime? d) => d == null ? '—' : DateFormat('d MMM yyyy').format(d);
+String libraryDate(DateTime? d) => d == null ? '—' : DateFormat('dd-MM-yyyy').format(d);
 
 /// A title that renders Urdu/Arabic in Nastaliq, right-to-left, and Latin in Inter.
 class LibraryTitle extends StatelessWidget {

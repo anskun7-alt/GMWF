@@ -1,6 +1,7 @@
 // lib/pages/office/branches_management.dart
 
 import 'package:gmwf/utils/debounced_box_listenable.dart';
+import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf/design/components/app_toast.dart';
 import 'package:gmwf/widgets/erp/office_erp.dart';
@@ -872,7 +873,7 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
                               borderRadius: BorderRadius.circular(8),
                               onTap: () async {
                                 final initial = parseTimeString(open, 7, 0);
-                                final t = await showTimePicker(
+                                final t = await showGmwfTimePicker(
                                   context: context,
                                   initialTime: initial,
                                 );
@@ -914,7 +915,7 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
                               borderRadius: BorderRadius.circular(8),
                               onTap: () async {
                                 final initial = parseTimeString(close, 11, 30);
-                                final t = await showTimePicker(
+                                final t = await showGmwfTimePicker(
                                   context: context,
                                   initialTime: initial,
                                 );
