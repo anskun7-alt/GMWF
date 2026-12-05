@@ -1,0 +1,113 @@
+# Remaining work plan (2026-12-05)
+
+Goal: finish everything still open without breaking what works. Built from CLAUDE.md "still open"
+items and the plan files in `docs/`.
+
+## Safety rules for every phase
+1. **One phase = one version branch.** Finish, test and release a phase before the next one starts.
+   A phase that needs new data rules or touches the wire bumps the version (1.6.8, 1.6.9 …).
+2. **Gate before each commit:**
+   - `flutter analyze` on the changed files has no new errors;
+   - `flutter build bundle --debug --target-platform windows-x64 --asset-dir <temp>` passes
+     (catches the `Pages/` vs `pages/` double-import);
+   - the tests for that area pass, plus always `sandbox/lan_*_test.dart`, `outbox_rebuild_test`,
+     `stock_lan_fixes_test`, and the School + madrassa suites;
+   - no test that passed before now fails (keep the "known failures" list below up to date).
+3. **LAN messages, event names, ACKs and who-uploads stay unchanged** unless the phase says so.
+   A new field must be one older builds ignore.
+4. **Nothing is deleted.** Data repairs are once-per-PC flags with a report and mark records
+   instead of removing them. Each repair has a test against a copy of real Hive data.
+5. **Pilot first:** a release goes to one branch (all of its PCs together), runs one clinic day,
+   and then goes everywhere.
+6. Madrassa stays off-limits except for the exceptions listed in CLAUDE.md.
+7. Each phase ends with a Progress note here and in CLAUDE.md.
+
+---
+
+## Phase 0: secure what exists (1.6.7, no new features)
+- Review and commit the uncommitted 1.6.7 work in small commits: roll numbers, card camera and
+  reader, `lan_server.dart`, pubspec, archive (§4z), guide PDF.
+- Run the full gate. Write down the exact list of known failures (baseline).
+- Install 1.6.7 on the **server PC** plus one desk branch. Collect after 30 min and after a full
+  day: `gmwf_perf.log`, `gmwf_sync.log`, `gmwf_crash.log`.
+- **Done when:** everything committed and pushed to `1.6.7`, the logs are collected and the
+  baseline is written down.
+
+## Phase 1: check in the real app what was built (no code unless a bug is found)
+Order it by risk. Each item gets a short "seen working / bug" note.
+1. Server freeze fix: read the server logs (freeze ratio, longest block, queue size).
+2. LAN clinic day: tokens → doctor → prescription → dispenser → stock agrees on both screens.
+3. Uploads: the status pill, the backlog shrinking, the `[CloudUsage]` lines.
+4. Patients, users and employees: edits and deletes stay done across 2 PCs.
+5. Dual-token switch reaching the desks; requests matching on 2 HQ PCs.
+6. Madrassa daily log saving on a phone; guardian portal; fee dialog.
+7. Hardware: WhatsApp send, receipt printer, real CNIC card (webcam and phone), biometric device.
+8. PDFs printed: School receipt, fee slip, report card; madrassa reports; prescription.
+- Bugs found here are fixed first, as 1.6.7 patch commits, before Phase 2.
+- **Done when:** every item is marked and no open item is "broken".
+
+## Phase 2: decisions from the user (no code)
+Answer before the phases that need them:
+1. Two patients with one serial: how should the cloud keep both? (Phase 4)
+2. School admission fee: yes or no, and how much?
+3. Dark-mode contrast: whole app or School only?
+4. Wheat icon: add through `tokens.json`, or Material `restaurant_rounded`?
+5. Login page making a profile from a matching employee: keep or remove?
+6. `serviceAccountKey.json` in the biometric installer: drop it?
+7. Staff duty points plan: go ahead?
+
+## Phase 3: security (1.6.8)
+- Rotate the Meta WhatsApp token (user does it in Meta); remove it from `constants.dart`.
+- Passwords: store only the hash in Firestore. Add a one-time cleanup that removes the plain field
+  only after a hash exists. Test sign-in offline and online on two PCs before the cleanup runs.
+- Biometric: drop `serviceAccountKey.json` if the user agrees (decision 6).
+- **Risk:** sign-in. Pilot on one branch for one day.
+
+## Phase 4: data correctness (1.6.8 / 1.6.9, one item per commit)
+Each one gets a test written first that shows the bug.
+1. Payroll: a fixed payout id per employee + month (no double payout from two offline PCs);
+   reversing a payout also reverses its expense; refresh the advance balance after repayments.
+2. Branch settings reaching the desks: move doctor approval, donation box, food details policy,
+   madrassa mode and session timings into `BranchDeskSettings`, the same way as dual token.
+   Uses the existing `branch_settings_changed` event (no new event).
+3. Inventory: one expiry format on save (readers keep accepting all three); the edit sheet cannot
+   rename a batch into another medicine; the stale-batch check in `inventory.dart`
+   `_applyEditMedicine`; a "merge two records" action done as movements (never editing a figure).
+4. Requests: the status check ignores case and spaces; no Gujrat fallback (ask for the branch).
+5. Serial collision: per decision 1.
+- **Risk:** stock and payroll. A real-data copy test for each, then a pilot branch.
+
+## Phase 5: speed and quota (1.6.9)
+- Q4: skip uploads that did not change (extend the CloudDb fingerprint to batches).
+- Count the direct SDK writes in the usage meter (login, stock, biometric).
+- Server jobs (L1), using the Phase 0 / 1 logs: `_downloadTodayTokens`, the 15-minute sweep,
+  `purgeClientDispensaryQueue`.
+- Users list (L7); archive as a lazy box with a key index (saves memory).
+- **Gate:** the bench tests and the perf log ratio, not just the feel.
+
+## Phase 6: screens left unfinished (1.7.0, look only)
+- Office: `employee_form_sheet`, `employee_detail_page`, the duty pages, dialog batches A5 / A6 / A8.
+- Dispensary: weekly stock report screen, quarantine list screen, cannula size picker.
+- `TAB-001` on printed labels; photo viewer on staff, employee and user photos.
+- Madrassa daily-log student card restyle (needs a user exception first).
+- Medicine icons and the Settings › Appearance page; Add Medicine "Stock month" in proforma.
+- **Rule:** look only. Any logic change in a screen goes to Phase 4 or 5 instead.
+
+## Phase 7: clean-up and tests
+- Fix or update the old failing tests so the baseline is zero: stock_ledger, proforma_medicines,
+  prescription_integrity, doctor_panel_update_survival, stock_sync_and_report (hang),
+  stock_wipe (compile), zkteco_recent_filter, gmwf_ui guard (decision 4).
+- Remove the unused old Dart biometric reader code.
+
+## Phase 8: new features (each after a user go-ahead)
+- Staff duty points (`STAFF_DUTY_POINTS_PLAN_2026-11-30.md`).
+- Tesseract with Urdu for CNIC names.
+- WhatsApp Business Cloud API (server side only, after Phase 3).
+
+---
+
+## Known failures (baseline, fill in during Phase 0)
+- …
+
+## Progress
+- 2026-12-05: plan written.
