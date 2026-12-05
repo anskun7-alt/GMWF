@@ -186,6 +186,11 @@ Each one gets a test written first that shows the bug.
   line (Urdu shown right-to-left on its own, never mixed into the path); the folder small below;
   buttons Open file (main), Show in folder, Copy path, Close; same on phones ("Report Generated"
   with Share). Theme tokens, Material Rounded icons via GIcons.
+  **Done 2026-12-05:** `lib/widgets/file_saved_dialog.dart` (`FileSavedDialog.show`), used by the
+  madrassa report save. The "saved" dialog existed only there; `file_action_helper` is a
+  different sheet (WhatsApp / Open / Folder / Print) and is unchanged. Folder and PDF icons are
+  Material Rounded (GIcons has none; regenerating waits for the wheat icon). Test:
+  `sandbox/file_saved_dialog_test.dart` (2). Not seen in the running app.
 - Medicine icons and the Settings › Appearance page; Add Medicine "Stock month" in proforma.
 - **Rule:** look only. Any logic change in a screen goes to Phase 4 or 5 instead.
 

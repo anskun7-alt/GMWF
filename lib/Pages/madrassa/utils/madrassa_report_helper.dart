@@ -1,6 +1,4 @@
 import 'dart:io';
-import 'package:gmwf/design/tokens/soft_palette.dart';
-import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -9,7 +7,6 @@ import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'package:http/http.dart' as http;
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:excel/excel.dart' hide Border, BorderStyle;
@@ -25,6 +22,7 @@ import '../models/madrassa_fee_logic.dart';
 import '../models/madrassa_hifz_progress.dart';
 import 'madrassa_local_storage.dart';
 import '../../../constants/navigator_key.dart';
+import '../../../widgets/file_saved_dialog.dart';
 
 class MadrassaReportHelper {
   static pw.Font? _amiriFont;
@@ -1763,56 +1761,10 @@ class MadrassaReportHelper {
       }
 
       if (finalFilePath != null) {
-        // Show dialog with options to Open/Share or Close
+        // Saved: shared "Report saved" dialog (look only; same Open / share, Copy path, Close).
         final context = navigatorKey.currentContext;
         if (context != null) {
-          showDialog(
-            context: context,
-            builder: (ctx) => AlertDialog(
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-              title: Text(isMobile ? 'Report Generated ✓' : 'Report Saved ✓'),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(isMobile
-                      ? 'The report has been saved to your device. You can open, view, or share it directly.'
-                      : 'The report has been saved to your Downloads folder:'),
-                  const SizedBox(height: 12),
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(color: ctx.adapt(SoftPalette.gray100), borderRadius: BorderRadius.circular(8)),
-                    child: SelectableText(finalFilePath!,
-                        style: const TextStyle(fontSize: 12, fontFamily: 'monospace')),
-                  ),
-                ],
-              ),
-              actions: [
-                if (!isMobile)
-                  TextButton(
-                    onPressed: () {
-                      Clipboard.setData(ClipboardData(text: finalFilePath!));
-                      AppToast.showSnackBar(ctx, const SnackBar(content: Text('Path copied to clipboard!')));
-                    },
-                    child: const Text('COPY PATH'),
-                  ),
-                TextButton(
-                  onPressed: () async {
-                    final isPdf = fileName.toLowerCase().endsWith('.pdf');
-                    final mime = isPdf ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-                    if (isMobile) {
-                      await Share.shareXFiles([XFile(finalFilePath!, mimeType: mime)], text: fileName);
-                    } else {
-                      final fileUri = Uri.file(finalFilePath!);
-                      await launchUrl(fileUri, mode: LaunchMode.externalApplication);
-                    }
-                  },
-                  child: Text(isMobile ? 'OPEN / SHARE' : 'OPEN FILE'),
-                ),
-                TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('CLOSE')),
-              ],
-            ),
-          );
+          FileSavedDialog.show(context, path: finalFilePath, isMobile: isMobile);
         }
       } else {
         // Fallback to printing or share
