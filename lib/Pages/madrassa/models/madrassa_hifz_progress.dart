@@ -167,6 +167,37 @@ class MadrassaHifzProgress {
   static int hereOf(Map student, {String? studentId}) =>
       linesHere(openLogs, studentId ?? (student['id'] ?? '').toString());
 
+  /// Lines per day over the last 4 weeks that have logs for [studentId] (any branch): the new
+  /// lines of those days ÷ the days from the first such day to the latest. [fallback] when
+  /// there are fewer than 2 days or the window is under a week.
+  static double recentPace(String studentId, {double fallback = 0, Box? logs, DateTime? now}) {
+    final box = logs ?? openLogs;
+    if (box == null) return fallback;
+    final id = studentId.contains('__std__') ? studentId.split('__std__').last.trim() : studentId.trim();
+    final today = now ?? DateTime.now();
+    final from = today.subtract(const Duration(days: 27));
+    String iso(DateTime d) =>
+        '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+    final fromIso = iso(from);
+    final perDay = <String, int>{};
+    for (final k in box.keys) {
+      final day = dayOfLogKey(k);
+      if (day.compareTo(fromIso) < 0) continue;
+      final v = box.get(k);
+      if (v is! Map || v[id] is! Map) continue;
+      final n = dayLines(day, v[id] as Map);
+      if (n > (perDay[day] ?? -1)) perDay[day] = n;
+    }
+    if (perDay.length < 2) return fallback;
+    final days = perDay.keys.toList()..sort();
+    final first = DateTime.tryParse(days.first);
+    final last = DateTime.tryParse(days.last);
+    if (first == null || last == null) return fallback;
+    final span = last.difference(first).inDays + 1;
+    if (span < 7) return fallback;
+    return perDay.values.fold<int>(0, (a, b) => a + b) / span;
+  }
+
   /// For tests.
   static void resetCache() {
     _watch?.cancel();

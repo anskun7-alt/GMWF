@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' show GIcons;
 import '../providers/madrassa_providers.dart';
+import '../models/madrassa_hifz_progress.dart';
 import '../madrassa_strings.dart';
 import '../widgets/madrassa_erp.dart';
 import '../../../design/design_system.dart';
@@ -46,91 +47,12 @@ class _MadrassaProgressViewState extends ConsumerState<MadrassaProgressView> {
   }
 
   int _calculateProgress(Map<String, dynamic> student, List<Map<String, dynamic>> allLogs) {
-    final sId = student['id'] ?? '';
-    final prevHifzLines = int.tryParse(student['prevHifzLines']?.toString() ?? '0') ?? 0;
-    final studentCurrentLines = (student['currentLines'] as num?)?.toInt() ?? (int.tryParse(student['currentLines']?.toString() ?? '') ?? 0);
-
-    if (_selectedTimeframe == 'Overall') {
-      int latestMadrassaLines = studentCurrentLines;
-      if (allLogs.isNotEmpty) {
-        final sortedLogs = List<Map<String, dynamic>>.from(allLogs)
-          ..sort((a, b) => a['dateKey'].toString().compareTo(b['dateKey'].toString()));
-        for (int i = sortedLogs.length - 1; i >= 0; i--) {
-          final sLog = sortedLogs[i][sId];
-          if (sLog is Map && sLog.containsKey('currentLines')) {
-            final parsed = (sLog['currentLines'] as num?)?.toInt() ?? int.tryParse(sLog['currentLines']?.toString() ?? '');
-            if (parsed != null && parsed >= 0) {
-              latestMadrassaLines = parsed;
-              break;
-            }
-          }
-        }
-      }
-      return latestMadrassaLines + prevHifzLines;
-    }
-
-    if (allLogs.isEmpty) return 0;
-
-    final sortedLogs = List<Map<String, dynamic>>.from(allLogs)
-      ..sort((a, b) => a['dateKey'].toString().compareTo(b['dateKey'].toString()));
-
-    if (_selectedTimeframe == 'Daily') {
-      final latestLog = sortedLogs.last;
-      final studentLog = latestLog[sId];
-      if (studentLog is Map && studentLog.containsKey('currentLines')) {
-        final current = (studentLog['currentLines'] as num?)?.toInt() ?? int.tryParse(studentLog['currentLines']?.toString() ?? '') ?? 0;
-        int prev = 0;
-        for (int i = sortedLogs.length - 2; i >= 0; i--) {
-          final sLog = sortedLogs[i][sId];
-          if (sLog is Map && sLog.containsKey('currentLines')) {
-            final p = (sLog['currentLines'] as num?)?.toInt() ?? int.tryParse(sLog['currentLines']?.toString() ?? '');
-            if (p != null) {
-              prev = p;
-              break;
-            }
-          }
-        }
-        return (current - prev).clamp(0, 9999);
-      }
-      return 0;
-    }
-
-    final latestDateKey = sortedLogs.last['dateKey']?.toString() ?? '';
-    final latestDate = DateTime.tryParse(latestDateKey) ?? DateTime.now();
-
-    DateTime startDate;
-    if (_selectedTimeframe == 'Weekly') {
-      startDate = latestDate.subtract(const Duration(days: 6));
-    } else { // Monthly
-      startDate = latestDate.subtract(const Duration(days: 29));
-    }
-
-    int endLines = -1;
-    int startLines = -1;
-    for (final log in sortedLogs) {
-      final dateKey = log['dateKey']?.toString() ?? '';
-      final parsedDate = DateTime.tryParse(dateKey);
-      if (parsedDate == null) continue;
-
-      if (parsedDate.isBefore(startDate) || parsedDate.isAfter(latestDate)) {
-        continue;
-      }
-
-      final studentLog = log[sId];
-      if (studentLog is Map && studentLog.containsKey('currentLines')) {
-        final parsed = (studentLog['currentLines'] as num?)?.toInt() ?? int.tryParse(studentLog['currentLines']?.toString() ?? '');
-        if (parsed != null) {
-          if (startLines == -1) startLines = parsed;
-          endLines = parsed;
-        }
-      }
-    }
-
-    if (endLines != -1 && startLines != -1) {
-      return (endLines - startLines).clamp(0, 8640);
-    }
-
-    return 0;
+    // Overall = before joining + every day's new lines; a period = the sum of its days' new
+    // lines (MadrassaHifzProgress). The log's running counter restarted from low numbers, so
+    // differences of it were wrong.
+    final sId = (student['id'] ?? '').toString();
+    if (_selectedTimeframe == 'Overall') return MadrassaHifzProgress.of(student, studentId: sId);
+    return madrassaPeriodLines(sId, allLogs, _selectedTimeframe);
   }
 
   /// The UI font has no Urdu letters: any Urdu text under [child] falls back to

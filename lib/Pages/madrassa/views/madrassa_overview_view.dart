@@ -107,66 +107,10 @@ class _MadrassaOverviewViewState extends ConsumerState<MadrassaOverviewView> {
   }
 
   double _calculateRecentPace(String studentId, String branchId, double overallAvg) {
+    // New lines of the last 4 weeks ÷ days (MadrassaHifzProgress), not counter differences.
     try {
-      if (!Hive.isBoxOpen(LocalStorageService.madrassaLogsBox)) return overallAvg;
-      final box = Hive.box(LocalStorageService.madrassaLogsBox);
-      final prefix = '${branchId.toLowerCase().trim()}__log__';
-      final now = DateTime.now();
-
-      final logsList = <MapEntry<DateTime, int>>[];
-      // Direct lookup of recent 35 days instead of scanning entire historical Hive box
-      for (int i = 0; i < 35; i++) {
-        final d = now.subtract(Duration(days: i));
-        final datePart = DateFormat('yyyy-MM-dd').format(d);
-        final key = '$prefix$datePart';
-        final logVal = box.get(key);
-        if (logVal is Map && logVal.containsKey(studentId)) {
-          final studentLog = Map<String, dynamic>.from(logVal[studentId] as Map);
-          final currentLines = (studentLog['currentLines'] as num?)?.toInt() ?? int.tryParse(studentLog['currentLines']?.toString() ?? '');
-          if (currentLines != null && currentLines > 0) {
-            logsList.add(MapEntry(d, currentLines));
-          }
-        }
-      }
-
-      if (logsList.length < 2) {
-        return overallAvg;
-      }
-
-      // Sort chronologically
-      logsList.sort((a, b) => a.key.compareTo(b.key));
-
-      final latest = logsList.last;
-
-      // Find reference log from 7 to 30 days ago
-      MapEntry<DateTime, int>? bestRef;
-      for (int i = logsList.length - 2; i >= 0; i--) {
-        final ref = logsList[i];
-        final daysDiff = latest.key.difference(ref.key).inDays;
-        if (daysDiff >= 7 && daysDiff <= 30) {
-          bestRef = ref;
-          if (daysDiff >= 14) break;
-        }
-      }
-
-      // Fallback
-      if (bestRef == null) {
-        for (final ref in logsList) {
-          if (ref.key != latest.key) {
-            bestRef = ref;
-            break;
-          }
-        }
-      }
-
-      if (bestRef != null) {
-        final daysDiff = latest.key.difference(bestRef.key).inDays;
-        final linesDiff = latest.value - bestRef.value;
-        if (daysDiff > 0 && linesDiff >= 0) {
-          final pace = linesDiff / daysDiff;
-          return pace >= 0.8 ? pace : overallAvg;
-        }
-      }
+      final pace = MadrassaHifzProgress.recentPace(studentId, fallback: overallAvg);
+      return pace >= 0.8 ? pace : overallAvg;
     } catch (e) {
       debugPrint('Error calculating recent pace: $e');
     }
@@ -221,29 +165,6 @@ class _MadrassaOverviewViewState extends ConsumerState<MadrassaOverviewView> {
         recentDailyRate: recentDailyRate,
       ),
     );
-  }
-
-  int _getPreviousLines(String studentId, DateTime today, int currentLinesToday) {
-    try {
-      if (!Hive.isBoxOpen(LocalStorageService.madrassaLogsBox)) return currentLinesToday;
-      final box = Hive.box(LocalStorageService.madrassaLogsBox);
-      for (int i = 1; i <= 7; i++) {
-        final date = today.subtract(Duration(days: i));
-        final dateStr = DateFormat('yyyy-MM-dd').format(date);
-        final key = '${branchId.toLowerCase().trim()}__log__$dateStr';
-        final val = box.get(key);
-        if (val is Map && val.containsKey(studentId)) {
-          final studentLog = Map<String, dynamic>.from(val[studentId] as Map);
-          final prevLines = (studentLog['currentLines'] as num?)?.toInt() ?? int.tryParse(studentLog['currentLines']?.toString() ?? '');
-          if (prevLines != null && prevLines >= 0) {
-            return prevLines;
-          }
-        }
-      }
-    } catch (e) {
-      debugPrint('Error getting previous lines: $e');
-    }
-    return 0;
   }
 
   int _calculateProgress(Map<String, dynamic> student, List<Map<String, dynamic>> allLogs, String timeframe) {
@@ -810,19 +731,17 @@ class _MadrassaOverviewViewState extends ConsumerState<MadrassaOverviewView> {
             lateCount++;
           }
           if (isNaz) nazraPresent++;
-          final currentLines = entry['currentLines'] as int? ?? 0;
-          if (currentLines > 0) {
-            final prevLines = _getPreviousLines(sId, DateTime.now(), currentLines);
-            final diff = currentLines - prevLines;
-            if (diff > 0) {
-              totalLinesToday += diff;
-              progressList.add({
-                ...s,
-                'diff': diff,
-                'currentLines': currentLines,
-                'isNazra': isNaz,
-              });
-            }
+          // Today's new lines (MadrassaHifzProgress.dayLines) and the student's total.
+          final diff = MadrassaHifzProgress.dayLines(
+              DateFormat('yyyy-MM-dd').format(DateTime.now()), entry);
+          if (diff > 0) {
+            totalLinesToday += diff;
+            progressList.add({
+              ...s,
+              'diff': diff,
+              'currentLines': MadrassaHifzProgress.of(s, studentId: sId.toString()),
+              'isNazra': isNaz,
+            });
           }
         } else if (att == 'leave') {
           leave++;

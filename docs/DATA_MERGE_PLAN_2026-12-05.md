@@ -169,3 +169,8 @@ Probe: `sandbox/madrassa_lines_probe_test.dart` (copies of this PC's data).
   (progress dialog, Overall / Daily / Weekly / Monthly). **Still to wire:** progress view,
   parent report card, daily log card ("Hifz complete" badge), monthly report, report PDFs
   (`madrassa_report_helper` 776 / 1248). Tests: `sandbox/data_merge_step_a_test.dart` (12).
+- 2026-12-05: **Step E.1 done:** the rest is wired too — progress view, parent report card
+  (estimate, pace, month gain, completion), daily log (row total, "Hifz complete" badge), monthly
+  report, report helper (month lines + both PDFs), overview today list and pace, student list pace
+  (`MadrassaHifzProgress.recentPace`: new lines of the last 4 weeks ÷ days). Build check passed;
+  madrassa tests pass. Not seen in the running app.

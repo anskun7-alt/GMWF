@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' show GIcons;
 import '../models/madrassa_config.dart';
 import '../models/madrassa_fee_logic.dart';
+import '../models/madrassa_hifz_progress.dart';
 import '../widgets/madrassa_common_widgets.dart';
 import '../utils/madrassa_report_helper.dart';
 import '../madrassa_strings.dart';
@@ -2176,6 +2177,11 @@ class _MonthlyReportViewState extends ConsumerState<MonthlyReportView> {
           lastLines = (sLog['currentLines'] as num).toInt();
         }
       }
+    }
+    // The total memorised (before joining + every day's new lines), not the log's running
+    // counter, which restarted from low numbers (MadrassaHifzProgress).
+    if (lastLines != -1 || MadrassaHifzProgress.linesBefore(studentData) > 0) {
+      lastLines = MadrassaHifzProgress.of(studentData, studentId: sId);
     }
 
     if (lastLines != -1) {

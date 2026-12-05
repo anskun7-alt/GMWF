@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import 'package:collection/collection.dart';
 import '../models/madrassa_config.dart';
 import '../models/madrassa_fee_logic.dart';
+import '../models/madrassa_hifz_progress.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
 import '../utils/photo_upload_helper.dart';
@@ -2147,9 +2148,8 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
     final unsaved = _localChanges.containsKey(sId);
     final selected = _selectedStudentId == sId;
     final lines = v['sabakLines'] != null ? _asInt(v['sabakLines']) : 0;
-    final totalLines = v['currentLines'] != null
-        ? _asInt(v['currentLines'])
-        : _asInt(s['currentLines']);
+    // Total memorised: before joining + every day's new lines (MadrassaHifzProgress).
+    final totalLines = MadrassaHifzProgress.of(s, studentId: sId);
     final canEdit = !isReadOnly;
     final name = (s['name'] ?? '—').toString();
     final session = (s['session'] ?? 'morning').toString().toLowerCase().trim();
@@ -2325,7 +2325,7 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
     final sub = <String>[
       if (!nazraOnly) nazra ? (urdu ? 'ناظرہ' : 'Nazra') : (urdu ? 'حفظ' : 'Hifz'),
       _sessionLabel(session),
-      if (!nazra && totalLines >= 8640) urdu ? 'حفظ مکمل' : 'Hifz complete',
+      if (!nazra && totalLines >= MadrassaHifzProgress.fullLines) urdu ? 'حفظ مکمل' : 'Hifz complete',
     ].join(' · ');
     final leaveReason = att == 'leave' || pendingLeave ? (v['leaveReason'] ?? '').toString().trim() : '';
 
@@ -4642,7 +4642,8 @@ class _StudentLogCard extends StatelessWidget {
         );
 
         Widget? hifzBadge;
-        if (lines >= 8640) {
+        // The student's TOTAL (not today's sabak lines, which compared against 8,640 never showed).
+        if (MadrassaHifzProgress.of(studentData, studentId: sId) >= MadrassaHifzProgress.fullLines) {
           hifzBadge = Container(
             margin: const EdgeInsets.only(left: 6, right: 6),
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),

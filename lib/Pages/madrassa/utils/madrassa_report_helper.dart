@@ -22,6 +22,7 @@ import 'package:arabic_reshaper/arabic_reshaper.dart';
 import '../../../services/pdf/gmwf_pdf_theme.dart';
 import '../models/madrassa_config.dart';
 import '../models/madrassa_fee_logic.dart';
+import '../models/madrassa_hifz_progress.dart';
 import 'madrassa_local_storage.dart';
 import '../../../constants/navigator_key.dart';
 
@@ -56,6 +57,7 @@ class MadrassaReportHelper {
     });
     int firstLines = -1;
     int lastLines = -1;
+    int monthNewLines = 0;
     int latestSabkiPara = 0;
     String latestSabkiRatio = '';
     int latestManzilPara = 0;
@@ -77,6 +79,13 @@ class MadrassaReportHelper {
         if (firstLines == -1) firstLines = currentLines;
         lastLines = currentLines;
       }
+      // The month's lines = the sum of each day's NEW lines (MadrassaHifzProgress.dayLines).
+      // last − first of the running counter went wrong whenever the counter restarted.
+      final dayIso = (logData['dateKey'] ??
+              (logDoc is DocumentSnapshot ? logDoc.id : logData['id']) ??
+              '')
+          .toString();
+      monthNewLines += MadrassaHifzProgress.dayLines(MadrassaHifzProgress.dayOfLogKey(dayIso), studentLog);
 
       final sabkiPara = (studentLog['sabkiPara'] as num?)?.toInt() ?? int.tryParse(studentLog['sabkiPara']?.toString() ?? '');
       final sabkiRatio = studentLog['sabkiRatio']?.toString();
@@ -99,10 +108,7 @@ class MadrassaReportHelper {
       }
     }
 
-    int linesMemorized = 0;
-    if (firstLines != -1 && lastLines != -1) {
-      linesMemorized = (lastLines - firstLines).clamp(0, 99999);
-    }
+    final int linesMemorized = monthNewLines;
 
     return {
       'linesMemorized': linesMemorized,
@@ -773,10 +779,12 @@ class MadrassaReportHelper {
     );
     
     // Academic calculations
-    final total = 8640;
-    final currentTotalLines = (studentData['currentLines'] as num?)?.toInt() ?? int.tryParse(studentData['currentLines']?.toString() ?? '') ?? 0;
-    final prevHifzLines = int.tryParse(studentData['prevHifzLines']?.toString() ?? '0') ?? 0;
-    
+    // Total = before joining + every day's new lines (MadrassaHifzProgress), not the
+    // student's running counter (it restarted from low numbers).
+    const total = MadrassaHifzProgress.fullLines;
+    final currentTotalLines = MadrassaHifzProgress.of(studentData, studentId: studentId);
+    final prevHifzLines = MadrassaHifzProgress.linesBefore(studentData);
+
     final joinDate = MadrassaFeeLogic.parseStudentJoinDate(studentData) ?? _parseJoinDate(studentData['joinDate']);
     final joinDateStr = joinDate != null ? DateFormat('dd MMMM yyyy').format(joinDate) : 'Not Provided';
     
@@ -1245,10 +1253,11 @@ class MadrassaReportHelper {
     );
 
     // Academic calculations
-    final total = 8640;
-    final currentTotalLines = (studentData['currentLines'] as num?)?.toInt() ?? int.tryParse(studentData['currentLines']?.toString() ?? '') ?? 0;
-    final prevHifzLines = int.tryParse(studentData['prevHifzLines']?.toString() ?? '0') ?? 0;
-    
+    // Total = before joining + every day's new lines (MadrassaHifzProgress).
+    const total = MadrassaHifzProgress.fullLines;
+    final currentTotalLines = MadrassaHifzProgress.of(studentData, studentId: studentId);
+    final prevHifzLines = MadrassaHifzProgress.linesBefore(studentData);
+
     final joinDate = _parseJoinDate(studentData['joinDate']);
     final joinDateStr = joinDate != null ? DateFormat('dd MMMM yyyy').format(joinDate) : 'Not Provided';
     

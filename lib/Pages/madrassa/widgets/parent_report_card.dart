@@ -13,6 +13,7 @@ import 'package:provider/provider.dart';
 import '../madrassa_strings.dart';
 import '../models/madrassa_config.dart';
 import '../models/madrassa_fee_logic.dart';
+import '../models/madrassa_hifz_progress.dart';
 import '../widgets/madrassa_common_widgets.dart';
 import '../utils/madrassa_report_helper.dart';
 import '../utils/madrassa_local_storage.dart';
@@ -3295,28 +3296,21 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
   }
 
   Map<String, dynamic> _calculateEstimationData(List<dynamic> allLogs) {
+    // Lines here = the sum of each day's NEW lines (MadrassaHifzProgress.dayLines), from the
+    // logs this screen has and from the device's log box (whichever holds more days); total =
+    // before joining + that ("Hifz completed" = all 8,640). The running counter is not used.
     int sumOfSabakLines = 0;
-    int maxLogCurrentLines = 0;
     for (final doc in allLogs) {
       final rawData = _logDocData(doc);
       final studentLog = _asStringMap(rawData?[widget.studentId]);
       if (studentLog != null) {
-        final sLines = (studentLog['sabakLines'] as num?)?.toInt() ?? int.tryParse(studentLog['sabakLines']?.toString() ?? '');
-        if (sLines != null && sLines > 0) {
-          sumOfSabakLines += sLines;
-        }
-        final cLines = (studentLog['currentLines'] as num?)?.toInt() ?? int.tryParse(studentLog['currentLines']?.toString() ?? '');
-        if (cLines != null && cLines > maxLogCurrentLines) {
-          maxLogCurrentLines = cLines;
-        }
+        final iso = (rawData?['dateKey'] ?? (doc is DocumentSnapshot ? doc.id : rawData?['id']) ?? '').toString();
+        sumOfSabakLines += MadrassaHifzProgress.dayLines(MadrassaHifzProgress.dayOfLogKey(iso), studentLog);
       }
     }
-
-    final studentCurrentLines = (studentData['currentLines'] as num?)?.toInt() ?? 0;
-    final prevLines = int.tryParse(studentData['prevHifzLines']?.toString() ?? '0') ?? 0;
-
-    final effectiveCurrentLines = [studentCurrentLines, maxLogCurrentLines, sumOfSabakLines].reduce(math.max);
-    final totalMemorized = (effectiveCurrentLines + prevLines).clamp(0, 8640);
+    final effectiveCurrentLines =
+        math.max(sumOfSabakLines, MadrassaHifzProgress.hereOf(studentData, studentId: widget.studentId));
+    final totalMemorized = MadrassaHifzProgress.total(studentData, effectiveCurrentLines);
 
     final dynamic joinField = studentData['joinDate'];
     DateTime? joinDate;
@@ -3339,49 +3333,31 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
     double recentDailyRate = 0.0;
     bool hasActiveRecentPace = false;
     try {
-      final logsList = <MapEntry<DateTime, int>>[];
+      // Recent pace = new lines of the last 4 weeks of logs ÷ the days in that window
+      // (MadrassaHifzProgress.dayLines; the running counter's differences went wrong).
+      final days = <MapEntry<DateTime, int>>[];
       for (final doc in allLogs) {
-        final date = DateTime.tryParse(_logDocId(doc));
+        final id = _logDocId(doc);
+        final date = DateTime.tryParse(MadrassaHifzProgress.dayOfLogKey(id));
         if (date == null) continue;
         final rawData = _logDocData(doc);
         final studentLog = _asStringMap(rawData?[widget.studentId]);
         if (studentLog != null) {
-          final lines = (studentLog['currentLines'] as num?)?.toInt();
-          if (lines != null && lines > 0) {
-            logsList.add(MapEntry(date, lines));
-          }
+          days.add(MapEntry(date, MadrassaHifzProgress.dayLines(MadrassaHifzProgress.dayOfLogKey(id), studentLog)));
         }
       }
-
-      if (logsList.length >= 2) {
-        logsList.sort((a, b) => a.key.compareTo(b.key));
-        final latest = logsList.last;
-        MapEntry<DateTime, int>? bestRef;
-        for (int i = logsList.length - 2; i >= 0; i--) {
-          final ref = logsList[i];
-          final daysDiff = latest.key.difference(ref.key).inDays;
-          if (daysDiff >= 7 && daysDiff <= 45) {
-            bestRef = ref;
-            if (daysDiff >= 14) break;
-          }
-        }
-        if (bestRef == null) {
-          for (final ref in logsList) {
-            if (ref.key != latest.key) {
-              bestRef = ref;
-              break;
-            }
-          }
-        }
-        if (bestRef != null) {
-          final daysDiff = latest.key.difference(bestRef.key).inDays;
-          final linesDiff = latest.value - bestRef.value;
-          if (daysDiff > 0 && linesDiff >= 0) {
-            final pace = linesDiff / daysDiff;
-            if (pace >= 0.3) {
-              recentDailyRate = pace;
-              hasActiveRecentPace = true;
-            }
+      if (days.length >= 2) {
+        days.sort((a, b) => a.key.compareTo(b.key));
+        final latest = days.last.key;
+        final from = latest.subtract(const Duration(days: 27));
+        final inWindow = days.where((d) => !d.key.isBefore(from)).toList();
+        final span = latest.difference(inWindow.first.key).inDays + 1;
+        final sum = inWindow.fold<int>(0, (a, d) => a + d.value);
+        if (span >= 7) {
+          final pace = sum / span;
+          if (pace >= 0.3) {
+            recentDailyRate = pace;
+            hasActiveRecentPace = true;
           }
         }
       }
@@ -5373,70 +5349,23 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
     final joinDate = _parseDateTime(studentData['joinDate'], DateTime.now().subtract(const Duration(days: 1)));
 
     // Month gain calculation
-    final selectedMonthStart = DateTime(_selectedYear, _selectedMonth, 1);
     final monthKeyStr = DateFormat('yyyy-MM').format(DateTime(_selectedYear, _selectedMonth));
     final monthLogsFiltered = allLogs.where((l) => _logDocId(l).startsWith(monthKeyStr)).toList();
 
-    int prevMonthLines = -1;
-    final sortedAllDescLogs = [...allLogs]..sort((a, b) => _logDocId(b).compareTo(_logDocId(a)));
-    for (var logDoc in sortedAllDescLogs) {
-      final logDate = DateTime.tryParse(_logDocId(logDoc));
-      if (logDate != null && logDate.isBefore(selectedMonthStart)) {
-        final logMap = _logDocData(logDoc);
-        final lines = (logMap?[widget.studentId]?['currentLines'] as num?)?.toInt() ?? int.tryParse(logMap?[widget.studentId]?['currentLines']?.toString() ?? '');
-        if (lines != null && lines > 0) {
-          prevMonthLines = lines;
-          break;
-        }
-      }
-    }
-
+    // This month's new lines = the sum of each day's new lines (MadrassaHifzProgress.dayLines).
+    // The old way also took last − first of the running counter, which was wrong whenever the
+    // counter restarted.
     int monthGain = 0;
-    if (monthLogsFiltered.isNotEmpty) {
-      int monthSabakSum = 0;
-      for (final doc in monthLogsFiltered) {
-        final logMap = _logDocData(doc);
-        final sLog = _asStringMap(logMap?[widget.studentId]);
-        if (sLog != null) {
-          final sLines = (sLog['sabakLines'] as num?)?.toInt() ?? int.tryParse(sLog['sabakLines']?.toString() ?? '');
-          if (sLines != null && sLines > 0) {
-            monthSabakSum += sLines;
-          } else {
-            final cLines = (sLog['currentLines'] as num?)?.toInt() ?? int.tryParse(sLog['currentLines']?.toString() ?? '');
-            if (cLines != null && cLines > 0 && cLines <= 50) {
-              monthSabakSum += cLines;
-            }
-          }
-        }
+    for (final doc in monthLogsFiltered) {
+      final sLog = _asStringMap(_logDocData(doc)?[widget.studentId]);
+      if (sLog != null) {
+        monthGain += MadrassaHifzProgress.dayLines(MadrassaHifzProgress.dayOfLogKey(_logDocId(doc)), sLog);
       }
-
-      final sortedMonthAsc = [...monthLogsFiltered]..sort((a, b) => _logDocId(a).compareTo(_logDocId(b)));
-
-      final firstMap = _logDocData(sortedMonthAsc.first);
-      final firstLogLines = (firstMap?[widget.studentId]?['currentLines'] as num?)?.toInt() ?? int.tryParse(firstMap?[widget.studentId]?['currentLines']?.toString() ?? '');
-
-      final lastMap = _logDocData(sortedMonthAsc.last);
-      final lastLogLines = (lastMap?[widget.studentId]?['currentLines'] as num?)?.toInt() ?? int.tryParse(lastMap?[widget.studentId]?['currentLines']?.toString() ?? '');
-
-      final int studentCurrentLines = (studentData['currentLines'] as num?)?.toInt() ?? (int.tryParse(studentData['currentLines']?.toString() ?? '') ?? 0);
-      final int endLines = (lastLogLines != null) ? lastLogLines : studentCurrentLines;
-
-      int startLines = -1;
-      if (prevMonthLines != -1) {
-        startLines = prevMonthLines;
-      } else if (firstLogLines != null) {
-        startLines = firstLogLines;
-      }
-
-      int deltaLines = 0;
-      if (startLines != -1 && endLines >= startLines) {
-        deltaLines = (endLines - startLines).clamp(0, 8640);
-      }
-
-      monthGain = math.max(monthSabakSum, deltaLines).clamp(0, 8640);
     }
+    if (monthGain > MadrassaHifzProgress.fullLines) monthGain = MadrassaHifzProgress.fullLines;
 
-    final isHifzCompleted = currentTotalLines >= 8640 || studentData['status'] == 'hifz_completed';
+    final isHifzCompleted = currentTotalLines >= MadrassaHifzProgress.fullLines ||
+        MadrassaHifzProgress.isHifzCompleted(studentData);
     Widget? congratsCard;
     if (isHifzCompleted && !_isCongratsDismissedForCurrentMonth()) {
       DateTime completionDate = DateTime.now();
