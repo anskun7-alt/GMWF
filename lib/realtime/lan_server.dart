@@ -26,6 +26,7 @@ import '../utils/network_utils.dart';
 import '../services/auto_update_service.dart';
 import '../services/cloud/sync_log.dart';
 import 'lan_ack_rules.dart';
+import 'lan_old_token_rules.dart';
 
 class LanServer {
   static bool _isRunning = false;
@@ -1112,7 +1113,11 @@ class LanServer {
       // Acknowledgements and catch-up requests are for the server only. Forwarding them made
       // every catch-up cost (PCs x tokens x PCs) frames: each client ACKs every token it is
       // sent, and each ACK went to every other client, keeping the LAN busy all the time.
-      if (!_serverOnlyEventTypes.contains(eventType)) {
+      // Tokens more than 2 days old (a desk's backlog re-sent) are saved, ACKed and uploaded
+      // here, but not forwarded: forwarding a year of re-sent tokens to every desk froze all
+      // PCs on 2026-12-04. Messages that carry stock movements are always forwarded.
+      if (!_serverOnlyEventTypes.contains(eventType) &&
+          LanOldTokenRules.serverForwards(eventType, data)) {
         final tracked = messageId != null && messageId.isNotEmpty;
         final previous = tracked ? _routed[messageId] : null;
         // First time this message is forwarded: give it its event-log number (non-token events).

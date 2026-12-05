@@ -992,6 +992,16 @@ class RealtimeManager {
   /// Triggers an immediate outbox flush so all queued messages are sent in order.
   Future<void> flushOutboxNow() => _flushOutbox();
 
+  /// Messages still waiting for the LAN server's ACK (stored outbox + in-memory queue).
+  /// Read only; the desk push loop backs off old tokens when this is large.
+  int get outboxWaitingCount {
+    var n = _pendingMessages.length;
+    try {
+      if (Hive.isBoxOpen(_outboxBox)) n += Hive.box(_outboxBox).length;
+    } catch (_) {}
+    return n;
+  }
+
   // ── Remove outbox entry by messageId (called on server ACK) ──────────────
   void _removeFromOutboxByMessageId(String messageId) {
     _deferredOutbox.remove(messageId);

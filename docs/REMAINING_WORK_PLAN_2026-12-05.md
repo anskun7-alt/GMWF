@@ -195,4 +195,18 @@ Each one gets a test written first that shows the bug.
       forward tokens older than 2 days to the other desks (it still saves, ACKs and uploads
       them; desks get today's tokens from the catch-up as now); (3) a one-time clean-up of the
       parked box on the server is NOT needed: once saves succeed, the 60 s retry empties it.
+  - **Fixed (user: "Yes, fix it", 2026-12-05)** — rules in `lib/realtime/lan_old_token_rules.dart`:
+    (1) desk push loop: a token's age is its created time, else its date key / serial (undated
+    tokens used to count as new); every old token (> 48 h), pending or not, counts against 100
+    per pass, counted only when it is really sent; no old tokens while the outbox holds ≥ 250
+    (`RealtimeManager.outboxWaitingCount`); (2) LAN server: token messages (entry /
+    prescription / dispense) for a day more than 2 days back are saved, ACKed and uploaded but
+    not forwarded to the desks; a message carrying stock movements (`stockMoves` /
+    `deductedBatches`) or with an unreadable day is forwarded as before. Message format,
+    events, ACKs, order and who uploads are unchanged. Tests: `sandbox/lan_old_token_rules_test.dart`
+    (9); `lan_missed_forward_test` and `lan_token_protocol_test` used fixed November serials and
+    now use today's date. 18 LAN / outbox / push / quota test files: 76 pass. Build check passed.
+    Not yet seen on real PCs: the existing backlog (thousands per PC) drains at the outbox's
+    250 per 2 s now that the server saves one at a time; watch `realtime_outbox` shrink and the
+    perf log on the server and one desk. All PCs of a branch must be updated together.
   - Still needs the user: server PC logs, clinic-day LAN check, hardware, printed PDFs.

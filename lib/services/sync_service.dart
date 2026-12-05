@@ -57,6 +57,7 @@ import 'package:gmwf/services/donation_box_storage.dart';
 import 'package:gmwf/realtime/connection_manager.dart';
 import 'package:gmwf/realtime/realtime_manager.dart';
 import 'package:gmwf/realtime/realtime_events.dart';
+import 'package:gmwf/realtime/lan_old_token_rules.dart';
 import 'package:gmwf/realtime/server_sync_coordinator.dart';
 import 'package:gmwf/realtime/lan_server.dart';
 import 'package:gmwf/realtime/lan_host_manager.dart';
@@ -1059,7 +1060,7 @@ class SyncService {
 
   /// Old (> 48 h) tokens with no upload proof pushed to the LAN server per pass, so a desk
   /// holding a backlog never floods the link in one go.
-  static const int _maxOldLanPushesPerPass = 100;
+  static const int _maxOldLanPushesPerPass = LanOldTokenRules.maxOldPushesPerPass;
   bool _lanPushResetHooked = false;
 
   /// Pushes any local tokens, prescriptions, and dispenses created while offline directly to the LAN server upon reconnection
@@ -1085,6 +1086,10 @@ class SyncService {
       int pushed = 0;
       int processed = 0;
       int oldPushed = 0;
+      // Old tokens wait while the server has not ACKed what was already sent (2026-12-04:
+      // a year of old tokens re-sent without end froze the server and every desk).
+      final oldBackoff =
+          RealtimeManager().outboxWaitingCount >= LanOldTokenRules.outboxBackoffAt;
       for (final key in entriesBox.keys.toList()) {
         processed++;
         if (processed % 25 == 0) {
@@ -1094,12 +1099,14 @@ class SyncService {
         if (raw == null || raw is! Map) continue;
 
         final data = Map<String, dynamic>.from(raw);
-        final rawCreated = data['createdAt'] ?? data['time'] ?? data['timestamp'] ?? data['date'];
-        final dt = rawCreated != null ? DateTime.tryParse(rawCreated.toString()) : null;
-        final isOld = dt != null && DateTime.now().difference(dt).inHours > 48;
+        // Created time, else the token's day (date key / serial): a token without a created
+        // time used to count as new, so it skipped every old-token rule.
+        final dt = LanOldTokenRules.recordTime(data);
+        final isOld = LanOldTokenRules.isOldRecord(dt);
         // Old tokens: never marked "synced" here any more (that hid tokens that never reached
         // the cloud, fixed 2026-11-30). One that is already handled is skipped; one with no
-        // proof is pushed to the LAN server once (lanPushedAt), a limited number per pass.
+        // proof is pushed to the LAN server once (lanPushedAt). Every old token, pending or
+        // not, counts against the per-pass limit below.
         final oldPush = isOld && data['pendingSync'] != true;
         if (oldPush &&
             (LocalStorageService.hasCloudUploadProof(data) ||
@@ -1116,14 +1123,6 @@ class SyncService {
 
         if (!entryUnsynced && !prescUnsynced && !dispenseUnsynced) continue;
         if (LocalStorageService.isStressTestRecord(data, key)) continue;
-
-        if (oldPush) {
-          if (oldPushed >= _maxOldLanPushesPerPass) continue;
-          oldPushed++;
-          // The LAN server ACKs and uploads it; the outbox keeps it until the ACK.
-          data['lanPushedAt'] = DateTime.now().toIso8601String();
-          await entriesBox.put(key, data);
-        }
 
         // "Unsynced" means "not yet in Firestore", not "the LAN server lacks it".
         // `lanPushSig` in Hive is ONLY stamped on records that arrived from the LAN server
@@ -1148,6 +1147,19 @@ class SyncService {
             continue;
           }
           if (DateTime.now().difference(lastAttempt).inSeconds < 45) continue;
+        }
+
+        // Old token about to be sent: limited per pass, and none while the outbox is full.
+        // Counted here (after the delivered / cooldown skips) so skipped records do not use
+        // up the pass's share.
+        if (isOld) {
+          if (oldBackoff || oldPushed >= _maxOldLanPushesPerPass) continue;
+          oldPushed++;
+          if (oldPush) {
+            // The LAN server ACKs and uploads it; the outbox keeps it until the ACK.
+            data['lanPushedAt'] = DateTime.now().toIso8601String();
+            await entriesBox.put(key, data);
+          }
         }
 
         final dateKey = (data['dateKey'] ?? LocalStorageService.getTodayDateKey()).toString();
