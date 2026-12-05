@@ -75,6 +75,23 @@ Each one gets a test written first that shows the bug.
    `_applyEditMedicine`; a "merge two records" action done as movements (never editing a figure).
 4. Requests: the status check ignores case and spaces; no Gujrat fallback (ask for the branch).
 5. Serial collision: per decision 1.
+6. **Dispense check (user, 2026-12-05):** for every dispensed token, compare what the doctor
+   prescribed with what stock actually lost, so wrong deductions are visible.
+   - Expected = each prescription line converted to units with the SAME rule
+     `StockActions.dispense` uses (lines × days, syrup = bottles, quantity-only items as
+     written), plus the automatic extras listed separately (envelope, empty bottle, drip set,
+     cannula, syringe / needle).
+   - Taken = the dispense movements of that token in the stock book (`StockMoveKind.dispense`,
+     movements carry the token).
+   - Flags: **taken more** / **taken less** than prescribed, **taken twice** (two dispenses of
+     one token), **taken but not prescribed**, **dispensed with no stock movement**, **short**
+     (not in stock, already noted by the dispense).
+   - Where: a read-only "Dispense check" screen (day / branch, filter "only problems", click a
+     row → prescription vs movements side by side) and a line in the weekly stock check. Runs on
+     the server PC (fullest data) and HQ. Never changes stock: a wrong deduction is corrected by
+     a person with a normal stock correction.
+   - Also the proof for the LAN fix: after it, the check must show no "taken twice" from replays.
+   - Test first with made-up tokens for every flag, then on a copy of real data.
 - **Risk:** stock and payroll. A real-data copy test for each, then a pilot branch.
 
 ## Phase 5: speed and quota (1.6.9)
@@ -90,6 +107,14 @@ Each one gets a test written first that shows the bug.
 - Dispensary: weekly stock report screen, quarantine list screen, cannula size picker.
 - `TAB-001` on printed labels; photo viewer on staff, employee and user photos.
 - Madrassa daily-log student card restyle (needs a user exception first).
+- **"Report Saved" dialog (user, 2026-12-05, screenshot):** one shared look for the app-wide
+  `widgets/file_action_helper.dart` and the madrassa copy in
+  `madrassa/utils/madrassa_report_helper.dart:1764` (madrassa: look only, user exception
+  2026-12-05). Now: plain caps text buttons, the whole path in a grey box, and an Urdu name
+  inside the path flips the line's order. New: success icon + title; the FILE NAME as the main
+  line (Urdu shown right-to-left on its own, never mixed into the path); the folder small below;
+  buttons Open file (main), Show in folder, Copy path, Close; same on phones ("Report Generated"
+  with Share). Theme tokens, Material Rounded icons via GIcons.
 - Medicine icons and the Settings › Appearance page; Add Medicine "Stock month" in proforma.
 - **Rule:** look only. Any logic change in a screen goes to Phase 4 or 5 instead.
 
