@@ -138,4 +138,12 @@ Each one gets a test written first that shows the bug.
     late errors handled, one sync-log line per 10 min); no entries after 15:47. Confirm on the
     server PC log.
   - Seen once, harmless: bonsoir MissingPluginException after a hot restart (dev only).
+  - **Open, important:** this dev PC ran as the LAN server on 12-04 15:00–18:00 (debug build)
+    and froze 304 s / 409 s / 755 s per hour, longest 148 s, always during desk re-send bursts
+    (save_entry / save_prescription / dispense_completed). That is after the 1.6.7 index fix,
+    and `lan_server.dart` (save one at a time) was saved at 15:47, so it may already have been
+    running. StallProfile timed out every time, so the slow function is not named. Next:
+    benchmark the server's incoming handler on a copy of this PC's Hive data
+    (`GMWF_BENCH_HIVE`) to name it, before touching more code. After 18:00 and on 12-05: only
+    3 startup stalls (~2 s, box opening).
   - Still needs the user: server PC logs, clinic-day LAN check, hardware, printed PDFs.
