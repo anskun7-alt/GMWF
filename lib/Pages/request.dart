@@ -1443,6 +1443,8 @@ class _StableRequestTabState extends State<_StableRequestTab>
               padding: const EdgeInsets.only(top: Gsp.sp3),
               child: Text('Your decision is needed', style: GText.caption(c.textSecondary)),
             ),
+          // The requester's reason first (user, 2026-12-05): it is what the approver decides on.
+          if (reason.isNotEmpty) _reasonBlock(reason, tone, r.name),
           OfficeErpFacts(title: 'Request', facts: [
             ('Type', _typeLabel(requestType)),
             ('Requested by', r.name),
@@ -1462,7 +1464,6 @@ class _StableRequestTabState extends State<_StableRequestTab>
             _buildTokenExceptionView(data)
           else if (data['items'] != null || data['draftItems'] != null)
             _buildItemsView(data, doc.id, requestType),
-          if (reason.isNotEmpty) _noteBlock('Requester Reason:', reason, c.textMuted),
           if (docReason.isNotEmpty) _noteBlock('Approval Reason:', docReason, c.brand),
           const SizedBox(height: Gsp.sp4),
           if (!r.canDecide)
@@ -1545,6 +1546,53 @@ class _StableRequestTabState extends State<_StableRequestTab>
           Expanded(child: child),
         ]),
       );
+
+  /// The requester's reason, shown at the top of the panel: tinted card with an accent edge
+  /// in the request's colour, a quote icon, a heading and the reason in larger text.
+  Widget _reasonBlock(String text, Color tone, String requester) {
+    final c = context.comfort;
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(top: Gsp.sp3),
+      decoration: BoxDecoration(
+        color: tone.withValues(alpha: 0.08),
+        borderRadius: OfficeErp.radius,
+        border: Border.all(color: tone.withValues(alpha: 0.35)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: IntrinsicHeight(
+        child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Container(width: 4, color: tone),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(Gsp.sp3, Gsp.sp3, Gsp.sp3, Gsp.sp3),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  Icon(Icons.format_quote_rounded, size: 18, color: tone),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      requester.trim().isEmpty || requester == '—'
+                          ? 'REASON FOR THIS REQUEST'
+                          : 'REASON GIVEN BY ${requester.toUpperCase()}',
+                      style: GText.overline(tone),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ]),
+                const SizedBox(height: Gsp.sp2),
+                SelectableText(
+                  text,
+                  style: GText.body1(c.textPrimary).copyWith(fontWeight: FontWeight.w600, height: 1.35),
+                ),
+              ]),
+            ),
+          ),
+        ]),
+      ),
+    );
+  }
 
   Widget _noteBlock(String label, String text, Color tone) {
     final c = context.comfort;
@@ -1858,15 +1906,12 @@ class _StableRequestTabState extends State<_StableRequestTab>
       {'key': 'type', 'label': 'Type'},
       {'key': 'dose', 'label': 'Dose'},
       {'key': 'quantity', 'label': 'Qty'},
-      {'key': 'price', 'label': 'Price'},
+      // No price row: prices are not shown or edited anywhere (user, 2026-12-03).
       {'key': 'expiryDate', 'label': 'Expiry'},
     ];
 
     String getValue(Map<String, dynamic> m, String key) {
       final v = m[key];
-      if (key == 'price' && v != null && v.toString().isNotEmpty) {
-        return 'PKR ${v.toString()}';
-      }
       if (key == 'expiryDate') {
         return _formatDate(v);
       }
