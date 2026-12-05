@@ -1,0 +1,154 @@
+# Duplicate records: audit and merge plan (2026-12-05)
+
+User (2026-12-05): merge the duplicates first so no data is lost, checking their history;
+check how the app registers, saves and searches patients, users, employees, students,
+guardians and teachers so daily work keeps running; then the patient clean-up and the one-CNIC
+rule; madrassa duplicates and branch leaks too.
+
+Numbers below come from COPIES of this PC's Hive data (probes in `sandbox/`:
+`patient_duplicates_probe_test.dart`, `people_duplicates_probe_test.dart`,
+`madrassa_dup_cases_probe_test.dart`). Other PCs hold different data: every step runs a dry run
+on each PC first.
+
+## 1. What was found
+
+### Patients (991 patients in 1,575 records)
+- 485 patients stored twice: dashed CNIC key (`99999-9999999-9`) + plain key (`9999999999999`).
+  **Cause:** `LocalStorageService.repairMissingPatientData` (~12452, runs about every 6 hours via
+  `healLegacyHistoricalData`) rewrites each adult's `patientId` to plain digits
+  (`resolveIndividualPatientId` → `_cleanId`) and writes a SECOND copy under that plain id
+  (line ~12492). The token screen folds them back for its own branch only; the repair makes them again.
+- ~70 Karachi patients also under token numbers (e.g. `DDMMYY-HAJI-NNN`). **Cause:** an old token with
+  no `patientId` uploads a patient profile with id = the token serial (`sync_service.dart` ~3255,
+  `server.dart` ~6329); the download keeps that id as the key.
+- 233 "completed", 6 "pending", 2 "waiting", 1 "skipped" in the category field. **Cause:**
+  `PatientRepair` recovered children take the token's `status`; `token_screen._healPatient`
+  copies a token's status when the patient's is blank.
+- Risky existing tool: Data clean-up `_performMerge` queues `delete_patient` for the old spelling;
+  the deleted list holds every spelling, so the merged patient reads as deleted on every PC.
+- Where things point at a patient: tokens use plain `patientId` (adults) / `_child_` id; prescriptions
+  plain CNIC. Most readers compare with dashes stripped, so one record per patient keeps them linked.
+  A few readers do an exact key get on the plain id (`enrichRawDocs`, `branches_providers` ~931,
+  `FirestoreService.saveEntry` ~175, staff link) — they must try the dashed key too.
+
+### Madrassa students (176 records)
+- **One Gujrat student (roll 32) enrolled twice on 31 Aug** (06:57 and
+  12:45), two ids. BOTH have daily-log days (21 and 6): the fee of each copy is counted from its
+  own days, hence Rs 2960 vs Rs 3000. Cause: no duplicate check at enrolment (roll check only
+  since 2026-12-04; nothing on name / guardian / CNIC / phone).
+- **A Gujrat student (roll 33) also saved under Karachi** with branchId karachi (same id,
+  updated 12-03); all 36 log days are in Gujrat. Cause: `cacheStudent` stamps the branch it is
+  given (screen / guardian branch) onto the student and the cross-branch fallback in
+  `getStudentCached`; uploads then write it under that branch. Also `sanitizeBranchId` falls back
+  to Karachi on the LAN-server upload and the structure sanitizer.
+- Madrassa settings records (`<branch>__config__current`) sit in the students box, one under
+  another branch's key.
+- Everything else points at a student by its id: day-log entries (per day, per id), fee payments
+  (`Y_M_<id>`), biometric credentials, guardian `studentIds`, queued uploads.
+
+### Users (logins) and employees
+- Users: each account is kept under 4 keys on purpose (uid, `user:uid`, `user:email`,
+  `user:username`) — not duplicates. True duplicates (two uids for one person: offline `local-…`
+  uid then a real one; no CNIC check at registration) still to be counted.
+- **Risk found:** `repairAndSanitizeLocalAccounts` (runs at start, every 12 h) sets every account
+  that has a role back to active (undoes revoke) and deletes keys it does not know (also the
+  offline password keys).
+- Employees (80): no duplicates on this PC. **Risk found:** `deduplicateEmployeeRecords` runs after
+  every employee download and joins employees with the SAME NAME across all branches, then deletes
+  the other one permanently in the cloud. Two people with one name become one.
+
+## 2. Plan (in this order; each step: tests, dry run on copies, numbers to the user, then real run)
+
+### Step A — stop making new duplicates (code only, no data changed)
+1. Patients: `repairMissingPatientData` never writes a second copy and never changes a stored
+   patient's id; the patient record's id is its key (dashed CNIC / `_child_` id).
+2. Patients: a token without `patientId` never uploads a patient profile under its serial.
+3. Patients: a token's state is never copied into the patient's category.
+4. Patients: Data clean-up merge stops queueing `delete_patient` for duplicate spellings.
+5. Employees: the automatic same-name join stops (a join needs the same CNIC digits, same branch);
+   nothing is deleted permanently — the other copy is archived.
+6. Users: the account repair keeps revoked / deleted states and stops deleting unknown keys.
+7. Madrassa: writing a student keeps the student's own branch (the screen's or guardian's branch is
+   used only when the student has none); the cross-branch lookup is read-only; enrolment warns on
+   the same name + guardian name / guardian CNIC / phone in the branch.
+8. Exact readers of a patient id try the dashed key as well.
+
+### Step B — merge what is already doubled (nothing erased; copies kept in `*_merged` boxes)
+1. **Patients** (once per PC, `patient_merge_v1`): per patient (same patientId / CNIC digits):
+   keep the dashed-CNIC key, the newest value of each field, blanks filled from the other copies;
+   category from a real category of any copy, else none (Karachi: Standard). Other copies move to
+   `local_patients_merged`. The kept record is uploaded; the cloud copies under plain / serial ids
+   are marked `mergedInto: <kept id>` (never `delete_patient`) and downloads skip them. Tokens and
+   prescriptions are not rewritten (they already match with dashes stripped).
+2. **Patient clean-up** (user's rule: gender AND (CNIC or guardian CNIC)) — after the merge, so a
+   copy that had the gender is not lost. List shown first; normal delete keeps history.
+3. **Madrassa students:** duplicates proposed by same name + guardian name in a branch, shown for
+   approval (siblings share a guardian, so never automatic). Merge keeps the active copy with more
+   days; the other's day entries move to the kept id (same day in both: the entry with more marks;
+   leave histories joined); fee payments, guardian `studentIds`, biometric links follow; queued items
+   of the old id are cleared; the old record is archived and its cloud document marked
+   `mergedInto`. Branch-leak copies (same id in two branches): keep the branch that holds the logs,
+   remove the other key here and its cloud document in the wrong branch (marked, not erased).
+4. **Users / employees:** report true duplicates (same CNIC / e-mail under different uids or ids)
+   and anything the old same-name join tombstoned; merge only by hand with the user.
+
+### Step C — one CNIC rule (user): CNIC saved with dashes
+- New and edited records save the dashed form; plain values are converted during the Step B merge.
+- Search accepts both forms (already true in most searches; checked by tests).
+
+### Step D — daily-work checks (tests before release, then one clinic day)
+- Receptionist: find by dashed / plain CNIC, by guardian CNIC, child of a guardian, after a merge.
+- Token issue, doctor, dispenser, patient history open the merged patient with all visits.
+- Madrassa: daily log, monthly report and fees of a merged student show all days; branch lists
+  show only that branch's students.
+- Users sign in online and offline after the account-repair change; revoked stay revoked.
+- All PCs of a branch updated together.
+
+### Step E — madrassa: lines, hidden statuses, transfers, double saves (user, 2026-12-05)
+Probe: `sandbox/madrassa_lines_probe_test.dart` (copies of this PC's data).
+1. **Quran lines are wrong (cause found).** The total shown is `prevHifzLines + student.currentLines`,
+   and `currentLines` is a running counter: each day's log stores
+   `currentLines = (yesterday's counter, from the cached student) + today's new lines`. When the
+   cached counter is old or 0 (download of an older copy, another PC / phone, a copy under another
+   branch) the counter starts again from a low number. Real days: 106 → 47, 92 → 18, 151 → 71 → 23.
+   Before September the log held each DAY's lines in `currentLines` (20–100 per day, not a running
+   total), and those days were never added up: two hifz students show 5,760 and 6,912 (their lines
+   from before joining), while their daily lines here add up to roughly 1,200–2,500 more — close to
+   the full 8,640. The student with roll 15 shows 21 because his counter restarted on 1 Dec (it was 106
+   on 23 Oct).
+   **Fix:** one rule (`MadrassaHifzProgress`): lines memorised here = the sum of each day's new lines
+   from the logs (`sabakLines`; days from before September: that day's `currentLines`), across all
+   branches (logs are found by student id), capped at 8,640; total = that + `prevHifzLines`. A student
+   with status "Hifz completed" always shows 8,640. All screens and PDFs that use 8,640 read this rule
+   (daily log, student list, profile, overview, progress, report card, monthly report, PDFs). The
+   running counter is still written as before (older builds read it) but no screen trusts it.
+   Shown to the user first: per student, old figure → new figure, before it goes live.
+2. **Left / dropped / expelled / archived / hifz-completed students** are not listed in the daily log or
+   the monthly report (from the date they left; a month with a payment still shows), and are listed in
+   the Students screen under their status. Check every status the status menu can set is in
+   `MadrassaFeeLogic.leavingStatuses` (expelled / kicked out is not yet).
+3. **Student in another branch without a transfer** (the roll-15 student under Karachi): on this PC he is
+   only under Gujrat, so the Karachi copy comes from another PC / the cloud — the same cause as the
+   roll-33 student (Step A.7: a write stamps the screen's or guardian's branch onto the student).
+   Fixed by Step A.7 and cleaned by Step B.3.
+4. **Transfers keep study progress:** today a transfer copies the student record but the days stay
+   under the old branch, so the new branch counts from the stale counter. With rule E.1 the lines
+   follow the student by id. The transfer also keeps sabki / manzil para, qaida lesson, program and
+   `prevHifzLines`, and writes a history line (from → to, lines at transfer). The old branch's cloud
+   document is marked `transferredTo` instead of being deleted (nothing is deleted).
+5. **Double saves cost cloud quota:** each daily-log save also writes the student's counter straight
+   to the cloud AND queues it (`madrassa_local_storage.dart` ~2348 and ~2435); patients are uploaded under
+   two ids (Step B.1); the account repair and the patient repair rewrite unchanged records every 6–12 h.
+   Rule (as for stock, §4v): never write a record that has not changed, one upload path per change.
+   Each is counted with the `[CloudUsage]` lines before and after.
+
+## 3. Defaults to confirm
+- The student enrolled twice: keep the active copy (21 days) and move the 6 days of the
+  pending copy into it.
+- The student saved under two branches: Gujrat (all his days are there); the Karachi copy is removed.
+- Same day in both copies of a student: keep the entry with more marks.
+
+## Progress
+- 2026-12-05: audit done (three read-only audits + probes on copies). Plan written. Waiting for the
+  user's go-ahead on Step A.
+- 2026-12-05: Step E added (Quran lines cause found, hidden statuses, transfers, double saves).
