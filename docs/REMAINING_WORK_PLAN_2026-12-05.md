@@ -56,6 +56,24 @@ Answer before the phases that need them:
 6. `serviceAccountKey.json` in the biometric installer: drop it?
 7. Staff duty points plan: go ahead?
 
+### Answers (user, 2026-12-05)
+1. Same token number: the user asks how it can happen at all (number = date + camp/branch +
+   shift + 3 digits). Measured on this PC's copy: **2,850 of 5,742 tokens are marked
+   "collision"** (mostly Sep–Oct 2026), and the samples are mostly the SAME patient stored twice
+   ("Wahid / Wahid", "sajjad / sajjad ahmad"), plus old-format numbers without camp/shift
+   ("010426-004"). 308 numbers are held by 2+ different patient ids. A real same number can only
+   come from two PCs issuing while they cannot reach each other (LAN down); the per-PC offline
+   number blocks were made to prevent that. → No cloud redesign. New Phase 4 item: find why
+   repeat saves of one token get marked "collision" and clean up the false marks (never delete:
+   merge into one token, keep both copies' data). Probe: `sandbox/token_collision_probe_test.dart`.
+2. School admission fee: none for now.
+3. Dark-mode contrast: whole app (stays as built).
+4. Food icon: wheat → add through `tokens.json` + generator (Phase 7, also fixes the guard test).
+5. Login page building a profile from a matching employee: explained again, waiting for answer.
+6. `serviceAccountKey.json` in the biometric installer: explained again, waiting for answer.
+7. Staff duty points: on hold.
+- Madrassa "Report Saved" dialog exception added to CLAUDE.md (user allowed).
+
 ## Phase 3: security (1.6.8)
 - Rotate the Meta WhatsApp token (user does it in Meta); remove it from `constants.dart`.
 - Passwords: store only the hash in Firestore. Add a one-time cleanup that removes the plain field
@@ -74,7 +92,10 @@ Each one gets a test written first that shows the bug.
    rename a batch into another medicine; the stale-batch check in `inventory.dart`
    `_applyEditMedicine`; a "merge two records" action done as movements (never editing a figure).
 4. Requests: the status check ignores case and spaces; no Gujrat fallback (ask for the branch).
-5. Serial collision: per decision 1.
+5. False "collision" marks (answer 1): half of this PC's tokens are marked collision, mostly the
+   same patient twice. Find the cause, stop it, and merge false pairs into one token (nothing
+   deleted; both copies' data kept). They also count twice in reports and upload as two
+   cloud documents.
 6. **Dispense check (user, 2026-12-05):** for every dispensed token, compare what the doctor
    prescribed with what stock actually lost, so wrong deductions are visible.
    - Expected = each prescription line converted to units with the SAME rule
