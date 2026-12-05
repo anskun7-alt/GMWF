@@ -146,4 +146,28 @@ Each one gets a test written first that shows the bug.
     benchmark the server's incoming handler on a copy of this PC's Hive data
     (`GMWF_BENCH_HIVE`) to name it, before touching more code. After 18:00 and on 12-05: only
     3 startup stalls (~2 s, box opening).
+  - **Freeze measured (2026-12-05)** on a copy of this PC's data (benches
+    `sandbox/lan_burst_real_data_bench_test.dart`, `sandbox/lan_queues_probe_test.dart`; user:
+    the desks freeze too, not only the server):
+    - Not the cause: the storage functions. 60 tokens replayed in 0.64 s (save ~4 ms), 150 OLD
+      re-sent messages in 1.1 s (~7 ms each), token lists 4–65 ms, compaction ≤ 0.26 s.
+    - The cause is a re-send loop. On 12-04 ~14:00 this PC queued 4,799 messages
+      (`realtime_outbox`: ~1,600 tokens × entry / prescription / dispense, dated Dec 2025 → Dec
+      2026). The server parked 5,577 of them (`lan_unsaved_messages`, all "TimeoutException
+      after 25 s", parked 15:00 / 16:00 / 17:00 = the freeze hours). Nothing was ACKed, so the
+      desk re-sent 250 every 2 s, and the server forwarded them to every desk again (its
+      memory of forwarded messages, `_maxRoutedTracked`, is smaller than the backlog) → every PC
+      saved thousands of old tokens and redrew its screens.
+    - Why a year of tokens: `SyncService._pushUnsyncedEntriesToLanServer` limits old tokens to
+      100 per pass and skips > 60 days, but a token with `pendingSync: true` (piles up while the
+      cloud quota is used up) or without a created date skips BOTH rules.
+    - Why every save timed out: before 44889df the server started all incoming saves at once,
+      each with its own 25 s limit counted from arrival; thousands at once all overran. 44889df
+      (one at a time, limit counted from its turn) removes that part.
+    - Proposed fix (LAN-side, needs the user's go-ahead): (1) the desk push loop puts every old
+      token (by created date OR dateKey) under the 100-per-pass limit, pending or not, and sends
+      no old tokens while its outbox already holds ≥ 250 unACKed items; (2) the server does not
+      forward tokens older than 2 days to the other desks (it still saves, ACKs and uploads
+      them; desks get today's tokens from the catch-up as now); (3) a one-time clean-up of the
+      parked box on the server is NOT needed: once saves succeed, the 60 s retry empties it.
   - Still needs the user: server PC logs, clinic-day LAN check, hardware, printed PDFs.
