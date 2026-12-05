@@ -1021,8 +1021,8 @@ class _StableRequestTabState extends State<_StableRequestTab>
       if (val is Map) {
         final data = _deepConvertMap(val);
         if (!isBranchMatch(data)) return;
-        final status = (data['status']?.toString() ?? 'pending').toLowerCase();
-        if (status == widget.status.toLowerCase()) {
+        final status = (data['status']?.toString() ?? 'pending').toLowerCase().trim();
+        if (status == widget.status.toLowerCase().trim()) {
           final id = data['requestId']?.toString() ?? data['id']?.toString() ?? key.toString();
           if (seenIds.add(id)) {
             final col = data['collection']?.toString() ?? (data['type'] == 'dispense' ? 'dispense_edit_requests' : defaultCol);
@@ -2386,7 +2386,7 @@ class _StableRequestTabState extends State<_StableRequestTab>
         final docId = doc.id;
 
         // Decided meanwhile (another PC, or earlier in this list): skip, never re-run.
-        String localStatus = (data['status'] ?? 'pending').toString().toLowerCase();
+        String localStatus = (data['status'] ?? 'pending').toString().toLowerCase().trim();
         for (final boxName in ['local_edit_requests', LocalStorageService.restockRequestsBox]) {
           if (!Hive.isBoxOpen(boxName)) continue;
           final raw = Hive.box(boxName).get(docId);
@@ -3499,7 +3499,7 @@ class _StableRequestTabState extends State<_StableRequestTab>
         .collection('edit_requests')
         .doc(requestId);
     final reqSnap = await reqRef.get();
-    final status  = reqSnap.data()?['status']?.toString() ?? '';
+    final status  = (reqSnap.data()?['status']?.toString() ?? '').toLowerCase().trim();
     if (status != 'pending') {
       AppToast.showSnackBar(context, SnackBar(
           content: Text('Cannot edit — request is not pending'),
@@ -3650,7 +3650,7 @@ class _StableRequestTabState extends State<_StableRequestTab>
     if (!snap.exists) return;
 
     final data = snap.data() ?? {};
-    if (data['status'] != 'pending') return;
+    if ((data['status'] ?? '').toString().toLowerCase().trim() != 'pending') return;
 
     final originalItems = _safeItemList(data['items']);
     var draftItems      = _safeItemList(data['draftItems']).isNotEmpty

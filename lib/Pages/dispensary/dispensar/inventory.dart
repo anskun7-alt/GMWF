@@ -6624,6 +6624,8 @@ class _InventoryPageState extends State<InventoryPage>
     }
     final original = requestData['originalData'];
     final originalQty = original is Map && original['quantity'] != null ? _asInt(original['quantity']) : null;
+    // Edits whose batch is gone by now (removed / renamed meanwhile): nothing is changed.
+    final skipped = <String>[];
 
     for (final item in items) {
       final name = (item['name'] ?? '').toString().trim();
@@ -6668,7 +6670,25 @@ class _InventoryPageState extends State<InventoryPage>
         return s.startsWith('stock:') ? s.substring(6) : s;
       }
 
-      final targetDocId = cleanDocId(originalDocId ?? item['oldId']);
+      var targetDocId = cleanDocId(originalDocId ?? item['oldId']);
+      // The batch being edited must still exist here (same rule as the Requests screen):
+      // approving a stale edit used to open a new empty batch, often with a "null--" id.
+      // When this PC holds no batch of the pool at all it cannot tell and goes ahead.
+      if (targetDocId.isNotEmpty) {
+        final live = editBatchStillExists(
+          targetDocId,
+          exists: (id) {
+            final it = StockLedger.item(pool.key, id);
+            return it != null && it['deleted'] != true;
+          },
+          poolHasBatches: StockLedger.items(pool: pool.key).isNotEmpty,
+        );
+        if (live == null) {
+          skipped.add(name.isEmpty ? targetDocId : name);
+          continue;
+        }
+        targetDocId = live;
+      }
       // Same medicine (name / form / strength) keeps its batch id; only details change.
       final keepId = targetDocId.isNotEmpty &&
           StockLedger.item(pool.key, targetDocId) != null &&
@@ -6709,6 +6729,13 @@ class _InventoryPageState extends State<InventoryPage>
       }
     }
 
+    if (skipped.isNotEmpty && mounted) {
+      AppToast.showSnackBar(context, SnackBar(
+        content: Text('Not changed (that stock record no longer exists): ${skipped.join(', ')}'),
+        backgroundColor: context.comfort.warning,
+        behavior: SnackBarBehavior.floating,
+      ));
+    }
     _loadDataFromHive();
   }
 
