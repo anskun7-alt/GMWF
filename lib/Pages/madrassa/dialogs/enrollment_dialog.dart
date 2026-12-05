@@ -19,6 +19,7 @@ import '../../../../realtime/realtime_events.dart';
 import '../../../../widgets/media_upload_tile.dart';
 import '../../../utils/formatters.dart';
 import '../utils/madrassa_local_storage.dart';
+import '../utils/madrassa_roll_numbers.dart';
 import '../../../../services/sync_service.dart';
 import '../../../../services/camp_session_service.dart';
 import '../../../widgets/app_feedback.dart';
@@ -160,7 +161,13 @@ void showAddStudentDialog(
       : '21';
 
   final nameCtrl = TextEditingController(text: studentData?['name']);
-  final rollCtrl = TextEditingController(text: studentData?['rollNumber']);
+  // New students: next roll number of the branch, filled in at once (editable).
+  List<String> branchRolls(String b) => MadrassaLocalStorage.getAllStudentsCached(b)
+      .map((s) => (s['rollNumber'] ?? '').toString())
+      .toList();
+  final rollCtrl = TextEditingController(
+      text: isEdit ? (studentData?['rollNumber'])?.toString() : MadrassaRollNumbers.next(branchRolls(selectedBranch)));
+  bool rollAuto = !isEdit; // still the suggested number (follows a branch change)
   final studentCnicCtrl = TextEditingController(text: studentData?['studentCnic']);
   final initialPin = isEdit
       ? (studentData?['biometricPin']?.toString() ?? studentData?['pin']?.toString() ?? ZkTecoNetworkService.getCredentialByEntityId(studentId)?.biometricPin ?? '')
@@ -466,510 +473,211 @@ void showAddStudentDialog(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Avatar picker
-                Center(
-                  child: GestureDetector(
-                    onTap: pickStudentImage,
-                    child: CircleAvatar(
-                      radius: 36,
-                      backgroundColor: context.comfort.brand.withValues(alpha: 0.08),
-                      child: (studentPhotoBase64 != null && studentPhotoBase64!.trim().isNotEmpty)
-                          ? ClipOval(
-                              child: studentPhotoBase64!.startsWith('http')
-                                  ? Image.network(
-                                      studentPhotoBase64!,
-                                      width: 72,
-                                      height: 72,
-                                      fit: BoxFit.cover,
-                                      errorBuilder: (_, __, ___) => Icon(Icons.camera_alt, size: 28, color: context.comfort.brand),
-                                    )
-                                  : (ImageUploadService.decodeBase64ToBytes(studentPhotoBase64) != null
-                                      ? Image.memory(
-                                          ImageUploadService.decodeBase64ToBytes(studentPhotoBase64)!,
-                                          width: 72,
-                                          height: 72,
-                                          fit: BoxFit.cover,
-                                          errorBuilder: (_, __, ___) => Icon(Icons.camera_alt, size: 28, color: context.comfort.brand),
-                                        )
-                                      : Icon(Icons.camera_alt, size: 28, color: context.comfort.brand)),
-                            )
-                          : Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Icon(Icons.camera_alt_outlined, size: 26, color: context.comfort.brand),
-                                const SizedBox(height: 2),
-                                Text(
-                                  context.isUrdu ? 'تصویر شامل کریں' : 'Add Photo',
-                                  style: context.urduStyle(
-                                    style: TextStyle(fontSize: 10, color: context.comfort.brand, fontWeight: FontWeight.bold),
-                                  ),
-                                ),
-                              ],
-                            ),
+                // ── Redesign 2026-12-04 (user): photo + name + roll on top, then one
+                // "Placement" card (branch, program, gender, shift) with plain
+                // segmented choices. Same fields and save as before.
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    InkWell(
+                      onTap: pickStudentImage,
+                      borderRadius: BorderRadius.circular(40),
+                      child: Stack(children: [
+                        CircleAvatar(
+                          radius: 38,
+                          backgroundColor: c.brand.withValues(alpha: 0.08),
+                          child: () {
+                            final p = studentPhotoBase64;
+                            if (p == null || p.trim().isEmpty) {
+                              return Icon(Icons.person_rounded, size: 38, color: c.brand.withValues(alpha: 0.5));
+                            }
+                            final bytes = p.startsWith('http') ? null : ImageUploadService.decodeBase64ToBytes(p);
+                            if (!p.startsWith('http') && bytes == null) {
+                              return Icon(Icons.person_rounded, size: 38, color: c.brand.withValues(alpha: 0.5));
+                            }
+                            return ClipOval(
+                              child: p.startsWith('http')
+                                  ? Image.network(p, width: 76, height: 76, fit: BoxFit.cover,
+                                      errorBuilder: (_, __, ___) => Icon(Icons.person_rounded, size: 38, color: c.brand))
+                                  : Image.memory(bytes!, width: 76, height: 76, fit: BoxFit.cover),
+                            );
+                          }(),
+                        ),
+                        PositionedDirectional(
+                          end: 0,
+                          bottom: 0,
+                          child: Container(
+                            padding: const EdgeInsets.all(5),
+                            decoration: BoxDecoration(color: c.brand, shape: BoxShape.circle, border: Border.all(color: c.surface, width: 2)),
+                            child: Icon(Icons.photo_camera_rounded, size: 13, color: c.onBrand),
+                          ),
+                        ),
+                      ]),
                     ),
-                  ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(children: [
+                        _tf(
+                          nameCtrl,
+                          context.l.studentFullName,
+                          Icons.person,
+                          context,
+                          isRequired: true,
+                          errorText: nameError,
+                          onChanged: (v) {
+                            if (nameError != null) setDs(() => nameError = null);
+                          },
+                        ),
+                        const SizedBox(height: 10),
+                        _tf(
+                          rollCtrl,
+                          context.l.rollNumber,
+                          Icons.badge,
+                          context,
+                          isRequired: true,
+                          errorText: rollError,
+                          onChanged: (v) {
+                            rollAuto = false;
+                            if (rollError != null) setDs(() => rollError = null);
+                          },
+                        ),
+                        if (!isEdit)
+                          Padding(
+                            padding: const EdgeInsetsDirectional.only(top: 4, start: 4),
+                            child: Align(
+                              alignment: AlignmentDirectional.centerStart,
+                              child: Text(
+                                context.isUrdu
+                                    ? 'اس برانچ کا اگلا رول نمبر خود بخود لگایا گیا ہے'
+                                    : 'Next roll number of this branch, filled in for you',
+                                style: context.urduStyle(style: TextStyle(fontSize: 10.5, color: c.textMuted)),
+                              ),
+                            ),
+                          ),
+                      ]),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 16),
-                
-                _section(context.l.studentInformation, context),
-                const SizedBox(height: 10),
+                _section(context.isUrdu ? 'داخلہ کی تفصیل' : 'Placement', context),
+                const SizedBox(height: 6),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: context.comfort.brand.withValues(alpha: 0.08),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: context.comfort.brand.withValues(alpha: 0.25)),
+                    color: c.surfaceSunken,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: c.border),
                   ),
-                  child: Row(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Icon(Icons.location_on_rounded, color: context.comfort.brand, size: 18),
-                      const SizedBox(width: 8),
-                      Text(
-                        '${context.isUrdu ? 'کیمپس / برانچ: ' : 'Target Branch: '} ${effectiveBranch.toUpperCase()}',
-                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: context.comfort.brand),
+                      _row(
+                        context,
+                        context.isUrdu ? 'برانچ' : 'Branch',
+                        isHQManager
+                            ? DropdownButtonFormField<String>(
+                                value: availableBranches.any((b) => b['id'] == selectedBranch)
+                                    ? selectedBranch
+                                    : (availableBranches.isNotEmpty ? availableBranches.first['id'] : selectedBranch),
+                                isExpanded: true,
+                                decoration: InputDecoration(
+                                  isDense: true,
+                                  filled: true,
+                                  fillColor: c.surface,
+                                  contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: c.border)),
+                                  enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: c.border)),
+                                ),
+                                items: availableBranches
+                                    .map((b) => DropdownMenuItem<String>(
+                                          value: b['id'] as String,
+                                          child: Text(b['name'] as String, style: TextStyle(fontSize: 13, color: c.textPrimary)),
+                                        ))
+                                    .toList(),
+                                onChanged: (val) {
+                                  if (val == null) return;
+                                  setDs(() {
+                                    selectedBranch = val;
+                                    // The suggested roll number follows the branch.
+                                    if (rollAuto) rollCtrl.text = MadrassaRollNumbers.next(branchRolls(val));
+                                  });
+                                },
+                              )
+                            : Row(children: [
+                                Icon(Icons.location_on_rounded, size: 16, color: c.brand),
+                                const SizedBox(width: 6),
+                                Text(
+                                  MadrassaLocalStorage.getAvailableBranchesForSelection()
+                                          .where((b) => b['id'] == selectedBranch)
+                                          .map((b) => b['name'].toString())
+                                          .firstOrNull ??
+                                      selectedBranch.toUpperCase(),
+                                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: c.textPrimary),
+                                ),
+                              ]),
                       ),
+                      _divider(context),
+                      _row(
+                        context,
+                        context.isUrdu ? 'پروگرام' : 'Program',
+                        isBothPrograms
+                            ? _segmented(context, selectedProgram, {
+                                'nazra': (Icons.menu_book_rounded, context.isUrdu ? 'ناظرہ' : 'Nazra'),
+                                'hifz': (Icons.auto_stories_rounded, context.isUrdu ? 'حفظ' : 'Hifz'),
+                              }, (v) => setDs(() => selectedProgram = v))
+                            : Row(children: [
+                                Icon(isNazraOnly ? Icons.menu_book_rounded : Icons.auto_stories_rounded, size: 16, color: c.brand),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    isNazraOnly
+                                        ? (context.isUrdu ? 'ناظرہ (اس برانچ میں صرف ناظرہ)' : 'Nazra (this branch teaches Nazra only)')
+                                        : (context.isUrdu ? 'حفظ (اس برانچ میں صرف حفظ)' : 'Hifz (this branch teaches Hifz only)'),
+                                    style: context.urduStyle(style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: c.textPrimary)),
+                                  ),
+                                ),
+                              ]),
+                      ),
+                      _divider(context),
+                      _row(
+                        context,
+                        context.isUrdu ? 'جنس' : 'Gender',
+                        _segmented(context, gender, {
+                          'male': (Icons.boy_rounded, context.isUrdu ? 'لڑکا' : 'Boy'),
+                          'female': (Icons.girl_rounded, context.isUrdu ? 'لڑکی' : 'Girl'),
+                        }, (v) => setDs(() => gender = v)),
+                      ),
+                      _divider(context),
+                      _row(
+                        context,
+                        context.isUrdu ? 'شفٹ' : 'Shift',
+                        _segmented(context, selectedSession, {
+                          for (final s in (branchSessions.isNotEmpty ? branchSessions : ['morning', 'evening', 'night']))
+                            s: (
+                              s == 'morning'
+                                  ? Icons.wb_sunny_rounded
+                                  : (s == 'evening' ? Icons.wb_twilight_rounded : Icons.nights_stay_rounded),
+                              s == 'morning'
+                                  ? (context.isUrdu ? 'صبح' : 'Morning')
+                                  : (s == 'evening' ? (context.isUrdu ? 'شام' : 'Evening') : (context.isUrdu ? 'رات' : 'Night')),
+                            ),
+                        }, (v) => setDs(() => selectedSession = v)),
+                      ),
+                      if (isNazraOnly) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          context.isUrdu
+                              ? 'صرف حاضری اور سبق ریکارڈ ہوگا۔ فیس، یونیفارم اور سبقی/منزل اس برانچ میں نہیں ہیں۔'
+                              : 'Only attendance and Sabak are tracked here. Fees, uniform and Sabqi / Manzil are off in this branch.',
+                          style: context.urduStyle(style: TextStyle(fontSize: 10.5, color: c.textMuted)),
+                        ),
+                      ],
                     ],
                   ),
                 ),
-                const SizedBox(height: 10),
-                if (isNazraOnly) ...[
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: context.comfort.brand.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: context.comfort.brand.withValues(alpha: 0.3)),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(Icons.menu_book_rounded, color: context.comfort.brand, size: 18),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            context.isUrdu
-                                ? 'صرف ناظرہ سسٹم: اس شاخ میں صرف حاضری اور سبق ریکارڈ ہوگا۔ فیس، یونیفارم اور سبقی/منزل غیر فعال ہیں۔'
-                                : 'Only Nazra System: Attendance and Sabak are tracked. Fees, Uniform, and Sabqi/Manzil are disabled.',
-                            style: context.urduStyle(
-                              style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: context.comfort.brand),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                ] else if (isBothPrograms) ...[
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: context.comfort.brand.withValues(alpha: 0.08),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: context.comfort.brand.withValues(alpha: 0.25)),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(Icons.auto_stories_rounded, color: context.comfort.brand, size: 18),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            context.isUrdu
-                                ? 'مشترکہ کیمپس: اس شاخ میں حفظ اور ناظرہ دونوں موجود ہیں۔ نیچے طالب علم کی کلاس منتخب کریں۔'
-                                : 'Dual Program Campus: This branch offers both Hifz and Nazra. Select the student\'s program below.',
-                            style: context.urduStyle(
-                              style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: context.comfort.brand),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                ],
-                // Program / Class Selection (Nazra vs Hifz)
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      context.isUrdu ? 'کلاس / پروگرام کی قسم (Program)' : 'Enrolled Program / Class',
-                      style: context.urduStyle(
-                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: context.comfort.textSecondary),
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    if (isNazraOnly)
-                      Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                        decoration: BoxDecoration(
-                          color: context.comfort.brand.withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: context.comfort.brand.withValues(alpha: 0.3)),
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(Icons.menu_book_rounded, color: context.comfort.brand, size: 18),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                context.isUrdu ? 'صرف ناظرہ سسٹم (اس برانچ میں تمام طلبہ ناظرہ پڑھتے ہیں)' : 'Only Nazra System (Branch locked to Nazra only)',
-                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: context.comfort.brand),
-                              ),
-                            ),
-                          ],
-                        ),
-                      )
-                    else if (isHifzOnly)
-                      Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                        decoration: BoxDecoration(
-                          color: context.comfort.brand.withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: context.comfort.brand.withValues(alpha: 0.3)),
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(Icons.mosque_rounded, color: context.comfort.brand, size: 18),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                context.isUrdu ? 'صرف حفظ سسٹم (اس برانچ میں تمام طلبہ حفظ قرآن پڑھتے ہیں)' : 'Only Hifz System (Branch locked to Hifz only)',
-                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: context.comfort.brand),
-                              ),
-                            ),
-                          ],
-                        ),
-                      )
-                    else
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: InkWell(
-                                  onTap: () => setDs(() => selectedProgram = 'nazra'),
-                                  borderRadius: BorderRadius.circular(10),
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 8),
-                                    decoration: BoxDecoration(
-                                      color: selectedProgram == 'nazra' ? context.comfort.brand.withValues(alpha: 0.12) : Colors.transparent,
-                                      borderRadius: BorderRadius.circular(10),
-                                      border: Border.all(
-                                        color: selectedProgram == 'nazra' ? context.comfort.brand : context.comfort.border,
-                                        width: selectedProgram == 'nazra' ? 1.8 : 1,
-                                      ),
-                                    ),
-                                    child: Row(
-                                      mainAxisAlignment: MainAxisAlignment.center,
-                                      children: [
-                                        Icon(
-                                          selectedProgram == 'nazra' ? Icons.check_circle_rounded : Icons.radio_button_unchecked,
-                                          size: 16,
-                                          color: selectedProgram == 'nazra' ? context.comfort.brand : context.comfort.textMuted,
-                                        ),
-                                        const SizedBox(width: 6),
-                                        Text(
-                                          context.isUrdu ? '📖 ناظرہ (Nazra)' : '📖 Nazra Program',
-                                          style: TextStyle(
-                                            fontSize: 12.5,
-                                            fontWeight: FontWeight.bold,
-                                            color: selectedProgram == 'nazra' ? context.comfort.brand : context.comfort.textSecondary,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: InkWell(
-                                  onTap: () => setDs(() => selectedProgram = 'hifz'),
-                                  borderRadius: BorderRadius.circular(10),
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 8),
-                                    decoration: BoxDecoration(
-                                      color: selectedProgram == 'hifz' ? context.comfort.brand.withValues(alpha: 0.12) : Colors.transparent,
-                                      borderRadius: BorderRadius.circular(10),
-                                      border: Border.all(
-                                        color: selectedProgram == 'hifz' ? context.comfort.brand : context.comfort.border,
-                                        width: selectedProgram == 'hifz' ? 1.8 : 1,
-                                      ),
-                                    ),
-                                    child: Row(
-                                      mainAxisAlignment: MainAxisAlignment.center,
-                                      children: [
-                                        Icon(
-                                          selectedProgram == 'hifz' ? Icons.check_circle_rounded : Icons.radio_button_unchecked,
-                                          size: 16,
-                                          color: selectedProgram == 'hifz' ? context.comfort.brand : context.comfort.textMuted,
-                                        ),
-                                        const SizedBox(width: 6),
-                                        Text(
-                                          context.isUrdu ? '🕋 حفظ (Hifz)' : '🕋 Hifz Program',
-                                          style: TextStyle(
-                                            fontSize: 12.5,
-                                            fontWeight: FontWeight.bold,
-                                            color: selectedProgram == 'hifz' ? context.comfort.brand : context.comfort.textSecondary,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            context.isUrdu
-                                ? 'یہ شاخ ناظرہ اور حفظ دونوں پیش کرتی ہے۔ طالب علم کا متعلقہ پروگرام منتخب کریں۔'
-                                : 'This branch offers both programs. Select where this student fits in.',
-                            style: TextStyle(fontSize: 10.5, color: context.comfort.textMuted),
-                          ),
-                        ],
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                // Gender Selection (Boy / Girl)
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Text(
-                          context.isUrdu ? 'طالب علم کی جنس (Gender)' : 'Student Gender',
-                          style: context.urduStyle(
-                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: context.comfort.textSecondary),
-                          ),
-                        ),
-                        if (selectedProgram == 'nazra') ...[
-                          const SizedBox(width: 6),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
-                            decoration: BoxDecoration(
-                              color: context.comfort.brand.withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                            child: Text(
-                              'NAZRA ENROLLMENT',
-                              style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: context.comfort.brand),
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: InkWell(
-                            onTap: () => setDs(() => gender = 'male'),
-                            borderRadius: BorderRadius.circular(10),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 8),
-                              decoration: BoxDecoration(
-                                color: gender == 'male' ? context.comfort.info.withValues(alpha: 0.12) : Colors.transparent,
-                                borderRadius: BorderRadius.circular(10),
-                                border: Border.all(
-                                  color: gender == 'male' ? context.comfort.info : context.comfort.border,
-                                  width: gender == 'male' ? 1.8 : 1,
-                                ),
-                              ),
-                              child: Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Icon(
-                                    gender == 'male' ? Icons.check_circle_rounded : Icons.radio_button_unchecked,
-                                    size: 16,
-                                    color: gender == 'male' ? context.comfort.info : context.comfort.textMuted,
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    context.isUrdu ? '👦 لڑکا (Boy)' : '👦 Boy (Male)',
-                                    style: TextStyle(
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.bold,
-                                      color: gender == 'male' ? context.comfort.info : context.comfort.textSecondary,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: InkWell(
-                            onTap: () => setDs(() => gender = 'female'),
-                            borderRadius: BorderRadius.circular(10),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 8),
-                              decoration: BoxDecoration(
-                                color: gender == 'female' ? context.comfort.brand.withValues(alpha: 0.12) : Colors.transparent,
-                                borderRadius: BorderRadius.circular(10),
-                                border: Border.all(
-                                  color: gender == 'female' ? context.comfort.brand : context.comfort.border,
-                                  width: gender == 'female' ? 1.8 : 1,
-                                ),
-                              ),
-                              child: Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Icon(
-                                    gender == 'female' ? Icons.check_circle_rounded : Icons.radio_button_unchecked,
-                                    size: 16,
-                                    color: gender == 'female' ? context.comfort.brand : context.comfort.textMuted,
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    context.isUrdu ? '👧 لڑکی (Girl)' : '👧 Girl (Female)',
-                                    style: TextStyle(
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.bold,
-                                      color: gender == 'female' ? context.comfort.brand : context.comfort.textSecondary,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                // Session Shift Selection
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      context.isUrdu ? 'شفٹ / سیشن کے اوقات (Shift)' : 'Class Session / Shift',
-                      style: context.urduStyle(
-                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: context.comfort.textSecondary),
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 6,
-                      children: (branchSessions.isNotEmpty ? branchSessions : ['morning', 'evening', 'night']).map((s) {
-                        final isSelected = selectedSession == s;
-                        final icon = s == 'morning'
-                            ? Icons.wb_sunny_rounded
-                            : (s == 'evening' ? Icons.wb_twilight_rounded : Icons.nights_stay_rounded);
-                        final label = s == 'morning'
-                            ? (context.isUrdu ? 'صبح کا سیشن' : 'Morning Shift')
-                            : (s == 'evening'
-                                ? (context.isUrdu ? 'شام کا سیشن' : 'Evening Shift')
-                                : (context.isUrdu ? 'رات کا سیشن' : 'Night Shift'));
-                        final color = context.comfort.brand;
-
-                        return ChoiceChip(
-                          selected: isSelected,
-                          avatar: Icon(icon, size: 14, color: isSelected ? color : context.comfort.textMuted),
-                          label: Text(label),
-                          labelStyle: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.bold,
-                            color: isSelected ? color : context.comfort.textSecondary,
-                          ),
-                          selectedColor: context.comfort.brandSoft,
-                          side: BorderSide(color: isSelected ? color : context.comfort.border),
-                          showCheckmark: false,
-                          backgroundColor: context.comfort.surfaceSunken,
-                          onSelected: (val) {
-                            if (val) setDs(() => selectedSession = s);
-                          },
-                        );
-                      }).toList(),
-                    ),
-                  ],
-                ),
-                if (isHQManager) ...[
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: context.comfort.surfaceSunken,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: context.comfort.border),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Icon(Icons.business_rounded, size: 16, color: context.comfort.info),
-                            const SizedBox(width: 6),
-                            Text(
-                              context.isUrdu ? 'طالب علم کی برانچ (صرف HQ)' : 'Student Branch (HQ Only)',
-                              style: context.urduStyle(
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.bold,
-                                  color: context.comfort.info,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        DropdownButtonFormField<String>(
-                          value: availableBranches.any((b) => b['id'] == selectedBranch)
-                              ? selectedBranch
-                              : (availableBranches.isNotEmpty ? availableBranches.first['id'] : selectedBranch),
-                          decoration: InputDecoration(
-                            isDense: true,
-                            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                          ),
-                          items: availableBranches.map((b) {
-                            return DropdownMenuItem<String>(
-                              value: b['id'] as String,
-                              child: Text(
-                                b['name'] as String,
-                                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-                              ),
-                            );
-                          }).toList(),
-                          onChanged: (val) {
-                            if (val != null) {
-                              setDs(() => selectedBranch = val);
-                            }
-                          },
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                ],
-                _tf(
-                  nameCtrl,
-                  context.l.studentFullName,
-                  Icons.person,
-                  context,
-                  isRequired: true,
-                  errorText: nameError,
-                  onChanged: (v) {
-                    if (nameError != null) setDs(() => nameError = null);
-                  },
-                ),
-                const SizedBox(height: 10),
-                _tf(
-                  rollCtrl,
-                  context.l.rollNumber,
-                  Icons.badge,
-                  context,
-                  isRequired: true,
-                  errorText: rollError,
-                  onChanged: (v) {
-                    if (rollError != null) setDs(() => rollError = null);
-                  },
-                ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 16),
+                _section(context.l.studentInformation, context),
+                const SizedBox(height: 6),
                 _tf(
                   studentCnicCtrl,
                   '${context.l.studentCnic} (XXXXX-XXXXXXX-X)',
@@ -1491,6 +1199,12 @@ void showAddStudentDialog(
                 if (rollCtrl.text.trim().isEmpty) {
                   rollError = context.t('Roll number is required');
                   isValid = false;
+                } else if (MadrassaRollNumbers.isTaken(
+                    rollCtrl.text, MadrassaLocalStorage.getAllStudentsCached(selectedBranch),
+                    ownId: studentId)) {
+                  rollError = context.t('This roll number is already used in this branch. Next free: ') +
+                      MadrassaRollNumbers.next(branchRolls(selectedBranch));
+                  isValid = false;
                 } else {
                   rollError = null;
                 }
@@ -1961,6 +1675,76 @@ void showAddStudentDialog(
         );
       },
     ),
+  );
+}
+
+/// One line of the Placement card: label on the left, the choice on the right.
+Widget _row(BuildContext context, String label, Widget child) {
+  return Padding(
+    padding: const EdgeInsets.symmetric(vertical: 6),
+    child: Row(children: [
+      SizedBox(
+        width: 72,
+        child: Text(label,
+            style: context.urduStyle(
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: context.comfort.textSecondary))),
+      ),
+      Expanded(child: child),
+    ]),
+  );
+}
+
+Widget _divider(BuildContext context) => Divider(height: 1, color: context.comfort.border);
+
+/// Plain segmented choice (no emoji, one look for program / gender / shift).
+Widget _segmented(
+  BuildContext context,
+  String value,
+  Map<String, (IconData, String)> options,
+  ValueChanged<String> onChanged,
+) {
+  final c = context.comfort;
+  return Container(
+    padding: const EdgeInsets.all(3),
+    decoration: BoxDecoration(
+      color: c.surface,
+      borderRadius: BorderRadius.circular(9),
+      border: Border.all(color: c.border),
+    ),
+    child: Row(children: [
+      for (final e in options.entries)
+        Expanded(
+          child: InkWell(
+            onTap: () => onChanged(e.key),
+            borderRadius: BorderRadius.circular(7),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 150),
+              padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 6),
+              decoration: BoxDecoration(
+                color: value == e.key ? c.brand : Colors.transparent,
+                borderRadius: BorderRadius.circular(7),
+              ),
+              child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                Icon(e.value.$1, size: 15, color: value == e.key ? c.onBrand : c.textMuted),
+                const SizedBox(width: 5),
+                Flexible(
+                  child: Text(
+                    e.value.$2,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.urduStyle(
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: value == e.key ? c.onBrand : c.textSecondary,
+                      ),
+                    ),
+                  ),
+                ),
+              ]),
+            ),
+          ),
+        ),
+    ]),
   );
 }
 
