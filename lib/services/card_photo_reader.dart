@@ -16,6 +16,8 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_zxing/flutter_zxing.dart' show zx, DecodeParams, Format;
+import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart'
+    show TextRecognizer, TextRecognitionScript, InputImage;
 
 import '../utils/cnic_parser_util.dart';
 
@@ -117,6 +119,7 @@ try {
 
   /// Reads the text on the photo at [imagePath] (English only).
   static Future<CardPhotoReadResult> readText(String imagePath) async {
+    if (isPhone) return _readTextPhone(imagePath);
     if (!isAvailable) {
       return const CardPhotoReadResult(text: '', error: 'Reading a card photo works in the Windows app only.');
     }
@@ -133,6 +136,29 @@ try {
       return parseOutput(res.stdout.toString());
     } catch (e) {
       return CardPhotoReadResult(text: '', error: 'Windows could not read the photo ($e).');
+    }
+  }
+
+  /// Phones: Google ML Kit text reader (on the phone, nothing sent online;
+  /// English / Latin letters only, like Windows).
+  static TextRecognizer? _phoneReader;
+  static Future<CardPhotoReadResult> _readTextPhone(String imagePath) async {
+    if (!File(imagePath).existsSync()) {
+      return const CardPhotoReadResult(text: '', error: 'The photo file was not found.');
+    }
+    try {
+      _phoneReader ??= TextRecognizer(script: TextRecognitionScript.latin);
+      final r = await _phoneReader!.processImage(InputImage.fromFilePath(imagePath));
+      final text = r.blocks.expand((b) => b.lines).map((l) => l.text).where((t) => t.trim().isNotEmpty).join('\n');
+      if (text.isEmpty) {
+        return const CardPhotoReadResult(
+          text: '',
+          error: 'No text found on the photo. Take it again: card flat, filling the photo, good light, no glare.',
+        );
+      }
+      return CardPhotoReadResult(text: text);
+    } catch (e) {
+      return CardPhotoReadResult(text: '', error: 'The phone could not read the photo ($e).');
     }
   }
 
@@ -177,7 +203,9 @@ try {
       final code = await zx.readBarcodeImagePathString(
         imagePath,
         DecodeParams(
-          format: Format.qrCode | Format.pdf417,
+          // Any code: QR, PDF417, and plain barcodes (Code 128 / 39 …) that
+          // some cards and printed slips carry.
+          format: Format.any,
           tryHarder: true,
           tryRotate: true,
           tryInverted: true,

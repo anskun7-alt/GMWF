@@ -128,13 +128,6 @@ class _CardLiveCameraDialogState extends State<_CardLiveCameraDialog> {
         }
       }
       if (!mounted || _closing) return;
-      // Phones have no text reader: the CNIC from the code is the result.
-      if (CardPhotoReader.isPhone) {
-        _tries++;
-        setState(() => _lastNote = manual && !gotSomething ? 'No code found. Hold the BACK of the card closer, flat and still, in good light.' : null);
-        if (_found.cnic.isNotEmpty) _finish();
-        return;
-      }
       final res = await CardPhotoReader.readText(path);
       if (!mounted || _closing) return;
       _tries++;
@@ -147,17 +140,24 @@ class _CardLiveCameraDialogState extends State<_CardLiveCameraDialog> {
             read.dob.isNotEmpty;
         _found = CardPhotoReader.mergeReads(_found, read);
       }
-      _lastNote = !manual
+      _lastNote = gotSomething
           ? null
-          : gotSomething
-              ? null
-              : 'Nothing read on that photo. Hold the card closer (filling the frame), flat and still, '
+          : !res.ok && res.error.isNotEmpty && !res.error.startsWith('No text found')
+              // A real problem with the reader: always show it (it was hidden
+              // in live mode, so the camera seemed to read nothing for ever).
+              ? res.error
+              : !manual
+                  ? null
+                  : 'Nothing read on that photo. Hold the card closer (filling the frame), flat and still, '
                   'in good light without glare, then take it again.';
       setState(() {});
-      if (CardPhotoReader.isComplete(_found)) _finish();
+      // Done when CNIC + name are found; on a phone a CNIC read from the
+      // card's code is also enough (the back has no printed name).
+      if (CardPhotoReader.isComplete(_found) || (CardPhotoReader.isPhone && code.read.cnic.isNotEmpty)) _finish();
     } catch (e) {
       // Live: a missed still is fine; the next one tries again.
-      if (manual && mounted) setState(() => _lastNote = 'The photo could not be taken ($e). Try again.');
+      if (mounted && (manual || _tries > 2)) setState(() => _lastNote = 'The photo could not be taken ($e). Try again.');
+      _tries++;
     } finally {
       _busy = false;
       if (path != null) {
@@ -219,9 +219,12 @@ class _CardLiveCameraDialogState extends State<_CardLiveCameraDialog> {
         FittedBox(
           fit: BoxFit.cover,
           clipBehavior: Clip.hardEdge,
+          // The box must have the camera's own shape, or the picture is
+          // stretched. Phones report the size in landscape while the preview
+          // is shown upright, so width and height are swapped there.
           child: SizedBox(
-            width: ctrl.value.previewSize?.width ?? 1280,
-            height: ctrl.value.previewSize?.height ?? 720,
+            width: phone ? (ctrl.value.previewSize?.height ?? 720) : (ctrl.value.previewSize?.width ?? 1280),
+            height: phone ? (ctrl.value.previewSize?.width ?? 1280) : (ctrl.value.previewSize?.height ?? 720),
             // The Windows camera add-on always mirrors its picture (like a
             // selfie), which shows card text backwards. Mirror it back so the
             // card looks as it is. The stills that are read are not mirrored.
@@ -259,7 +262,7 @@ class _CardLiveCameraDialogState extends State<_CardLiveCameraDialog> {
               decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.55), borderRadius: BorderRadius.circular(20)),
               child: Text(
                 CardPhotoReader.isPhone
-                    ? 'Hold the barcode / QR on the BACK of the card inside the frame'
+                    ? 'Hold the card (front or back) inside the frame'
                     : 'Hold the FRONT of the card inside the frame, flat and still',
                 style: GText.caption(Colors.white),
               ),
@@ -273,8 +276,8 @@ class _CardLiveCameraDialogState extends State<_CardLiveCameraDialog> {
       insetPadding: EdgeInsets.all(phone ? Gsp.sp2 : Gsp.sp4),
       clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 760, maxHeight: 760),
-        child: Column(
+        constraints: const BoxConstraints(maxWidth: 760),
+        child: SingleChildScrollView(child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -302,7 +305,14 @@ class _CardLiveCameraDialogState extends State<_CardLiveCameraDialog> {
                 IconButton(tooltip: 'Close', onPressed: () => _finish(cancel: true), icon: Icon(GIcons.close, color: c.textSecondary)),
               ]),
             ),
-            Flexible(child: AspectRatio(aspectRatio: phone ? 3 / 4 : 16 / 9, child: ColoredBox(color: Colors.black, child: preview))),
+            // Fixed-size picture area (never stretched): as wide as the
+            // dialog, at most ~45 % of the screen height.
+            LayoutBuilder(builder: (context, box) {
+              final screenH = MediaQuery.sizeOf(context).height;
+              final w = box.maxWidth;
+              final h = (w / (phone ? 3 / 4 : 16 / 9)).clamp(160.0, screenH * 0.45);
+              return SizedBox(width: w, height: h, child: ClipRect(child: ColoredBox(color: Colors.black, child: preview)));
+            }),
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -314,7 +324,7 @@ class _CardLiveCameraDialogState extends State<_CardLiveCameraDialog> {
                           : _tries == 0
                               ? 'Reading starts in a moment…'
                               : CardPhotoReader.isPhone
-                                  ? 'Looking for the code… (try $_tries). Closes by itself when the CNIC is read.'
+                                  ? 'Reading… (try $_tries). Closes by itself when the CNIC is read.'
                                   : 'Reading… (try $_tries). Closes by itself when the CNIC and name are found.',
                   style: GText.caption(c.textSecondary),
                 ),
@@ -332,7 +342,7 @@ class _CardLiveCameraDialogState extends State<_CardLiveCameraDialog> {
                 row('Father / husband', _found.fatherName),
                 row('Date of birth', _found.dob),
                 const SizedBox(height: Gsp.sp1),
-                Text(CardPhotoReader.isPhone ? 'On a phone only the card code is read (CNIC number). Type the name yourself.' : 'English text only: Urdu is not read by Windows.',
+                Text(CardPhotoReader.isPhone ? 'English text and barcode / QR are read. Urdu is not read: type an Urdu name yourself.' : 'English text only: Urdu is not read by Windows.',
                     style: GText.caption(c.textMuted)),
               ]),
             ),
@@ -354,7 +364,7 @@ class _CardLiveCameraDialogState extends State<_CardLiveCameraDialog> {
               ]),
             ),
           ],
-        ),
+        )),
       ),
     );
   }

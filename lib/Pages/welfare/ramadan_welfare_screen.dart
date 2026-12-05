@@ -30,6 +30,7 @@ import '../../services/ramadan_year.dart';
 import '../../services/card_photo_reader.dart';
 import 'card_live_camera.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:image_picker/image_picker.dart' show ImagePicker, ImageSource;
 
 class RamadanWelfareScreen extends StatefulWidget {
   final String branchId;
@@ -1164,6 +1165,18 @@ class _CnicScanDialogState extends State<_CnicScanDialog> {
     if (path != null && mounted) await _readPhoto(path);
   }
 
+  /// Phones: a photo from the phone's own camera app or the gallery, then
+  /// read like a chosen photo.
+  Future<void> _phonePhoto(ImageSource source) async {
+    _settle?.cancel();
+    try {
+      final x = await ImagePicker().pickImage(source: source, maxWidth: 2600, maxHeight: 2600, imageQuality: 95);
+      if (x != null && mounted) await _readPhoto(x.path);
+    } catch (e) {
+      if (mounted) setState(() => _problem = 'The photo could not be opened ($e).');
+    }
+  }
+
   /// Live camera ([auto]) or "Take photo" (reads when the button is pressed).
   /// Both stay inside the app; the separate Windows Camera app is no longer
   /// used (its photo folder had to be guessed and it showed a mirrored picture).
@@ -1233,6 +1246,31 @@ class _CnicScanDialogState extends State<_CnicScanDialog> {
               icon: const Icon(Icons.qr_code_scanner_rounded, size: 18),
               label: const Text('Scan with camera'),
             ),
+            const SizedBox(height: Gsp.sp2),
+            if (_reading)
+              Row(children: [
+                SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: c.brand)),
+                const SizedBox(width: Gsp.sp2),
+                Text('Reading the photo…', style: GText.caption(c.textSecondary)),
+              ])
+            else
+              Row(children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => _phonePhoto(ImageSource.camera),
+                    icon: const Icon(Icons.photo_camera_rounded, size: 16),
+                    label: const Text('Take photo'),
+                  ),
+                ),
+                const SizedBox(width: Gsp.sp2),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => _phonePhoto(ImageSource.gallery),
+                    icon: const Icon(Icons.photo_library_rounded, size: 16),
+                    label: const Text('Upload photo'),
+                  ),
+                ),
+              ]),
           ],
           if (CardPhotoReader.isAvailable) ...[
             const SizedBox(height: Gsp.sp4),
