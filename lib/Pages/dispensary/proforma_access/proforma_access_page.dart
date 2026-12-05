@@ -39,6 +39,7 @@ class _ProformaAccessPageState extends State<ProformaAccessPage> {
   final _search = TextEditingController();
   String _type = 'All';
   String _view = 'all';
+  String _branchView = 'all'; // 'all' or one branch id (By medicine tab)
   String? _selected; // barcode
   String? _selectedRequest;
 
@@ -204,9 +205,9 @@ class _ProformaAccessPageState extends State<ProformaAccessPage> {
         ),
       ],
       tabs: OfficeErpTabs(
-        labels: const ['By branch', 'Requests', 'Added medicines', 'Changes'],
-        icons: const [GIcons.gridView, GIcons.inbox, GIcons.catalogue, GIcons.history],
-        counts: [null, pending == 0 ? null : pending, added.isEmpty ? null : added.length, null],
+        labels: const ['By type', 'By medicine', 'Requests', 'Added medicines', 'Changes'],
+        icons: const [GIcons.layers, GIcons.gridView, GIcons.inbox, GIcons.catalogue, GIcons.history],
+        counts: [null, null, pending == 0 ? null : pending, added.isEmpty ? null : added.length, null],
         selected: _tab,
         onChanged: (i) => setState(() => _tab = i),
       ),
@@ -218,7 +219,7 @@ class _ProformaAccessPageState extends State<ProformaAccessPage> {
           value: '$hiddenCount',
           icon: GIcons.visibilityOff,
           onTap: () => setState(() {
-            _tab = 0;
+            _tab = 1;
             _view = 'hidden';
           }),
         ),
@@ -227,7 +228,7 @@ class _ProformaAccessPageState extends State<ProformaAccessPage> {
           value: '$pending',
           icon: GIcons.inbox,
           color: pending > 0 ? c.warning : null,
-          onTap: () => setState(() => _tab = 1),
+          onTap: () => setState(() => _tab = 2),
         ),
         OfficeErpStat(
           label: 'Not uploaded yet',
@@ -243,18 +244,24 @@ class _ProformaAccessPageState extends State<ProformaAccessPage> {
               message: 'You can change ${_branchName(_ownBranch)} only. Other branches are shown for reference.',
             ),
       child: switch (_tab) {
-        0 => _matrixTab(c),
-        1 => _requestsTab(c),
-        2 => _addedTab(c, added),
+        0 => _typeTab(c),
+        1 => _matrixTab(c),
+        2 => _requestsTab(c),
+        3 => _addedTab(c, added),
         _ => _changesTab(c),
       },
     );
   }
 
-  // ── Tab: By branch ─────────────────────────────────────────────────────────
+  // ── Tab: By medicine ───────────────────────────────────────────────────────
+
+  /// Branch columns shown in the By medicine table: all, or the one picked in the Branch filter.
+  List<Map<String, String>> get _shownBranches =>
+      _branchView == 'all' ? _branches : _branches.where((b) => b['id'] == _branchView).toList();
 
   Widget _matrixTab(GComfortColors c) {
     final rows = _rows;
+    final shownBranches = _shownBranches;
     final columns = <OfficeErpColumn<Map<String, dynamic>>>[
       OfficeErpColumn(
         label: 'Code',
@@ -280,10 +287,10 @@ class _ProformaAccessPageState extends State<ProformaAccessPage> {
         sortValue: (m) => (m['type'] ?? '').toString(),
         cell: (m) => Text((m['type'] ?? '').toString(), style: GText.body2(c.textSecondary)),
       ),
-      for (final b in _branches)
+      for (final b in shownBranches)
         OfficeErpColumn(
           label: b['name']!,
-          width: 104,
+          width: shownBranches.length == 1 ? 140 : 104,
           sortValue: (m) => ProformaBranchAccess.isHidden(b['id'], m['_code'] as String) ? 0 : 1,
           cell: (m) {
             final code = m['_code'] as String;
@@ -319,6 +326,13 @@ class _ProformaAccessPageState extends State<ProformaAccessPage> {
             options: const {'all': 'All medicines', 'hidden': 'Hidden somewhere', 'everywhere': 'Shown everywhere'},
             onChanged: (v) => setState(() => _view = v),
           ),
+          OfficeErpFilter<String>(
+            label: 'Branch',
+            value: _branches.any((b) => b['id'] == _branchView) ? _branchView : 'all',
+            width: 170,
+            options: {'all': 'All branches', for (final b in _branches) b['id']!: b['name']!},
+            onChanged: (v) => setState(() => _branchView = v),
+          ),
         ],
         trailing: [
           OutlinedButton.icon(
@@ -333,7 +347,7 @@ class _ProformaAccessPageState extends State<ProformaAccessPage> {
         rows: rows,
         rowKey: (m) => m['_code'] as String,
         selectedKey: _selected,
-        minWidth: 520 + 104.0 * _branches.length,
+        minWidth: 520 + 104.0 * shownBranches.length,
         pageSizes: const [50, 100, 200],
         onRowTap: (m) {
           setState(() => _selected = m['_code'] as String);
@@ -358,7 +372,9 @@ class _ProformaAccessPageState extends State<ProformaAccessPage> {
   Future<void> _bulk(List<Map<String, dynamic>> rows) async {
     final editable = _branches.where((b) => _canChange(b['id']!)).toList();
     if (editable.isEmpty) return;
-    String branch = editable.first['id']!;
+    final picked = <String>{
+      if (_branchView != 'all' && editable.any((b) => b['id'] == _branchView)) _branchView else editable.first['id']!,
+    };
     bool show = false;
     final reason = TextEditingController();
     final ok = await showDialog<bool>(
@@ -374,12 +390,7 @@ class _ProformaAccessPageState extends State<ProformaAccessPage> {
               child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 Text('The medicines now in the table (search and filters applied).', style: GText.caption(c.textMuted)),
                 const SizedBox(height: Gsp.sp3),
-                DropdownButtonFormField<String>(
-                  initialValue: branch,
-                  decoration: const InputDecoration(labelText: 'Branch'),
-                  items: [for (final b in editable) DropdownMenuItem(value: b['id'], child: Text(b['name']!))],
-                  onChanged: (v) => setD(() => branch = v ?? branch),
-                ),
+                _branchPicker(c, editable, picked, setD),
                 const SizedBox(height: Gsp.sp3),
                 SegmentedButton<bool>(
                   segments: const [
@@ -397,7 +408,10 @@ class _ProformaAccessPageState extends State<ProformaAccessPage> {
             ),
             actions: [
               TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-              FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(show ? 'Show all' : 'Hide all')),
+              FilledButton(
+                onPressed: picked.isEmpty ? null : () => Navigator.pop(ctx, true),
+                child: Text(show ? 'Show all' : 'Hide all'),
+              ),
             ],
           );
         });
@@ -405,15 +419,234 @@ class _ProformaAccessPageState extends State<ProformaAccessPage> {
     );
     final why = reason.text.trim();
     reason.dispose();
-    if (ok != true) return;
-    final n = await ProformaBranchAccess.setHidden(
-      branch: branch,
-      barcodes: rows.map((m) => m['_code'] as String),
-      hidden: !show,
-      by: _me,
-      reason: why,
+    if (ok != true || picked.isEmpty) return;
+    var n = 0;
+    try {
+      for (final b in picked) {
+        n += await ProformaBranchAccess.setHidden(
+          branch: b,
+          barcodes: rows.map((m) => m['_code'] as String),
+          hidden: !show,
+          by: _me,
+          reason: why,
+        );
+      }
+    } catch (e) {
+      _toast('Could not save: $e');
+      return;
+    }
+    if (mounted) _toast('$n switch(es) ${show ? 'shown' : 'hidden'} in ${picked.map(_branchName).join(', ')}.');
+  }
+
+  /// Tick boxes for the branches a change applies to (only branches this user may change).
+  Widget _branchPicker(GComfortColors c, List<Map<String, String>> editable, Set<String> picked, StateSetter setD) {
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Row(children: [
+        Expanded(child: Text('BRANCHES', style: GText.overline(c.textMuted))),
+        if (editable.length > 1)
+          TextButton(
+            onPressed: () => setD(() {
+              if (picked.length == editable.length) {
+                picked.clear();
+              } else {
+                picked.addAll(editable.map((b) => b['id']!));
+              }
+            }),
+            child: Text(picked.length == editable.length ? 'Clear' : 'Select all'),
+          ),
+      ]),
+      Wrap(spacing: Gsp.sp2, runSpacing: Gsp.sp2, children: [
+        for (final b in editable)
+          FilterChip(
+            label: Text(b['name']!),
+            selected: picked.contains(b['id']),
+            onSelected: (v) => setD(() => v ? picked.add(b['id']!) : picked.remove(b['id'])),
+          ),
+      ]),
+    ]);
+  }
+
+  // ── Tab: By type ───────────────────────────────────────────────────────────
+  // One row per medicine type (Tablet, Syrup, Injection, Infusion …), one column per branch:
+  // a whole type can be shown or hidden in one branch (click its cell) or in several at once
+  // (user, 2026-12-05: "enable or disable a whole type, like all infusions, for one branch or
+  // multiple branches"). The single medicine switches stay in the By medicine tab.
+
+  /// Barcodes of every listed medicine of [type].
+  List<String> _codesOfType(String type) =>
+      [for (final m in _items) if ((m['type'] ?? '').toString() == type) m['_code'] as String];
+
+  Future<void> _setType(String type, Iterable<String> branches, bool show, {String reason = ''}) async {
+    final list = branches.where(_canChange).toList();
+    if (list.isEmpty) return;
+    try {
+      final n = await ProformaBranchAccess.setHiddenForType(
+        branches: list,
+        type: type,
+        hidden: !show,
+        by: _me,
+        reason: reason,
+        catalogue: _items,
+      );
+      if (!mounted) return;
+      _toast(
+        n == 0
+            ? 'All $type were already ${show ? 'shown' : 'hidden'} in ${list.map(_branchName).join(', ')}.'
+            : 'All $type ${show ? 'shown' : 'hidden'} in ${list.map(_branchName).join(', ')}.',
+        undo: n == 0
+            ? null
+            : () => ProformaBranchAccess.setHiddenForType(
+                  branches: list,
+                  type: type,
+                  hidden: show,
+                  by: _me,
+                  reason: 'Undo',
+                  catalogue: _items,
+                ),
+      );
+    } catch (e) {
+      _toast('Could not save: $e');
+    }
+  }
+
+  Widget _typeTab(GComfortColors c) {
+    final types = _types.where((t) => t != 'All').toList();
+    final editable = _branches.where((b) => _canChange(b['id']!)).toList();
+    final columns = <OfficeErpColumn<String>>[
+      OfficeErpColumn(
+        label: 'Type',
+        flex: 3,
+        sortValue: (t) => t.toLowerCase(),
+        cell: (t) => Row(children: [
+          Flexible(child: Text(t, overflow: TextOverflow.ellipsis, style: GText.body2(c.textPrimary).copyWith(fontWeight: FontWeight.w600))),
+          const SizedBox(width: Gsp.sp2),
+          Text('${_codesOfType(t).length}', style: GText.caption(c.textMuted)),
+        ]),
+      ),
+      for (final b in _branches)
+        OfficeErpColumn(
+          label: b['name']!,
+          width: 150,
+          sortValue: (t) => _codesOfType(t).where((x) => ProformaBranchAccess.isHidden(b['id'], x)).length,
+          cell: (t) => _typeCell(c, t, b),
+        ),
+    ];
+    return OfficeErpCard(
+      toolbar: OfficeErpToolbar(
+        filters: [
+          Text(
+            'Click a cell to show or hide a whole type in that branch. Stock and history are kept.',
+            style: GText.caption(c.textMuted),
+          ),
+        ],
+        trailing: [
+          FilledButton.icon(
+            onPressed: editable.isEmpty || types.isEmpty ? null : () => _typeDialog(types, editable),
+            icon: const Icon(GIcons.layers, size: 18),
+            label: const Text('Show / hide a type'),
+          ),
+        ],
+      ),
+      child: OfficeErpTable<String>(
+        columns: columns,
+        rows: types,
+        rowKey: (t) => t,
+        minWidth: 260 + 150.0 * _branches.length,
+        pageSizes: const [50, 100],
+        onRowTap: (t) => setState(() {
+          _type = t;
+          _tab = 1;
+        }),
+        empty: Padding(
+          padding: const EdgeInsets.all(Gsp.sp6),
+          child: Text('No medicines in the proforma yet.', style: GText.body2(c.textMuted)),
+        ),
+      ),
     );
-    if (mounted) _toast('$n medicine(s) ${show ? 'shown' : 'hidden'} for ${_branchName(branch)}.');
+  }
+
+  Widget _typeCell(GComfortColors c, String type, Map<String, String> b) {
+    final codes = _codesOfType(type);
+    final total = codes.length;
+    final hidden = codes.where((x) => ProformaBranchAccess.isHidden(b['id'], x)).length;
+    final can = _canChange(b['id']!);
+    final (String label, Color color, IconData icon) = hidden == 0
+        ? ('All shown', c.success, GIcons.visibility)
+        : hidden == total
+            ? ('All hidden', c.danger, GIcons.visibilityOff)
+            : ('${total - hidden} of $total shown', c.warning, GIcons.visibility);
+    final chip = OfficeErpChip(label, color: color, icon: icon);
+    if (!can) return Tooltip(message: 'You can change your own branch only', child: chip);
+    return PopupMenuButton<bool>(
+      tooltip: '$type in ${b['name']}',
+      onSelected: (show) => _setType(type, [b['id']!], show),
+      itemBuilder: (_) => [
+        PopupMenuItem(value: true, enabled: hidden > 0, child: Text('Show all $type in ${b['name']}')),
+        PopupMenuItem(value: false, enabled: hidden < total, child: Text('Hide all $type in ${b['name']}')),
+      ],
+      child: chip,
+    );
+  }
+
+  Future<void> _typeDialog(List<String> types, List<Map<String, String>> editable) async {
+    String type = types.contains('Infusion') ? 'Infusion' : types.first;
+    final picked = <String>{};
+    bool show = false;
+    final reason = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) {
+        final c = ctx.comfort;
+        return StatefulBuilder(builder: (ctx, setD) {
+          final count = _codesOfType(type).length;
+          return AlertDialog(
+            backgroundColor: c.surface,
+            title: Text('Show or hide a whole type', style: GText.h3(c.textPrimary)),
+            content: SizedBox(
+              width: 460,
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                DropdownButtonFormField<String>(
+                  initialValue: type,
+                  decoration: const InputDecoration(labelText: 'Type'),
+                  items: [for (final t in types) DropdownMenuItem(value: t, child: Text('$t (${_codesOfType(t).length})'))],
+                  onChanged: (v) => setD(() => type = v ?? type),
+                ),
+                const SizedBox(height: Gsp.sp3),
+                _branchPicker(c, editable, picked, setD),
+                const SizedBox(height: Gsp.sp3),
+                SegmentedButton<bool>(
+                  segments: const [
+                    ButtonSegment(value: true, label: Text('Show'), icon: Icon(GIcons.visibility)),
+                    ButtonSegment(value: false, label: Text('Hide'), icon: Icon(GIcons.visibilityOff)),
+                  ],
+                  selected: {show},
+                  onSelectionChanged: (s) => setD(() => show = s.first),
+                ),
+                const SizedBox(height: Gsp.sp3),
+                TextField(controller: reason, decoration: const InputDecoration(labelText: 'Reason (optional)')),
+                const SizedBox(height: Gsp.sp2),
+                Text(
+                  '$count medicine(s) of this type. One medicine can still be shown again later in By medicine. '
+                  'Stock and history are kept.',
+                  style: GText.caption(c.textMuted),
+                ),
+              ]),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+              FilledButton(
+                onPressed: picked.isEmpty ? null : () => Navigator.pop(ctx, true),
+                child: Text('${show ? 'Show' : 'Hide'} in ${picked.length} branch${picked.length == 1 ? '' : 'es'}'),
+              ),
+            ],
+          );
+        });
+      },
+    );
+    final why = reason.text.trim();
+    reason.dispose();
+    if (ok != true || picked.isEmpty) return;
+    await _setType(type, picked, show, reason: why);
   }
 
   /// Stock of [code] on the shelf in each pool of [branch] (read-only).

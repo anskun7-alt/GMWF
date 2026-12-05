@@ -440,6 +440,44 @@ class ProformaBranchAccess {
     return changed.length;
   }
 
+  /// Barcodes of every master-proforma medicine of [type] (e.g. all infusions).
+  static List<String> barcodesOfType(String type, {List<Map<String, dynamic>>? catalogue}) {
+    final t = type.trim().toLowerCase();
+    final out = <String>{};
+    for (final m in catalogue ?? MasterProformaService.getAllProformaItems()) {
+      if ((m['type'] ?? '').toString().trim().toLowerCase() != t) continue;
+      final code = barcodeOf(m);
+      if (code != null) out.add(code);
+    }
+    return out.toList()..sort();
+  }
+
+  /// Shows or hides a whole type (e.g. all infusions) in each of [branches] at once
+  /// (user, 2026-12-05). Same records as single switches, so one medicine can still be
+  /// shown again afterwards. Returns the number of switches changed.
+  static Future<int> setHiddenForType({
+    required Iterable<String> branches,
+    required String type,
+    required bool hidden,
+    required String by,
+    String reason = '',
+    List<Map<String, dynamic>>? catalogue,
+  }) async {
+    final codes = barcodesOfType(type, catalogue: catalogue);
+    if (codes.isEmpty) return 0;
+    var n = 0;
+    for (final b in branches) {
+      n += await setHidden(
+        branch: b,
+        barcodes: codes,
+        hidden: hidden,
+        by: by,
+        reason: reason.isNotEmpty ? reason : '${hidden ? 'Hid' : 'Showed'} all ${type.trim()}',
+      );
+    }
+    return n;
+  }
+
   /// Adds a new medicine (one row per dose) to the master proforma. [visibleIn] = branches
   /// that see it; every other known branch gets it hidden. Returns the new rows.
   static Future<List<Map<String, dynamic>>> addMedicine(

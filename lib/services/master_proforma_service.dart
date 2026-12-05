@@ -1765,6 +1765,256 @@ class MasterProformaService {
       'defaultPrice': 130.00,
       'isProformaMaster': true,
     },
+    // Copies in the other form (user, 2026-12-05: "a copy in both, like Paracetamol"): infusions
+    // usually 100 ml, injections 2 cc. `copyOf` = the barcode it was copied from; these keep
+    // their own type / dose / code when the catalogue is read (see getAllProformaItems).
+    {
+      'barcode': '519',
+      'rollNo': '519',
+      'itemCode': 'MED-CIP-INJ',
+      'code': 'MED-CIP-INJ',
+      'name': 'Ciprofloxacin (Novidat)',
+      'formula': 'Ciprofloxacin (Novidat)',
+      'type': 'Injection',
+      'dose': '2 cc',
+      'defaultPrice': 140.00,
+      'isProformaMaster': true,
+      'copyOf': '601',
+    },
+    {
+      'barcode': '520',
+      'rollNo': '520',
+      'itemCode': 'MED-MTZ-INJ',
+      'code': 'MED-MTZ-INJ',
+      'name': 'Metronidazole (Flagyl)',
+      'formula': 'Metronidazole (Flagyl)',
+      'type': 'Injection',
+      'dose': '2 cc',
+      'defaultPrice': 60.00,
+      'isProformaMaster': true,
+      'copyOf': '604',
+    },
+    {
+      'barcode': '521',
+      'rollNo': '521',
+      'itemCode': 'MED-OMP-INJ',
+      'code': 'MED-OMP-INJ',
+      'name': 'Omeprazole (Risek)',
+      'formula': 'Omeprazole (Risek)',
+      'type': 'Injection',
+      'dose': '2 cc',
+      'defaultPrice': 180.00,
+      'isProformaMaster': true,
+      'copyOf': '608',
+    },
+    {
+      'barcode': '612',
+      'rollNo': '612',
+      'itemCode': 'MED-B12-IV',
+      'code': 'MED-B12-IV',
+      'name': 'B-12 (Cyanocobalamin)',
+      'formula': 'B-12 (Cyanocobalamin)',
+      'type': 'Infusion',
+      'dose': '100 ml',
+      'defaultPrice': 40.00,
+      'isProformaMaster': true,
+      'copyOf': '500',
+    },
+    {
+      'barcode': '613',
+      'rollNo': '613',
+      'itemCode': 'MED-BCM-IV',
+      'code': 'MED-BCM-IV',
+      'name': 'B-Complex (Neurobion)',
+      'formula': 'B-Complex (Neurobion)',
+      'type': 'Infusion',
+      'dose': '100 ml',
+      'defaultPrice': 35.00,
+      'isProformaMaster': true,
+      'copyOf': '501',
+    },
+    {
+      'barcode': '614',
+      'rollNo': '614',
+      'itemCode': 'MED-CEF-IV',
+      'code': 'MED-CEF-IV',
+      'name': 'Ceftriaxone',
+      'formula': 'Ceftriaxone',
+      'type': 'Infusion',
+      'dose': '100 ml',
+      'defaultPrice': 150.00,
+      'isProformaMaster': true,
+      'copyOf': '502',
+    },
+    {
+      'barcode': '615',
+      'rollNo': '615',
+      'itemCode': 'MED-DEX-IV',
+      'code': 'MED-DEX-IV',
+      'name': 'Dexamethasone',
+      'formula': 'Dexamethasone',
+      'type': 'Infusion',
+      'dose': '100 ml',
+      'defaultPrice': 40.00,
+      'isProformaMaster': true,
+      'copyOf': '504',
+    },
+    {
+      'barcode': '616',
+      'rollNo': '616',
+      'itemCode': 'MED-DIC-IV',
+      'code': 'MED-DIC-IV',
+      'name': 'Diclofenac Sodium',
+      'formula': 'Diclofenac Sodium',
+      'type': 'Infusion',
+      'dose': '100 ml',
+      'defaultPrice': 30.00,
+      'isProformaMaster': true,
+      'copyOf': '505',
+    },
+    {
+      'barcode': '617',
+      'rollNo': '617',
+      'itemCode': 'MED-DMH-IV',
+      'code': 'MED-DMH-IV',
+      'name': 'Dimenhydrinate (Gravinate)',
+      'formula': 'Dimenhydrinate (Gravinate)',
+      'type': 'Infusion',
+      'dose': '100 ml',
+      'defaultPrice': 35.00,
+      'isProformaMaster': true,
+      'copyOf': '506',
+    },
+    {
+      'barcode': '618',
+      'rollNo': '618',
+      'itemCode': 'MED-DRT-IV',
+      'code': 'MED-DRT-IV',
+      'name': 'Drotaverine (No-Spa)',
+      'formula': 'Drotaverine (No-Spa)',
+      'type': 'Infusion',
+      'dose': '100 ml',
+      'defaultPrice': 45.00,
+      'isProformaMaster': true,
+      'copyOf': '507',
+    },
+    {
+      'barcode': '619',
+      'rollNo': '619',
+      'itemCode': 'MED-FRS-IV',
+      'code': 'MED-FRS-IV',
+      'name': 'Furosemide',
+      'formula': 'Furosemide',
+      'type': 'Infusion',
+      'dose': '100 ml',
+      'defaultPrice': 18.00,
+      'isProformaMaster': true,
+      'copyOf': '508',
+    },
+    {
+      'barcode': '620',
+      'rollNo': '620',
+      'itemCode': 'MED-GEN-IV',
+      'code': 'MED-GEN-IV',
+      'name': 'Gentamicin Sulphate',
+      'formula': 'Gentamicin Sulphate',
+      'type': 'Infusion',
+      'dose': '100 ml',
+      'defaultPrice': 20.00,
+      'isProformaMaster': true,
+      'copyOf': '509',
+    },
+    {
+      'barcode': '621',
+      'rollNo': '621',
+      'itemCode': 'MED-HYD-IV',
+      'code': 'MED-HYD-IV',
+      'name': 'Hydrocortisone Sodium Succinate',
+      'formula': 'Hydrocortisone',
+      'type': 'Infusion',
+      'dose': '100 ml',
+      'defaultPrice': 65.00,
+      'isProformaMaster': true,
+      'copyOf': '510',
+    },
+    {
+      'barcode': '622',
+      'rollNo': '622',
+      'itemCode': 'MED-HYO-IV',
+      'code': 'MED-HYO-IV',
+      'name': 'Hyoscine Butylbromide (Buscopan)',
+      'formula': 'Hyoscine Butylbromide (Buscopan)',
+      'type': 'Infusion',
+      'dose': '100 ml',
+      'defaultPrice': 40.00,
+      'isProformaMaster': true,
+      'copyOf': '511',
+    },
+    {
+      'barcode': '623',
+      'rollNo': '623',
+      'itemCode': 'MED-LIN-IV',
+      'code': 'MED-LIN-IV',
+      'name': 'Lincomycin (Lincocin)',
+      'formula': 'Lincomycin (Lincocin)',
+      'type': 'Infusion',
+      'dose': '100 ml',
+      'defaultPrice': 45.00,
+      'isProformaMaster': true,
+      'copyOf': '512',
+    },
+    {
+      'barcode': '624',
+      'rollNo': '624',
+      'itemCode': 'MED-METCL-IV',
+      'code': 'MED-METCL-IV',
+      'name': 'Metoclopramide (Metoclone)',
+      'formula': 'Metoclopramide (Metoclone)',
+      'type': 'Infusion',
+      'dose': '100 ml',
+      'defaultPrice': 30.00,
+      'isProformaMaster': true,
+      'copyOf': '514',
+    },
+    {
+      'barcode': '625',
+      'rollNo': '625',
+      'itemCode': 'MED-OND-IV',
+      'code': 'MED-OND-IV',
+      'name': 'Ondansetron',
+      'formula': 'Ondansetron',
+      'type': 'Infusion',
+      'dose': '100 ml',
+      'defaultPrice': 55.00,
+      'isProformaMaster': true,
+      'copyOf': '515',
+    },
+    {
+      'barcode': '626',
+      'rollNo': '626',
+      'itemCode': 'MED-PHE-IV',
+      'code': 'MED-PHE-IV',
+      'name': 'Pheniramine Maleate (Avil)',
+      'formula': 'Pheniramine Maleate (Avil)',
+      'type': 'Infusion',
+      'dose': '100 ml',
+      'defaultPrice': 30.00,
+      'isProformaMaster': true,
+      'copyOf': '517',
+    },
+    {
+      'barcode': '627',
+      'rollNo': '627',
+      'itemCode': 'MED-TRM-IV',
+      'code': 'MED-TRM-IV',
+      'name': 'Tramadol Hydrochloride',
+      'formula': 'Tramadol',
+      'type': 'Infusion',
+      'dose': '100 ml',
+      'defaultPrice': 45.00,
+      'isProformaMaster': true,
+      'copyOf': '518',
+    },
     {
       'barcode': '700',
       'rollNo': '700',
@@ -2184,6 +2434,25 @@ class MasterProformaService {
   /// No guessing by name (the loose name match can pick a different medicine that merely
   /// contains the same word, which must never reach the doctor's or dispenser's list).
   /// Returns true when the batch was matched.
+  /// The built-in entry of a copy in the other form (`copyOf` set) with [code], or null.
+  static Map<String, dynamic>? _copyDefault(String code) {
+    if (code.isEmpty) return null;
+    final index = _copyIndex ??= {
+      for (final d in _defaultProformaList)
+        if (d['copyOf'] != null) ...{
+          (d['code'] ?? '').toString(): Map<String, dynamic>.unmodifiable(d),
+          (d['itemCode'] ?? '').toString(): Map<String, dynamic>.unmodifiable(d),
+        },
+    };
+    return index[code];
+  }
+
+  static Map<String, Map<String, dynamic>>? _copyIndex;
+
+  /// Built-in copies in the other form (injection ↔ infusion), for tests and screens.
+  static List<Map<String, dynamic>> formCopies() =>
+      [for (final d in _defaultProformaList) if (d['copyOf'] != null) Map<String, dynamic>.from(d)];
+
   static bool alignStockItemByCode(Map<String, dynamic> item) {
     final code = (item['code'] ?? item['itemCode'] ?? '').toString().trim().toLowerCase();
     if (code.isEmpty) return false;
@@ -2411,6 +2680,16 @@ class MasterProformaService {
                 if (name.isNotEmpty) {
                   map['name'] = name;
                 }
+              }
+            }
+
+            // A copy in the other form (`copyOf`) keeps its own form, dose, code and barcode:
+            // the rules above match by name (Flagyl → Infusion, Neurobion → Injection) and
+            // would turn it back into the medicine it was copied from.
+            final copyDef = _copyDefault(itemCode);
+            if (copyDef != null) {
+              for (final f in const ['barcode', 'rollNo', 'code', 'itemCode', 'type', 'dose', 'copyOf']) {
+                map[f] = copyDef[f];
               }
             }
 
