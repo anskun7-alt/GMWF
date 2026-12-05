@@ -100,7 +100,7 @@ Source: "Installer\python-3.12.10-embed-win32\*"; \
 ; ── Background Sync Scripts & Configs ────────────────────────
 Source: "scripts\*"; \
     DestDir: "{app}\scripts"; \
-    Excludes: "pending_punches.json,synced_keys.json,config.json,*.tmp,__pycache__"; \
+    Excludes: "pending_punches.json,synced_keys.json,config.json,*.tmp,__pycache__,serviceAccountKey*.json"; \
     Flags: recursesubdirs createallsubdirs ignoreversion
 
 ; ── GMWF Digital Certificate ─────────────────────────────────
@@ -202,6 +202,11 @@ Filename: "{cmd}"; \
     Parameters: "/c netsh advfirewall firewall delete rule name=""GMWF Application (Inbound)"" & netsh advfirewall firewall delete rule name=""GMWF Application (Outbound)"" & netsh advfirewall firewall delete rule name=""GMWF Python Service (Inbound)"" & netsh advfirewall firewall delete rule name=""GMWF Python Service (Outbound)"" & netsh advfirewall firewall delete rule name=""GMWF LAN Sync and ADMS (TCP-In)"" & netsh advfirewall firewall delete rule name=""GMWF LAN Sync and ADMS (TCP-Out)"" & netsh advfirewall firewall delete rule name=""GMWF UDP Discovery and Biometrics (UDP-In)"" & netsh advfirewall firewall delete rule name=""GMWF UDP Discovery and Biometrics (UDP-Out)"""; \
     Flags: runhidden waituntilterminated; \
     RunOnceId: "RemoveGMWFFirewallRules"
+
+[InstallDelete]
+; Firebase admin key (full database access) is no longer shipped (user, 2026-12-05);
+; remove the copy older installers left on the PC. Uploads use the app itself.
+Type: files; Name: "{app}\scripts\serviceAccountKey*.json"
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\logs"
