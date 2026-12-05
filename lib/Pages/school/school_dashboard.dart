@@ -1,6 +1,7 @@
 // lib/pages/school/school_dashboard.dart
 
 import 'package:flutter/material.dart';
+import 'package:gmwf/services/auto_update_service.dart';
 import 'views/school_daily_attendance_view.dart';
 import 'views/school_teacher_attendance_view.dart';
 import 'views/school_student_management_view.dart';
@@ -337,6 +338,7 @@ class _SchoolDashboardState extends State<SchoolDashboard> {
           brand: GBrand.gmwf,
           title: 'Taleem o Tarbiyat',
           subtitle: 'School · ${LocalStorageService.getBranchName(_effectiveBranchId)}',
+          version: 'v${AutoUpdateService.currentVersion}',
         ),
         items: [
           // Grouped like an ERP menu; ids keep the tab index so deep links still work.

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'nexus_colors.dart';
+import '../../services/auto_update_service.dart';
 
 class NexusSidebar extends StatelessWidget {
   final int selectedIndex;
@@ -100,6 +101,17 @@ class NexusSidebar extends StatelessWidget {
                           fontWeight: FontWeight.w600,
                           letterSpacing: 0.9,
                           color: NexusColors.primary,
+                        ),
+                      ),
+                      // Always visible, so anyone checking the server sees which build it runs.
+                      const SizedBox(height: 2),
+                      Text(
+                        'v${AutoUpdateService.currentVersion}',
+                        style: GoogleFonts.inter(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: 0.3,
+                          color: NexusColors.sidebarTextActive.withValues(alpha: 0.6),
                         ),
                       ),
                     ],

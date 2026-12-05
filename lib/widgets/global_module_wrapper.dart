@@ -654,15 +654,15 @@ class _GlobalModuleWrapperState extends State<GlobalModuleWrapper>
           padding: const EdgeInsets.only(right: 6),
           child: SyncStatusIndicator(isDark: true),
         ),
-        // Version pill (hide on very narrow screens < 420px to save space)
-        if (screenWidth >= 420)
-          Container(
-            margin: const EdgeInsets.only(right: 8),
+        // App version, always visible (user, 2026-12-05: tell at a glance which build a PC runs).
+        Container(
+            margin: EdgeInsets.only(right: screenWidth >= 420 ? 8 : 4),
+            alignment: Alignment.center,
             child: Text(
               'v${AutoUpdateService.currentVersion}',
               style: TextStyle(
                 color: c.onBrand.withValues(alpha: 0.8),
-                fontSize: 11,
+                fontSize: screenWidth >= 420 ? 11 : 10,
                 fontWeight: FontWeight.w600,
               ),
             ),

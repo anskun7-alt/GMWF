@@ -19,6 +19,7 @@ import 'package:gmwf/services/branch_scope.dart';
 import 'package:gmwf_ui/gmwf_ui.dart';
 
 import '../../models/module_registry.dart';
+import '../../services/auto_update_service.dart';
 import '../../services/image_upload_service.dart';
 import '../../services/user_theme_service.dart';
 import '../../widgets/dashboard_widgets.dart' show dashboardController;
@@ -421,7 +422,7 @@ class _HomeShellState extends State<HomeShell> {
               items: _buildNavWithBadge(badgeCount),
               selectedId: _selected == HomeDest.search ? null : _selected,
               expandedWidth: 268,
-              header: AppSidebarHeader(brand: GBrand.gmwf, title: 'GMWF', subtitle: 'Gulzar Madina Welfare'),
+              header: AppSidebarHeader(brand: GBrand.gmwf, title: 'GMWF', subtitle: 'Gulzar Madina Welfare', version: 'v${AutoUpdateService.currentVersion}'),
               footer: _SidebarUserCard(
                 name: widget.userName,
                 role: widget.role,

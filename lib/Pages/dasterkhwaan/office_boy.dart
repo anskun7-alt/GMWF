@@ -39,6 +39,7 @@ import '../../theme/role_theme_provider.dart';
 import '../../realtime/realtime_manager.dart';
 import '../../realtime/realtime_events.dart';
 import '../../services/sync_service.dart';
+import '../../services/auto_update_service.dart';
 import '../../services/pre_login_security_service.dart';
 import 'food_log_screen.dart';
 import 'widgets/food_token_upload_strip.dart';
@@ -1032,6 +1033,12 @@ class _DasterkhwaanOfficeBoyState extends State<DasterkhwaanOfficeBoy> {
           onPressed: _refresh,
           icon: const Icon(Icons.refresh_rounded),
         ),
+        // App version, always visible on the office boy's own screen (the shell shows its own).
+        if (!hosted)
+          Tooltip(
+            message: 'App version',
+            child: OfficeErpChip('v${AutoUpdateService.currentVersion}'),
+          ),
         if (!hosted)
           IconButton(
             tooltip: 'Profile & Settings',
