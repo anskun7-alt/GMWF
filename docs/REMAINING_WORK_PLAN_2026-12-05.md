@@ -87,6 +87,34 @@ Answer before the phases that need them:
   only after a hash exists. Test sign-in offline and online on two PCs before the cleanup runs.
 - Biometric: drop `serviceAccountKey.json` if the user agrees (decision 6).
 - **Risk:** sign-in. Pilot on one branch for one day.
+- **Done 2026-12-05:** WhatsApp token removed from `constants.dart` (7c16eea); the unused Cloud API
+  service sends nothing without one. The old token is still in the git history: revoke it in Meta.
+- **Password map (2026-12-05, read-only audit):**
+  - Hash = plain SHA-256, no salt (`LocalStorageService.hashPassword`).
+  - The plain password goes to Firestore on almost every user save: `sanitizeForCloudUpload` keeps
+    `password`, so every `save_user` upload (sync_service, LAN server uploader, server page) sends it.
+    It is also in Hive (`local_users`, `offline_pw__*`, `app_settings.user_data`, `sync_queue`), in
+    secure storage without DPAPI, and in LAN `save_user` messages (plain `ws://`), kept 7 days in
+    `lan_event_log`.
+  - Every sign-in path already accepts the hash, so the plain copy is not needed to sign in.
+  - Traps: where only a hash exists, `saveLocalUser` / `saveCredentials` / `downloadUsers` write
+    '112233' as the password AND overwrite the hash; admin edit without a new password saves '112233';
+    settings (online) and the madrassa guardian override set `password` without a new hash (the OLD
+    password keeps working).
+  - Back doors in sign-in: '112233' accepted when any plain password exists; the stored hash itself
+    works as a password; any password works on a record with neither field; hard-coded master-admin
+    passwords; '123456' / 'admin123' in branches management; 'admin1122' admin gate; delete-account
+    tries default passwords against Firebase.
+  - Shown to admins: the user edit dialog pre-fills the real password; the madrassa enrollment
+    dialog can reveal the guardian's password.
+- **Proposed order (each its own commit, pilot first):**
+  A. Keep the hash right: every password change writes a new hash; never write '112233' over a
+     real hash. (No sign-in change.)
+  B. Stop sending the plain password: strip it from cloud uploads and LAN messages; stop pre-filling
+     it in edit dialogs. Sign-in keeps working through the hash.
+  C. Remove the back doors (needs the user's yes per item: some people may sign in that way today).
+  D. One-time clean-up removing the plain field from cloud user documents, only where a hash exists.
+  E. Later: salted slow hash (needs a migration at each user's next sign-in).
 
 ## Phase 4: data correctness (1.6.8 / 1.6.9, one item per commit)
 Each one gets a test written first that shows the bug.
