@@ -50,6 +50,7 @@ import 'package:gmwf/services/stock/stock_repair.dart';
 import 'package:gmwf/services/stock/proforma_relabel_fix.dart';
 import 'package:gmwf/services/patient_repair.dart';
 import 'package:gmwf/services/token_sync_repair.dart';
+import 'package:gmwf/services/token_duplicate_merge.dart';
 import 'package:gmwf/services/dispensary_archive.dart';
 import 'package:gmwf/services/branch_scope.dart';
 import 'package:gmwf/services/stock/stock_sync.dart';
@@ -333,6 +334,10 @@ class SyncService {
       unawaited(Future<void>.delayed(const Duration(minutes: 2), () async {
         await DispensaryArchive.ensureOpen();
         await TokenSyncRepair.runIfNeeded();
+        // Exact copies of one token (same person, medicines, dispense, CNIC) merge into one;
+        // the copies are kept in local_entries_merged. Every start: old copies can come back
+        // from a desk's re-send backlog (token_duplicate_merge.dart).
+        await TokenDuplicateMerge.run();
         await DispensaryArchive.runIfNeeded();
       }));
       // One-time: other branches' swept items leave this PC's upload queues (branch_scope.dart).
