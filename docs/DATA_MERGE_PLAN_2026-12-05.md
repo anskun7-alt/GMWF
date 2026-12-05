@@ -152,3 +152,20 @@ Probe: `sandbox/madrassa_lines_probe_test.dart` (copies of this PC's data).
 - 2026-12-05: audit done (three read-only audits + probes on copies). Plan written. Waiting for the
   user's go-ahead on Step A.
 - 2026-12-05: Step E added (Quran lines cause found, hidden statuses, transfers, double saves).
+- 2026-12-05: **Step A done in code** (user: "Yes, start both"): A.1 patient repair writes no second
+  copy; A.2 token uploads use `patientId` only and never a token number
+  (`PatientRecordRules.isTokenNumber`); A.3 token states never become a category
+  (`isPatientCategory`, token screen heal + PatientRepair); A.4 Data clean-up merge archives old
+  spellings in `local_patients_merged`, no `delete_patient`; A.5 employee same-name join no longer
+  automatic (`byHand` only, same CNIC + branch, archive in `local_employees_merged`); A.6 account
+  repair keeps revoked / deleted states, removes only alias copies of repaired accounts, skips
+  unchanged writes; A.7 madrassa writes keep the student's own branch
+  (`MadrassaLocalStorage.ownBranchFor`), removed duplicate keys fill blanks first, enrolment warns on
+  a likely same student (`MadrassaStudentMatch`); A.8 exact patient lookups try every spelling
+  (`PatientRecordRules.patientFor`). Not seen in the running app.
+- 2026-12-05: **Step E.1 started:** `models/madrassa_hifz_progress.dart` (rule + cached per-box sums).
+  Old → new on this PC: roll 7 5,760 → 8,433, roll 6 6,912 → 8,112, roll 15 21 → 754; nazra
+  unchanged. Wired: student list (cell, sort, card bar, progress dialog), profile page, overview
+  (progress dialog, Overall / Daily / Weekly / Monthly). **Still to wire:** progress view,
+  parent report card, daily log card ("Hifz complete" badge), monthly report, report PDFs
+  (`madrassa_report_helper` 776 / 1248). Tests: `sandbox/data_merge_step_a_test.dart` (12).

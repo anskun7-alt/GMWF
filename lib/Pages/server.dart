@@ -6326,7 +6326,8 @@ class ServerSyncManager {
         }
 
         // Direct write patient profile so historical patient details are queryable
-        final pid = (cleanData['patientId'] ?? cleanData['id'] ?? '').toString().trim();
+        // patientId only: a token's own `id` is its number, not a patient (Step A.2).
+        final pid = (cleanData['patientId'] ?? '').toString().trim();
         if (pid.isNotEmpty && !pid.startsWith('unknown_')) {
           try {
             // Not the token's old copy of name / phone / age over a newer patient edit, and

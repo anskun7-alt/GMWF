@@ -43,6 +43,17 @@ class PatientRecordRules {
     return out.toList();
   }
 
+  /// The patient stored under any spelling of [id] (dashed / plain CNIC, either child form),
+  /// trying [id] itself first; null when none. A patient is kept under its dashed key, while
+  /// tokens and prescriptions carry the plain id (Step A.8).
+  static Map<String, dynamic>? patientFor(Box box, String? id) {
+    for (final k in idVariants(id)) {
+      final v = box.get(k);
+      if (v is Map) return Map<String, dynamic>.from(v);
+    }
+    return null;
+  }
+
   static bool isDeleted(String? id) {
     final v = idVariants(id);
     return v.isNotEmpty && DeletedRecords.anyDeleted(DeletedRecords.patient, v);
@@ -101,6 +112,28 @@ class PatientRecordRules {
     } catch (_) {}
   }
 
+  /// True for a patient category (Zakat / Non-Zakat / GMWF, any spelling, Karachi "Standard"
+  /// / "20 PKR" = Zakat). A token state (waiting, completed, pending, skipped …) is not.
+  static bool isPatientCategory(Object? v) {
+    final s = (v ?? '').toString().toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+    return const {'zakat', 'nonzakat', 'gmwf', 'standard', '20pkr', '100pkr'}.contains(s);
+  }
+
+  /// True when [id] is the token's own number rather than a patient id: equal to the token's
+  /// serial / token number, or shaped like a day serial (6 date digits, then letters / numbers,
+  /// e.g. `051226-HAJI-012`, `051226M012`) and neither a CNIC nor a child id.
+  static bool isTokenNumber(String id, Map data) {
+    final s = id.trim().toUpperCase();
+    if (s.isEmpty || s.contains('_CHILD_')) return false;
+    for (final f in const ['serial', 'tokenSerial', 'tokenNumber', 'token']) {
+      final v = (data[f] ?? '').toString().trim().toUpperCase();
+      if (v.isNotEmpty && v == s) return true;
+    }
+    final digits = s.replaceAll(RegExp(r'\D'), '');
+    if (digits.length == 13 && RegExp(r'^[\d\-\s]+$').hasMatch(s)) return false;
+    return RegExp(r'^\d{6}[-_ ]?[A-Z]').hasMatch(s);
+  }
+
   /// The patient-profile write that goes with a token upload, or null for none.
   /// * deleted patient → none;
   /// * this PC holds the patient → ids only (the profile itself is uploaded by save_patient;
@@ -109,6 +142,9 @@ class PatientRecordRules {
   static Map<String, dynamic>? profileFromToken(String pid, Map data, String branchId) {
     final id = pid.trim();
     if (id.isEmpty || id.startsWith('unknown_')) return null;
+    // A token without a patientId used to fall back to its own id = the token number, and a
+    // patient profile was created under that number (Karachi: `DDMMYY-HAJI-NNN` patients).
+    if (isTokenNumber(id, data)) return null;
     if (isDeleted(id)) return null;
     var known = false;
     try {

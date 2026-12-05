@@ -14,6 +14,7 @@ import 'package:hive_flutter/hive_flutter.dart';
 import '../services/branch_directory.dart';
 import '../services/local_storage_service.dart';
 import '../services/dispensary_archive.dart';
+import '../services/patient_record_rules.dart';
 import '../services/serials_service.dart';
 import '../services/camp_session_service.dart';
 import '../services/quota_service.dart';
@@ -928,13 +929,12 @@ class DispensaryNotifier
             final pCnic = (entry['patientCnic'] ?? entry['cnic'] ?? entry['guardianCnic'] ?? '').toString().replaceAll('-', '').replaceAll(' ', '').trim();
             final pId = (entry['patientId'] ?? entry['id'] ?? '').toString().trim();
             Map<String, dynamic>? foundPatient;
-            if (pCnic.isNotEmpty && pCnic != '0000000000000' && patBox.containsKey(pCnic)) {
-              final raw = patBox.get(pCnic);
-              if (raw is Map) foundPatient = Map<String, dynamic>.from(raw);
+            // Any spelling (dashed / plain): the patient is kept under the dashed CNIC.
+            if (pCnic.isNotEmpty && pCnic != '0000000000000') {
+              foundPatient = PatientRecordRules.patientFor(patBox, pCnic);
             }
-            if (foundPatient == null && pId.isNotEmpty && patBox.containsKey(pId)) {
-              final raw = patBox.get(pId);
-              if (raw is Map) foundPatient = Map<String, dynamic>.from(raw);
+            if (foundPatient == null && pId.isNotEmpty) {
+              foundPatient = PatientRecordRules.patientFor(patBox, pId);
             }
             if (foundPatient != null) {
               bool blank(dynamic v) {

@@ -18,6 +18,7 @@ import '../../../services/user_theme_service.dart';
 import '../../../services/image_upload_service.dart';
 import '../../../widgets/photo_viewer.dart';
 import '../utils/madrassa_local_storage.dart';
+import '../models/madrassa_hifz_progress.dart';
 import '../widgets/student_progress_dialog.dart';
 import '../utils/photo_upload_helper.dart';
 
@@ -566,9 +567,10 @@ class _StudentManagementViewState extends ConsumerState<StudentManagementView> {
     final studentId = studentData['id']?.toString() ?? '';
     final branchId = _effectiveBranch;
 
-    final totalLines = 8640;
-    final currentLines = (studentData['currentLines'] as num?)?.toInt() ?? 0;
-    final prevLines = int.tryParse(studentData['prevHifzLines']?.toString() ?? '0') ?? 0;
+    const totalLines = MadrassaHifzProgress.fullLines;
+    // Lines here = every day's new lines in the log (MadrassaHifzProgress), not the counter.
+    final prevLines = MadrassaHifzProgress.linesBefore(studentData);
+    final currentLines = MadrassaHifzProgress.of(studentData, studentId: studentId) - prevLines;
     // joinDate may be stored as Timestamp or ISO string
     final dynamic joinField = studentData['joinDate'];
     Timestamp? joinTimestamp;
@@ -911,9 +913,8 @@ class _StudentManagementViewState extends ConsumerState<StudentManagementView> {
   /// Compact progress text for the register (Hifz lines % or Qaida lesson).
   Widget _progressCell(BuildContext context, Map<String, dynamic> d) {
     final c = context.comfort;
-    final lines = (d['currentLines'] as num?)?.toInt() ?? int.tryParse(d['currentLines']?.toString() ?? '') ?? 0;
-    final prevL = int.tryParse(d['prevHifzLines']?.toString() ?? '0') ?? 0;
-    final totalL = lines + prevL;
+    // Before joining + every day's new lines in the log (MadrassaHifzProgress).
+    final totalL = MadrassaHifzProgress.of(d);
     double value;
     String label;
     Color tone;
@@ -1097,15 +1098,7 @@ class _StudentManagementViewState extends ConsumerState<StudentManagementView> {
           final bVal = int.tryParse(b['rollNumber']?.toString() ?? '') ?? 999999;
           return aVal.compareTo(bVal);
         } else if (_sortBy == 'progress') {
-          final aLines = (a['currentLines'] as num?)?.toInt() ?? 0;
-          final aPrev = int.tryParse(a['prevHifzLines']?.toString() ?? '0') ?? 0;
-          final aTotal = aLines + aPrev;
-
-          final bLines = (b['currentLines'] as num?)?.toInt() ?? 0;
-          final bPrev = int.tryParse(b['prevHifzLines']?.toString() ?? '0') ?? 0;
-          final bTotal = bLines + bPrev;
-
-          return bTotal.compareTo(aTotal);
+          return MadrassaHifzProgress.of(b).compareTo(MadrassaHifzProgress.of(a));
         } else if (_sortBy == 'joinDate') {
           final dynamic aJoinRaw = a['joinDate'];
           final dynamic bJoinRaw = b['joinDate'];
@@ -1677,7 +1670,8 @@ class _StudentManagementViewState extends ConsumerState<StudentManagementView> {
               overflow: TextOverflow.ellipsis,
               style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5, color: c.textPrimary, fontFamilyFallback: const ['Noori'])),
         ]);
-    final lines = (d['currentLines'] as num?)?.toInt() ?? int.tryParse(d['currentLines']?.toString() ?? '') ?? 0;
+    // Total memorised (before joining + every day's new lines), MadrassaHifzProgress.
+    final lines = MadrassaHifzProgress.of(d);
     return Container(
       margin: const EdgeInsetsDirectional.fromSTEB(10, 0, 10, 10),
       padding: const EdgeInsets.all(10),

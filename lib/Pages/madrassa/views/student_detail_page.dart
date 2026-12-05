@@ -9,6 +9,7 @@ import '../../../widgets/read_only_document_tile.dart';
 import '../../../services/image_upload_service.dart';
 import '../../../services/local_storage_service.dart';
 import '../utils/madrassa_local_storage.dart';
+import '../models/madrassa_hifz_progress.dart';
 import '../student_fee_ledger.dart';
 import '../dialogs/enrollment_dialog.dart';
 import '../dialogs/change_student_branch_dialog.dart';
@@ -446,14 +447,18 @@ class _StudentDetailPageState extends State<StudentDetailPage> {
             ?.toString();
         final status = (_data['status'] ?? 'active').toString();
 
-        final currentLines = int.tryParse(_data['currentLines']?.toString() ?? '0') ?? 0;
         final isNazra = (_data['isNazra'] == true) ||
             (_data['program']?.toString().toLowerCase() == 'nazra') ||
             (_data['class']?.toString().toLowerCase() == 'nazra') ||
             LocalStorageService.isMadrassaNazraOnly(_effectiveBranch);
-        final prevLines = isNazra ? 0 : (int.tryParse(_data['prevHifzLines']?.toString() ?? '0') ?? 0);
-        final totalLines = currentLines + prevLines;
-        const maxLines = 8640;
+        // Lines here = every day's new lines in the log; total = before joining + here
+        // ("Hifz completed" = all 8,640). MadrassaHifzProgress, not the running counter.
+        final currentLines = MadrassaHifzProgress.hereOf(_data);
+        final prevLines = isNazra ? 0 : MadrassaHifzProgress.linesBefore(_data);
+        final totalLines = isNazra
+            ? currentLines
+            : MadrassaHifzProgress.total(_data, currentLines);
+        const maxLines = MadrassaHifzProgress.fullLines;
         final pct = ((totalLines / maxLines) * 100).clamp(0.0, 100.0).toStringAsFixed(1);
         final isQaidaComp = _data['qaidaCompleted'] == true || _data['qaidaSabak'] == 'completed';
         final qaidaLesson = int.tryParse(_data['qaidaSabak']?.toString() ?? '1') ?? 1;

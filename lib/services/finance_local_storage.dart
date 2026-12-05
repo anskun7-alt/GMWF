@@ -5383,7 +5383,14 @@ class FinanceLocalStorage {
 
   /// Scans local_employees for duplicate profiles (e.g. shadow lowercase user account + title-cased HR record)
   /// and automatically consolidates them into the single authoritative record, non-destructively merging all data.
-  static Future<int> deduplicateEmployeeRecords() async {
+  ///
+  /// NOT automatic any more (DATA_MERGE_PLAN Step A.5, 2026-12-05): it joined employees with
+  /// the SAME NAME across all branches and deleted the other one permanently in the cloud, so
+  /// two people with one name became one. The automatic callers (after each download, office
+  /// screens) now do nothing; [byHand] is for a supervised tool. Even then a join needs the
+  /// same CNIC (13 digits) in the same branch, and the other copy is archived, not deleted.
+  static Future<int> deduplicateEmployeeRecords({bool byHand = false}) async {
+    if (!byHand) return 0;
     if (!Hive.isBoxOpen(LocalStorageService.employeesBox)) return 0;
     final empBox = employeesBox;
     final keys = List.from(empBox.keys);
@@ -5393,10 +5400,11 @@ class FinanceLocalStorage {
       final val = empBox.get(k);
       if (val is! Map) continue;
       final emp = Map<String, dynamic>.from(val);
-      final rawName = (emp['name'] ?? emp['employeeName'] ?? '').toString().trim().toLowerCase();
-      if (rawName.isEmpty || isPlaceholderEmployee(emp)) continue;
-
-      groups.putIfAbsent(rawName, () => []).add(emp);
+      if (isPlaceholderEmployee(emp)) continue;
+      final cnic = (emp['cnic'] ?? '').toString().replaceAll(RegExp(r'\D'), '');
+      if (cnic.length != 13) continue;
+      final branch = (emp['branchId'] ?? '').toString().trim().toLowerCase();
+      groups.putIfAbsent('$cnic|$branch', () => []).add(emp);
     }
 
     int deduplicatedCount = 0;
@@ -5511,19 +5519,14 @@ class FinanceLocalStorage {
           }
         }
 
-        // Delete loser locally
+        // The other copy moves to the merged-copies box (nothing erased, no cloud delete).
+        final mergedBox = await LocalStorageService.ensureBoxOpen('local_employees_merged');
+        await mergedBox.put(loserId, _sanitize({
+          ...loser,
+          'mergedInto': winnerId,
+          'mergedAt': _nowIso(),
+        }));
         await empBox.delete(loserId);
-
-        // Delete loser from Firestore
-        final bId = LocalStorageService.sanitizeBranchId(loser['branchId']?.toString(), fallback: 'karachi');
-        await LocalStorageService.enqueueSync({
-          'type': 'delete_employee',
-          'branchId': bId,
-          'localId': loserId,
-          'employeeId': loserId,
-          'permanent': true,
-        });
-        await addDeletedEmployeeTombstone(loserId);
 
         // Remap user in usersBox if pointing to loser
         if (Hive.isBoxOpen(LocalStorageService.usersBox)) {

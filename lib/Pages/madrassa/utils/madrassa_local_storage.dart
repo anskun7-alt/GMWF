@@ -300,21 +300,40 @@ class MadrassaLocalStorage {
 
   // ── Students Cache ─────────────────────────────────────────────────────────
 
+  static bool _isRealBranch(String b) =>
+      b.isNotEmpty && !const {'all', 'global', 'main', 'hq', 'unknown', 'null'}.contains(b);
+
+  /// The branch a student belongs to: the branch in [data], else the branch of a copy already
+  /// stored on this PC, else [givenBranch] (the screen's / caller's branch).
+  ///
+  /// Writes used to stamp the CALLER's branch onto the student: a screen in Karachi that found
+  /// a Gujrat student through the cross-branch lookup saved him again under Karachi, so he was
+  /// then listed in both branches without any transfer (DATA_MERGE_PLAN Step A.7). A transfer
+  /// passes the new branch in [data], so it still moves the student.
+  static String ownBranchFor(String givenBranch, String studentId, Map<String, dynamic> data) {
+    final fromData = normalizeBranch((data['branchId'] ?? data['branch'] ?? '').toString().trim().toLowerCase());
+    if (_isRealBranch(fromData)) return fromData;
+    final cleanId = studentId.contains('__std__') ? studentId.split('__std__').last.trim() : studentId.trim();
+    if (Hive.isBoxOpen(studentsBox) && cleanId.isNotEmpty) {
+      final box = _getStudentsBox();
+      final own = box.get(_studentKey(givenBranch, cleanId));
+      final stored = own is Map ? own : getStudentCached(givenBranch, cleanId);
+      final b = normalizeBranch((stored?['branchId'] ?? '').toString().trim().toLowerCase());
+      if (_isRealBranch(b)) return b;
+    }
+    return normalizeBranch(givenBranch);
+  }
+
   static Future<void> cacheStudent(String branchId, String studentId, Map<String, dynamic> data) async {
     final cleanId = studentId.contains('__std__') ? studentId.split('__std__').last.trim() : studentId.trim();
-    final canonicalKey = _studentKey(branchId, cleanId);
     final box = await LocalStorageService.ensureBoxOpen(studentsBox);
+    // The student's own branch, never just the caller's (Step A.7).
+    final ownBranch = ownBranchFor(branchId, cleanId, data);
+    final canonicalKey = _studentKey(ownBranch, cleanId);
     final rawExisting = box.get(canonicalKey);
-    final merged = <String, dynamic>{
-      if (rawExisting is Map) ...Map<String, dynamic>.from(rawExisting),
-      ...data,
-      'id': cleanId,
-      'branchId': normalizeBranch(branchId),
-    };
-    await box.put(canonicalKey, _sanitize(merged));
 
-    // Clean up any legacy or duplicate keys for the same student id. Scanning every key is
-    // O(n), so only do it when the canonical record is new (updates cannot create duplicates).
+    // Other keys holding the same student id. Scanning every key is O(n), so only when the
+    // canonical record is new (updates cannot create duplicates).
     final duplicateKeys = (rawExisting is Map ? const [] : box.keys.toList()).where((k) {
       final str = k.toString();
       if (str == canonicalKey) return false;
@@ -323,6 +342,26 @@ class MadrassaLocalStorage {
           : (str.startsWith('madrassa_std_') ? str.replaceFirst('madrassa_std_', '').trim() : str.trim());
       return kId == cleanId;
     }).toList();
+
+    // Their fields fill blanks first, so removing those keys loses nothing.
+    final fill = <String, dynamic>{};
+    for (final dk in duplicateKeys) {
+      final dv = box.get(dk);
+      if (dv is Map) {
+        dv.forEach((key, value) {
+          final s = (value ?? '').toString().trim();
+          if (s.isNotEmpty && s != 'null') fill.putIfAbsent(key.toString(), () => value);
+        });
+      }
+    }
+    final merged = <String, dynamic>{
+      ...fill,
+      if (rawExisting is Map) ...Map<String, dynamic>.from(rawExisting),
+      ...data,
+      'id': cleanId,
+      'branchId': ownBranch,
+    };
+    await box.put(canonicalKey, _sanitize(merged));
 
     for (final dupKey in duplicateKeys) {
       await box.delete(dupKey);
@@ -345,7 +384,8 @@ class MadrassaLocalStorage {
         ? cleanInputId 
         : 'madrassa_std_${DateTime.now().millisecondsSinceEpoch}';
 
-    var effectiveBranchId = normalizeBranch(branchId);
+    // The student's own branch (data / stored copy) before the caller's (Step A.7).
+    var effectiveBranchId = ownBranchFor(branchId, effectiveStudentId, data);
     if (effectiveBranchId == 'all' || effectiveBranchId == 'global' || effectiveBranchId.isEmpty) {
       final studentBranch = (data['branchId'] ?? data['branch'] ?? '').toString().toLowerCase().trim();
       if (studentBranch.isNotEmpty && studentBranch != 'all' && studentBranch != 'global') {

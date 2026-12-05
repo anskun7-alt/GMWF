@@ -5145,6 +5145,17 @@ class LocalStorageService {
   /// 4. Ensures fallback passwords ('112233') and hashes exist so offline login works reliably.
   /// 5. Standardizes keys in `local_users` to canonical set (`uid`, `'user:$uid'`, `'user:$email'`, `'user:$usernameLower'`) and eliminates orphaned copies.
   /// 6. Synchronizes credentials to `OfflineAuthService`.
+  /// True when [stored] already holds the same account record as [next] (JSON-equal).
+  static bool _sameUserRecord(Object? stored, Map<String, dynamic> next) {
+    if (stored is! Map) return false;
+    try {
+      String enc(Object v) => jsonEncode(v, toEncodable: (o) => o.toString());
+      return enc(sanitize(Map<String, dynamic>.from(stored))) == enc(next);
+    } catch (_) {
+      return false;
+    }
+  }
+
   static Future<Map<String, int>> repairAndSanitizeLocalAccounts({bool force = false}) async {
     final Map<String, int> summary = {
       'totalScanned': 0,
@@ -5381,6 +5392,8 @@ class LocalStorageService {
 
       // 6. Sanitize, repair roles, passwords, and write canonical keys
       final Set<dynamic> validCanonicalKeys = {};
+      final Set<String> repairedUids = {};
+      final Set<String> repairedEmails = {};
 
       for (final userMap in activeClusters) {
         final sanitized = sanitize(userMap);
@@ -5497,15 +5510,17 @@ class LocalStorageService {
         sanitized['userRole'] = role;
         sanitized['roles'] = [role];
 
-        // Status & active state
-        sanitized['status'] = 'active';
-        sanitized['accountStatus'] = 'active';
-        sanitized['isActive'] = true;
-        sanitized['isRevoked'] = false;
-        sanitized['accessRevoked'] = false;
+        // Status & active state: the account's own state is KEPT (revoked, suspended and
+        // deleted accounts stay so). This used to set every account with a role back to active
+        // every 12 hours, undoing revokes and deletes (DATA_MERGE_PLAN Step A.6). Only a
+        // missing state reads as active.
+        final ownStatus = (sanitized['status'] ?? sanitized['accountStatus'] ?? '').toString().trim();
+        if (ownStatus.isEmpty) {
+          sanitized['status'] = 'active';
+          sanitized['accountStatus'] = 'active';
+        }
+        sanitized['isActive'] ??= true;
         sanitized['isCorruptedOrOrphanAuth'] = false;
-        sanitized['isDeleted'] = false;
-        sanitized.remove('deletedAt');
         sanitized.remove(null);
         sanitized.remove('null');
 
@@ -5589,9 +5604,12 @@ class LocalStorageService {
         };
 
         for (final k in keysToWrite) {
-          await box.put(k, sanitized);
+          // Unchanged copies are not rewritten (every write wakes the screens watching the box).
+          if (!_sameUserRecord(box.get(k), sanitized)) await box.put(k, sanitized);
           validCanonicalKeys.add(k);
         }
+        if (uid.isNotEmpty) repairedUids.add(uid);
+        if (email.isNotEmpty) repairedEmails.add(email);
 
         // Cache in OfflineAuthService
         final effectivePw = sanitized['password']?.toString() ?? '112233';
@@ -5629,8 +5647,18 @@ class LocalStorageService {
         validCanonicalKeys.add(mk);
       }
 
+      // Only old alias copies of an account repaired above are removed (same uid / e-mail).
+      // Keys this repair does not know (offline sign-in data, other records) are left alone:
+      // they used to be deleted too (Step A.6).
       final strayKeys = box.keys.where((k) => !validCanonicalKeys.contains(k)).toList();
       for (final sk in strayKeys) {
+        final sv = box.get(sk);
+        if (sv is! Map) continue;
+        final sUid = (sv['uid'] ?? sv['id'] ?? '').toString().trim();
+        final sEmail = (sv['email'] ?? '').toString().trim().toLowerCase();
+        final isAliasCopy = (sUid.isNotEmpty && repairedUids.contains(sUid)) ||
+            (sUid.isEmpty && sEmail.isNotEmpty && repairedEmails.contains(sEmail));
+        if (!isAliasCopy) continue;
         await box.delete(sk);
         summary['duplicatesPurged'] = (summary['duplicatesPurged'] ?? 0) + 1;
       }
@@ -12487,10 +12515,10 @@ class LocalStorageService {
 
           if (changed) {
             final sanitized = sanitize(pMap);
+            // Only this record is rewritten. It used to be written a SECOND time under the
+            // plain-digit id as well, which doubled every adult patient (dashed key + plain
+            // key) every time this repair ran (DATA_MERGE_PLAN Step A.1).
             await pBox.put(k, sanitized);
-            if (resolvedId.isNotEmpty && k.toString() != resolvedId) {
-              await pBox.put(resolvedId, sanitized);
-            }
             patientsRepaired++;
           }
         }
@@ -14226,10 +14254,9 @@ class LocalStorageService {
     Map<String, Map<String, dynamic>> patientMap = {};
     final patientBox = Hive.box(patientsBox);
     for (final pid in uniquePatientIds) {
-      final localData = patientBox.get(pid);
-      if (localData is Map) {
-        patientMap[pid] = Map<String, dynamic>.from(localData);
-      }
+      // Any spelling: the patient is kept under the dashed CNIC, tokens carry plain digits.
+      final localData = PatientRecordRules.patientFor(patientBox, pid);
+      if (localData != null) patientMap[pid] = localData;
     }
 
     final guardianCnics = <String>{};

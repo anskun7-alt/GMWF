@@ -20,6 +20,7 @@ import '../../../../widgets/media_upload_tile.dart';
 import '../../../utils/formatters.dart';
 import '../utils/madrassa_local_storage.dart';
 import '../utils/madrassa_roll_numbers.dart';
+import '../utils/madrassa_student_match.dart';
 import '../../../../services/sync_service.dart';
 import '../../../../services/camp_session_service.dart';
 import '../../../widgets/app_feedback.dart';
@@ -1291,6 +1292,56 @@ void showAddStudentDialog(
                     context.t('Please correct all validation errors to continue'),
                   );
                   return;
+                }
+
+                // A new student who looks like one already in this branch (same name and the
+                // same guardian / CNIC / phone): ask before making a second record.
+                if (!isEdit) {
+                  final same = MadrassaStudentMatch.likelySame(
+                    students: MadrassaLocalStorage.getAllStudentsCached(selectedBranch),
+                    name: nameCtrl.text,
+                    guardianName: guardianNameCtrl.text,
+                    guardianCnic: guardianCnicCtrl.text,
+                    phone: contactCtrl.text,
+                  );
+                  if (same.isNotEmpty) {
+                    final goOn = await showDialog<bool>(
+                      context: ctx,
+                      builder: (dctx) => AlertDialog(
+                        title: Text(context.t('This student may already be enrolled')),
+                        content: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(context.t('Already in this branch:')),
+                            const SizedBox(height: 8),
+                            for (final s in same.take(5))
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 4),
+                                child: Text(
+                                  '• ${s['name'] ?? ''} · ${context.t('Roll')} ${s['rollNumber'] ?? '-'}'
+                                  '${(s['guardianName'] ?? '').toString().isNotEmpty ? ' · ${s['guardianName']}' : ''}'
+                                  ' · ${s['status'] ?? 'active'}',
+                                ),
+                              ),
+                            const SizedBox(height: 8),
+                            Text(context.t('Open that student instead, unless this is a different child (for example a brother or sister with the same name).')),
+                          ],
+                        ),
+                        actions: [
+                          OutlinedButton(
+                            onPressed: () => Navigator.pop(dctx, false),
+                            child: Text(context.l.cancel),
+                          ),
+                          FilledButton(
+                            onPressed: () => Navigator.pop(dctx, true),
+                            child: Text(context.t('Enrol anyway')),
+                          ),
+                        ],
+                      ),
+                    );
+                    if (goOn != true) return;
+                  }
                 }
 
                 setDs(() => isSaving = true);

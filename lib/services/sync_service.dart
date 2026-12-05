@@ -3252,7 +3252,8 @@ class SyncService {
               }
 
               // Direct write patient profile
-              final pid = (fsData['patientId'] ?? fsData['id'] ?? '').toString().trim();
+              // patientId only: a token's own `id` is its number, not a patient (Step A.2).
+              final pid = (fsData['patientId'] ?? '').toString().trim();
               // The token's copy of name / phone / age is from the visit day. Writing it over
               // the patient's profile on every token upload undid later edits of the patient
               // (and re-created deleted patients). See PatientRecordRules.profileFromToken.

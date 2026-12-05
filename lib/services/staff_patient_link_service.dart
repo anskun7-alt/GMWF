@@ -5,6 +5,7 @@ import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:gmwf/services/local_storage_service.dart';
 import 'package:gmwf/services/dispensary_archive.dart';
+import 'package:gmwf/services/patient_record_rules.dart';
 import 'package:gmwf/pages/dispensary/doctor/patient_history.dart';
 
 class StaffPatientLinkService {
@@ -176,8 +177,8 @@ class StaffPatientLinkService {
 
       // Direct CNIC lookup
       if (cleanCnic.isNotEmpty) {
-        final direct = pBox.get(cleanCnic);
-        if (direct is Map) return Map<String, dynamic>.from(direct);
+        final direct = PatientRecordRules.patientFor(pBox, cleanCnic);
+        if (direct != null) return direct;
       }
 
       // Linear search

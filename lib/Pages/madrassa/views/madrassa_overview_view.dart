@@ -21,6 +21,7 @@ import '../madrassa_strings.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/madrassa_providers.dart';
 import '../utils/madrassa_local_storage.dart';
+import '../models/madrassa_hifz_progress.dart';
 import '../../../design/design_system.dart';
 
 class MadrassaOverviewView extends ConsumerStatefulWidget {
@@ -174,9 +175,9 @@ class _MadrassaOverviewViewState extends ConsumerState<MadrassaOverviewView> {
 
   void _showStudentProgressDialog(BuildContext context, Map<String, dynamic> studentData) {
     final studentId = studentData['id']?.toString() ?? '';
-    final totalLines = 8640;
-    final currentLines = (studentData['currentLines'] as num?)?.toInt() ?? 0;
-    final prevLines = int.tryParse(studentData['prevHifzLines']?.toString() ?? '0') ?? 0;
+    const totalLines = MadrassaHifzProgress.fullLines;
+    final prevLines = MadrassaHifzProgress.linesBefore(studentData);
+    final currentLines = MadrassaHifzProgress.of(studentData, studentId: studentId) - prevLines;
 
     final dynamic joinField = studentData['joinDate'];
     Timestamp? joinTimestamp;
@@ -246,90 +247,12 @@ class _MadrassaOverviewViewState extends ConsumerState<MadrassaOverviewView> {
   }
 
   int _calculateProgress(Map<String, dynamic> student, List<Map<String, dynamic>> allLogs, String timeframe) {
-    final sId = student['id'] ?? '';
-    final prevHifzLines = int.tryParse(student['prevHifzLines']?.toString() ?? '0') ?? 0;
-    final studentCurrentLines = (student['currentLines'] as num?)?.toInt() ?? (int.tryParse(student['currentLines']?.toString() ?? '') ?? 0);
-
-    if (timeframe == 'Overall') {
-      int latestMadrassaLines = studentCurrentLines;
-      if (allLogs.isNotEmpty) {
-        final sortedLogs = List<Map<String, dynamic>>.from(allLogs)
-          ..sort((a, b) => a['dateKey'].toString().compareTo(b['dateKey'].toString()));
-        for (int i = sortedLogs.length - 1; i >= 0; i--) {
-          final sLog = sortedLogs[i][sId];
-          if (sLog is Map && sLog.containsKey('currentLines')) {
-            final parsed = (sLog['currentLines'] as num?)?.toInt() ?? int.tryParse(sLog['currentLines']?.toString() ?? '');
-            if (parsed != null && parsed >= 0) {
-              latestMadrassaLines = parsed;
-              break;
-            }
-          }
-        }
-      }
-      return latestMadrassaLines + prevHifzLines;
-    }
-
-    if (allLogs.isEmpty) return 0;
-    final sortedLogs = allLogs;
-
-    if (timeframe == 'Daily') {
-      final latestLog = sortedLogs.last;
-      final studentLog = latestLog[sId];
-      if (studentLog is Map && studentLog.containsKey('currentLines')) {
-        final current = (studentLog['currentLines'] as num?)?.toInt() ?? int.tryParse(studentLog['currentLines']?.toString() ?? '') ?? 0;
-        int prev = 0;
-        for (int i = sortedLogs.length - 2; i >= 0; i--) {
-          final sLog = sortedLogs[i][sId];
-          if (sLog is Map && sLog.containsKey('currentLines')) {
-            final p = (sLog['currentLines'] as num?)?.toInt() ?? int.tryParse(sLog['currentLines']?.toString() ?? '');
-            if (p != null) {
-              prev = p;
-              break;
-            }
-          }
-        }
-        return (current - prev).clamp(0, 9999);
-      }
-      return 0;
-    }
-
-    final latestDateKey = sortedLogs.last['dateKey']?.toString() ?? '';
-    final latestDate = DateTime.tryParse(latestDateKey) ?? DateTime.now();
-
-    DateTime startDate;
-    if (timeframe == 'Weekly') {
-      startDate = latestDate.subtract(const Duration(days: 6));
-    } else {
-      // Monthly
-      startDate = latestDate.subtract(const Duration(days: 29));
-    }
-
-    int endLines = -1;
-    int startLines = -1;
-    for (final log in sortedLogs) {
-      final dateKey = log['dateKey']?.toString() ?? '';
-      final parsedDate = DateTime.tryParse(dateKey);
-      if (parsedDate == null) continue;
-
-      if (parsedDate.isBefore(startDate) || parsedDate.isAfter(latestDate)) {
-        continue;
-      }
-
-      final studentLog = log[sId];
-      if (studentLog is Map && studentLog.containsKey('currentLines')) {
-        final parsed = (studentLog['currentLines'] as num?)?.toInt() ?? int.tryParse(studentLog['currentLines']?.toString() ?? '');
-        if (parsed != null) {
-          if (startLines == -1) startLines = parsed;
-          endLines = parsed;
-        }
-      }
-    }
-
-    if (endLines != -1 && startLines != -1) {
-      return (endLines - startLines).clamp(0, 8640);
-    }
-
-    return 0;
+    // Overall = before joining + every day's new lines (MadrassaHifzProgress); a period = the
+    // sum of the new lines of its days. The running counter in the log is not used: it
+    // restarted from low numbers, so differences of it were wrong.
+    final sId = (student['id'] ?? '').toString();
+    if (timeframe == 'Overall') return MadrassaHifzProgress.of(student, studentId: sId);
+    return madrassaPeriodLines(sId, allLogs, timeframe);
   }
 
   /// Pending guardian leave requests (last month, this month, next month).

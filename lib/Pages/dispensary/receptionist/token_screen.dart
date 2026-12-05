@@ -14,6 +14,7 @@ import 'package:intl/intl.dart';
 
 import 'package:gmwf/services/local_storage_service.dart';
 import 'package:gmwf/services/today_tokens_cache.dart';
+import 'package:gmwf/services/patient_record_rules.dart';
 import 'package:gmwf/services/branch_desk_settings.dart';
 import 'package:gmwf/services/camp_session_service.dart';
 import 'package:gmwf/services/network_health_service.dart';
@@ -1256,6 +1257,9 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
             }
           }
           for (final k in ['gender', 'age', 'dob', 'address', 'bloodGroup', 'status']) {
+            // A token's `status` is its state (waiting / completed …), not the patient's
+            // category: only a real category is taken over (Step A.3).
+            if (k == 'status' && !PatientRecordRules.isPatientCategory(raw[k])) continue;
             if (blank(healed[k]) && !blank(raw[k])) {
               healed[k] = raw[k];
               changed = true;

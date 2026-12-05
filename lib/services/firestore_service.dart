@@ -21,6 +21,7 @@ import 'package:logger/logger.dart';
 import '../models/patient.dart';
 import '../models/token.dart';
 import 'local_storage_service.dart';
+import 'patient_record_rules.dart';
 import 'sync_service.dart';
 import '../realtime/realtime_manager.dart';
 import '../realtime/realtime_events.dart';
@@ -171,9 +172,10 @@ class FirestoreService {
     String guardianCnic = '';
 
     try {
+      // Any spelling (dashed / plain CNIC): the patient is kept under the dashed key.
       final patientData =
-          Hive.box(LocalStorageService.patientsBox).get(patientId);
-      if (patientData is Map) {
+          PatientRecordRules.patientFor(Hive.box(LocalStorageService.patientsBox), patientId);
+      if (patientData != null) {
         final status = (patientData['status'] as String?)?.toLowerCase().trim() ?? 'zakat';
         patientName  = (patientData['name'] as String?)?.trim() ?? 'Unknown Patient';
         patientCnic  = (patientData['cnic'] as String?)?.trim() ?? '';

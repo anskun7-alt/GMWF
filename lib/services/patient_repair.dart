@@ -324,7 +324,8 @@ class PatientRepair {
         if (gender != null && gender.isNotEmpty && gender != 'Unknown') 'gender': gender,
         if ((m['bloodGroup'] ?? '').toString().trim().isNotEmpty) 'bloodGroup': m['bloodGroup'],
         if ((m['phone'] ?? '').toString().trim().isNotEmpty) 'phone': m['phone'],
-        'status': (m['status'] ?? 'Zakat').toString(),
+        // The visit's `status` is the token state (completed, waiting …), not a category.
+        if (PatientRecordRules.isPatientCategory(m['status'])) 'status': m['status'].toString(),
         'createdAt': _stampOf(m).isNotEmpty ? _stampOf(m) : now,
         'updatedAt': now,
         'recoveredBy': flagKey,

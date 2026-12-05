@@ -1505,16 +1505,24 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
         await dBox.flush();
       }
 
-      // Delete old duplicate docs from local patientsBox and enqueue sync
+      // Old spellings move to the merged-copies box (nothing erased). No `delete_patient` is
+      // queued any more: the deleted list holds every spelling of an id, so the KEPT patient
+      // then read as deleted on every PC (DATA_MERGE_PLAN Step A.4).
+      final mergedBox = await LocalStorageService.ensureBoxOpen('local_patients_merged');
       for (final oldId in oldIds) {
+        final old = pBox.get(oldId);
+        if (old is Map) {
+          await mergedBox.put(oldId, {
+            ...Map<String, dynamic>.from(old),
+            'mergedInto': canonicalId,
+            'mergedAt': DateTime.now().toIso8601String(),
+            'mergedBy': 'data_cleanup',
+          });
+        }
         await pBox.delete(oldId);
-        await LocalStorageService.enqueueSync({
-          'type': 'delete_patient',
-          'branchId': branchId,
-          'patientId': oldId,
-        });
-        _log("      🗑️ Deleted duplicate patient locally: $oldId");
+        _log("      📦 Moved duplicate patient to merged copies: $oldId → $canonicalId");
       }
+      await mergedBox.flush();
       await pBox.flush();
     }
   }
