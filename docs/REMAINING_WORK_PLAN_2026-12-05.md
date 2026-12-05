@@ -281,3 +281,37 @@ Each one gets a test written first that shows the bug.
     250 per 2 s now that the server saves one at a time; watch `realtime_outbox` shrink and the
     perf log on the server and one desk. All PCs of a branch must be updated together.
   - Still needs the user: server PC logs, clinic-day LAN check, hardware, printed PDFs.
+- 2026-12-05 later (all pushed to `1.6.7`; none seen in the running app yet):
+  - 58da9c0 version "v1.6.7" under the GMWF name (home, school, server sidebar, office boy, module
+    wrapper). `gmwf_ui` is not under git: its `AppSidebarHeader.version` change lives on this PC only.
+    Desk placement still to decide (user).
+  - 7c16eea WhatsApp token removed from the source (user: revoke it in Meta).
+  - a0a50b9 window comes to the front when restored from the taskbar; second launch hands focus to
+    the running copy. Not checked on a real PC (no desktop tests on the user's PC, user 2026-12-05).
+  - Phase 3 (security) paused by the user; password audit + order A–E are in Phase 3 above.
+  - Requests "not appearing": they were in Jalalpur (user checked Gujrat). Still fixed on the way:
+    61e5bf7 status checks ignore case / spaces, Med Inventory approve skips edits whose batch is gone;
+    77bd315 requests and decisions upload before everything else and are never backlog.
+  - 06bb147 Update Stock edit sheet: "Ask to delete this batch" (delete_medicine request, approval
+    hides the batch in that branch / camp only); approving an edit changes only quantity and expiry
+    (name / form / strength / codes come from the batch); request panel compares only Quantity and
+    Expiry, one "Uploaded" row, plain dates; Dispensary › Patients passes the role, so HQ Manager /
+    Chairman get Edit / Delete (the module never passed it); edits / deletes store the person's name.
+  - f0530d0 donation delete of a cloud-listed donation really deletes (it said "deleted" and did
+    nothing); donations toolbar buttons one size; Patients list one row per patient; categories only
+    Zakat / Non-Zakat / GMWF, Karachi Rs 20 = "Standard" app-wide.
+  - **Measured on this PC's patients box (copy, `sandbox/patient_duplicates_probe_test.dart`):**
+    1,575 records = 991 patients. 485 patients stored twice (dashed + plain CNIC key), ~70 Karachi
+    patients also under token numbers (`011026-HAJI-030`). Status field: Zakat 1,109, none 191,
+    completed 233, pending 6, waiting 2, skipped 1, Non-Zakat 28, GMWF 5.
+  - **Waiting on the user's go-ahead:**
+    (a) patient clean-up rule (user): keep only records with gender AND (CNIC or guardian CNIC);
+        phone / blood / age optional. On this PC: 11 of 991 removed (10 Gujrat, 1 Karachi), history
+        kept, through the normal delete (shared deleted list).
+    (b) one CNIC rule (user): CNIC always stored with dashes (`99999-9999999-9`); records saved
+        without dashes are converted; one record per patient (copies joined, blanks filled, the
+        other copies moved to an archive box, never erased). Needs: which key / patientId stays
+        (tokens and prescriptions point at it), cloud documents, all PCs together.
+    (c) madrassa: the same student listed twice (e.g. Muhammad Hassan twice in the monthly report)
+        and Gujrat students showing in Karachi. User asked to fix these properly (madrassa
+        exception to record in CLAUDE.md when started).
