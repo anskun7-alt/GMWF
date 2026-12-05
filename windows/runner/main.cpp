@@ -60,6 +60,11 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
       } else {
         ::ShowWindow(existing, SW_SHOW);
       }
+      // This copy was just started by the user, so it may hand the focus to the running one.
+      DWORD existing_pid = 0;
+      ::GetWindowThreadProcessId(existing, &existing_pid);
+      if (existing_pid != 0) ::AllowSetForegroundWindow(existing_pid);
+      ::BringWindowToTop(existing);
       ::SetForegroundWindow(existing);
       ::CloseHandle(hMutex);
       ::CoUninitialize();
@@ -81,6 +86,10 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 #endif
 
   flutter::DartProject project(L"data");
+  // Keep the Dart UI on its own thread, so window messages (taskbar click, restore, focus)
+  // are never held up while a screen is busy (2026-12-05: the window stayed behind other
+  // apps). This is today's default; pinned so a Flutter upgrade cannot silently merge them.
+  project.set_ui_thread_policy(flutter::UIThreadPolicy::RunOnSeparateThread);
 
   std::vector<std::string> command_line_arguments =
       GetCommandLineArguments();

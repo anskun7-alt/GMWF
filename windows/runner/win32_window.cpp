@@ -214,6 +214,18 @@ Win32Window::MessageHandler(HWND hwnd,
       }
       return 0;
 
+    case WM_SYSCOMMAND:
+      // Restored from the taskbar (or Alt+Tab / the window menu): make sure the window is
+      // also the front, active one. Before (2026-12-05) it could come back BEHIND the app
+      // that covered it, so users thought GMWF was not running.
+      if ((wparam & 0xFFF0) == SC_RESTORE) {
+        const LRESULT restored = DefWindowProc(hwnd, message, wparam, lparam);
+        BringWindowToTop(hwnd);
+        SetForegroundWindow(hwnd);
+        return restored;
+      }
+      break;
+
     case WM_DWMCOLORIZATIONCOLORCHANGED:
       UpdateTheme(hwnd);
       return 0;
