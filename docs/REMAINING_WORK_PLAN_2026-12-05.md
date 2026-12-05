@@ -106,8 +106,24 @@ Each one gets a test written first that shows the bug.
 
 ---
 
-## Known failures (baseline, fill in during Phase 0)
-- …
+## Known failures (baseline, measured 2026-12-05 on commit 23e2c7b)
+- `sandbox/stock_ledger_test.dart`: 13 pass, 2 fail.
+- `sandbox/proforma_medicines_test.dart`: 2 fail.
+- `sandbox/doctor_panel_update_survival_test.dart`: hangs (stopped after 10 min).
+- `sandbox/app_theme_selection_test.dart`: 5 pass, 3 fail.
+- `test/stock_wipe_test.dart`: 1 fail (does not compile).
+- `test/zkteco_recent_filter_test.dart`: 3 fail.
+- `sandbox/stock_sync_and_report_test.dart`: hangs (from earlier notes, not re-run).
+- Now passing (was listed as failing): `sandbox/prescription_integrity_test.dart` (16 pass).
+- Gate set (must stay green): all `sandbox/lan_*_test.dart`, `outbox_rebuild`, `stock_lan_fixes`,
+  `madrassa_roll_numbers`, `card_photo_reader`, `ramadan_year_and_scan`,
+  `server_entry_lookup_index`, `dispensary_archive`: 64 pass, 1 skipped.
 
 ## Progress
 - 2026-12-05: plan written.
+- 2026-12-05 Phase 0 (code part done): analyze has no errors (infos only); build bundle check
+  passed; gate tests green. Committed and pushed to `1.6.7` in four commits (44889df LAN server
+  saves one at a time, 38e4835 madrassa enroll + roll numbers, 51ed979 CNIC reader + ML Kit
+  package, 23e2c7b guide + plan). Waiting on the user: install 1.6.7 on the server PC + one
+  branch, then send `gmwf_perf.log`, `gmwf_sync.log`, `gmwf_crash.log` (after 30 min and after
+  a full day).
