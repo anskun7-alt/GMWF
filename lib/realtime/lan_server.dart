@@ -1140,6 +1140,37 @@ class LanServer {
     }
   }
 
+  Future<void> _saveChain = Future<void>.value();
+  final Stopwatch _saveBusy = Stopwatch();
+
+  /// Server freeze, 2026-12-04 (gmwf_perf.log: 3–14 s blocks, each during a burst of
+  /// hundreds of save_entry / save_prescription / dispense_completed from desks): every
+  /// incoming message started its save at once, so a burst ran back to back and the window
+  /// got no turn until all were done. Saves now run one after another (as on the desks,
+  /// RealtimeManager._breatheBetweenMessages), with one real event-loop turn after every
+  /// ~12 ms of work. The save time limit starts when the save starts, not while it waits
+  /// its turn, so a long burst is not treated as failed (and resent).
+  Future<void> _saveInTurn(Map<String, dynamic> message) {
+    final done = Completer<void>();
+    _saveChain = _saveChain.then((_) async {
+      if (!_saveBusy.isRunning) _saveBusy.start();
+      if (_saveBusy.elapsedMilliseconds >= 12) {
+        await Future<void>.delayed(Duration.zero);
+        _saveBusy
+          ..reset()
+          ..start();
+      }
+      try {
+        final pending = onMessageReceived?.call(message);
+        if (pending is Future) await pending.timeout(_saveTimeout);
+        done.complete();
+      } catch (e, st) {
+        done.completeError(e, st);
+      }
+    });
+    return done.future;
+  }
+
   /// Runs the server's handler (local save + cloud queue) and ACKs the message only after it
   /// finished. On failure the id is forgotten and no ACK is sent, so the desk resends it.
   Future<void> _deliverAndAck(WebSocket socket, Map<String, dynamic> message, String? messageId) async {
@@ -1157,8 +1188,7 @@ class LanServer {
       // save) kept this id "in flight" forever, so every resend was swallowed and the token
       // never reached the server's store — and the catch-up only sends what is stored.
       // On timeout the message is treated as failed (not ACKed): the desk resends it.
-      final pending = onMessageReceived?.call(message);
-      if (pending is Future) await pending.timeout(_saveTimeout);
+      await _saveInTurn(message);
     } catch (e, st) {
       vprint('❌ onMessageReceived handler threw (peer routing was NOT affected): $e\n$st');
       if (tracked) {
