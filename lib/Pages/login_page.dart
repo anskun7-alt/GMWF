@@ -2069,46 +2069,9 @@ class _LoginPageState extends State<LoginPage> {
       debugPrint('[LoginPage] Notice checking sync_queue for user profile: $e');
     }
 
-    // 4.6 Check local employees box (for teachers or staff registered as employee)
-    try {
-      if (Hive.isBoxOpen(LocalStorageService.employeesBox)) {
-        final empBox = Hive.box(LocalStorageService.employeesBox);
-        for (final val in empBox.values) {
-          if (val is Map) {
-            final e = Map<String, dynamic>.from(val);
-            final eEmail = (e['email'] ?? '').toString().toLowerCase().trim();
-            final eName = (e['name'] ?? e['fullName'] ?? '').toString().toLowerCase().trim();
-            final eId = (e['id'] ?? e['employeeId'] ?? e['localId'] ?? '').toString().toLowerCase().trim();
-            final isMatch = (userEmail.isNotEmpty && eEmail == userEmail) ||
-                (inputLower.isNotEmpty && (eName == inputLower || eId == inputLower)) ||
-                (uid.isNotEmpty && eId == uid.toLowerCase());
-            if (isMatch) {
-              final r = _resolveRoleFromMap(e);
-              if (r.isNotEmpty && r != 'unknown' && r != 'unassigned') {
-                debugPrint('[LoginPage] 🩹 User profile recovered from employees box: $uid (role: $r)');
-                final empUser = {
-                  ...e,
-                  'uid': uid,
-                  'email': user.email ?? e['email'],
-                  'username': inputUsername.split('@').first.toLowerCase(),
-                  'role': r,
-                  'status': 'active',
-                  'accountStatus': 'active',
-                  'isActive': true,
-                  'isCorruptedOrOrphanAuth': false,
-                };
-                unawaited(LocalStorageService.saveLocalUser(empUser));
-                FirebaseFirestore.instance.collection('users').doc(uid).set(
-                  Map<String, dynamic>.from(empUser),
-                  SetOptions(merge: true),
-                ).catchError((_) {});
-                return empUser;
-              }
-            }
-          }
-        }
-      }
-    } catch (_) {}
+    // (4.6 removed, user 2026-12-05: a login account is never made from a matching HR employee
+    // record any more — logins and employees are kept separate. A sign-in with no account
+    // ends below as "not set up"; an admin creates the account.)
 
     // 5. Auth exists in Firebase Auth, but NO profile record exists in Firestore or local database.
     // This is an orphan or corrupted auth account.
