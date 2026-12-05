@@ -24,6 +24,10 @@ class WhatsAppCloudApiService {
     required Uint8List pdfBytes,
     required String fileName,
   }) async {
+    if (!WhatsAppConfig.isConfigured) {
+      debugPrint('[WhatsAppCloudApi] Not configured (no access token); nothing sent.');
+      return null;
+    }
     try {
       final uri = Uri.parse(WhatsAppConfig.mediaUploadUrl);
       final request = http.MultipartRequest('POST', uri);
@@ -67,6 +71,7 @@ class WhatsAppCloudApiService {
     required String fileName,
     String? caption,
   }) async {
+    if (!WhatsAppConfig.isConfigured) return false;
     try {
       final cleanPhone = formatPhoneNumber(recipientPhone);
       final uri = Uri.parse(WhatsAppConfig.sendMessageUrl);

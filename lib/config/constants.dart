@@ -21,8 +21,11 @@ class AppNetwork {
 class WhatsAppConfig {
   static const String businessAccountId = '1747544579732026';
   static const String phoneNumberId = '1288955460961328';
-  static const String accessToken =
-      'EAATJcfK3ZC2cBSMWa3ZCFbQdzQTzZAfBqpCouYeLRuvlDg2d3O6ztAQWANZAqZCaZAo5ZAlYv2suab9raRpvpluTGAe6a4cI0cqUvhZCnUc9N4YMyUCt2pVX0lFg8QwZAFOzWZBhp96CZA1WEOfGFwxmPYRdIiirrdp4fpjuEORmPUNNwOLIiKNL8uBcXfWNwSh4BSeB6oaBBDVVHXqiJ7oh07CckFEgMdiZB1AhLvhyScMXiR5rLUhBfp7FTxTZBZCovLE5yyZA5IRvS15ChLKYHDKZAthZCzaiF';
+  /// No token in the source or on the PCs (security, 2026-12-05). The token that was here is
+  /// public in the git history and must be revoked in Meta. Fully automatic sending is meant to
+  /// run on a server later; until then this stays empty and nothing is sent.
+  static const String accessToken = '';
+  static bool get isConfigured => accessToken.isNotEmpty;
 
   static const String apiVersion = 'v20.0';
   static String get mediaUploadUrl =>
