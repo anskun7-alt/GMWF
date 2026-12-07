@@ -30,9 +30,12 @@ import 'package:flutter/foundation.dart';
 import 'local_storage_service.dart';
 
 class TokenMergePlan {
-  const TokenMergePlan(this.keep, this.extras);
+  const TokenMergePlan(this.keep, this.extras, {this.besideMain = false});
   final dynamic keep;
   final List<dynamic> extras;
+
+  /// True for [TokenDuplicateMerge.planCopiesBesideMain]: "-COLLISION-" copies of the main token.
+  final bool besideMain;
 }
 
 class TokenDuplicateMerge {
@@ -144,6 +147,44 @@ class TokenDuplicateMerge {
     return out;
   }
 
+  static String _digits(Object? v) => (v ?? '').toString().replaceAll(RegExp(r'[^0-9]'), '');
+
+  /// Whether a "-COLLISION-" [copy] is the same visit as the [main] token it sits beside
+  /// (user, 2026-12-07, after a dry run: 432 of 1,271 copies on one PC). Same name (or blank
+  /// in one), same medicines (or none in one), the same CNIC digits (or none in one), and no
+  /// clash in the dispense state. The patient id and time fields may differ: they are what
+  /// the re-sends changed. A different CNIC or name is never merged here.
+  static bool sameVisitAsMain(Map copy, Map main) {
+    final xn = _name(copy), pn = _name(main);
+    if (xn.isNotEmpty && pn.isNotEmpty && xn != pn) return false;
+    final xm = medicinesOf(copy), pm = medicinesOf(main);
+    if (xm.isNotEmpty && pm.isNotEmpty && xm != pm) return false;
+    final xd = _norm(copy['dispenseStatus']), pd = _norm(main['dispenseStatus']);
+    bool notYet(String s) => s.isEmpty || _notYet.contains(s);
+    if (xd != pd && !notYet(xd) && !notYet(pd)) return false;
+    final xc = _digits(copy['patientCnic'] ?? copy['cnic']), pc = _digits(main['patientCnic'] ?? main['cnic']);
+    if (xc.isNotEmpty && pc.isNotEmpty && xc != pc) return false;
+    return true;
+  }
+
+  /// "-COLLISION-" copies that are the same visit as the main token stored under the key in
+  /// front of "-COLLISION-". Copies named in [skip] (already planned) are left out. Pure.
+  static List<TokenMergePlan> planCopiesBesideMain(Map<dynamic, Map> entries, {Set<dynamic> skip = const {}}) {
+    final byMain = <dynamic, List<dynamic>>{};
+    for (final e in entries.entries) {
+      if (skip.contains(e.key)) continue;
+      final ks = e.key.toString();
+      final i = ks.indexOf('-COLLISION-');
+      if (i < 0) continue;
+      final mainKey = ks.substring(0, i);
+      final main = entries[mainKey];
+      if (main == null || skip.contains(mainKey)) continue;
+      if (!sameVisitAsMain(e.value, main)) continue;
+      (byMain[mainKey] ??= []).add(e.key);
+    }
+    return [for (final m in byMain.entries) TokenMergePlan(m.key, m.value, besideMain: true)];
+  }
+
   /// Canonical key first, then a copy with upload proof, then the fullest, then the oldest.
   static MapEntry<dynamic, Map> _pickKeep(List<MapEntry<dynamic, Map>> copies, String branch, String serial) {
     final canonical = '$branch-$serial'.toLowerCase();
@@ -167,7 +208,7 @@ class TokenDuplicateMerge {
 
   /// The kept copy plus every field it lacks from the extras (never overwrites).
   @visibleForTesting
-  static Map<String, dynamic> fillBlanks(Map keep, Iterable<Map> extras) {
+  static Map<String, dynamic> fillBlanks(Map keep, Iterable<Map> extras, {bool honourExtraPending = true}) {
     final out = Map<String, dynamic>.from(keep);
     for (final x in extras) {
       x.forEach((k, v) {
@@ -211,7 +252,9 @@ class TokenDuplicateMerge {
 
     // An unsent extra on a PC whose kept copy never reached the cloud: the kept one uploads.
     final extraPending = extras.any((x) => x['pendingSync'] == true || x['syncStatus'] == 'pending');
-    if (extraPending && !LocalStorageService.hasCloudUploadProof(out)) {
+    // Not for collision copies beside the main token: their "not uploaded" mark is a left-over
+    // of the re-sends, and honouring it would upload downloaded tokens again.
+    if (honourExtraPending && extraPending && !LocalStorageService.hasCloudUploadProof(out)) {
       out['pendingSync'] = true;
       out['synced'] = false;
       out['syncStatus'] = 'pending';
@@ -221,7 +264,7 @@ class TokenDuplicateMerge {
 
   /// Merges exact copies in the token box. [dryRun] only counts. Never throws.
   static Future<Map<String, int>> run({bool dryRun = false}) async {
-    final stats = <String, int>{'tokens': 0, 'kept': 0, 'merged': 0};
+    final stats = <String, int>{'tokens': 0, 'kept': 0, 'merged': 0, 'besideMain': 0};
     if (_running) return stats;
     _running = true;
     try {
@@ -235,6 +278,11 @@ class TokenDuplicateMerge {
       }
       stats['tokens'] = entries.length;
       final plans = plan(entries);
+      // Then the collision copies that are the same visit as their main token.
+      final planned = <dynamic>{for (final p in plans) ...p.extras};
+      final beside = planCopiesBesideMain(entries, skip: planned);
+      stats['besideMain'] = beside.fold(0, (s, p) => s + p.extras.length);
+      plans.addAll(beside);
       stats['kept'] = plans.length;
       stats['merged'] = plans.fold(0, (s, p) => s + p.extras.length);
       if (dryRun || plans.isEmpty) return stats;
@@ -244,7 +292,6 @@ class TokenDuplicateMerge {
       var done = 0;
       for (final p in plans) {
         if (++done % 25 == 0) await Future<void>.delayed(const Duration(milliseconds: 2));
-        final keep = entries[p.keep]!;
         final extras = [for (final k in p.extras) entries[k]!];
         // 1. Copies first into the merged box (kept for good), flushed.
         for (var i = 0; i < p.extras.length; i++) {
@@ -253,11 +300,15 @@ class TokenDuplicateMerge {
             'mergedInto': p.keep.toString(),
             'mergedAt': nowIso,
             'mergedBy': repairId,
+            if (p.besideMain) 'mergedRule': 'copy_beside_main',
           });
         }
         await merged.flush();
         // 2. The kept copy gains missing fields; 3. the extras leave the token box.
-        final filled = fillBlanks(keep, extras);
+        // A main token changed by an earlier plan of this run is read back from the box.
+        final keepNow = box.get(p.keep);
+        final keep = keepNow is Map ? keepNow : entries[p.keep]!;
+        final filled = fillBlanks(keep, extras, honourExtraPending: !p.besideMain);
         if (filled.length != keep.length ||
             filled['pendingSync'] != keep['pendingSync'] ||
             filled['dispenseStatus'] != keep['dispenseStatus']) {
