@@ -109,8 +109,35 @@ class SyncService {
   String _cleanBranch(dynamic b, {String? fallback}) {
     return LocalStorageService.sanitizeBranchId(
       b?.toString(),
-      fallback: fallback ?? _currentBranchId ?? 'karachi',
+      fallback: fallback ?? _ownBranch,
     );
+  }
+
+  /// Tests only: a PC whose user has no branch of their own.
+  @visibleForTesting
+  static String ownBranchOf(String? current, String? home) {
+    final c = (current ?? '').toLowerCase().trim();
+    if (c.isNotEmpty && LocalStorageService.isValidBranchId(c)) return c;
+    final h = (home ?? '').toLowerCase().trim();
+    if (h.isNotEmpty) return h;
+    return lastResortBranch;
+  }
+
+  /// Only for an account with no branch at all (an HQ login) saving a record that names no
+  /// branch. Every other user falls back to their own branch.
+  static const String lastResortBranch = 'karachi';
+  static bool _lastResortLogged = false;
+
+  /// The branch a record with no branch of its own is filed under: the signed-in user's own
+  /// branch (user, 2026-12-07: "each user has their own default branch"), never Karachi for
+  /// a user of another branch.
+  String get _ownBranch {
+    final b = ownBranchOf(_currentBranchId, BranchScope.homeBranch());
+    if (b == lastResortBranch && BranchScope.homeBranch() != lastResortBranch && !_lastResortLogged) {
+      _lastResortLogged = true;
+      SyncLog.write('[SyncService] this account has no branch of its own: records with no branch are filed under $lastResortBranch');
+    }
+    return b;
   }
 
   static const List<String> _decisionFields = [
@@ -2313,7 +2340,7 @@ class SyncService {
           _currentBranchId = _cleanBranch(cb);
         }
       }
-      _currentBranchId ??= 'karachi';
+      _currentBranchId ??= _ownBranch;
     }
 
     // Uploads are paused until the daily cloud reset: nothing can go up, so do nothing at
@@ -6381,7 +6408,7 @@ class SyncService {
               'backlog': true,
               'type': type,
               'entityId': id,
-              'branchId': LocalStorageService.sanitizeBranchId(raw['branchId'], fallback: 'karachi'),
+              'branchId': LocalStorageService.sanitizeBranchId(raw['branchId'], fallback: _ownBranch),
               'data': Map<String, dynamic>.from(raw)..['id'] = id,
               'localBox': boxName,
               'localKey': key,
@@ -6396,7 +6423,7 @@ class SyncService {
 
       // Backlog harvesting. Each backfill scans ALL local records and uses the record's own
       // branchId (the argument is only the fallback), so one call covers every branch.
-      final b = _currentBranchId ?? 'karachi';
+      final b = _ownBranch;
       // A module is swept when its box is open, this PC's role uses it, or a forced sweep was requested.
       bool sweeps(String box) => force || Hive.isBoxOpen(box) || LocalStorageService.roleUsesBox(box);
       // Quiet background status so the user can see why things may feel slower right now.

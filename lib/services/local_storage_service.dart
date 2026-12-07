@@ -7979,6 +7979,12 @@ class LocalStorageService {
 
   /// Returns false when the serial already belongs to a different patient (A4 collision):
   /// the incoming record is kept under a -COLLISION- key and must not be synced as this serial.
+  /// The token's transaction id, or '' when it has none or only a made-up "COLL-…" one.
+  static String realEntryUid(Object? uid) {
+    final u = (uid ?? '').toString().trim();
+    return u.toUpperCase().startsWith('COLL-') ? '' : u;
+  }
+
   static Future<bool> saveEntryLocal(
       String branchId, String serial, Map<String, dynamic> entryData) async {
     // A reversed token never comes back (see markSerialReversed).
@@ -8356,8 +8362,11 @@ class LocalStorageService {
     // [A4] Serial Collision Guard
     // If an existing entry exists under this canonical serial, verify if it is the same patient transaction or a collision
     bool isCollision = false;
-    final incomingUid = (sanitized['entryUid'] ?? '').toString().trim();
-    final existingUid = (existingExactMap != null ? (existingExactMap['entryUid'] ?? '') : '').toString().trim();
+    // Only a real transaction id proves two different visits. A "COLL-…" id is made up by
+    // this guard itself (below) and says nothing: once the kept token carried one, every
+    // re-send of its own copy counted as a new collision (up to 55 copies of one token).
+    final incomingUid = realEntryUid(sanitized['entryUid']);
+    final existingUid = realEntryUid(existingExactMap?['entryUid']);
 
     if (existingExactMap != null) {
       if (incomingUid.isNotEmpty && existingUid.isNotEmpty) {
@@ -8416,7 +8425,11 @@ class LocalStorageService {
     }
 
     if (isCollision && existingExactMap != null) {
-      final safeUid = incomingUid.isNotEmpty ? incomingUid : 'COLL-${DateTime.now().millisecondsSinceEpoch}';
+      // A copy that already carries a made-up id keeps it, so a re-send lands on the same key.
+      final carriedUid = (sanitized['entryUid'] ?? '').toString().trim();
+      final safeUid = incomingUid.isNotEmpty
+          ? incomingUid
+          : (carriedUid.isNotEmpty ? carriedUid : 'COLL-${DateTime.now().millisecondsSinceEpoch}');
       sanitized['entryUid'] ??= safeUid;
       sanitized['hasCollision'] = true;
       sanitized['collisionSerial'] = normSerialUpper;
