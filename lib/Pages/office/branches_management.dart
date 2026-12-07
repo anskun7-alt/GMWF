@@ -15,6 +15,7 @@ import 'package:hive_flutter/hive_flutter.dart';
 import '../admin/branch_facility_editor.dart';
 import '../branches_register.dart';
 import '../../services/local_storage_service.dart';
+import '../../services/branch_desk_settings.dart';
 import '../../services/branch_create_permission.dart';
 import '../../services/offline_auth_service.dart';
 import '../../services/finance_local_storage.dart';
@@ -1428,11 +1429,10 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
     try {
       final snap = await FirebaseFirestore.instance.collection('branches').get();
       if (Hive.isBoxOpen('local_branches')) {
-        final box = Hive.box('local_branches');
+        // Merged, never replaced: a dated setting changed here and not uploaded yet stays,
+        // fields only this PC holds stay, and every stored copy gets the same result.
         for (final doc in snap.docs) {
-          final bId = doc.id.toLowerCase().trim();
-          final data = doc.data();
-          await box.put('branch:$bId', {'id': doc.id, ...data});
+          await BranchDeskSettings.mergeCloudRecord(doc.id, doc.data());
         }
       }
       if (!silent && mounted) {

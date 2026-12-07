@@ -38,6 +38,7 @@ import 'stock/stock_sync.dart';
 import 'offline_auth_service.dart';
 import 'finance_local_storage.dart';
 import 'deleted_records.dart';
+import 'enrich_lookup_cache.dart';
 import 'user_record_rules.dart';
 import 'patient_record_rules.dart';
 import 'patient_fields.dart';
@@ -13889,62 +13890,74 @@ class LocalStorageService {
     }
   }
 
-  static Future<List<Map<String, dynamic>>> enrichRawDocs(
-      String branchId, List<Map<String, dynamic>> rawList) async {
-    if (rawList.isEmpty) return [];
-    final normBranchId = branchId.toLowerCase().trim();
+  /// Per-token memory of the cloud lookups made by [enrichRawDocs] (doctor name from the
+  /// prescription, "token by" from the token document). See [EnrichLookupCache].
+  static final EnrichLookupCache<EnrichLookupHit> enrichDoctorLookups =
+      EnrichLookupCache<EnrichLookupHit>(isComplete: (h) => h.name.isNotEmpty);
+  static final EnrichLookupCache<EnrichLookupHit> enrichTokenByLookups =
+      EnrichLookupCache<EnrichLookupHit>(isComplete: (h) => h.name.isNotEmpty);
+  static const Duration _enrichLookupTimeout = Duration(seconds: 12);
 
-    final serialToDoctor  = <String, String>{};
-    final serialToTokenBy = <String, String>{};
-    final serialToDays    = <String, int>{};
-    
-    final List<String> missingDoctorSerials = [];
-    for (final item in rawList) {
-      final serial = item['serial']?.toString() ?? '';
-      final existingDoctor = _firstNonEmpty([item['doctorName'], item['prescribedBy'], item['updatedBy']]);
-      if (existingDoctor.isEmpty && serial.isNotEmpty) {
-        missingDoctorSerials.add(serial);
+  /// A quota error or a timeout: the per-token fallback reads would only burn more quota
+  /// / wait longer, so the lookup stops and is retried later.
+  static bool _enrichLookupMustStop(Object e) {
+    if (e is TimeoutException) return true;
+    if (QuotaService.isQuotaError(e)) {
+      QuotaService.recordQuotaExceeded(error: e);
+      return true;
+    }
+    return false;
+  }
+
+  static Map<String, EnrichLookupHit> _enrichHits(
+          Map<String, String> names, Map<String, int> days) =>
+      {
+        for (final serial in {...names.keys, ...days.keys})
+          serial: EnrichLookupHit(name: names[serial] ?? '', days: days[serial]),
+      };
+
+  /// Doctor name (+ days of medicine) of [serials] from the cloud prescriptions.
+  static Future<Map<String, EnrichLookupHit>> _fetchPrescriptionHits(
+    String normBranchId,
+    List<String> serials,
+    Map<String, Map<String, dynamic>> itemBySerial,
+  ) async {
+    final names = <String, String>{};
+    final days = <String, int>{};
+    void take(Map<String, dynamic> data, String serial) {
+      final doctor = _firstNonEmpty([data['doctorName'], data['prescribedBy'], data['updatedBy']]);
+      if (doctor.isNotEmpty) names[serial] = doctor;
+      if (!days.containsKey(serial)) {
+        final pd = (data['daysOfMedicine'] as num?)?.toInt() ?? 1;
+        if (pd > 1) days[serial] = pd;
       }
-    }
-
-    final List<List<String>> serialChunks = [];
-    for (int i = 0; i < missingDoctorSerials.length; i += 30) {
-      serialChunks.add(missingDoctorSerials.sublist(i, (i + 30).clamp(0, missingDoctorSerials.length)));
-    }
-
-    final List<Future<QuerySnapshot>> presFutures = [];
-    for (final chunk in serialChunks) {
-      presFutures.add(FirebaseFirestore.instance
-          .collectionGroup('prescriptions')
-          .where('branchId', isEqualTo: normBranchId)
-          .where('serial', whereIn: chunk)
-          .get());
     }
 
     try {
-      if (presFutures.isNotEmpty) {
-        final presSnaps = await Future.wait(presFutures);
-        for (final snap in presSnaps) {
-          for (final doc in snap.docs) {
-            final data = doc.data() as Map<String, dynamic>;
-            final serial = data['serial']?.toString() ?? '';
-            if (serial.isEmpty) continue;
-            final doctor = _firstNonEmpty([data['doctorName'], data['prescribedBy'], data['updatedBy']]);
-            if (doctor.isNotEmpty) serialToDoctor[serial] = doctor;
-            if (!serialToDays.containsKey(serial)) {
-              final pd = (data['daysOfMedicine'] as num?)?.toInt() ?? 1;
-              if (pd > 1) serialToDays[serial] = pd;
-            }
-          }
+      final futures = <Future<QuerySnapshot>>[];
+      for (int i = 0; i < serials.length; i += 30) {
+        final chunk = serials.sublist(i, (i + 30).clamp(0, serials.length));
+        futures.add(FirebaseFirestore.instance
+            .collectionGroup('prescriptions')
+            .where('branchId', isEqualTo: normBranchId)
+            .where('serial', whereIn: chunk)
+            .get()
+            .timeout(_enrichLookupTimeout));
+      }
+      for (final snap in await Future.wait(futures)) {
+        for (final doc in snap.docs) {
+          final data = doc.data() as Map<String, dynamic>;
+          final serial = data['serial']?.toString() ?? '';
+          if (serial.isEmpty) continue;
+          take(data, serial);
         }
       }
     } catch (e) {
+      if (_enrichLookupMustStop(e)) return _enrichHits(names, days);
       debugPrint('[LocalStorage] collectionGroup prescriptions query failed: $e. Falling back to direct doc gets.');
-      for (final item in rawList) {
-        final serial = item['serial']?.toString() ?? '';
-        if (serial.isEmpty) continue;
-        final existingDoctor = _firstNonEmpty([item['doctorName'], item['prescribedBy'], item['updatedBy']]);
-        if (existingDoctor.isNotEmpty) continue;
+      for (final serial in serials) {
+        final item = itemBySerial[serial];
+        if (item == null) continue;
         final pId = _firstNonEmpty([
           item['patientCnic'], item['cnic'], item['guardianCnic'],
           item['patientId'], item['id']
@@ -13958,26 +13971,146 @@ class LocalStorageService {
               .doc(pId)
               .collection('prescriptions')
               .doc(serial)
-              .get();
+              .get()
+              .timeout(_enrichLookupTimeout);
           if (doc.exists && doc.data() != null) {
-            final data = doc.data() as Map<String, dynamic>;
-            final doctor = _firstNonEmpty([data['doctorName'], data['prescribedBy'], data['updatedBy']]);
-            if (doctor.isNotEmpty) serialToDoctor[serial] = doctor;
-            if (!serialToDays.containsKey(serial)) {
-              final pd = (data['daysOfMedicine'] as num?)?.toInt() ?? 1;
-              if (pd > 1) serialToDays[serial] = pd;
-            }
+            take(doc.data() as Map<String, dynamic>, serial);
           }
         } catch (directErr) {
           debugPrint('[LocalStorage] Direct prescription fetch failed for $serial: $directErr');
+          if (_enrichLookupMustStop(directErr)) break;
         }
       }
     }
+    return _enrichHits(names, days);
+  }
 
-    final List<String> missingTokenZakat = [];
-    final List<String> missingTokenNonZakat = [];
-    final List<String> missingTokenGmwf = [];
+  /// "Token by" (+ days of medicine) of [serials] from the cloud token documents.
+  static Future<Map<String, EnrichLookupHit>> _fetchTokenByHits(
+    String normBranchId,
+    List<String> serials,
+    Map<String, Map<String, dynamic>> itemBySerial,
+  ) async {
+    final names = <String, String>{};
+    final days = <String, int>{};
+    void take(Map<String, dynamic> data, String serial) {
+      final tokenBy = _firstNonEmpty([data['createdByName'], data['tokenBy'], data['createdBy']]);
+      if (tokenBy.isNotEmpty) names[serial] = tokenBy;
+      if (!days.containsKey(serial)) {
+        final pd = (data['daysOfMedicine'] as num?)?.toInt() ?? 1;
+        if (pd > 1) days[serial] = pd;
+      }
+    }
 
+    final typeOf = <String, String>{};
+    final byType = <String, List<String>>{'zakat': [], 'non-zakat': [], 'gmwf': []};
+    for (final serial in serials) {
+      final item = itemBySerial[serial];
+      if (item == null) continue;
+      final type = _resolveType(item, branchId: normBranchId);
+      final list = byType[type];
+      if (list == null) continue;
+      typeOf[serial] = type;
+      list.add(serial);
+    }
+
+    try {
+      final futures = <Future<QuerySnapshot>>[];
+      byType.forEach((collectionName, list) {
+        for (int i = 0; i < list.length; i += 30) {
+          final chunk = list.sublist(i, (i + 30).clamp(0, list.length));
+          futures.add(FirebaseFirestore.instance
+              .collectionGroup(collectionName)
+              .where('branchId', isEqualTo: normBranchId)
+              .where('serial', whereIn: chunk)
+              .get()
+              .timeout(_enrichLookupTimeout));
+        }
+      });
+      for (final snap in await Future.wait(futures)) {
+        for (final doc in snap.docs) {
+          final data = doc.data() as Map<String, dynamic>;
+          final serial = data['serial']?.toString() ?? '';
+          if (serial.isEmpty) continue;
+          take(data, serial);
+        }
+      }
+    } catch (e) {
+      if (_enrichLookupMustStop(e)) return _enrichHits(names, days);
+      debugPrint('[LocalStorage] collectionGroup tokens query failed: $e. Falling back to direct doc gets.');
+      for (final serial in typeOf.keys) {
+        final item = itemBySerial[serial]!;
+        final type = typeOf[serial]!;
+        final dateKey = item['dateKey']?.toString() ??
+            (serial.contains('-') ? serial.split('-')[0] : DateFormat('ddMMyy').format(DateTime.now()));
+        try {
+          final doc = await FirebaseFirestore.instance
+              .collection('branches')
+              .doc(normBranchId)
+              .collection('serials')
+              .doc(dateKey)
+              .collection(type)
+              .doc(serial)
+              .get()
+              .timeout(_enrichLookupTimeout);
+          if (doc.exists && doc.data() != null) {
+            take(doc.data() as Map<String, dynamic>, serial);
+          }
+        } catch (directErr) {
+          debugPrint('[LocalStorage] Direct token fetch failed for $serial (type: $type, date: $dateKey): $directErr');
+          if (_enrichLookupMustStop(directErr)) break;
+        }
+      }
+    }
+    return _enrichHits(names, days);
+  }
+
+  static Future<List<Map<String, dynamic>>> enrichRawDocs(
+      String branchId, List<Map<String, dynamic>> rawList) async {
+    if (rawList.isEmpty) return [];
+    final normBranchId = branchId.toLowerCase().trim();
+
+    final serialToDoctor  = <String, String>{};
+    final serialToTokenBy = <String, String>{};
+    final serialToDays    = <String, int>{};
+
+    // Quota (2026-12-07): this runs for today's list on every LAN message. The cloud
+    // lookups below used to be repeated each time for every token that has no doctor yet
+    // (every waiting token). Each token is now asked once: a found name is kept for the
+    // session, "not found" / a failed read waits 30 minutes (or until the token's status
+    // changes), and nothing is asked without Firebase or during the daily quota pause.
+    final itemBySerial = <String, Map<String, dynamic>>{};
+    String cacheKey(String serial) => '$normBranchId|$serial';
+    String serialOf(String key) => key.substring(normBranchId.length + 1);
+    Map<String, EnrichLookupHit> bySerialToKey(Map<String, EnrichLookupHit> m) =>
+        {for (final e in m.entries) cacheKey(e.key): e.value};
+
+    final doctorAsk = <String, String>{};
+    for (final item in rawList) {
+      final serial = item['serial']?.toString() ?? '';
+      if (serial.isEmpty) continue;
+      itemBySerial.putIfAbsent(serial, () => item);
+      final existingDoctor = _firstNonEmpty([item['doctorName'], item['prescribedBy'], item['updatedBy']]);
+      if (existingDoctor.isEmpty) {
+        doctorAsk[cacheKey(serial)] = '${item['status'] ?? ''}|${item['dispenseStatus'] ?? ''}';
+      }
+    }
+
+    if (doctorAsk.isNotEmpty) {
+      final hits = await enrichDoctorLookups.resolve(
+        doctorAsk,
+        fetch: (keys) async => bySerialToKey(await _fetchPrescriptionHits(
+            normBranchId, keys.map(serialOf).toList(), itemBySerial)),
+      );
+      hits.forEach((key, hit) {
+        final serial = serialOf(key);
+        if (hit.name.isNotEmpty) serialToDoctor[serial] = hit.name;
+        final pd = hit.days;
+        if (pd != null && pd > 1 && !serialToDays.containsKey(serial)) serialToDays[serial] = pd;
+      });
+    }
+
+    final tokenAsk = <String, String>{};
     for (final item in rawList) {
       final serial = item['serial']?.toString() ?? '';
       if (serial.isEmpty) continue;
@@ -13989,85 +14122,24 @@ class LocalStorageService {
           [item['createdByName'], item['tokenBy'], item['createdBy']]);
       if (existingToken.isEmpty) {
         final type = _resolveType(item, branchId: normBranchId);
-        if (type == 'zakat') {
-          missingTokenZakat.add(serial);
-        } else if (type == 'non-zakat') {
-          missingTokenNonZakat.add(serial);
-        } else if (type == 'gmwf') {
-          missingTokenGmwf.add(serial);
+        if (type == 'zakat' || type == 'non-zakat' || type == 'gmwf') {
+          tokenAsk[cacheKey(serial)] = '';
         }
       }
     }
 
-    final List<Future<QuerySnapshot>> tokenFutures = [];
-    void addTokenFutures(List<String> serials, String collectionName) {
-      for (int i = 0; i < serials.length; i += 30) {
-        final chunk = serials.sublist(i, (i + 30).clamp(0, serials.length));
-        tokenFutures.add(FirebaseFirestore.instance
-            .collectionGroup(collectionName)
-            .where('branchId', isEqualTo: normBranchId)
-            .where('serial', whereIn: chunk)
-            .get());
-      }
-    }
-
-    addTokenFutures(missingTokenZakat, 'zakat');
-    addTokenFutures(missingTokenNonZakat, 'non-zakat');
-    addTokenFutures(missingTokenGmwf, 'gmwf');
-
-    try {
-      if (tokenFutures.isNotEmpty) {
-        final tokenSnaps = await Future.wait(tokenFutures);
-        for (final snap in tokenSnaps) {
-          for (final doc in snap.docs) {
-            final data = doc.data() as Map<String, dynamic>;
-            final serial = data['serial']?.toString() ?? '';
-            if (serial.isEmpty) continue;
-            final tokenBy = _firstNonEmpty([data['createdByName'], data['tokenBy'], data['createdBy']]);
-            if (tokenBy.isNotEmpty) serialToTokenBy[serial] = tokenBy;
-            if (!serialToDays.containsKey(serial)) {
-              final pd = (data['daysOfMedicine'] as num?)?.toInt() ?? 1;
-              if (pd > 1) serialToDays[serial] = pd;
-            }
-          }
-        }
-      }
-    } catch (e) {
-      debugPrint('[LocalStorage] collectionGroup tokens query failed: $e. Falling back to direct doc gets.');
-      for (final item in rawList) {
-        final serial = item['serial']?.toString() ?? '';
-        if (serial.isEmpty) continue;
-        final existingToken = _firstNonEmpty([item['createdByName'], item['tokenBy'], item['createdBy']]);
-        if (existingToken.isNotEmpty) continue;
-        
-        final type = _resolveType(item, branchId: normBranchId);
-        if (type == 'Unknown') continue;
-        
-        final dateKey = item['dateKey']?.toString() ?? 
-                       (serial.contains('-') ? serial.split('-')[0] : DateFormat('ddMMyy').format(DateTime.now()));
-                       
-        try {
-          final doc = await FirebaseFirestore.instance
-              .collection('branches')
-              .doc(normBranchId)
-              .collection('serials')
-              .doc(dateKey)
-              .collection(type)
-              .doc(serial)
-              .get();
-          if (doc.exists && doc.data() != null) {
-            final data = doc.data() as Map<String, dynamic>;
-            final tokenBy = _firstNonEmpty([data['createdByName'], data['tokenBy'], data['createdBy']]);
-            if (tokenBy.isNotEmpty) serialToTokenBy[serial] = tokenBy;
-            if (!serialToDays.containsKey(serial)) {
-              final pd = (data['daysOfMedicine'] as num?)?.toInt() ?? 1;
-              if (pd > 1) serialToDays[serial] = pd;
-            }
-          }
-        } catch (directErr) {
-          debugPrint('[LocalStorage] Direct token fetch failed for $serial (type: $type, date: $dateKey): $directErr');
-        }
-      }
+    if (tokenAsk.isNotEmpty) {
+      final hits = await enrichTokenByLookups.resolve(
+        tokenAsk,
+        fetch: (keys) async => bySerialToKey(await _fetchTokenByHits(
+            normBranchId, keys.map(serialOf).toList(), itemBySerial)),
+      );
+      hits.forEach((key, hit) {
+        final serial = serialOf(key);
+        if (hit.name.isNotEmpty) serialToTokenBy[serial] = hit.name;
+        final pd = hit.days;
+        if (pd != null && pd > 1 && !serialToDays.containsKey(serial)) serialToDays[serial] = pd;
+      });
     }
 
 

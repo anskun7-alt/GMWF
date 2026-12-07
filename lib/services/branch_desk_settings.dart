@@ -701,6 +701,141 @@ class BranchDeskSettings {
     return true;
   }
 
+  // ── Whole records from the cloud ───────────────────────────────────────────
+
+  /// Marks a record that holds only a branch's id and name (written when this PC knew
+  /// nothing else about the branch). It is not the full record; a full cloud merge
+  /// ([mergeCloudRecord]) takes the mark off.
+  static const String stubMark = 'isStub';
+
+  static bool isStub(Map? record) => record != null && record[stubMark] == true;
+
+  /// [from] laid over [into]: maps are joined at every level (keys only [into] has stay),
+  /// anything else is replaced.
+  static Map<String, dynamic> _overlay(Map into, Map from) {
+    final out = <String, dynamic>{for (final e in into.entries) e.key.toString(): e.value};
+    for (final e in from.entries) {
+      final k = e.key.toString();
+      final cur = out[k];
+      out[k] = (cur is Map && e.value is Map) ? _overlay(cur, e.value as Map) : e.value;
+    }
+    return out;
+  }
+
+  /// The record this PC should hold after reading the cloud document of a branch.
+  ///   • cloud fields fill in / update the local record;
+  ///   • fields only this PC has are kept (at every level of nested maps);
+  ///   • each desk setting is decided on its own by [incomingWins]: the newest dated
+  ///     change wins, and a cloud value with no date never beats a dated local one.
+  /// Never a replacement: [local] may be null (nothing stored yet).
+  static Map<String, dynamic> mergedWithCloud(Map? local, Map cloud, String branchId) {
+    final b = _clean(branchId);
+    final base = local == null ? <String, dynamic>{} : Map<String, dynamic>.from(_plain(local) as Map);
+    final incoming = Map<String, dynamic>.from(_plain(cloud) as Map);
+    var out = _overlay(base, incoming);
+    for (final s in DeskSetting.values) {
+      final cloudValue = explicitIn(s, incoming);
+      final localValue = explicitIn(s, base);
+      final cloudAt = _stampOf(incoming, s.stamp);
+      final localAt = _stampOf(base, s.stamp);
+      final cloudWins = cloudValue != null &&
+          (localValue == null || incomingWins(localAt: localAt, incomingAt: cloudAt));
+      final value = cloudWins ? cloudValue : localValue;
+      final at = cloudWins ? cloudAt : localAt;
+      if (value == null) continue;
+      // Written everywhere the setting is read from, so no older copy of it is left.
+      out = _withValue(out, s, value);
+      if (at.isEmpty) {
+        out.remove(s.stamp);
+      } else {
+        out[s.stamp] = at;
+      }
+    }
+    out['id'] ??= b;
+    out.remove(stubMark);
+    return out;
+  }
+
+  /// The copies of a branch record on this PC joined into one (they can differ: some
+  /// writers touch only one key). The copy the desks read (`branch:<id>`) has the last word.
+  static Map<String, dynamic>? _joinedLocal(Box box, String b, List<dynamic> keys) {
+    final order = <dynamic>[
+      for (final k in keys) if (k != 'branch:$b') k,
+      if (keys.contains('branch:$b')) 'branch:$b',
+    ];
+    Map<String, dynamic>? full;
+    Map<String, dynamic>? stub;
+    for (final k in order) {
+      final raw = box.get(k);
+      if (raw is! Map) continue;
+      final plain = Map<String, dynamic>.from(_plain(raw) as Map);
+      if (isStub(raw)) {
+        stub = stub == null ? plain : _overlay(stub, plain);
+      } else {
+        full = full == null ? plain : _overlay(full, plain);
+      }
+    }
+    if (full == null) return stub;
+    if (stub == null) return full;
+    // A stub only fills blanks; it never has the last word over a fuller copy.
+    return _overlay(stub, full)..remove(stubMark);
+  }
+
+  /// Takes the whole cloud document of a branch (Branches management › Refresh, any
+  /// download of branch records): merged by [mergedWithCloud], and the result written to
+  /// every stored copy of the record (`branch:<id>`, `<id>`, `branch_<id>`), so they end
+  /// the same. A copy that already equals the result is not written again. Returns true
+  /// when something on this PC changed.
+  static Future<bool> mergeCloudRecord(String branchId, Map cloud) async {
+    final b = _clean(branchId);
+    if (!_isRealBranch(b) || !Hive.isBoxOpen(LocalStorageService.branchesBox)) return false;
+    final box = Hive.box(LocalStorageService.branchesBox);
+    final stored = _storedKeys(box, b);
+    final local = _joinedLocal(box, b, stored);
+    final merged = mergedWithCloud(local, {'id': branchId.trim(), ...cloud}, b);
+    final keys = <dynamic>{'branch:$b', ...stored};
+    var changed = false;
+    for (final key in keys) {
+      final raw = box.get(key);
+      if (raw is Map && _same(_plain(raw), merged)) continue;
+      await box.put(key, Map<String, dynamic>.from(merged));
+      changed = true;
+    }
+    if (!changed) return false;
+    var settingsChanged = false;
+    for (final s in DeskSetting.values) {
+      if (!_same(explicitIn(s, local), explicitIn(s, merged)) || _stampOf(local, s.stamp) != _stampOf(merged, s.stamp)) {
+        settingsChanged = true;
+        break;
+      }
+    }
+    if (settingsChanged) {
+      revision.value++;
+      _tellDesks(b);
+    }
+    return true;
+  }
+
+  /// Notes that a branch exists (id and name only), e.g. a branch list read when this PC
+  /// held no branches. A record already stored under any key is kept whole — only its
+  /// name is brought up to date; otherwise a record marked [stubMark] is created.
+  static Future<void> rememberBranchName(String branchId, String name) async {
+    final b = _clean(branchId);
+    if (!_isRealBranch(b) || !Hive.isBoxOpen(LocalStorageService.branchesBox)) return;
+    final box = Hive.box(LocalStorageService.branchesBox);
+    final stored = _storedKeys(box, b);
+    if (stored.isEmpty) {
+      await box.put('branch:$b', {'id': branchId.trim(), 'name': name, stubMark: true});
+      return;
+    }
+    if (name.trim().isEmpty) return;
+    for (final key in stored) {
+      final raw = box.get(key);
+      if (raw is! Map || (raw['name'] ?? '').toString() == name) continue;
+      await box.put(key, {...Map<String, dynamic>.from(raw), 'name': name});
+    }
+  }
+
   static void _tellDesks(String b) {
     final send = serverBroadcast;
     if (send == null) return;

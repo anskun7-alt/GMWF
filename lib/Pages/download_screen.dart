@@ -175,19 +175,14 @@ class _DownloadScreenState extends State<DownloadScreen>
     try {
       final snap = await FirebaseFirestore.instance.collection('branches').get();
       final list = <Map<String, String>>[];
-      final localBranchesBox = Hive.box(LocalStorageService.branchesBox);
       for (final d in snap.docs) {
         final data = d.data();
         final name = (data['name'] ?? d.id).toString();
         list.add({'id': d.id, 'name': name});
-        // Merge, never a {id, name} stub over a record this PC already holds (its
-        // settings, sessions and facilities would be lost).
-        final kept = localBranchesBox.get('branch:${d.id}');
-        await localBranchesBox.put('branch:${d.id}', {
-          if (kept is Map) ...Map<String, dynamic>.from(kept),
-          'id': d.id,
-          'name': name,
-        });
+        // Never a {id, name} stub over a record this PC already holds under any of its
+        // keys (its settings, sessions and facilities would be lost): an existing record
+        // only gets the name; a new one is marked as a stub.
+        await BranchDeskSettings.rememberBranchName(d.id, name);
         // The branch's desk-facing settings, dated (newest wins; nothing else is stored).
         await BranchDeskSettings.applyRemote(d.id, data);
       }
