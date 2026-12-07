@@ -280,6 +280,79 @@ Future<String?> showMoveToFamilyDialog(BuildContext context, Map<String, dynamic
   );
 }
 
+/// A person aged 18+ saved as a child becomes the adult (CNIC holder) of the family.
+/// Returns the new id, or null.
+Future<String?> showMakeAdultDialog(BuildContext context, Map<String, dynamic> p, {int children = 0}) async {
+  final reasonC = TextEditingController();
+  var busy = false;
+  final pBox = await LocalStorageService.ensureBoxOpen(LocalStorageService.patientsBox);
+  if (!context.mounted) return null;
+  final name = FamilyNameRules.nameOf(p);
+  final cnic = PatientRecordRules.dashedCnic(FamilyNameRules.familyCnicOf(p, _id(p)));
+  String? error = PatientManage.cannotMakeAdult(p, pBox.values);
+  final blocked = error != null;
+  return showDialog<String>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(builder: (ctx, setS) {
+      final c = ctx.comfort;
+      Widget fact(IconData icon, String text) => Padding(
+            padding: const EdgeInsets.only(bottom: Gsp.sp2),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Icon(icon, size: 16, color: c.success),
+              const SizedBox(width: Gsp.sp2),
+              Expanded(child: Text(text, style: GText.caption(c.textPrimary))),
+            ]),
+          );
+      return GmwfDialog(
+        icon: GIcons.guardian,
+        title: 'Make "$name" the adult',
+        subtitle: 'Aged ${FamilyNameRules.ageInYears(p)}, saved as a child on CNIC $cnic.',
+        body: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (!blocked) ...[
+            fact(GIcons.checkCircle, '$name becomes the CNIC holder of $cnic.'),
+            if (children > 0)
+              fact(GIcons.checkCircle, children == 1 ? 'The 1 child on this CNIC gets an adult.' : 'The $children children on this CNIC get an adult.'),
+            fact(GIcons.checkCircle, 'Visits and history stay with $name. Nothing is deleted.'),
+            const SizedBox(height: Gsp.sp2),
+            TextField(controller: reasonC, maxLines: 2, decoration: const InputDecoration(isDense: true, labelText: 'Reason *')),
+          ],
+          if (error != null) ...[
+            const SizedBox(height: Gsp.sp2),
+            Text(error!, style: GText.caption(c.danger)),
+          ],
+        ]),
+        actions: [
+          TextButton(onPressed: busy ? null : () => Navigator.pop(ctx), child: Text(blocked ? 'Close' : 'Cancel')),
+          if (!blocked)
+            GmwfPrimaryButton(
+              label: 'Make the adult',
+              icon: GIcons.guardian,
+              busy: busy,
+              busyLabel: 'Saving…',
+              onPressed: () async {
+                if (reasonC.text.trim().length < 3) return setS(() => error = 'Please write the reason.');
+                setS(() {
+                  busy = true;
+                  error = null;
+                });
+                try {
+                  final newId = await PatientManage.makeAdult(patientId: _id(p), reason: reasonC.text.trim());
+                  if (ctx.mounted) Navigator.pop(ctx, newId);
+                  if (context.mounted) _toast(context, '$name is now the adult of $cnic.');
+                } catch (e) {
+                  setS(() {
+                    busy = false;
+                    error = e is StateError ? e.message : 'Not saved: $e';
+                  });
+                }
+              },
+            ),
+        ],
+      );
+    }),
+  );
+}
+
 /// Option A clean-up: children with the same name as the family's adult / an older sibling
 /// record are merged into that person. Shows the list first.
 Future<void> showSameNameCleanupDialog(BuildContext context) async {

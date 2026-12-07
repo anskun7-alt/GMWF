@@ -196,7 +196,14 @@ class PatientFamilySection extends StatelessWidget {
               child: Row(children: [
                 Icon(GIcons.warning, size: 16, color: c.warning),
                 const SizedBox(width: Gsp.sp2),
-                Expanded(child: Text('No adult (CNIC holder) in this list.', style: GText.caption(c.textPrimary))),
+                Expanded(
+                  child: Text(
+                    f.children.any(FamilyNameRules.isGrownChildRecord)
+                        ? 'The adult of this family is saved as a child (aged 18 or older). Do not delete: open that person and use "Make the adult".'
+                        : 'No adult (CNIC holder) in this list.',
+                    style: GText.caption(c.textPrimary),
+                  ),
+                ),
               ]),
             ),
           for (final p in f.members)

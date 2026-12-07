@@ -3526,6 +3526,22 @@ class _UsersScreenState extends State<UsersScreen>
               icon: const Icon(Icons.merge_rounded, size: 16),
               label: const Text('Merge with…'),
             ),
+          // 18 or older but saved as a child: this is the family's adult (user, 2026-12-07).
+          if (FamilyNameRules.isGrownChildRecord(p))
+            OutlinedButton.icon(
+              onPressed: _patientBusy
+                  ? null
+                  : () async {
+                      final newId = await showMakeAdultDialog(
+                        context,
+                        p,
+                        children: family == null ? 0 : family.children.where((x) => _patientIdOf(x) != _patientIdOf(p)).length,
+                      );
+                      if (newId != null && mounted) setState(() => _selectedPatientKey = newId);
+                    },
+              icon: const Icon(GIcons.guardian, size: 16),
+              label: const Text('Make the adult'),
+            ),
           OutlinedButton.icon(
             onPressed: _patientBusy
                 ? null

@@ -230,17 +230,50 @@ class FamilyNameRules {
   static const String reasonSameAsAdult = 'same_name_as_adult';
   static const String reasonSameAsSibling = 'same_name_as_sibling';
 
+  /// A person aged 18 or more who is saved as a child record: the family's adult, wrongly
+  /// saved. Never a reason to remove anyone.
+  static const String reasonGrownChild = 'adult_saved_as_child';
+
+  /// The age in years of a record, or 0 when it has none. Reads `age` / `patientAge`; a
+  /// value that is a birth year (1900 … this year, e.g. "2020" typed in the age box) is
+  /// turned into an age; else the date of birth.
+  static int ageInYears(Map p, {DateTime? today}) {
+    final now = today ?? DateTime.now();
+    for (final v in [p['age'], p['patientAge']]) {
+      final n = v is num ? v.toInt() : int.tryParse((v ?? '').toString().trim());
+      if (n == null || n <= 0) continue;
+      if (n <= 120) return n;
+      if (n >= 1900 && n <= now.year) return now.year - n;
+    }
+    for (final v in [p['dob'], p['dateOfBirth']]) {
+      final d = v == null ? null : LocalStorageService.tryParseDob(v);
+      if (d == null || d.isAfter(now)) continue;
+      var a = now.year - d.year;
+      if (now.month < d.month || (now.month == d.month && now.day < d.day)) a--;
+      if (a > 0 && a <= 120) return a;
+    }
+    return 0;
+  }
+
+  /// A child record of a person aged 18 or more (user, 2026-12-07: "18+ counts as the
+  /// adult"): the family is NOT without an adult — its adult was saved as a child.
+  static bool isGrownChildRecord(Map<String, dynamic> p, {DateTime? today}) =>
+      isChild(p) && ageInYears(p, today: today) >= 18;
+
   /// Children to move aside, with the reason. [patients] maps the Hive key to the record.
   /// Rules:
   ///  * a child with no guardian CNIC, or whose family has no adult record → [reasonOrphan] /
-  ///    [reasonNoCnic];
+  ///    [reasonNoCnic]. A family member aged 18+ saved as a child counts as the family's
+  ///    adult: nobody in that family is an orphan, and that member is listed as
+  ///    [reasonGrownChild] (to be made the adult, never removed);
   ///  * a child with the same name as the family's adult → [reasonSameAsAdult];
   ///  * two children with the same name in one family → the one kept is the oldest record
   ///    (earliest createdAt, then the dashed key); the others → [reasonSameAsSibling].
   /// Deleted records are skipped. Adults are never listed.
   static List<Map<String, dynamic>> planCleanup(Map<dynamic, dynamic> patients) {
     final adultsByFamily = <String, List<Map<String, dynamic>>>{};
-    final children = <MapEntry<String, Map<String, dynamic>>>[];
+    final grownByFamily = <String, List<Map<String, dynamic>>>{};
+    final children =<MapEntry<String, Map<String, dynamic>>>[];
     for (final e in patients.entries) {
       final raw = e.value;
       if (raw is! Map) continue;
@@ -250,6 +283,10 @@ class FamilyNameRules {
       if (_isRemoved(p, id)) continue;
       if (isChild(p)) {
         children.add(MapEntry(key, p));
+        if (isGrownChildRecord(p)) {
+          final fam = familyCnicOf(p, key);
+          if (fam.isNotEmpty) grownByFamily.putIfAbsent(fam, () => []).add(p);
+        }
       } else {
         final fam = familyCnicOf(p, key);
         if (fam.isNotEmpty) adultsByFamily.putIfAbsent(fam, () => []).add(p);
@@ -280,10 +317,18 @@ class FamilyNameRules {
         out.add(row(c.key, p, reasonNoCnic, ''));
         continue;
       }
-      final adults = adultsByFamily[fam];
-      if (adults == null || adults.isEmpty) {
-        out.add(row(c.key, p, reasonOrphan, fam));
-        continue;
+      final adults = adultsByFamily[fam] ?? const <Map<String, dynamic>>[];
+      final grown = isGrownChildRecord(p);
+      if (adults.isEmpty) {
+        if (grown) {
+          // The adult of this family, saved as a child.
+          out.add(row(c.key, p, reasonGrownChild, fam));
+          continue;
+        }
+        if ((grownByFamily[fam] ?? const []).isEmpty) {
+          out.add(row(c.key, p, reasonOrphan, fam));
+          continue;
+        }
       }
       final n = nameKey(nameOf(p));
       final adult = adults.firstWhere((a) => n.isNotEmpty && nameKey(nameOf(a)) == n, orElse: () => const {});

@@ -193,6 +193,97 @@ class PatientManage {
     );
   }
 
+  static const String madeAdultRule = 'adult_saved_as_child';
+
+  /// Why the child record [p] cannot become the adult of its CNIC, or null when it can
+  /// (user, 2026-12-07: a person aged 18+ saved as a child is the family's adult).
+  static String? cannotMakeAdult(Map<String, dynamic> p, Iterable<dynamic> patients) {
+    final id = (p['patientId'] ?? p['id'] ?? '').toString().trim();
+    if (!FamilyNameRules.isChild(p)) return 'This record is already saved as an adult.';
+    final fam = FamilyNameRules.familyCnicOf(p, id);
+    if (fam.isEmpty) return 'This record has no guardian CNIC, so there is no CNIC to make them the adult of.';
+    final age = FamilyNameRules.ageInYears(p);
+    if (age < 18) {
+      return age == 0
+          ? 'This record has no age. Write the age first (Edit details); only a person aged 18 or more can be the CNIC holder.'
+          : 'Aged $age: only a person aged 18 or more can be the CNIC holder.';
+    }
+    final adult = adultOf(patients, fam);
+    if (adult != null) {
+      return 'CNIC ${PatientRecordRules.dashedCnic(fam)} already has an adult: ${FamilyNameRules.nameOf(adult)}. '
+          'If it is the same person use "Merge with…"; if not, this person needs their own CNIC (Edit details).';
+    }
+    return null;
+  }
+
+  /// Makes the child record [patientId] the adult (CNIC holder) of its guardian CNIC.
+  /// Nothing is erased: the record as it was is copied to `local_patients_merged`; it is
+  /// saved under the dashed CNIC the normal way (queued for upload); this PC's visits follow;
+  /// the old child copy in the cloud is MARKED `mergedInto` (never deleted), so no PC
+  /// downloads it again. Returns the new id. Throws [StateError] with a plain message.
+  static Future<String> makeAdult({required String patientId, required String reason, String? by}) async {
+    final pBox = await LocalStorageService.ensureBoxOpen(LocalStorageService.patientsBox);
+    final oldKey = PatientRecordRules.idVariants(patientId).firstWhere(pBox.containsKey, orElse: () => '');
+    if (oldKey.isEmpty) throw StateError('This patient is not on this PC.');
+    final old = Map<String, dynamic>.from((pBox.get(oldKey) as Map).map((k, v) => MapEntry(k.toString(), v)));
+    final refuse = cannotMakeAdult(old, pBox.values);
+    if (refuse != null) throw StateError(refuse);
+    final fam = FamilyNameRules.familyCnicOf(old, oldKey);
+    final dashed = PatientRecordRules.dashedCnic(fam);
+    if (pBox.containsKey(dashed) || pBox.containsKey(fam)) {
+      throw StateError('CNIC $dashed already has a record. Open it and use "Merge with…".');
+    }
+    final who = by ?? LocalStorageService.getActiveUsername();
+    final at = DateTime.now().toUtc().toIso8601String();
+    final name = FamilyNameRules.nameOf(old);
+
+    final merged = await LocalStorageService.ensureBoxOpen(PatientMerge.mergedBox);
+    await merged.put('${oldKey}__$at', {
+      ...old,
+      'mergedInto': dashed,
+      'mergedAt': at,
+      'mergedBy': who,
+      'mergedReason': reason,
+      'mergedRule': madeAdultRule,
+      'originalKey': oldKey,
+    });
+
+    final newKey = await LocalStorageService.updatePatientWithCnicMigration(
+      oldPatientId: oldKey,
+      updatedPatient: {
+        'isAdult': true,
+        'cnic': dashed,
+        'editReason': 'Was saved as a child; now the adult of $dashed: $reason',
+        'editedBy': who,
+      },
+    );
+    for (final k in PatientRecordRules.idVariants(patientId)) {
+      if (k != newKey && pBox.containsKey(k)) await pBox.delete(k);
+    }
+    final now = _get(pBox, newKey) ?? old;
+    final moved = await repointHistory(fromId: oldKey, toId: newKey, toRecord: now);
+    final branch = (now['branchId'] ?? old['branchId'] ?? '').toString();
+    await LocalStorageService.enqueueSync({
+      'type': 'mark_patient_merged',
+      'branchId': branch,
+      'patientId': oldKey,
+      'mergedInto': newKey,
+      'mergedAt': at,
+    });
+    try {
+      await LocalStorageService.recordPatientAuditLog(
+        branchId: branch,
+        action: 'EDIT',
+        patientId: newKey,
+        patientName: name,
+        patientCnic: dashed,
+        performedBy: who,
+        reason: 'Was saved as a child ($oldKey); now the adult of $dashed: $reason; $moved visits moved on this PC',
+      );
+    } catch (_) {}
+    return newKey;
+  }
+
   /// The adult record of family [cnic] among [patients], or null.
   static Map<String, dynamic>? adultOf(Iterable<dynamic> patients, String cnic) {
     final g = cnic.replaceAll(RegExp(r'\D'), '');

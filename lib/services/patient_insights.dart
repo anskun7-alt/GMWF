@@ -242,6 +242,7 @@ class PatientProblem {
   static const similarName = 'similar_name';
   static const missingDetails = 'missing_details';
   static const adultUnder18 = 'adult_under_18';
+  static const childOver18 = 'child_over_18';
   static const madeByRepair = 'made_by_repair';
   static const notUploaded = 'not_uploaded';
 
@@ -251,6 +252,7 @@ class PatientProblem {
     similarName: 'Similar name in family',
     noAdult: 'Child with no adult',
     adultUnder18: 'Saved as adult, under 18',
+    childOver18: 'Saved as child, 18 or older',
     missingDetails: 'Missing gender or CNIC',
     madeByRepair: 'Made by old repair',
     notUploaded: 'Not uploaded yet',
@@ -349,6 +351,12 @@ class PatientInsights {
       }
       if (!FamilyNameRules.isChild(p) && _ageOf(p) > 0 && _ageOf(p) < 18) {
         add(p, PatientProblem.adultUnder18, 'Aged ${_ageOf(p)} but saved as the CNIC holder. Use "Move to a family" if a parent is registered.');
+      }
+      // 18 or older but saved as a child: this person is the family's adult (or a second
+      // adult of the CNIC). The family is not "without an adult"; nobody is to be deleted.
+      if (FamilyNameRules.isGrownChildRecord(p)) {
+        add(p, PatientProblem.childOver18,
+            'Aged ${FamilyNameRules.ageInYears(p)} but saved as a child. This is an adult of the family: do not delete; use "Make the adult".');
       }
     }
 
