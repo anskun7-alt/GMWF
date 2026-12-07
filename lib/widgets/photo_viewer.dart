@@ -99,7 +99,7 @@ class GmwfPhotoViewer {
                               GmwfPhotoSource._preset(ImageSource.camera);
                               onChange();
                             },
-                            icon: const Icon(Icons.photo_camera_rounded, size: 18),
+                            icon: const Icon(GIcons.camera, size: 18),
                             label: Text(urdu ? 'نئی تصویر لیں' : 'Take photo'),
                           ),
                           OutlinedButton.icon(
@@ -186,9 +186,7 @@ class GmwfPhotoSource {
                 IconButton(onPressed: () => Navigator.pop(ctx), icon: Icon(GIcons.close, color: c.textSecondary)),
               ]),
               const SizedBox(height: Gsp.sp2),
-              // Material Rounded camera (GIcons has none yet; adding one means
-              // regenerating g_icons.g.dart, which would undo its open wheat edit).
-              option(Icons.photo_camera_rounded, urdu ? 'کیمرہ سے تصویر لیں' : 'Take photo',
+              option(GIcons.camera, urdu ? 'کیمرہ سے تصویر لیں' : 'Take photo',
                   urdu ? 'ابھی نئی تصویر کھینچیں' : 'Use the camera now', ImageSource.camera),
               const SizedBox(height: Gsp.sp2),
               option(GIcons.gallery, urdu ? 'گیلری سے منتخب کریں' : 'Choose from gallery',

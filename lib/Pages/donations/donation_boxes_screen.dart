@@ -26,6 +26,7 @@ import '../../theme/app_theme.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
 import 'package:gmwf/design/components/app_toast.dart';
 import '../../widgets/erp/office_erp.dart';
+import '../../widgets/gmwf_empty_state.dart';
 import 'donations_shared.dart';
 
 TextStyle _tabular(TextStyle s) => s.copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
@@ -721,28 +722,19 @@ class _DonationBoxesWidgetState extends State<DonationBoxesWidget> {
   }
 
   Widget _buildNoSearchResults() {
-    final c = context.comfort;
     return Center(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.all(Gsp.sp5),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.search_off_rounded, size: 40, color: c.textMuted),
-            const SizedBox(height: Gsp.sp3),
-            Text(
-              _searchQuery.isNotEmpty ? 'No results matching "$_searchQuery"' : 'No boxes in this view',
-              style: GText.body2Bold(c.textSecondary),
-            ),
-            const SizedBox(height: Gsp.sp2),
-            TextButton(
-              onPressed: () {
-                _searchCtrl.clear();
-                setState(() => _searchQuery = '');
-              },
-              child: const Text('Clear Search'),
-            ),
-          ],
+        child: GmwfEmptyState.search(
+          title: _searchQuery.isNotEmpty ? 'No results matching "$_searchQuery"' : 'No boxes in this view',
+          message: _searchQuery.isNotEmpty ? 'Clear the search to see every box.' : 'Try another tab or filter.',
+          compact: true,
+          action: TextButton(
+            onPressed: () {
+              _searchCtrl.clear();
+              setState(() => _searchQuery = '');
+            },
+            child: const Text('Clear Search'),
+          ),
         ),
       ),
     );

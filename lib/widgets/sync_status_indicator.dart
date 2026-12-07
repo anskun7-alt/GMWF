@@ -91,7 +91,10 @@ class SyncStatusIndicator extends StatelessWidget {
                       if (!isSynced) ...[
                         const SizedBox(width: 4),
                         Text(
-                          uploadingNow ? 'Uploading $pendingCount' : '$pendingCount to upload',
+                          // Says it is the internet / cloud side, so it is not read as a server-PC problem.
+                          isPaused
+                              ? '$pendingCount waiting (cloud daily limit)'
+                              : (uploadingNow ? 'Uploading $pendingCount (internet)' : '$pendingCount waiting to upload (internet)'),
                           style: TextStyle(color: textColor, fontSize: 11, fontWeight: FontWeight.bold),
                         ),
                       ],
@@ -128,7 +131,7 @@ class SyncStatusIndicator extends StatelessWidget {
         'Daily cloud limit reached — uploads resume at ${time.format(pausedUntil.toLocal())}. All data is safe on this device.',
       pending == 0
           ? 'Everything is uploaded'
-          : (uploadingNow ? 'Uploading: $pending item(s) left' : '$pending item(s) waiting to upload'),
+          : (uploadingNow ? 'Uploading to the cloud: $pending item(s) left' : '$pending item(s) waiting to upload to the cloud (needs internet; not a server PC problem)'),
       if (downloading != null) 'Downloading $downloading — some screens fill in when it finishes',
       if (CloudDb.lastSuccessAt.value != null)
         'Last upload: ${time.format(CloudDb.lastSuccessAt.value!)}',

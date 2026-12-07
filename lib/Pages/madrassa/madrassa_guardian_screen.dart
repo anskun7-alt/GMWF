@@ -200,6 +200,8 @@ class _MadrassaGuardianScreenState extends State<MadrassaGuardianScreen> {
         Future.wait([
           MadrassaLocalStorage.downloadLogsForMonth(effectiveBranch, now.year, now.month),
           MadrassaLocalStorage.downloadConfig(effectiveBranch),
+          // The children's records were read once (first open) and never again.
+          for (final id in ids) MadrassaLocalStorage.refreshGuardianStudent(effectiveBranch, id),
         ]).catchError((_) => <void>[]);
       }
     }
@@ -317,16 +319,23 @@ class _MadrassaGuardianScreenState extends State<MadrassaGuardianScreen> {
     }
 
     try {
-      if (branchId.isNotEmpty) {
+      // One branch spelling for every read (a stored "Gujrat" / "grt" read empty cloud paths;
+      // the holidays read then cleared this branch's holidays on the phone).
+      final normBranch = MadrassaLocalStorage.normalizeBranch(branchId);
+      if (normBranch.isNotEmpty && normBranch != 'all') {
         if (studentIds.isNotEmpty) {
-          await MadrassaLocalStorage.downloadStudentsForGuardian(branchId, studentIds);
+          await MadrassaLocalStorage.downloadStudentsForGuardian(normBranch, studentIds);
         } else {
-          await MadrassaLocalStorage.downloadStudents(branchId);
+          await MadrassaLocalStorage.downloadStudents(normBranch);
         }
         final nowDt = DateTime.now();
-        await MadrassaLocalStorage.downloadLogsForMonth(branchId, nowDt.year, nowDt.month);
-        await MadrassaLocalStorage.downloadHolidays(branchId);
-        await MadrassaLocalStorage.downloadConfig(branchId);
+        // A pull-to-refresh always reads (the read budget is for automatic reads only).
+        await MadrassaLocalStorage.downloadLogsForMonth(normBranch, nowDt.year, nowDt.month, force: true);
+        await MadrassaLocalStorage.downloadHolidays(normBranch);
+        await MadrassaLocalStorage.downloadConfig(normBranch);
+        for (final id in studentIds) {
+          await MadrassaLocalStorage.downloadFeePaymentsForStudent(normBranch, id, force: true);
+        }
       }
       await SyncService().triggerUpload();
     } catch (_) {}
@@ -966,9 +975,21 @@ class _MadrassaGuardianScreenState extends State<MadrassaGuardianScreen> {
               if (!selectedDoc.exists) return _EmptyState(onLogout: _logout);
               final studentData = selectedDoc.data() as Map<String, dynamic>;
 
-              final rawStudentBranch = (studentData['branchId']?.toString().trim().isNotEmpty == true)
-                  ? studentData['branchId'].toString().trim()
-                  : (branchId.isNotEmpty ? branchId : 'gujrat');
+              // Where the child's records live now. The document above can be the phone's old
+              // copy (read from the Firestore cache first) or the old branch's copy of a child
+              // who was transferred (marked `transferredTo`); reading that branch showed no new
+              // days. The record stored on the phone follows a transfer (downloadStudentsForGuardian).
+              final movedTo = (studentData['transferredTo'] ?? '').toString().trim();
+              final storedBranch = (MadrassaLocalStorage.getStudentCached(branchId, selectedDoc.id)?['branchId'] ?? '')
+                  .toString()
+                  .trim();
+              final rawStudentBranch = movedTo.isNotEmpty
+                  ? movedTo
+                  : (storedBranch.isNotEmpty && MadrassaLocalStorage.normalizeBranch(storedBranch) != 'all')
+                      ? storedBranch
+                      : (studentData['branchId']?.toString().trim().isNotEmpty == true)
+                          ? studentData['branchId'].toString().trim()
+                          : (branchId.isNotEmpty ? branchId : 'gujrat');
               final normStudentBranch = MadrassaLocalStorage.normalizeBranch(rawStudentBranch);
               final studentBranch = (normStudentBranch.isEmpty || normStudentBranch == 'all') ? 'gujrat' : normStudentBranch;
 

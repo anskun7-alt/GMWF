@@ -7,6 +7,7 @@ import 'package:gmwf_ui/gmwf_ui.dart'
 import 'package:flutter/material.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:gmwf/design/components/app_toast.dart';
+import 'package:gmwf/widgets/gmwf_loading.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -27,6 +28,7 @@ import '../services/dispensary_archive.dart';
 import '../services/branch_record_service.dart';
 import '../utils/branch_labels.dart';
 import '../widgets/erp/office_erp.dart';
+import '../widgets/charts/gmwf_bar_charts.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Helpers
@@ -197,7 +199,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
   String _sortField = 'token';
   bool _sortAscending = true;
   String _chartRange = '7d'; // '7d', '14d', '30d', 'month'
-  bool _showBarChart = false;
+  bool _showBarChart = true; // plain bars first (user, 2026-12-05)
   String _selectedCampFilter = 'all'; // 'all', 'haji', 'saddar'
   final TextEditingController _searchController = TextEditingController();
 
@@ -693,7 +695,7 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
         return Scaffold(
           backgroundColor: c.background,
           body: branchesAsync.when(
-            loading: () => Center(child: CircularProgressIndicator(color: c.brand)),
+            loading: () => const GmwfLoading(message: 'Loading branches…', detail: 'Today''s figures for each branch come next.'),
             error: (e, _) => Center(child: Text('Error loading branches: $e', style: TextStyle(color: c.danger))),
             data: (branchMaps) {
               if (branchMaps.isEmpty) {
@@ -890,7 +892,11 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
           ],
           Text(label, style: GText.caption(c.textSecondary).copyWith(fontWeight: FontWeight.w600)),
           const SizedBox(width: 6),
-          Text(_fmtCount.format(total), style: GText.label(c.textPrimary).copyWith(fontWeight: FontWeight.w700, letterSpacing: 0)),
+          Text(
+            _fmtCount.format(total),
+            key: ValueKey('legend-total-$label'),
+            style: GText.label(c.textPrimary).copyWith(fontWeight: FontWeight.w700, letterSpacing: 0),
+          ),
         ],
       ),
     );
@@ -1463,7 +1469,9 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            SizedBox(height: constraints.maxWidth < 650 ? 440 : 400, child: perfCard),
+            // Taller on phones: controls, legend, the gaps strip and the figures
+            // line wrap onto more rows there.
+            SizedBox(height: constraints.maxWidth < 650 ? 580 : 440, child: perfCard),
             const SizedBox(height: Gsp.sp4),
             mixCard,
           ],
@@ -1508,9 +1516,12 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
     final dispTotal = dispData.fold<double>(0.0, (a, b) => a + b).toInt();
 
     final c = context.comfort;
+    // Three clearly different colours (user, 2026-12-05: two blues could not be
+    // told apart): brand green, blue, gold.
     final tokensColor = c.chart1;
     final prescColor = c.chart3;
-    final dispColor = c.info;
+    final dispColor = c.chart2;
+    final gaps = PerfGaps.of(tokensData, prescData, dispData);
 
     double rawMax = 0;
     for (final v in [...tokensData, ...prescData, ...dispData]) {
@@ -1524,8 +1535,8 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
         : (_selectedCampFilter == 'saddar' ? 'Saddar Dispensary Data' : 'Collective Branch Performance');
 
     final modeControl = _segmented([
-      ('Trend', GIcons.trendUp, !_showBarChart, () => setState(() => _showBarChart = false), 'Smooth lines'),
-      ('Bars', GIcons.chart, _showBarChart, () => setState(() => _showBarChart = true), 'Grouped bars'),
+      ('Bars', GIcons.chart, _showBarChart, () => setState(() => _showBarChart = true), 'Bars per day'),
+      ('Trend', GIcons.trendUp, !_showBarChart, () => setState(() => _showBarChart = false), 'Straight lines'),
     ]);
     final rangeControl = _segmented([
       ('7D', null, _chartRange == '7d', () => setState(() => _chartRange = '7d'), 'Last 7 Days'),
@@ -1596,23 +1607,33 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
                   _legendChip('Tokens', tokensTotal, tokensColor),
                   _legendChip('Prescriptions', prescTotal, prescColor),
                   _legendChip('Dispensed', dispTotal, dispColor),
-                  _legendChip('Total Activity', tokensTotal + prescTotal + dispTotal, null),
                 ],
               ),
               const SizedBox(height: Gsp.sp3),
               Expanded(
                 child: tokensData.isEmpty
                     ? Center(child: Text('No chart data for this period', style: GText.body2(c.textSecondary)))
-                    : AnimatedSwitcher(
-                        duration: const Duration(milliseconds: 220),
-                        child: KeyedSubtree(
-                          key: ValueKey(_showBarChart),
-                          child: _showBarChart
-                              ? _buildFlBarChart(t, labels, tokensData, prescData, dispData, tokensColor, prescColor, dispColor, maxY, interval)
-                              : _buildFlLineChart(t, labels, tokensData, prescData, dispData, tokensColor, prescColor, dispColor, maxY, interval),
-                        ),
-                      ),
+                    : (_showBarChart
+                        ? GmwfGroupedBarChart(
+                            labels: labels,
+                            series: [
+                              GmwfBarSeries('Tokens', tokensData, tokensColor),
+                              GmwfBarSeries('Prescriptions', prescData, prescColor),
+                              GmwfBarSeries('Dispensed', dispData, dispColor),
+                            ],
+                            markers: [for (final s in gaps.dayShortfall) s > 0 ? '−$s' : null],
+                            markerColor: c.warning,
+                            detailNote: (i) {
+                              final s = i < gaps.dayShortfall.length ? gaps.dayShortfall[i] : 0;
+                              return s > 0 ? '$s not dispensed' : null;
+                            },
+                          )
+                        : _buildFlLineChart(t, labels, tokensData, prescData, dispData, tokensColor, prescColor, dispColor, maxY, interval)),
               ),
+              if (tokensData.isNotEmpty) ...[
+                const SizedBox(height: Gsp.sp2),
+                _perfGapsStrip(gaps),
+              ],
             ],
           );
         },
@@ -1695,36 +1716,19 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
     double maxY,
     double interval,
   ) {
-    const names = ['Tokens', 'Prescribed', 'Dispensed'];
-    final showDots = tokensData.length <= 10;
+    const names = ['Tokens', 'Prescriptions', 'Dispensed'];
 
-    LineChartBarData series(List<double> data, Color color, double fillAlpha, {double width = 2.4, List<int>? dash}) {
+    // Straight lines in three distinct colours: no smoothing, no shaded area,
+    // no dashes, no point labels (user, 2026-12-05: the curves hid the gaps).
+    LineChartBarData series(List<double> data, Color color) {
       return LineChartBarData(
         spots: [for (var i = 0; i < data.length; i++) FlSpot(i.toDouble(), data[i])],
-        isCurved: true,
-        curveSmoothness: 0.3,
-        preventCurveOverShooting: true,
+        isCurved: false,
         isStrokeCapRound: true,
         color: color,
-        barWidth: width,
-        dashArray: dash,
-        dotData: FlDotData(
-          show: showDots,
-          getDotPainter: (spot, percent, bar, index) => FlDotCirclePainter(
-            radius: 2.8,
-            color: c.surface,
-            strokeWidth: 2,
-            strokeColor: color,
-          ),
-        ),
-        belowBarData: BarAreaData(
-          show: true,
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [color.withValues(alpha: fillAlpha), color.withValues(alpha: 0.0)],
-          ),
-        ),
+        barWidth: 2.4,
+        dotData: const FlDotData(show: false),
+        belowBarData: BarAreaData(show: false),
       );
     }
 
@@ -1779,99 +1783,54 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
           ),
         ),
         lineBarsData: [
-          series(tokensData, tokensColor, 0.26, width: 2.8),
-          series(prescData, prescColor, 0.14),
-          series(dispData, dispColor, 0.08, dash: const [6, 4]),
+          series(tokensData, tokensColor),
+          series(prescData, prescColor),
+          series(dispData, dispColor),
         ],
       ),
-      duration: const Duration(milliseconds: 280),
-      curve: Curves.easeOutCubic,
+      duration: Duration.zero,
     );
   }
 
-  Widget _buildFlBarChart(
-    RoleThemeData t,
-    List<String> labels,
-    List<double> tokensData,
-    List<double> prescData,
-    List<double> dispData,
-    Color tokensColor,
-    Color prescColor,
-    Color dispColor,
-    double maxY,
-    double interval,
-  ) {
-    const names = ['Tokens', 'Prescribed', 'Dispensed'];
-    final colors = [tokensColor, prescColor, dispColor];
-    return LayoutBuilder(
-      builder: (context, box) {
-        final n = math.max(1, tokensData.length);
-        final groupW = (box.maxWidth - 44) / n;
-        final barW = ((groupW * 0.62) / 3).clamp(2.5, 14.0);
-        final space = (barW * 0.25).clamp(1.0, 3.0);
-        final radius = BorderRadius.vertical(top: Radius.circular(math.min(4.0, barW / 2)));
-
-        BarChartRodData rod(double y, Color color) => BarChartRodData(
-              toY: y,
-              width: barW,
-              borderRadius: radius,
-              gradient: LinearGradient(
-                begin: Alignment.bottomCenter,
-                end: Alignment.topCenter,
-                colors: [color.withValues(alpha: 0.7), color],
-              ),
-            );
-
-        return BarChart(
-          BarChartData(
-            minY: 0,
-            maxY: maxY,
-            alignment: BarChartAlignment.spaceAround,
-            gridData: _chartGrid(interval),
-            borderData: FlBorderData(show: true, border: Border(bottom: BorderSide(color: c.border))),
-            titlesData: _chartTitles(labels, interval),
-            barTouchData: BarTouchData(
-              touchTooltipData: BarTouchTooltipData(
-                getTooltipColor: (_) => c.surfaceRaised,
-                tooltipBorder: BorderSide(color: c.border),
-                tooltipBorderRadius: Gr.input,
-                tooltipPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                tooltipMargin: 10,
-                maxContentWidth: 200,
-                fitInsideHorizontally: true,
-                fitInsideVertically: true,
-                getTooltipItem: (group, groupIndex, r, rodIndex) {
-                  final i = group.x;
-                  final rods = group.barRods;
-                  return BarTooltipItem(
-                    '${i >= 0 && i < labels.length ? labels[i] : ''}\n',
-                    _tooltipHeader,
-                    textAlign: TextAlign.start,
-                    children: [
-                      for (var k = 0; k < rods.length && k < 3; k++)
-                        ..._tooltipLine(names[k], rods[k].toY, colors[k], last: k == rods.length - 1 || k == 2),
-                    ],
-                  );
-                },
-              ),
+  /// The differences, in words: what the bars are for (user, 2026-12-05).
+  Widget _perfGapsStrip(PerfGaps gaps) {
+    Widget item(String label, int value) => Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('$label: ', style: GText.caption(c.textSecondary)),
+            Text(
+              _fmtCount.format(value),
+              key: ValueKey('perf-gap-$label'),
+              style: GText.caption(c.textPrimary).copyWith(fontWeight: FontWeight.w800),
             ),
-            barGroups: [
-              for (var i = 0; i < tokensData.length; i++)
-                BarChartGroupData(
-                  x: i,
-                  barsSpace: space,
-                  barRods: [
-                    rod(tokensData[i], tokensColor),
-                    rod(i < prescData.length ? prescData[i] : 0, prescColor),
-                    rod(i < dispData.length ? dispData[i] : 0, dispColor),
-                  ],
-                ),
-            ],
-          ),
-          duration: const Duration(milliseconds: 280),
-          curve: Curves.easeOutCubic,
+          ],
         );
-      },
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: 6),
+      decoration: BoxDecoration(color: c.surfaceSunken, borderRadius: Gr.input),
+      child: Wrap(
+        spacing: Gsp.sp4,
+        runSpacing: 4,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Text('GAPS', style: GText.overline(c.textMuted)),
+          item('Tokens without prescription', gaps.tokensWithoutPrescription),
+          item('Prescriptions not dispensed', gaps.prescriptionsNotDispensed),
+          if (_showBarChart && gaps.flaggedDays > 0)
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                  decoration: BoxDecoration(color: c.warning.withValues(alpha: 0.15), borderRadius: Gr.chip),
+                  child: Text('−n', style: GText.micro(c.warning).copyWith(fontWeight: FontWeight.w800, letterSpacing: 0)),
+                ),
+                const SizedBox(width: 5),
+                Text('= day with many not dispensed', style: GText.caption(c.textMuted)),
+              ],
+            ),
+        ],
+      ),
     );
   }
 
@@ -2524,13 +2483,10 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
     // ── Body ──
     Widget body;
     if (!dispState.localLoaded && view.allCount == 0) {
-      body = Padding(
-        padding: const EdgeInsets.symmetric(vertical: 28),
-        child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-          SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: c.brand)),
-          const SizedBox(width: 10),
-          Text('Loading branch records…', style: GText.body2(c.textSecondary)),
-        ]),
+      body = const GmwfLoading.inline(
+        message: 'Loading branch records…',
+        detail: 'This PC''s records first, then the cloud.',
+        padding: EdgeInsets.symmetric(vertical: 28, horizontal: Gsp.sp4),
       );
     } else if (view.rows.isEmpty) {
       body = _buildRecordsEmpty(context, stillChecking: dispState.isSyncing || _deepSearching);

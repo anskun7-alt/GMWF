@@ -362,18 +362,37 @@ class CloudDb {
     }
 
     final root = _documentsRoot;
-    final encoded = [for (final w in writes) _RestEncoder(root).encode(w)];
+    var encoded = [for (final w in writes) _RestEncoder(root).encode(w)];
 
     // Skip a write identical to the last one this PC delivered for that document
-    // (startup sweeps and repeated saves re-send unchanged records). Writes that add to
-    // a value (increments, array changes) are never skipped.
-    String? fpPath, fpHash;
-    if (fingerprint && writes.length == 1 && !ctx.force && _RestEncoder.isRepeatable(encoded.single)) {
-      fpPath = writes.single.path;
-      fpHash = _hash(encoded.single);
-      if (await _Fingerprints.matches(fpPath, fpHash)) {
-        skippedUnchanged++;
-        return;
+    // (startup sweeps, repeated saves and LAN re-sends re-send unchanged records). Writes
+    // that add to a value (increments, array changes) are never skipped. In a batch each
+    // write is checked on its own (2026-12-05: batches were never checked, so e.g. every
+    // token upload re-wrote the same patient stub); a document written twice in one batch
+    // is always sent. Transactions are never skipped (fingerprint = false).
+    var fps = planFingerprints(
+      [for (final w in writes) w.path],
+      encoded,
+      enabled: fingerprint,
+    );
+    if (!ctx.force && fps.any((h) => h != null)) {
+      final keep = <int>[];
+      final skippedPaths = <String>[];
+      for (var i = 0; i < writes.length; i++) {
+        final h = fps[i];
+        if (h != null && await _Fingerprints.matches(writes[i].path, h)) {
+          skippedPaths.add(writes[i].path);
+        } else {
+          keep.add(i);
+        }
+      }
+      if (skippedPaths.isNotEmpty) {
+        skippedUnchanged += skippedPaths.length;
+        CloudUsageMeter.recordSkipped(skippedPaths);
+        if (keep.isEmpty) return;
+        writes = [for (final i in keep) writes[i]];
+        encoded = [for (final i in keep) encoded[i]];
+        fps = [for (final i in keep) fps[i]];
       }
     }
 
@@ -400,13 +419,35 @@ class CloudDb {
       rethrow;
     }
     _recordSuccess(writes, ctx);
-    if (fpPath != null && fpHash != null) {
-      await _Fingerprints.put(fpPath, fpHash);
-    } else {
-      for (final w in writes) {
-        await _Fingerprints.remove(w.path);
+    for (var i = 0; i < writes.length; i++) {
+      final h = fps[i];
+      if (h != null) {
+        await _Fingerprints.put(writes[i].path, h);
+      } else {
+        await _Fingerprints.remove(writes[i].path);
       }
     }
+  }
+
+  /// For each write: the fingerprint to compare / remember, or null when the write must
+  /// always be sent (fingerprints off, a delete, a write that adds to a value, or a
+  /// document written more than once in the same batch).
+  @visibleForTesting
+  static List<String?> planFingerprints(List<String> paths, List<Map<String, dynamic>> encoded,
+      {required bool enabled}) {
+    final out = List<String?>.filled(paths.length, null);
+    if (!enabled) return out;
+    final counts = <String, int>{};
+    for (final p in paths) {
+      counts[p] = (counts[p] ?? 0) + 1;
+    }
+    for (var i = 0; i < paths.length; i++) {
+      // Deletes are always sent: the document may have been made again on another PC
+      // (e.g. a restored user deleted a second time) and skipping would leave it.
+      if (encoded[i].containsKey('delete')) continue;
+      if (counts[paths[i]] == 1 && _RestEncoder.isRepeatable(encoded[i])) out[i] = _hash(encoded[i]);
+    }
+    return out;
   }
 
   void _recordSuccess(List<_Write> writes, CloudWriteContext ctx) {
@@ -628,7 +669,66 @@ class CloudDb {
   static bool isRepeatableForTest(Map<String, dynamic> write) => _RestEncoder.isRepeatable(write);
 
   static String _hash(Map<String, dynamic> write) =>
-      sha1.convert(utf8.encode(jsonEncode(write))).toString().substring(0, 20);
+      sha1.convert(utf8.encode(jsonEncode(canonicalForHash(write)))).toString().substring(0, 20);
+
+  /// Top-level fields this app stamps on its own copies when a record was uploaded / sent
+  /// over the LAN. They travel inside re-uploaded records, so an otherwise identical record
+  /// looked "changed" on every re-send. For the comparison only their VALUE is ignored (a
+  /// write that is sent still carries them, and a stamp that is new or gone still counts as
+  /// a change); when nothing else changed the cloud keeps the older stamp, which still says
+  /// the same thing (it was uploaded).
+  static const Set<String> bookkeepingFields = {
+    'cloudSyncedAt',
+    'lastSyncedAt',
+    'cloudPushedAt',
+    'lanPushedAt',
+    'lanReceived',
+    'prescriptionSynced',
+    'syncRepairedBy',
+    'syncedAt',
+    'uploadedAt',
+  };
+
+  /// The write in a fixed form for comparing: map keys sorted, the field mask sorted (its
+  /// order means nothing), bookkeeping fields with their value blanked. Two copies of one
+  /// record built with their fields in a different order compare equal; list values keep
+  /// their order.
+  @visibleForTesting
+  static Object? canonicalForHash(Map<String, dynamic> write) {
+    final copy = Map<String, dynamic>.from(write);
+    final upd = copy['update'];
+    if (upd is Map) {
+      final u = Map<String, dynamic>.from(upd);
+      final fields = u['fields'];
+      if (fields is Map) {
+        u['fields'] = {
+          for (final e in fields.entries)
+            e.key.toString(): bookkeepingFields.contains(e.key) ? const {'stamp': true} : e.value,
+        };
+      }
+      copy['update'] = u;
+    }
+    final mask = copy['updateMask'];
+    if (mask is Map && mask['fieldPaths'] is List) {
+      final paths = (mask['fieldPaths'] as List).map((e) => e.toString()).toList()..sort();
+      copy['updateMask'] = {'fieldPaths': paths};
+    }
+    final t = copy['updateTransforms'];
+    if (t is List) {
+      final list = t.map(_sortedDeep).toList()..sort((a, b) => jsonEncode(a).compareTo(jsonEncode(b)));
+      copy['updateTransforms'] = list;
+    }
+    return _sortedDeep(copy);
+  }
+
+  static Object? _sortedDeep(Object? v) {
+    if (v is Map) {
+      final keys = v.keys.map((k) => k.toString()).toList()..sort();
+      return {for (final k in keys) k: _sortedDeep(v[k])};
+    }
+    if (v is List) return [for (final e in v) _sortedDeep(e)];
+    return v;
+  }
 
   static String autoId() {
     const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
@@ -714,7 +814,9 @@ class CloudBatch {
 
   void delete(Object ref) => _writes.add(_Write(CloudDb._pathOf(ref), _Kind.delete));
 
-  Future<void> commit() => _db._send(List.of(_writes));
+  /// Writes identical to what this PC last delivered for their document are left out
+  /// (see [CloudDb._send]); when all are, nothing is sent.
+  Future<void> commit() => _db._send(List.of(_writes), fingerprint: true);
 }
 
 class CloudTransaction {

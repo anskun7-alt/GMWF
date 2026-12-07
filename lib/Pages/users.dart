@@ -34,6 +34,7 @@ import '../services/auth_service.dart';
 import '../services/image_upload_service.dart';
 import '../widgets/global_module_wrapper.dart';
 import '../widgets/device_badge_widget.dart';
+import '../widgets/gmwf_empty_state.dart';
 import '../utils/formatters.dart';
 import 'package:intl/intl.dart' show DateFormat;
 import '../services/cloud/sync_log.dart';
@@ -47,6 +48,7 @@ import '../services/user_record_rules.dart';
 import '../services/staff_patient_link_service.dart';
 import '../services/sync_service.dart';
 import '../realtime/realtime_manager.dart';
+import '../widgets/gmwf_loading.dart';
 
 class UsersScreen extends StatefulWidget {
   final bool isPatientMode;
@@ -86,6 +88,8 @@ class _UsersScreenState extends State<UsersScreen>
   String _selectedCategoryFilter = 'all';
   Box? _localBox;
   final Set<String> _syncedBranches = {};
+  /// Branches whose patient list is being fetched right now (screen only).
+  final Set<String> _patientsDownloading = {};
   static DateTime? _lastBranchesFetch;
 
   @override
@@ -249,11 +253,10 @@ class _UsersScreenState extends State<UsersScreen>
       final c = context.comfort;
       return ColoredBox(
         color: c.background,
-        child: Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
-          CircularProgressIndicator(color: c.brand),
-          const SizedBox(height: Gsp.sp4),
-          Text('Loading branches…', style: GText.body2(c.textSecondary)),
-        ])),
+        child: GmwfLoading(
+          message: 'Loading branches…',
+          detail: widget.isPatientMode ? 'The patient list opens next.' : 'The staff list opens next.',
+        ),
       );
     }
 
@@ -606,7 +609,7 @@ class _UsersScreenState extends State<UsersScreen>
                   future: future,
                   builder: (ctx, snap) {
                     if (snap.connectionState != ConnectionState.done) {
-                      return const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator()));
+                      return const GmwfLoading(message: 'Looking for deleted accounts…', detail: 'Reading the cloud user list.');
                     }
                     if (snap.hasError) {
                       return Padding(
@@ -2741,10 +2744,12 @@ class _UsersScreenState extends State<UsersScreen>
               OfficeErp.showDetail(context, (sheetCtx) => _staffPanel(u, branchId, t, onClose: () => Navigator.pop(sheetCtx)));
             }
           },
-          empty: AppEmptyState(
-            icon: GIcons.searchOff,
+          empty: GmwfEmptyState(
+            illustration: _searchQuery.isNotEmpty || hiddenRoles.isNotEmpty || hiddenDepts.isNotEmpty
+                ? GEmptyIllustrationKind.search
+                : GEmptyIllustrationKind.people,
             title: guardians ? 'No guardians here' : 'No users here',
-            subtitle: _searchQuery.isNotEmpty || hiddenRoles.isNotEmpty || hiddenDepts.isNotEmpty
+            message: _searchQuery.isNotEmpty || hiddenRoles.isNotEmpty || hiddenDepts.isNotEmpty
                 ? 'Try a different search, or show more roles and departments.'
                 : null,
             compact: true,
@@ -3050,7 +3055,11 @@ class _UsersScreenState extends State<UsersScreen>
     // Sync in background only once per branch per screen lifecycle (as before).
     if (!_syncedBranches.contains(branchId)) {
       _syncedBranches.add(branchId);
-      _syncPatientsForBranch(branchId);
+      // Only for the "Loading patients…" line while this PC has none yet.
+      _patientsDownloading.add(branchId);
+      _syncPatientsForBranch(branchId).whenComplete(() {
+        if (mounted) setState(() => _patientsDownloading.remove(branchId));
+      });
     }
 
     return ValueListenableBuilder<Box>(
@@ -3180,10 +3189,17 @@ class _UsersScreenState extends State<UsersScreen>
           ],
         );
 
+        // Nothing on this PC yet and the list is still coming: say so instead of "No patients found".
+        final Widget? stillLoading = allLocal.isEmpty && _patientsDownloading.contains(branchId)
+            ? GmwfLoading(
+                message: isAllBranches ? 'Loading patients of all branches…' : 'Loading patients…',
+                detail: 'Getting the list from the cloud. It fills in as it arrives.',
+              )
+            : null;
         final Widget content;
         if (_familyView) {
           content = filtered.isEmpty
-              ? const AppEmptyState(icon: GIcons.searchOff, title: 'No patients found', subtitle: 'Try adjusting your search or filters', compact: true)
+              ? (stillLoading ?? const AppEmptyState(icon: GIcons.searchOff, title: 'No patients found', subtitle: 'Try adjusting your search or filters', compact: true))
               : _buildPatientFamilies(filtered, branchId, t, onOpen: openPanel);
         } else {
           content = OfficeErpTable<Map<String, dynamic>>(
@@ -3193,7 +3209,7 @@ class _UsersScreenState extends State<UsersScreen>
             minWidth: 760,
             pageSizes: const [50, 100, 200],
             onRowTap: openPanel,
-            empty: const AppEmptyState(icon: GIcons.searchOff, title: 'No patients found', subtitle: 'Try adjusting your search or filters', compact: true),
+            empty: stillLoading ?? const AppEmptyState(icon: GIcons.searchOff, title: 'No patients found', subtitle: 'Try adjusting your search or filters', compact: true),
             columns: [
               if (_canEditPatients)
                 OfficeErpColumn(
@@ -4626,7 +4642,7 @@ class _AccessControlMatrixViewState extends State<_AccessControlMatrixView> with
             future: _loadUsersSnapshot('all'),
             builder: (ctx, snap) {
               if (!snap.hasData) {
-                return const Center(child: CircularProgressIndicator());
+                return const GmwfLoading(message: 'Loading users…', detail: 'Reading the account list from the cloud.');
               }
               final docs = snap.data!.docs;
               var users = docs.map((d) {

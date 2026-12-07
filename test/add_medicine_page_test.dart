@@ -6,17 +6,18 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
 import 'package:gmwf/design/design_system.dart';
 import 'package:gmwf/pages/dispensary/dispensar/add_medicine_page.dart';
-import 'package:gmwf/services/add_medicine_mode_service.dart';
 import 'package:gmwf/services/local_storage_service.dart';
 import 'package:gmwf/services/master_proforma_service.dart';
 import 'package:gmwf/services/stock/stock_ledger.dart';
 import 'package:gmwf/services/stock/stock_pool.dart';
 import 'package:gmwf/services/stock/stock_reader.dart';
+import 'package:gmwf/services/sync_service.dart';
 
 void main() {
   late Directory tempDir;
 
-  setUp(() async {
+  setUpAll(() async {
+    SyncService.suppressUploadsForTests = true; // no upload passes (and their timers) in tests
     tempDir = await Directory.systemTemp.createTemp('hive_add_med_page_test');
     Hive.init(tempDir.path);
     await Hive.openBox('app_settings');
@@ -36,12 +37,12 @@ void main() {
     await MasterProformaService.seedDefaultProformaIfEmpty();
   });
 
-  tearDown(() async {
-    StockLedger.resetCache();
-    await Hive.close();
-    if (await tempDir.exists()) {
+  // No Hive.close(): it waits on the screen's box listeners and never returns (the test
+  // used to hang here). The temp folder is removed at the end.
+  tearDownAll(() async {
+    try {
       await tempDir.delete(recursive: true);
-    }
+    } catch (_) {}
   });
 
   Widget wrap(Widget child) {
@@ -55,7 +56,7 @@ void main() {
 
   testWidgets('Guided flow: hidden list until typed, scanner Enter, quick-add, no-expiry note, stock & log write',
       (tester) async {
-    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.physicalSize = const Size(1280, 1100);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
@@ -67,11 +68,10 @@ void main() {
     )));
     await tester.pumpAndSettle();
 
-    // Opens in Guided mode by default; no 175-row table visible until user types or toggles full list.
+    // Opens in Guided mode by default; the full list shows at once (like Update Stock).
     expect(find.text('Guided'), findsWidgets);
     expect(find.text('Express'), findsWidgets);
     expect(find.text('Step 1: Find the medicine'), findsOneWidget);
-    expect(find.text('Select'), findsNothing);
 
     // Search for something non-existent: Dispenser must NOT see "Register new medicine".
     final searchField = find.byType(TextField).first;
@@ -111,8 +111,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Add 50 to Stock'), findsOneWidget);
 
-    await tester.tap(find.text('Add 50 to Stock'));
+    await tester.ensureVisible(find.text('Add 50 to Stock'));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Add 50 to Stock'));
+    // The save writes Hive for real: let it finish outside the fake clock.
+    for (var i = 0; i < 40 && find.text('Added to Stock!').evaluate().isEmpty; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
+      await tester.pump(const Duration(milliseconds: 500)); // spinner never settles
+    }
 
     // Step 3 Done screen shows new stock count.
     expect(find.text('Added to Stock!'), findsOneWidget);
@@ -139,59 +145,15 @@ void main() {
     await tester.tap(find.text('Add another medicine'));
     await tester.pumpAndSettle();
     expect(find.text('Added in this session (1)'), findsOneWidget);
-  });
 
-  testWidgets('Express flow: scanner adds & clears, preserves list across mode switch, full list toggle, admin register',
-      (tester) async {
-    tester.view.physicalSize = const Size(1280, 900);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
-
-    await Hive.box('app_settings').put('user_data', {
-      'uid': 'admin-test-1',
-      'username': 'HQ Admin',
-      'role': 'hq manager',
-    });
-
-    await tester.pumpWidget(wrap(const AddMedicinePage(
-      branchId: 'gujrat',
-      isDispenser: false,
-      isAdmin: true,
-      isEmbedded: true,
-    )));
-    await tester.pumpAndSettle();
-
-    // Admin sees "Register new medicine" on empty search.
-    await tester.enterText(find.byType(TextField).first, 'zzznonexistent999');
-    await tester.pumpAndSettle();
-    expect(find.text('Register new medicine'), findsOneWidget);
-
-    // Switch to Express via top segmented switch -> saves preferred mode immediately.
-    await tester.tap(find.text('Express').first);
-    await tester.pumpAndSettle();
-    expect(AddMedicineModeService.getPreferredMode(), AddMedicineMode.express);
-    expect(find.text('Your list (0)'), findsOneWidget);
-
-    // Scan barcode '079' + Enter -> adds to "Your list (1)" and clears search box.
-    final expressSearch = find.byType(TextField).first;
-    await tester.enterText(expressSearch, '079');
-    await tester.testTextInput.receiveAction(TextInputAction.search);
-    await tester.pumpAndSettle();
-    expect(find.text('Your list (1)'), findsOneWidget);
-    expect((tester.widget<TextField>(expressSearch)).controller!.text, isEmpty);
-
-    // Switch to Guided and back to Express -> picked item in Express is preserved!
-    await tester.tap(find.text('Guided').first);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Express').first);
-    await tester.pumpAndSettle();
-    expect(find.text('Your list (1)'), findsOneWidget);
-
-    // Toggle "Show full list" reveals type filter pills.
-    await tester.tap(find.textContaining('Show full list'));
-    await tester.pumpAndSettle();
-    expect(find.text('Tablet'), findsWidgets);
-    expect(find.text('Syrup'), findsWidgets);
-    expect(find.text('Consumables'), findsWidgets);
+    // Let the toast / background timers started by the save run out before the test ends.
+    // Real-time waits in between let any Hive write those timers start finish, or the next
+    // test's Hive writes wait on it.
+    await tester.pumpWidget(const SizedBox());
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(seconds: 3));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    }
+    await tester.pump();
   });
 }

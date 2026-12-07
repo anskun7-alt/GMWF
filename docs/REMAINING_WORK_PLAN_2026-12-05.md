@@ -320,3 +320,26 @@ Each one gets a test written first that shows the bug.
     (c) madrassa: the same student listed twice (e.g. Muhammad Hassan twice in the monthly report)
         and Gujrat students showing in Karachi. User asked to fix these properly (madrassa
         exception to record in CLAUDE.md when started).
+- 2026-12-05 evening (none seen in the running app yet; see CLAUDE.md §4zz-d):
+  - Add Medicine looks like Update Stock (shared `stock_kpi_tile.dart`); Med Inventory "HQ tools"
+    bar with one "Clean up ▾" menu; approved edit requests SET the quantity (`setApprovedQuantity`).
+  - Desk status names the offline side ("This PC has no network" / "can't reach the server PC" /
+    "Internet: …"); connection notices; shared dialogs / empty states / "More ▾" menu button.
+  - Branch desk settings (doctor approval, donation box, food details, madrassa mode, session
+    timings) reach the desks like dual tokens. Payroll: one payout per employee per month.
+    Cloud quota: LAN server uploads a token once dispensed (or after 10 min still), unchanged
+    documents skipped. Simpler bar charts. Finance Overview redesign. Wheat icon from tokens.
+  - Guardian portal (phones): fee payments are now downloaded for the child; an offline read is no
+    longer counted as a real read; the child's record is re-read every 30 min; holidays use the
+    folded branch name (they could be wiped on the phone); stock following no longer starts on
+    guardian / madrassa / school / donation / dasterkhwaan / welfare roles; "Last updated · Pull
+    down to refresh" bar with offline / server busy warnings. Main remaining cause: desk entries
+    made after the daily cloud limit reach parents the next afternoon. Test
+    `sandbox/guardian_portal_freshness_test.dart` (13).
+  - `test/add_medicine_page_test.dart` fixed: uploads suppressed, saves wait outside the fake
+    clock, Express flow moved to `test/add_medicine_page_express_test.dart` (a leftover Hive
+    write lock from the first test blocked it). Add Medicine no longer needs Firebase started to
+    save (offline preview / tests). `test/office_modules_order_test.dart` fails on files not
+    changed today (baseline).
+  - Data merges: dry-run numbers in `docs/DATA_MERGE_PLAN_2026-12-05.md`; real runs still wait for
+    the user's go-ahead.

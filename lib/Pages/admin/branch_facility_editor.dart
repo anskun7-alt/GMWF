@@ -12,10 +12,10 @@ import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast, GToastKind;
 import 'package:flutter/material.dart';
 import 'package:gmwf/design/components/app_toast.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:hive_flutter/hive_flutter.dart';
 import '../../services/local_storage_service.dart';
 import '../../services/camp_session_service.dart';
 import '../../widgets/erp/office_erp.dart';
+import '../../widgets/gmwf_dialog.dart';
 import '../../services/branch_desk_settings.dart';
 import '../../services/branch_create_permission.dart';
 
@@ -96,6 +96,17 @@ class _BranchFacilityEditorDialogState
   late String _foodDetailsPolicy;
   final List<String> _newCampDepts = ['dispensary'];
   bool _isSaving = false;
+
+  // Desk-facing settings as opened: on Save only the ones changed here get a new time
+  // (`<field>At`), so an untouched setting never overrides a newer change from another PC.
+  late final bool _openedVitalsToken;
+  late final bool _openedDoctorApproval;
+  late final String _openedFoodPolicy;
+  late final String _openedMadrassaMode;
+  late final String _openedTimings;
+
+  String _timingsSignature() =>
+      jsonEncode(BranchDeskSettings.sessionTimingsIn({'sessionsConfig': _sessionsConfig}));
 
   @override
   void initState() {
@@ -210,6 +221,12 @@ class _BranchFacilityEditorDialogState
       'evening': dispConfig['evening']!,
       'night': dispConfig['night']!,
     };
+
+    _openedVitalsToken = _allowVitalsToken;
+    _openedDoctorApproval = _allowDoctorInventoryApproval;
+    _openedFoodPolicy = _foodDetailsPolicy;
+    _openedMadrassaMode = _madrassaProgramMode;
+    _openedTimings = _timingsSignature();
 
     _dispensaries = widget.initialDispensaries.isNotEmpty
         ? widget.initialDispensaries.map((d) => _normalizeFacility(d, defaultSessions: ['morning', 'evening'])).toList()
@@ -588,8 +605,6 @@ class _BranchFacilityEditorDialogState
         'madrassaNazraOnly': isNazra,
         'isNazraOnly': isNazra,
         'allowVitalsToken': _allowVitalsToken,
-        // Dated, so the branch's desks take this value (BranchDeskSettings: newest wins).
-        'allowVitalsTokenAt': DateTime.now().toUtc().toIso8601String(),
         'allowDoctorInventoryApproval': _allowDoctorInventoryApproval,
         'dispensaries': _dispensaries,
         'dasterkhwaans': _dasterkhwaans,
@@ -604,18 +619,22 @@ class _BranchFacilityEditorDialogState
         'updatedAt': FieldValue.serverTimestamp(),
       };
 
-      // 1. Local Hive Box Update FIRST (0ms, immediate response, never hangs)
+      // Each desk-facing setting changed here is dated, so the branch's desks take it
+      // (BranchDeskSettings: newest wins, each setting on its own).
+      final changedAt = DateTime.now().toUtc().toIso8601String();
+      if (_allowVitalsToken != _openedVitalsToken) docData[DeskSetting.vitalsToken.stamp] = changedAt;
+      if (_allowDoctorInventoryApproval != _openedDoctorApproval) docData[DeskSetting.doctorApproval.stamp] = changedAt;
+      if (_foodDetailsPolicy != _openedFoodPolicy) docData[DeskSetting.foodDetailsPolicy.stamp] = changedAt;
+      if (_madrassaProgramMode != _openedMadrassaMode) docData[DeskSetting.madrassaMode.stamp] = changedAt;
+      if (_timingsSignature() != _openedTimings) docData[DeskSetting.sessionTimings.stamp] = changedAt;
+
+      // 1. Local Hive Box Update FIRST (0ms, immediate response, never hangs).
+      // Merged into every stored copy (fields this dialog does not hold are kept); open
+      // screens and, on the LAN server, the desks are told.
       final localPayload = Map<String, dynamic>.from(docData);
       localPayload['id'] = widget.branchId;
       localPayload['updatedAt'] = DateTime.now().toIso8601String();
-
-      if (Hive.isBoxOpen('local_branches')) {
-        final box = Hive.box('local_branches');
-        await box.put('branch:${widget.branchId}', localPayload);
-        await box.put(widget.branchId, localPayload);
-        BranchDeskSettings.revision.value++; // open desk screens re-read the dual-token switch
-      }
-      unawaited(LocalStorageService.setDasterkhwaanFoodDetailsPolicy(widget.branchId, _foodDetailsPolicy));
+      await BranchDeskSettings.saveRecordFields(widget.branchId, localPayload);
 
       // 2. Cloud Firestore Update with strict 3-second timeout (never blocks modal close)
       try {
@@ -914,154 +933,119 @@ class _BranchFacilityEditorDialogState
     _savedSignature ??= _signature();
     final dirty = _signature() != _savedSignature;
 
-    return Dialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-      clipBehavior: Clip.antiAlias,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 760, maxHeight: 820),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // Header: what this is, for which branch.
-            Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(Gsp.sp4, Gsp.sp3, Gsp.sp2, Gsp.sp2),
-              child: Row(
-                children: [
-                  Icon(GIcons.branch, color: c.brand, size: 20),
-                  const SizedBox(width: Gsp.sp2),
-                  Text('Facilities', style: GText.h3(c.textPrimary)),
-                  const SizedBox(width: Gsp.sp3),
-                  Expanded(
-                    child: Align(
-                      alignment: AlignmentDirectional.centerStart,
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 300),
-                        child: Tooltip(
-                          message: 'Branch name (ID: ${widget.branchId})',
-                          child: TextField(
-                            controller: _nameController,
-                            onChanged: (_) => setState(() {}),
-                            style: GText.body2(c.textPrimary).copyWith(fontWeight: FontWeight.w600),
-                            decoration: const InputDecoration(isDense: true, hintText: 'Branch name'),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: 'Close',
-                    onPressed: () => Navigator.pop(context),
-                    icon: Icon(GIcons.close, color: c.textSecondary),
-                  ),
-                ],
-              ),
+    // The app-wide dialog shell (lib/widgets/gmwf_dialog.dart); same layout as before:
+    // header with the branch name, one tab per department, saved state in the footer.
+    return GmwfDialog(
+      icon: GIcons.branch,
+      title: 'Facilities',
+      maxWidth: 760,
+      maxHeight: 820,
+      fillHeight: true,
+      bodyPadding: const EdgeInsets.fromLTRB(Gsp.sp4, 0, Gsp.sp4, Gsp.sp4),
+      bodyColor: c.background,
+      titleTrailing: Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 300),
+          child: Tooltip(
+            message: 'Branch name (ID: ${widget.branchId})',
+            child: TextField(
+              controller: _nameController,
+              onChanged: (_) => setState(() {}),
+              style: GText.body2(c.textPrimary).copyWith(fontWeight: FontWeight.w600),
+              decoration: const InputDecoration(isDense: true, hintText: 'Branch name'),
             ),
-
-            // One tab per department.
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: Gsp.sp2),
-              decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border))),
-              child: OfficeErpTabs(
-                labels: const ['Dispensary', 'Dasterkhwaan', 'Madrassa', 'School', 'Camps'],
-                icons: const [GIcons.dispensary, GIcons.food, GIcons.quran, GIcons.student, GIcons.location],
-                counts: [_dispensaries.length, _dasterkhwaans.length, _madrassas.length, _schools.length, _camps.length],
-                selected: _tab,
-                onChanged: (i) => setState(() => _tab = i),
-              ),
-            ),
-
-            Expanded(
-              child: ColoredBox(
-                color: c.background,
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(Gsp.sp4, 0, Gsp.sp4, Gsp.sp4),
-                  child: switch (_tab) {
-                    0 => _departmentTab(
-                        deptKey: 'dispensary',
-                        unitWord: 'dispensary',
-                        ctrl: _dispensaryInputCtrl,
-                        hint: 'e.g. Saddar Dispensary',
-                        onAdd: _addDispensary,
-                        items: _dispensaries,
-                        sessions: _sessionsStd,
-                        onDelete: (id) => setState(() => _dispensaries.removeWhere((i) => i['id'] == id)),
-                        rules: [_vitalsTokenRule(), _doctorApprovalRule()],
-                      ),
-                    1 => _departmentTab(
-                        deptKey: 'dasterkhwaan',
-                        unitWord: 'unit',
-                        ctrl: _dasterkhwaanInputCtrl,
-                        hint: 'e.g. Main Dasterkhwaan',
-                        onAdd: _addDasterkhwaan,
-                        items: _dasterkhwaans,
-                        sessions: _sessionsDast,
-                        onDelete: (id) => setState(() => _dasterkhwaans.removeWhere((i) => i['id'] == id)),
-                        rules: [_foodDetailsRule()],
-                      ),
-                    2 => _departmentTab(
-                        deptKey: 'madrassa',
-                        unitWord: 'campus',
-                        ctrl: _madrassaInputCtrl,
-                        hint: 'e.g. Main Madrassa',
-                        onAdd: _addMadrassa,
-                        items: _madrassas,
-                        sessions: _sessionsStd,
-                        onDelete: (id) => setState(() => _madrassas.removeWhere((i) => i['id'] == id)),
-                        rules: [_madrassaShiftsRule(), _madrassaProgrammeRule(), _madrassaFeesRule()],
-                      ),
-                    3 => _departmentTab(
-                        deptKey: 'school',
-                        unitWord: 'wing',
-                        ctrl: _schoolInputCtrl,
-                        hint: 'e.g. Primary Wing',
-                        onAdd: _addSchool,
-                        items: _schools,
-                        sessions: _sessionsStd,
-                        onDelete: (id) => setState(() => _schools.removeWhere((i) => i['id'] == id)),
-                        rules: const [],
-                      ),
-                    _ => _campsTab(),
-                  },
-                ),
-              ),
-            ),
-
-            // Footer: saved state always visible.
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: Gsp.sp4, vertical: Gsp.sp3),
-              decoration: BoxDecoration(border: Border(top: BorderSide(color: c.border))),
-              child: Row(
-                children: [
-                  Icon(
-                    dirty ? GIcons.edit : GIcons.checkCircle,
-                    size: 16,
-                    color: _isSaving ? c.textMuted : (dirty ? c.warning : c.success),
-                  ),
-                  const SizedBox(width: Gsp.sp2),
-                  Expanded(
-                    child: Text(
-                      _isSaving ? 'Saving…' : (dirty ? 'Changes not saved yet' : 'Saved'),
-                      style: GText.caption(_isSaving ? c.textMuted : (dirty ? c.warning : c.success)).copyWith(fontWeight: FontWeight.w600),
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: _isSaving ? null : () => Navigator.pop(context),
-                    child: Text(dirty ? 'Cancel' : 'Close'),
-                  ),
-                  const SizedBox(width: Gsp.sp2),
-                  FilledButton.icon(
-                    onPressed: (_isSaving || !dirty) ? null : _saveBranchData,
-                    icon: _isSaving
-                        ? SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: c.onBrand))
-                        : const Icon(GIcons.save, size: 18),
-                    label: const Text('Save'),
-                  ),
-                ],
-              ),
-            ),
-          ],
+          ),
         ),
       ),
+      // One tab per department.
+      belowHeader: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: Gsp.sp2),
+        child: OfficeErpTabs(
+          labels: const ['Dispensary', 'Dasterkhwaan', 'Madrassa', 'School', 'Camps'],
+          icons: const [GIcons.dispensary, GIcons.food, GIcons.quran, GIcons.student, GIcons.location],
+          counts: [_dispensaries.length, _dasterkhwaans.length, _madrassas.length, _schools.length, _camps.length],
+          selected: _tab,
+          onChanged: (i) => setState(() => _tab = i),
+        ),
+      ),
+      body: switch (_tab) {
+        0 => _departmentTab(
+            deptKey: 'dispensary',
+            unitWord: 'dispensary',
+            ctrl: _dispensaryInputCtrl,
+            hint: 'e.g. Saddar Dispensary',
+            onAdd: _addDispensary,
+            items: _dispensaries,
+            sessions: _sessionsStd,
+            onDelete: (id) => setState(() => _dispensaries.removeWhere((i) => i['id'] == id)),
+            rules: [_vitalsTokenRule(), _doctorApprovalRule()],
+          ),
+        1 => _departmentTab(
+            deptKey: 'dasterkhwaan',
+            unitWord: 'unit',
+            ctrl: _dasterkhwaanInputCtrl,
+            hint: 'e.g. Main Dasterkhwaan',
+            onAdd: _addDasterkhwaan,
+            items: _dasterkhwaans,
+            sessions: _sessionsDast,
+            onDelete: (id) => setState(() => _dasterkhwaans.removeWhere((i) => i['id'] == id)),
+            rules: [_foodDetailsRule()],
+          ),
+        2 => _departmentTab(
+            deptKey: 'madrassa',
+            unitWord: 'campus',
+            ctrl: _madrassaInputCtrl,
+            hint: 'e.g. Main Madrassa',
+            onAdd: _addMadrassa,
+            items: _madrassas,
+            sessions: _sessionsStd,
+            onDelete: (id) => setState(() => _madrassas.removeWhere((i) => i['id'] == id)),
+            rules: [_madrassaShiftsRule(), _madrassaProgrammeRule(), _madrassaFeesRule()],
+          ),
+        3 => _departmentTab(
+            deptKey: 'school',
+            unitWord: 'wing',
+            ctrl: _schoolInputCtrl,
+            hint: 'e.g. Primary Wing',
+            onAdd: _addSchool,
+            items: _schools,
+            sessions: _sessionsStd,
+            onDelete: (id) => setState(() => _schools.removeWhere((i) => i['id'] == id)),
+            rules: const [],
+          ),
+        _ => _campsTab(),
+      },
+      // Footer: saved state always visible.
+      footerLeading: Row(
+        children: [
+          Icon(
+            dirty ? GIcons.edit : GIcons.checkCircle,
+            size: 16,
+            color: _isSaving ? c.textMuted : (dirty ? c.warning : c.success),
+          ),
+          const SizedBox(width: Gsp.sp2),
+          Expanded(
+            child: Text(
+              _isSaving ? 'Saving…' : (dirty ? 'Changes not saved yet' : 'Saved'),
+              style: GText.caption(_isSaving ? c.textMuted : (dirty ? c.warning : c.success)).copyWith(fontWeight: FontWeight.w600),
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: _isSaving ? null : () => Navigator.pop(context),
+          child: Text(dirty ? 'Cancel' : 'Close'),
+        ),
+        GmwfPrimaryButton(
+          label: 'Save',
+          busyLabel: 'Saving…',
+          icon: GIcons.save,
+          busy: _isSaving,
+          onPressed: dirty ? _saveBranchData : null,
+        ),
+      ],
     );
   }
 

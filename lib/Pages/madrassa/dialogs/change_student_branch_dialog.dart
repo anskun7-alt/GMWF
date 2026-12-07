@@ -233,8 +233,8 @@ void showChangeStudentBranchDialog(
                       Expanded(
                         child: Text(
                           context.isUrdu
-                              ? 'طالب علم صرف اپنی نئی منتخب شدہ برانچ میں نظر آئے گا اور پرانی برانچ کے ریکارڈز صاف کر دیے جائیں گے۔'
-                              : 'Student will strictly appear only in the selected branch roster and daily logs. Old branch cache and references will be purged.',
+                              ? 'طالب علم صرف نئی برانچ میں نظر آئے گا۔ حفظ کی لائنیں، پارہ اور قاعدہ کا سبق ساتھ رہیں گے؛ پرانی برانچ کا ریکارڈ حذف نہیں ہوگا، صرف منتقل شدہ لکھا جائے گا۔'
+                              : 'The student will appear only in the new branch. Lines memorised, para and qaida lesson go with him; the old branch record is kept and marked "transferred", not deleted.',
                           style: context.urduStyle(
                             style: TextStyle(
                               fontSize: 11.5,
@@ -301,7 +301,7 @@ void showChangeStudentBranchDialog(
                             context.isUrdu
                                 ? 'طالب علم کی برانچ کامیابی سے تبدیل ہو گئی'
                                 : 'Student transferred to ${selectedBranch.toUpperCase()} successfully!',
-                            subtitle: 'Student roster updated and old branch records purged.',
+                            subtitle: 'Study progress kept; the old branch record is marked "transferred".',
                           );
                           onTransferred?.call();
                         }

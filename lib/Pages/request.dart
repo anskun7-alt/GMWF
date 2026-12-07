@@ -33,6 +33,8 @@ import '../utils/formatters.dart';
 import '../widgets/global_module_wrapper.dart';
 import '../utils/branch_labels.dart';
 import 'home/home_module_host.dart';
+import 'package:gmwf/widgets/gmwf_empty_state.dart';
+import 'package:gmwf/widgets/gmwf_loading.dart';
 
 class RequestUtils {
   /// HQ Manager, admins (incl. global/super), chairman and CEO: approve or deny anything.
@@ -992,7 +994,7 @@ class _StableRequestTabState extends State<_StableRequestTab>
     super.build(context);
 
     if (!Hive.isBoxOpen('local_edit_requests')) {
-      return Center(child: CircularProgressIndicator(color: context.comfort.brand));
+      return const GmwfLoading(message: 'Loading requests…', detail: 'Opening the requests saved on this PC.');
     }
 
     final editBox = Hive.box('local_edit_requests');
@@ -1188,11 +1190,10 @@ class _StableRequestTabState extends State<_StableRequestTab>
           minWidth: 760,
           pageSizes: const [50, 100, 200],
           rowColor: (r) => r.focused ? c.brand.withValues(alpha: 0.08) : null,
-          empty: Center(
-            child: Padding(
-              padding: const EdgeInsets.all(Gsp.sp5),
-              child: Text('No requests match the filters.', style: GText.body2(c.textSecondary)),
-            ),
+          empty: const GmwfEmptyState.search(
+            title: 'No requests match the filters',
+            message: 'Clear the search or pick another type or branch.',
+            compact: true,
           ),
           onRowTap: (r) {
             if (wide) {
@@ -1327,42 +1328,20 @@ class _StableRequestTabState extends State<_StableRequestTab>
   }
 
   Widget _emptyState() {
-    final c = context.comfort;
     return Center(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            GEmptyIllustration(
-              GEmptyIllustrationKind.requests,
-              size: 152,
-              fallbackIcon: widget.status == 'pending'
-                  ? Icons.pending_actions_outlined
-                  : widget.status == 'approved'
-                      ? Icons.check_circle_outline
-                      : Icons.cancel_outlined,
-            ),
-            const SizedBox(height: Gsp.sp4),
-            Text(
-              widget.status == 'pending'
-                  ? 'No Pending Requests'
-                  : widget.status == 'approved'
-                      ? 'No Approved Requests'
-                      : 'No Rejected Requests',
-              style: GText.body1Bold(c.textPrimary),
-            ),
-            const SizedBox(height: Gsp.sp2),
-            Text(
-              widget.status == 'pending'
-                  ? 'All caught up — new requests awaiting review will appear here.'
-                  : widget.status == 'approved'
-                      ? 'Approved requests will be listed here.'
-                      : 'Rejected requests will be archived here.',
-              textAlign: TextAlign.center,
-              style: GText.body2(c.textSecondary),
-            ),
-          ],
+        child: GmwfEmptyState(
+          illustration: GEmptyIllustrationKind.requests,
+          title: widget.status == 'pending'
+              ? 'No Pending Requests'
+              : widget.status == 'approved'
+                  ? 'No Approved Requests'
+                  : 'No Rejected Requests',
+          message: widget.status == 'pending'
+              ? 'All caught up — new requests awaiting review will appear here.'
+              : widget.status == 'approved'
+                  ? 'Approved requests will be listed here.'
+                  : 'Rejected requests will be archived here.',
         ),
       ),
     );
@@ -3508,29 +3487,27 @@ class _StableRequestTabState extends State<_StableRequestTab>
       final details = Map<String, dynamic>.from(newData)
         ..remove('quantity')
         ..remove('updatedAt');
-      // Only the change the requester typed (new − figure shown when they asked), once per
-      // request. Setting the absolute figure undid every dispense made while the request
-      // waited: asked at 100 (price only), 30 dispensed, approved → shelf back to 100.
+      // Approval OVERWRITES the quantity with the approved figure (user, 2026-12-05), the same
+      // as Med Inventory's own approve. Only when the request changed the quantity: an
+      // expiry-only edit leaves the shelf figure alone. Once per request (two PCs approving
+      // move stock once).
       final o = originalQty is num
           ? originalQty.toDouble()
           : double.tryParse(originalQty?.toString() ?? '');
-      final requestedChange = o == null ? null : qty.toDouble() - o;
+      final qtyChanged = o == null || o != qty.toDouble();
       if (cleanOldId.isNotEmpty && cleanOldId == newId) {
         await StockActions.saveDetails(editPool, newId, details);
-        if (requestedChange != null) {
-          await StockActions.countDifference(editPool, newId, requestedChange,
-              name: name, reason: 'edit approved', opKey: 'edit-${requestId ?? '$cleanOldId-$newId'}');
-        } else {
-          // Old requests without the original figure: as before.
-          await StockActions.setCounted(editPool, newId, qty.toDouble(), reason: 'edit approved');
+        if (qtyChanged) {
+          await StockActions.setApprovedQuantity(editPool, newId, qty.toDouble(),
+              requestId: requestId, name: name, reason: 'edit approved');
         }
       } else {
-        // The old batch's stock as it is now (dispenses since the request kept), plus the change.
+        // New batch id: approved figure, or the old batch's stock as it is now when the
+        // request did not change the quantity.
         double carry = qty.toDouble();
-        if (requestedChange != null && cleanOldId.isNotEmpty) {
+        if (!qtyChanged && cleanOldId.isNotEmpty) {
           final oldItem = StockLedger.item(editPool.key, cleanOldId);
-          final now = oldItem == null ? 0.0 : StockReader.qty(oldItem);
-          carry = now + requestedChange;
+          carry = oldItem == null ? qty.toDouble() : StockReader.qty(oldItem);
           if (carry < 0) carry = 0;
         }
         if (cleanOldId.isNotEmpty) await StockActions.deleteBatch(editPool, cleanOldId);

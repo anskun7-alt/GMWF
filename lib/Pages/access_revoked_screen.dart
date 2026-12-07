@@ -1,9 +1,9 @@
 // lib/pages/access_revoked_screen.dart
 import 'package:gmwf/services/cloud/cloud_db.dart';
 import 'package:flutter/material.dart';
-import 'package:gmwf/design/components/decorative_image.dart';
 import 'package:gmwf/design/components/app_toast.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast, GDecor, GDecorativeImage;
+import 'dart:ui' as ui show TextDirection;
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:hive_flutter/hive_flutter.dart';
@@ -11,6 +11,8 @@ import 'package:intl/intl.dart';
 
 import '../services/offline_auth_service.dart';
 import '../services/local_storage_service.dart';
+import '../services/branch_directory.dart';
+import 'donations/donations_shared.dart' show branchPhonesFor;
 import 'login_page.dart';
 
 class AccessRevokedScreen extends StatefulWidget {
@@ -27,34 +29,17 @@ class AccessRevokedScreen extends StatefulWidget {
   State<AccessRevokedScreen> createState() => _AccessRevokedScreenState();
 }
 
-class _AccessRevokedScreenState extends State<AccessRevokedScreen>
-    with SingleTickerProviderStateMixin {
+class _AccessRevokedScreenState extends State<AccessRevokedScreen> {
   bool _submittingRequest = false;
   bool _checkingStatus = false;
   bool _restoreRequestPending = false;
   bool _accessRestored = false;
   String? _requestedAt;
   String? _requestReason;
-  late AnimationController _pulseCtrl;
-  late Animation<double> _pulseAnim;
 
   @override
   void initState() {
     super.initState();
-    _pulseCtrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1800),
-    );
-    // Eye comfort: no endless pulse.
-    if (GDecor.reduceMotion) {
-      _pulseCtrl.value = 1.0;
-    } else {
-      _pulseCtrl.repeat(reverse: true);
-    }
-    _pulseAnim = Tween<double>(begin: 0.85, end: 1.0).animate(
-      CurvedAnimation(parent: _pulseCtrl, curve: Curves.easeInOut),
-    );
-
     final reqStatus = (widget.userData?['restoreRequestStatus'] ?? '').toString().toLowerCase().trim();
     final isRequested = widget.userData?['restoreRequested'] == true || reqStatus == 'pending';
     _restoreRequestPending = isRequested;
@@ -94,7 +79,7 @@ class _AccessRevokedScreenState extends State<AccessRevokedScreen>
               _accessRestored = true;
               _restoreRequestPending = false;
             });
-            _showSnack('🎉 Your access is active! Returning to login...', success: true);
+            _showSnack('Your access is active again. Going back to the sign-in page…', success: true);
             await Future.delayed(const Duration(seconds: 2));
             if (mounted) {
               Navigator.of(context).pushAndRemoveUntil(
@@ -245,7 +230,7 @@ class _AccessRevokedScreenState extends State<AccessRevokedScreen>
             _restoreRequestPending = false;
             _checkingStatus = false;
           });
-          _showSnack('🎉 Profile verified & restored! Returning to login...', success: true);
+          _showSnack('Your account details were found and repaired. Going back to the sign-in page…', success: true);
           await Future.delayed(const Duration(seconds: 2));
           if (mounted) {
             Navigator.of(context).pushAndRemoveUntil(
@@ -262,14 +247,8 @@ class _AccessRevokedScreenState extends State<AccessRevokedScreen>
 
     if (mounted && !silent) {
       setState(() => _checkingStatus = false);
-      _showSnack('Could not automatically resolve your profile. Please submit a request to admin.');
+      _showSnack('Your account details could not be found. Please send a request to the admin.');
     }
-  }
-
-  @override
-  void dispose() {
-    _pulseCtrl.dispose();
-    super.dispose();
   }
 
   /// Resolve the best display name from userData, trying multiple fields.
@@ -579,7 +558,7 @@ class _AccessRevokedScreenState extends State<AccessRevokedScreen>
           _requestedAt = nowIso;
           _requestReason = note;
         });
-        _showSnack('✅ Request submitted to HQ Manager. Awaiting approval.', success: true);
+        _showSnack('Request sent to the HQ Manager. You will get access back once it is approved.', success: true);
       }
     } catch (e) {
       if (mounted) {
@@ -657,7 +636,7 @@ class _AccessRevokedScreenState extends State<AccessRevokedScreen>
           await LocalStorageService.saveLocalUser(restoredUserData);
 
           setState(() => _accessRestored = true);
-          _showSnack('🎉 Your access has been approved and restored! Logging in...', success: true);
+          _showSnack('Your access was approved. Going back to the sign-in page…', success: true);
           await Future.delayed(const Duration(seconds: 2));
           if (!mounted || !context.mounted) return;
           try {
@@ -669,13 +648,13 @@ class _AccessRevokedScreenState extends State<AccessRevokedScreen>
             (route) => false,
           );
         } else {
-          _showSnack('⏳ Request is still pending approval from the HQ Manager.');
+          _showSnack('Your request is still waiting for the HQ Manager to approve it.');
         }
       }
     } catch (e) {
       if (mounted) {
         setState(() => _checkingStatus = false);
-        _showSnack('Could not verify status. Please check your connection.');
+        _showSnack('Could not check right now. Please check the internet and try again.');
       }
     }
   }
@@ -693,306 +672,552 @@ class _AccessRevokedScreenState extends State<AccessRevokedScreen>
     );
   }
 
+  // ── Display helpers (read what the record already holds; nothing invented) ────
+
+  /// A stored date (ISO text, Firestore Timestamp, millis or DateTime) as dd-mm-yyyy, hh:mm.
+  static String? _fmtWhen(dynamic v) {
+    DateTime? d;
+    if (v is DateTime) {
+      d = v;
+    } else if (v is Timestamp) {
+      d = v.toDate();
+    } else if (v is int) {
+      d = DateTime.fromMillisecondsSinceEpoch(v);
+    } else if (v is String && v.trim().isNotEmpty) {
+      d = DateTime.tryParse(v.trim());
+    }
+    if (d == null) return null;
+    return DateFormat('dd-MM-yyyy, hh:mm a').format(d.toLocal());
+  }
+
+  String? _field(List<String> keys) {
+    final d = widget.userData;
+    if (d == null) return null;
+    for (final k in keys) {
+      final v = d[k]?.toString().trim() ?? '';
+      if (v.isNotEmpty && v.toLowerCase() != 'null') return v;
+    }
+    return null;
+  }
+
+  /// Raw branch id of the account ('' when none).
+  String get _branchId => (widget.userData?['branchId'] ?? '').toString().trim();
+
+  /// Branch name for people ("Gujrat"), or "Head office (HQ)" for all / hq / none.
+  String _branchName() {
+    final id = BranchDirectory.canonical(_branchId);
+    if (id == null) return 'Head office (HQ)';
+    for (final b in BranchDirectory.list()) {
+      if (b['id'] == id) return b['name'] ?? id;
+    }
+    return id;
+  }
+
+  /// Helpline numbers: HQ first, then the branch's own (Branches management › Helpline).
+  List<String> _helplines() {
+    try {
+      return branchPhonesFor(BranchDirectory.canonical(_branchId) ?? '').take(4).toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.comfort;
     final name = _resolveDisplayName();
-    final email = widget.userData?['email']?.toString() ??
-        widget.userData?['username']?.toString() ??
-        '';
-    final branch = widget.userData?['branchId'] ?? 'HQ';
+    final login = widget.userData?['email']?.toString() ?? widget.userData?['username']?.toString() ?? '';
     final rawStatus = (widget.reason ?? widget.userData?['status'] ?? 'revoked').toString().toLowerCase().trim();
     final isDeleted = rawStatus == 'deleted' || widget.userData?['isDeleted'] == true;
     final isCorrupted = rawStatus == 'corrupted' || widget.userData?['isCorruptedOrOrphanAuth'] == true;
-    final status = isDeleted ? 'DELETED' : (isCorrupted ? 'PROFILE MISSING' : rawStatus.toUpperCase());
 
+    final title = isCorrupted ? 'Account details missing' : (isDeleted ? 'Account deleted' : 'Access revoked');
+    final subtitle = isCorrupted
+        ? 'You signed in, but your account details could not be found.'
+        : (isDeleted
+            ? 'This account was removed by an administrator.'
+            : 'You cannot use the GMWF app with this account right now.');
+    final statusLabel = isCorrupted ? 'Details missing' : (isDeleted ? 'Deleted' : 'Revoked');
+    final tileIcon = isCorrupted ? GIcons.warning : (isDeleted ? GIcons.delete : GIcons.noAccess);
+    final tone = isCorrupted ? c.warning : c.danger;
+
+    // What happened: only what the record has.
+    final why = isDeleted ? null : _field(['revocationReason']);
+    final by = _field(isDeleted ? ['deletedBy'] : ['revokedByName', 'revokedBy']);
+    final when = _fmtWhen(widget.userData?[isDeleted ? 'deletedAt' : 'revokedAt']);
+    final phones = _helplines();
+
+    return Scaffold(
+      backgroundColor: c.background,
+      body: SafeArea(
+        child: LayoutBuilder(builder: (context, box) {
+          final wide = box.maxWidth >= 860;
+          final pad = wide ? Gsp.sp8 : Gsp.sp4;
+
+          final facts = _factsCard(
+            name: name,
+            login: login,
+            statusLabel: statusLabel,
+            tone: tone,
+          );
+
+          final header = Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _iconTile(tileIcon, tone),
+              const SizedBox(height: Gsp.sp4),
+              Text(title, style: GText.h2(c.textPrimary)),
+              const SizedBox(height: Gsp.sp1),
+              Text(subtitle, style: GText.body2(c.textSecondary).copyWith(height: 1.45)),
+              if (!isCorrupted && !isDeleted) ...[
+                const SizedBox(height: Gsp.sp2),
+                Text('Thank you for your services.',
+                    style: GText.caption(c.textMuted).copyWith(fontStyle: FontStyle.italic)),
+              ],
+            ],
+          );
+
+          final leftPanel = Padding(
+            padding: const EdgeInsets.all(Gsp.sp6),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [header, const SizedBox(height: Gsp.sp5), facts],
+            ),
+          );
+
+          final rightPanel = Padding(
+            padding: const EdgeInsets.all(Gsp.sp6),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _sectionTitle(GIcons.info, 'What happened'),
+                const SizedBox(height: Gsp.sp2),
+                _whatHappened(isCorrupted: isCorrupted, isDeleted: isDeleted, why: why, by: by, when: when),
+                if (_restoreRequestPending && !_accessRestored) ...[
+                  const SizedBox(height: Gsp.sp4),
+                  _pendingNotice(),
+                ],
+                if (_accessRestored) ...[
+                  const SizedBox(height: Gsp.sp4),
+                  _notice(
+                    tone: c.success,
+                    icon: GIcons.checkCircle,
+                    child: Text('Access approved — going back to the sign-in page…', style: GText.body2Bold(c.success)),
+                  ),
+                ],
+                const SizedBox(height: Gsp.sp5),
+                _sectionTitle(GIcons.checklist, 'What you can do'),
+                const SizedBox(height: Gsp.sp2),
+                ..._nextSteps(isCorrupted: isCorrupted, isDeleted: isDeleted),
+                if (phones.isNotEmpty) ...[
+                  const SizedBox(height: Gsp.sp3),
+                  _helplineBox(phones),
+                ],
+                const SizedBox(height: Gsp.sp5),
+                ..._actions(isCorrupted: isCorrupted, isDeleted: isDeleted),
+              ],
+            ),
+          );
+
+          final card = Container(
+            decoration: BoxDecoration(
+              color: c.surface,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: c.border),
+              boxShadow: [
+                BoxShadow(color: c.textPrimary.withValues(alpha: 0.05), blurRadius: 24, offset: const Offset(0, 8)),
+              ],
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: wide
+                ? IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Container(width: 360, color: c.surfaceSunken, child: leftPanel),
+                        VerticalDivider(width: 1, thickness: 1, color: c.border),
+                        Expanded(child: rightPanel),
+                      ],
+                    ),
+                  )
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(color: c.surfaceSunken, child: leftPanel),
+                      Divider(height: 1, thickness: 1, color: c.border),
+                      rightPanel,
+                    ],
+                  ),
+          );
+
+          return SingleChildScrollView(
+            padding: EdgeInsets.symmetric(horizontal: pad, vertical: pad),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: (box.maxHeight - pad * 2).clamp(0, double.infinity)),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: wide ? 960 : 540),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _brandRow(),
+                      const SizedBox(height: Gsp.sp4),
+                      card,
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+        }),
+      ),
+    );
+  }
+
+  // ── Pieces ────────────────────────────────────────────────────────────────
+
+  Widget _brandRow() {
+    final c = context.comfort;
+    return Row(
+      children: [
+        const GLogo(GBrand.gmwf, size: 36),
+        const SizedBox(width: Gsp.sp3),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('Gulzar Madina Welfare', style: GText.body1Bold(c.textPrimary), overflow: TextOverflow.ellipsis),
+              Text('Account access', style: GText.caption(c.textSecondary)),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _iconTile(IconData icon, Color tone) {
+    return Container(
+      width: 72,
+      height: 72,
+      decoration: BoxDecoration(
+        color: tone.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: tone.withValues(alpha: 0.25)),
+      ),
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Icon(icon, color: tone, size: 34),
+          PositionedDirectional(
+            end: 6,
+            bottom: 6,
+            child: Container(
+              width: 22,
+              height: 22,
+              decoration: BoxDecoration(
+                color: context.comfort.surface,
+                shape: BoxShape.circle,
+                border: Border.all(color: tone.withValues(alpha: 0.35)),
+              ),
+              child: Icon(GIcons.lock, color: tone, size: 13),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _sectionTitle(IconData icon, String text) {
+    final c = context.comfort;
+    return Row(
+      children: [
+        Container(
+          width: 28,
+          height: 28,
+          decoration: BoxDecoration(color: c.brand.withValues(alpha: 0.10), borderRadius: BorderRadius.circular(8)),
+          child: Icon(icon, size: 16, color: c.brand),
+        ),
+        const SizedBox(width: Gsp.sp2),
+        Expanded(child: Text(text, style: GText.body1Bold(c.textPrimary))),
+      ],
+    );
+  }
+
+  Widget _notice({required Color tone, required IconData icon, required Widget child}) => Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(Gsp.sp3),
+        decoration: BoxDecoration(
+          color: tone.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: tone.withValues(alpha: 0.35)),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(icon, color: tone, size: 18),
+            const SizedBox(width: Gsp.sp3),
+            Expanded(child: child),
+          ],
+        ),
+      );
+
+  Widget _whatHappened({
+    required bool isCorrupted,
+    required bool isDeleted,
+    required String? why,
+    required String? by,
+    required String? when,
+  }) {
+    final c = context.comfort;
+    final text = isCorrupted
+        ? 'Your sign-in exists, but this PC and the cloud have no account details for it (or they are damaged).'
+        : (isDeleted
+            ? 'An administrator deleted this account. It can no longer open the app.'
+            : 'An administrator turned off this account\'s access to the app.');
+    final lines = <Widget>[
+      Text(text, style: GText.body2(c.textSecondary).copyWith(height: 1.45)),
+      if (why != null) ...[
+        const SizedBox(height: Gsp.sp2),
+        _labelValue('Reason', why),
+      ],
+      if (by != null) ...[
+        const SizedBox(height: Gsp.sp1),
+        _labelValue('By', by),
+      ],
+      if (when != null) ...[
+        const SizedBox(height: Gsp.sp1),
+        _labelValue('When', when),
+      ],
+    ];
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: lines);
+  }
+
+  Widget _labelValue(String label, String value) {
+    final c = context.comfort;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(width: 64, child: Text(label, style: GText.caption(c.textMuted))),
+        Expanded(child: Text(value, style: GText.body2Bold(c.textPrimary))),
+      ],
+    );
+  }
+
+  Widget _pendingNotice() {
+    final c = context.comfort;
+    final sent = _requestedAt == null ? null : _fmtWhen(_requestedAt);
+    return _notice(
+      tone: c.warning,
+      icon: GIcons.waiting,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text('Your request is waiting for approval', style: GText.body2Bold(c.textPrimary)),
+          const SizedBox(height: Gsp.sp1),
+          Text(
+            'The HQ Manager has your request. Your access comes back as soon as they press "Allow". Press "Check again" to see if it is done.',
+            style: GText.caption(c.textSecondary).copyWith(height: 1.4),
+          ),
+          if (sent != null) ...[
+            const SizedBox(height: Gsp.sp2),
+            Text('Sent: $sent', style: GText.caption(c.textMuted)),
+          ],
+          if (_requestReason != null && _requestReason!.isNotEmpty) ...[
+            const SizedBox(height: 2),
+            Text('Your note: "$_requestReason"', style: GText.caption(c.textMuted).copyWith(fontStyle: FontStyle.italic)),
+          ],
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _nextSteps({required bool isCorrupted, required bool isDeleted}) {
+    final steps = isCorrupted
+        ? const [
+            'Press "Repair my account". The app looks for your details on this PC and in the cloud.',
+            'If that does not work, send a request to the admin, or call your branch manager or HQ.',
+          ]
+        : (isDeleted
+            ? const [
+                'Only an administrator can bring back a deleted account.',
+                'Call your branch manager or HQ, or send them a request below.',
+              ]
+            : (_restoreRequestPending
+                ? const [
+                    'Wait for the HQ Manager to approve your request, then press "Check again".',
+                    'If it is urgent, call your branch manager or HQ.',
+                  ]
+                : const [
+                    'If you think this is a mistake, press "Ask to get access back". The HQ Manager decides.',
+                    'You can also call your branch manager or HQ.',
+                  ]));
+    final c = context.comfort;
+    return [
+      for (final (i, s) in steps.indexed)
+        Padding(
+          padding: const EdgeInsets.only(bottom: Gsp.sp2),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 22,
+                height: 22,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(color: c.surfaceSunken, shape: BoxShape.circle, border: Border.all(color: c.border)),
+                child: Text('${i + 1}', style: GText.caption(c.textSecondary).copyWith(fontWeight: FontWeight.w700)),
+              ),
+              const SizedBox(width: Gsp.sp3),
+              Expanded(child: Text(s, style: GText.body2(c.textSecondary).copyWith(height: 1.45))),
+            ],
+          ),
+        ),
+    ];
+  }
+
+  Widget _helplineBox(List<String> phones) {
+    final c = context.comfort;
+    return Container(
+      padding: const EdgeInsets.all(Gsp.sp3),
+      decoration: BoxDecoration(
+        color: c.surfaceSunken,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: c.border),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(GIcons.phone, size: 18, color: c.brand),
+          const SizedBox(width: Gsp.sp3),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(BranchDirectory.canonical(_branchId) == null ? 'Helpline — HQ' : 'Helpline — HQ and ${_branchName()}',
+                    style: GText.caption(c.textMuted)),
+                const SizedBox(height: 2),
+                Wrap(
+                  spacing: Gsp.sp3,
+                  runSpacing: 2,
+                  children: [
+                    for (final p in phones)
+                      Text(p, textDirection: ui.TextDirection.ltr, style: GText.body2Bold(c.textPrimary)),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _actions({required bool isCorrupted, required bool isDeleted}) {
+    final c = context.comfort;
     Widget spinner(Color color) => SizedBox(
           width: 16,
           height: 16,
           child: CircularProgressIndicator(strokeWidth: 2, color: color),
         );
-
-    // A slim bordered notice (tone at 10 % + tone border), the ERP banner style.
-    Widget notice({required Color tone, required IconData icon, required Widget child}) => Container(
-          width: double.infinity,
-          padding: const EdgeInsets.all(Gsp.sp3),
-          decoration: BoxDecoration(
-            color: tone.withValues(alpha: 0.08),
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: tone.withValues(alpha: 0.35)),
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(icon, color: tone, size: 18),
-              const SizedBox(width: Gsp.sp3),
-              Expanded(child: child),
-            ],
-          ),
-        );
-
-    return Scaffold(
-      backgroundColor: c.background,
-      body: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(16),
-          child: Container(
-            constraints: const BoxConstraints(maxWidth: 480),
-            decoration: BoxDecoration(
-              color: c.surface,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: c.border),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                // ── Header: icon + title + one-line subtitle ─────────────────
-                Container(
-                  color: c.surfaceSunken,
-                  padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
-                  child: Row(
-                    children: [
-                      AnimatedBuilder(
-                        animation: _pulseAnim,
-                        builder: (_, child) => Transform.scale(
-                          scale: _pulseAnim.value,
-                          child: child,
-                        ),
-                        child: Container(
-                          width: 44,
-                          height: 44,
-                          decoration: BoxDecoration(
-                            color: c.danger.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Icon(
-                            isCorrupted
-                                ? Icons.warning_amber_rounded
-                                : (isDeleted ? Icons.delete_forever_rounded : Icons.no_accounts_rounded),
-                            color: c.danger,
-                            size: 24,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: Gsp.sp3),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              isCorrupted
-                                  ? 'Account Profile Missing'
-                                  : (isDeleted ? 'Account Deleted' : 'Access Revoked'),
-                              style: GText.h2(c.textPrimary),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              isCorrupted
-                                  ? 'Authentication exists, but account data is not found or corrupted'
-                                  : (isDeleted
-                                      ? 'This account has been permanently deleted'
-                                      : 'Thank you for your services'),
-                              style: GText.caption(isCorrupted || isDeleted ? c.danger : c.textSecondary).copyWith(
-                                fontWeight: FontWeight.w600,
-                                fontStyle: (isCorrupted || isDeleted) ? FontStyle.normal : FontStyle.italic,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Divider(height: 1, color: c.border),
-
-                Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      // Revocation message or pending request notice
-                      if (_restoreRequestPending && !_accessRestored)
-                        notice(
-                          tone: c.warning,
-                          icon: Icons.hourglass_top_rounded,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text('Restore Request Pending Approval', style: GText.body2Bold(c.textPrimary)),
-                              const SizedBox(height: 4),
-                              Text(
-                                'Your restoration request has been forwarded to the HQ Manager. Your account will automatically be restored once the HQ Manager reviews and clicks "Allow".',
-                                style: GText.caption(c.textSecondary).copyWith(height: 1.4),
-                              ),
-                              if (_requestedAt != null) ...[
-                                const SizedBox(height: 6),
-                                Text(
-                                  'Submitted: ${DateFormat('dd-MM-yyyy, hh:mm a').format(DateTime.tryParse(_requestedAt!)?.toLocal() ?? DateTime.now())}',
-                                  style: GText.caption(c.textMuted),
-                                ),
-                              ],
-                              if (_requestReason != null && _requestReason!.isNotEmpty) ...[
-                                const SizedBox(height: 2),
-                                Text(
-                                  'Reason: "$_requestReason"',
-                                  style: GText.caption(c.textMuted).copyWith(fontStyle: FontStyle.italic),
-                                ),
-                              ],
-                            ],
-                          ),
-                        )
-                      else
-                        notice(
-                          tone: c.danger,
-                          icon: Icons.info_outline_rounded,
-                          child: Text(
-                            isCorrupted
-                                ? 'Your login credentials exist, but your account profile is missing or corrupted. Please contact your system administrator to restore or re-register your profile.'
-                                : (isDeleted
-                                    ? 'This account was deleted by an administrator. You can no longer access this application with these credentials. Please contact your system administrator.'
-                                    : 'Your app access has been revoked. If you believe this is a mistake, request the HQ Manager to restore your account.'),
-                            style: GText.body2(c.textSecondary).copyWith(height: 1.4),
-                          ),
-                        ),
-                      const SizedBox(height: Gsp.sp4),
-
-                      // Account facts (dense bordered rows)
-                      Container(
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: c.border),
-                        ),
-                        child: Column(
-                          children: [
-                            _buildDetailRow('Account Name', name, first: true),
-                            if (email.isNotEmpty) _buildDetailRow('Email / Username', email),
-                            _buildDetailRow('Branch', branch.toString()),
-                            _buildDetailRow('Account Status', status, isBadge: true),
-                            if (_restoreRequestPending)
-                              _buildDetailRow('Restore Request', 'PENDING HQ APPROVAL', isWarningBadge: true),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: Gsp.sp5),
-
-                      // ── ACTIONS: Restore Request / Check Status ──────────────────
-                      if (!_accessRestored) ...[
-                        if (_restoreRequestPending) ...[
-                          // Check Status Button (checks if HQ Manager has approved)
-                          FilledButton.icon(
-                            onPressed: _checkingStatus ? null : _checkRequestStatus,
-                            icon: _checkingStatus ? spinner(c.onBrand) : const Icon(Icons.refresh_rounded, size: 18),
-                            label: Text(
-                              _checkingStatus ? 'Checking Approval Status...' : 'Check Status / Refresh',
-                            ),
-                            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(44)),
-                          ),
-                        ] else ...[
-                          if (isCorrupted) ...[
-                            FilledButton.icon(
-                              onPressed: _checkingStatus ? null : () => _attemptAutoRepair(silent: false),
-                              icon: _checkingStatus ? spinner(c.onBrand) : const Icon(Icons.auto_fix_high_rounded, size: 18),
-                              label: Text(
-                                _checkingStatus ? 'Checking & Repairing...' : 'Auto-Repair & Sync Account',
-                              ),
-                              style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(44)),
-                            ),
-                            const SizedBox(height: Gsp.sp2),
-                          ],
-                          // Submit Request to HQ Manager (secondary when Auto-Repair is the main action)
-                          if (isCorrupted)
-                            OutlinedButton.icon(
-                              onPressed: _submittingRequest ? null : _submitRestoreRequest,
-                              icon: _submittingRequest
-                                  ? spinner(c.brand)
-                                  : const Icon(Icons.mark_email_unread_rounded, size: 18),
-                              label: Text(
-                                _submittingRequest ? 'Submitting Request...' : 'Contact Admin / Submit Inquiry',
-                              ),
-                              style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(44)),
-                            )
-                          else
-                            FilledButton.icon(
-                              onPressed: _submittingRequest ? null : _submitRestoreRequest,
-                              icon: _submittingRequest
-                                  ? spinner(c.onBrand)
-                                  : const Icon(Icons.mark_email_unread_rounded, size: 18),
-                              label: Text(
-                                _submittingRequest
-                                    ? 'Submitting Request...'
-                                    : (isDeleted
-                                        ? 'Contact Admin / Submit Inquiry'
-                                        : 'Think this is a mistake? Request Access Back'),
-                              ),
-                              style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(44)),
-                            ),
-                        ],
-                      ],
-                      if (_accessRestored)
-                        notice(
-                          tone: c.success,
-                          icon: Icons.check_circle_rounded,
-                          child: Text('Access Approved! Restarting...', style: GText.body2Bold(c.success)),
-                        ),
-                      const SizedBox(height: Gsp.sp2),
-
-                      // Logout Button
-                      OutlinedButton.icon(
-                        onPressed: () => _handleLogout(context),
-                        icon: const Icon(Icons.logout_rounded, size: 18),
-                        label: const Text('Back to Login'),
-                        style: OutlinedButton.styleFrom(
-                          minimumSize: const Size.fromHeight(44),
-                          foregroundColor: c.danger,
-                          side: BorderSide(color: c.danger.withValues(alpha: 0.6)),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
+    const tall = Size.fromHeight(46);
+    final out = <Widget>[];
+    if (!_accessRestored) {
+      if (_restoreRequestPending) {
+        out.add(FilledButton.icon(
+          onPressed: _checkingStatus ? null : _checkRequestStatus,
+          icon: _checkingStatus ? spinner(c.onBrand) : const Icon(GIcons.refresh, size: 18),
+          label: Text(_checkingStatus ? 'Checking…' : 'Check again'),
+          style: FilledButton.styleFrom(minimumSize: tall),
+        ));
+      } else {
+        if (isCorrupted) {
+          out.add(FilledButton.icon(
+            onPressed: _checkingStatus ? null : () => _attemptAutoRepair(silent: false),
+            icon: _checkingStatus ? spinner(c.onBrand) : const Icon(GIcons.maintenance, size: 18),
+            label: Text(_checkingStatus ? 'Looking for your details…' : 'Repair my account'),
+            style: FilledButton.styleFrom(minimumSize: tall),
+          ));
+          out.add(const SizedBox(height: Gsp.sp2));
+          out.add(OutlinedButton.icon(
+            onPressed: _submittingRequest ? null : _submitRestoreRequest,
+            icon: _submittingRequest ? spinner(c.brand) : const Icon(GIcons.send, size: 18),
+            label: Text(_submittingRequest ? 'Sending…' : 'Send a request to the admin'),
+            style: OutlinedButton.styleFrom(minimumSize: tall),
+          ));
+        } else {
+          out.add(FilledButton.icon(
+            onPressed: _submittingRequest ? null : _submitRestoreRequest,
+            icon: _submittingRequest ? spinner(c.onBrand) : const Icon(GIcons.send, size: 18),
+            label: Text(_submittingRequest
+                ? 'Sending…'
+                : (isDeleted ? 'Send a request to the admin' : 'Ask to get access back')),
+            style: FilledButton.styleFrom(minimumSize: tall),
+          ));
+        }
+      }
+      out.add(const SizedBox(height: Gsp.sp2));
+    }
+    out.add(OutlinedButton.icon(
+      onPressed: () => _handleLogout(context),
+      icon: const Icon(GIcons.logout, size: 18),
+      label: const Text('Sign out'),
+      style: OutlinedButton.styleFrom(
+        minimumSize: tall,
+        foregroundColor: c.danger,
+        side: BorderSide(color: c.danger.withValues(alpha: 0.6)),
       ),
+    ));
+    return out;
+  }
+
+  Widget _factsCard({
+    required String name,
+    required String login,
+    required String statusLabel,
+    required Color tone,
+  }) {
+    final c = context.comfort;
+    final rows = <Widget>[
+      _factRow('Name', Text(name, style: GText.body2Bold(c.textPrimary), overflow: TextOverflow.ellipsis), first: true),
+      if (login.isNotEmpty && login != name)
+        _factRow('Sign-in', Text(login, style: GText.body2Bold(c.textPrimary), overflow: TextOverflow.ellipsis)),
+      _factRow('Branch', Text(_branchName(), style: GText.body2Bold(c.textPrimary), overflow: TextOverflow.ellipsis)),
+      _factRow('Status', _pill(statusLabel, tone)),
+      if (_restoreRequestPending && !_accessRestored) _factRow('Request', _pill('Waiting for HQ', c.warning)),
+    ];
+    return Container(
+      decoration: BoxDecoration(
+        color: c.surface,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: c.border),
+      ),
+      child: Column(mainAxisSize: MainAxisSize.min, children: rows),
     );
   }
 
-  Widget _buildDetailRow(String label, String value,
-      {bool isBadge = false, bool isWarningBadge = false, bool first = false}) {
+  Widget _pill(String text, Color tone) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+        decoration: BoxDecoration(color: tone.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(6)),
+        child: Text(text, style: GText.caption(tone).copyWith(fontWeight: FontWeight.w700), overflow: TextOverflow.ellipsis),
+      );
+
+  Widget _factRow(String label, Widget value, {bool first = false}) {
     final c = context.comfort;
-    Widget pill(Color tone) => Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-          decoration: BoxDecoration(
-            color: tone.withValues(alpha: 0.12),
-            borderRadius: BorderRadius.circular(6),
-          ),
-          child: Text(value, style: GText.caption(tone).copyWith(fontWeight: FontWeight.w700)),
-        );
     return Container(
       decoration: BoxDecoration(border: first ? null : Border(top: BorderSide(color: c.border))),
       padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: Gsp.sp2 + 2),
       child: Row(
         children: [
-          SizedBox(width: 130, child: Text(label, style: GText.caption(c.textMuted))),
-          Expanded(
-            child: Align(
-              alignment: AlignmentDirectional.centerEnd,
-              child: isWarningBadge
-                  ? pill(c.warning)
-                  : isBadge
-                      ? pill(c.danger)
-                      : Text(
-                          value,
-                          style: GText.body2Bold(c.textPrimary),
-                          textAlign: TextAlign.end,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-            ),
-          ),
+          SizedBox(width: 72, child: Text(label, style: GText.caption(c.textMuted))),
+          const SizedBox(width: Gsp.sp2),
+          Expanded(child: Align(alignment: AlignmentDirectional.centerEnd, child: value)),
         ],
       ),
     );

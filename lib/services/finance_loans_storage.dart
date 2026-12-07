@@ -241,6 +241,9 @@ class FinanceLoansStorage {
     /// salary payout, so reversing that payout undoes this repayment too).
     String source = 'manual',
     String? payoutId,
+    /// The payout's payment token: tells this payment's repayments apart from
+    /// another PC's payment that shares the fixed payout id (2026-12-05).
+    String? payoutToken,
   }) async {
     if (amount <= 0) {
       throw Exception('Repayment amount must be greater than zero.');
@@ -287,6 +290,7 @@ class FinanceLoansStorage {
       'createdAt': now,
       'source': source,
       'payoutId': ?payoutId,
+      'payoutToken': ?payoutToken,
     });
 
     loan['payments'] = payments;
@@ -498,8 +502,11 @@ class FinanceLoansStorage {
 
   /// Voids every loan repayment that was taken from the salary payout [payoutId]
   /// (called when that payout is reversed). Returns how many were voided.
+  /// A repayment that carries a payout token matches by token only (two PCs can
+  /// pay under the same fixed payout id); an older one matches by payout id.
   static Future<int> voidRepaymentsForPayout({
     required String payoutId,
+    String? payoutToken,
     required String performedBy,
     required String reason,
   }) async {
@@ -509,7 +516,8 @@ class FinanceLoansStorage {
       if (raw is! Map) continue;
       final loanId = (raw['id'] ?? '').toString();
       for (final p in (raw['payments'] as List? ?? const [])) {
-        if (p is! Map || p['isVoided'] == true || p['payoutId'] != payoutId) continue;
+        if (p is! Map || p['isVoided'] == true) continue;
+        if (!repaymentBelongsToPayout(p, payoutId: payoutId, payoutToken: payoutToken)) continue;
         try {
           await voidPayment(loanId: loanId, paymentId: p['id'].toString(), performedBy: performedBy, reason: 'Salary payout reversed: $reason');
           n++;
@@ -519,6 +527,14 @@ class FinanceLoansStorage {
       }
     }
     return n;
+  }
+
+  /// Whether loan repayment [p] was taken from the payout [payoutId] / [payoutToken].
+  static bool repaymentBelongsToPayout(Map p, {required String payoutId, String? payoutToken}) {
+    final pTok = (p['payoutToken'] ?? '').toString();
+    final tok = (payoutToken ?? '').trim();
+    if (pTok.isNotEmpty && tok.isNotEmpty) return pTok == tok;
+    return payoutId.isNotEmpty && p['payoutId'] == payoutId;
   }
 
   static List<Map<String, dynamic>> getActiveLoansForEmployee(String employeeId) {

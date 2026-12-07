@@ -32,6 +32,7 @@ import 'package:gmwf_ui/gmwf_ui.dart' show GIcons;
 import 'package:gmwf_ui/gmwf_ui.dart' as ui show GComfortColors;
 import '../widgets/madrassa_erp.dart';
 import '../widgets/madrassa_student_links.dart';
+import '../../../widgets/gmwf_loading.dart';
 import '../../../design/design_system.dart';
 import '../../../services/user_theme_service.dart';
 
@@ -1282,7 +1283,7 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
       backgroundColor: c.background,
       body: configAsync.when(
         skipLoadingOnReload: true,
-        loading: () => const Center(child: CircularProgressIndicator()),
+        loading: () => GmwfLoading(message: context.isUrdu ? 'مدرسہ کی ترتیبات لوڈ ہو رہی ہیں…' : 'Loading madrassa settings…'),
         error: (e, _) => Center(child: Text('Error loading config: $e', style: GText.body2(c.danger))),
         data: (config) => ValueListenableBuilder<int>(
           valueListenable: _changeNotifier,
@@ -1501,7 +1502,10 @@ class _DailyLogViewState extends ConsumerState<DailyLogView> {
         ),
       );
     } else if (loading) {
-      body = const Center(child: CircularProgressIndicator());
+      body = GmwfLoading(
+        message: urdu ? 'اس دن کا روزنامچہ لوڈ ہو رہا ہے…' : 'Loading the daily log for this day…',
+        detail: urdu ? 'طلبہ اور اس دن کی حاضری' : 'Students and their marks for this day',
+      );
     } else {
       final card = _buildRegisterCard(
         context,

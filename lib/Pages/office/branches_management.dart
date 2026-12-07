@@ -5,6 +5,7 @@ import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf/design/components/app_toast.dart';
 import 'package:gmwf/widgets/erp/office_erp.dart';
+import 'package:gmwf/widgets/gmwf_menu_button.dart';
 import 'package:gmwf/services/whatsapp_desktop_sender.dart';
 import 'package:gmwf/widgets/whatsapp_send_confirm.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast, GToastKind;
@@ -1944,9 +1945,8 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
           icon: const Icon(GIcons.location, size: 16),
           label: const Text('Add camp'),
         ),
-        PopupMenuButton<String>(
-          tooltip: 'Branch Options',
-          icon: Icon(GIcons.more, color: c.textSecondary),
+        GmwfMenuButton<String>(
+          tooltip: 'More branch options',
           onSelected: (val) {
             switch (val) {
               case 'timings':
@@ -1960,38 +1960,15 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
                 break;
             }
           },
-          itemBuilder: (ctx) => [
-            PopupMenuItem(
-              value: 'timings',
-              height: 38,
-              child: Row(children: [
-                Icon(GIcons.time, size: 16, color: ctx.comfort.textSecondary),
-                const SizedBox(width: 10),
-                const Text('Dasterkhwaan timings'),
-              ]),
-            ),
-            PopupMenuItem(
-              value: 'contacts',
-              height: 38,
-              child: Row(children: [
-                Icon(GIcons.phone, size: 16, color: ctx.comfort.textSecondary),
-                const SizedBox(width: 10),
-                const Text('Helpline and contacts'),
-              ]),
-            ),
+          items: [
+            const GmwfMenuItem('timings', 'Dasterkhwaan timings', icon: GIcons.time),
+            const GmwfMenuItem('contacts', 'Helpline and contacts', icon: GIcons.phone),
             if (_isAdminOrExecutive)
-              PopupMenuItem(
-                value: 'offboard',
-                height: 38,
-                child: Row(children: [
-                  Icon(
-                    isOffboarded ? GIcons.refresh : GIcons.lock,
-                    size: 16,
-                    color: isOffboarded ? ctx.comfort.success : ctx.comfort.warning,
-                  ),
-                  const SizedBox(width: 10),
-                  Text(isOffboarded ? 'Reactivate branch' : 'Offboard branch'),
-                ]),
+              GmwfMenuItem(
+                'offboard',
+                isOffboarded ? 'Reactivate branch' : 'Offboard branch',
+                icon: isOffboarded ? GIcons.refresh : GIcons.lock,
+                tone: isOffboarded ? c.success : c.warning,
               ),
           ],
         ),

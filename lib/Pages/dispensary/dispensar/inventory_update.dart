@@ -34,6 +34,7 @@ import 'package:gmwf/widgets/camp_selector_chip.dart';
 import 'package:gmwf/services/cloud_messaging_service.dart';
 import 'package:gmwf/widgets/app_feedback.dart';
 import 'package:gmwf/pages/dispensary/widgets/medicine_icon_badge.dart';
+import 'package:gmwf/pages/dispensary/widgets/stock_kpi_tile.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' show GIcons;
 
 class InventoryUpdatePage extends StatefulWidget {
@@ -249,6 +250,8 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
           final raw = (uData['role'] ?? uData['userRole'] ?? '').toString();
           final role = raw.trim().toLowerCase();
           if (role.isEmpty) return false;
+          // Registering new medicines: HQ level and Branch Managers only (user, 2026-12-05).
+          if (role.contains('supervisor')) return false;
 
           // Explicitly exclude dispensary staff roles
           if (role == 'dispenser' ||
@@ -1556,105 +1559,18 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
     String? badgeText,
     bool isActive = false,
     VoidCallback? onTap,
-  }) {
-    final c = context.comfort;
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
+  }) =>
+      StockKpiTile(
+        icon: icon,
+        accent: accentColor,
+        tint: bgTint,
+        value: value,
+        valueWidget: valueWidget,
+        label: label,
+        badge: badgeText,
+        active: isActive,
         onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 160),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-          decoration: BoxDecoration(
-            color: isActive ? bgTint : c.surface,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: isActive ? accentColor : c.border,
-              width: isActive ? 1.4 : 1.0,
-            ),
-          ),
-          child: Row(
-            children: [
-              Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                  color: isActive
-                      ? accentColor.withValues(alpha: 0.22)
-                      : bgTint,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(
-                    color: accentColor.withValues(alpha: 0.24),
-                  ),
-                ),
-                child: Icon(icon, color: accentColor, size: 19),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Row(
-                      children: [
-                        if (valueWidget != null)
-                          Expanded(child: valueWidget)
-                        else
-                          Flexible(
-                            child: Text(
-                              value ?? '',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: c.textPrimary,
-                                fontSize: 17.5,
-                                fontWeight: FontWeight.w800,
-                                height: 1.1,
-                                fontFeatures: const [FontFeature.tabularFigures()],
-                              ),
-                            ),
-                          ),
-                        if (badgeText != null && badgeText.isNotEmpty) ...[
-                          const SizedBox(width: 6),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: accentColor.withValues(alpha: 0.14),
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Text(
-                              badgeText,
-                              style: TextStyle(
-                                color: accentColor,
-                                fontSize: 9.5,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: isActive ? accentColor : c.textSecondary,
-                        fontSize: 11.5,
-                        fontWeight: isActive ? FontWeight.w700 : FontWeight.w600,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
+      );
 
   Widget _buildContextBanner() {
     final c = context.comfort;
@@ -2008,46 +1924,16 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
       children: [
         for (int i = 0; i < types.length; i++) ...[
           if (i > 0) const SizedBox(width: 6),
-          Builder(builder: (_) {
-            final t = types[i];
-            final isSel = _selectedTypeFilter == t;
-            final rawCol = t == 'All' ? c.brand : _typeColor(t);
-            final iconCol = isSel ? c.onBrand : rawCol;
-            return InkWell(
-              onTap: () {
-                setState(() {
-                  _selectedTypeFilter = t;
-                  _searchResults = _filterConsolidatedMedicines(_allConsolidatedMeds);
-                });
-              },
-              borderRadius: BorderRadius.circular(9),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 160),
-                height: 32,
-                padding: const EdgeInsets.symmetric(horizontal: 11),
-                decoration: BoxDecoration(
-                  color: isSel ? c.brand : c.surfaceSunken,
-                  borderRadius: BorderRadius.circular(9),
-                  border: Border.all(color: isSel ? c.brand : c.border),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    MedicineTypeIcon(type: t, size: 15, color: iconCol),
-                    const SizedBox(width: 6),
-                    Text(
-                      t,
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: isSel ? FontWeight.w700 : FontWeight.w600,
-                        color: isSel ? c.onBrand : c.textPrimary,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          }),
+          StockTypePill(
+            type: types[i],
+            selected: _selectedTypeFilter == types[i],
+            onTap: () {
+              setState(() {
+                _selectedTypeFilter = types[i];
+                _searchResults = _filterConsolidatedMedicines(_allConsolidatedMeds);
+              });
+            },
+          ),
         ],
       ],
     );

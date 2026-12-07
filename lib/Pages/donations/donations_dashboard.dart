@@ -13,6 +13,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:gmwf/widgets/gmwf_pickers.dart';
+import 'package:gmwf/widgets/gmwf_loading.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
 import 'package:gmwf/design/components/app_toast.dart';
 import 'package:gmwf/widgets/erp/office_erp.dart';
@@ -403,7 +404,6 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
   Widget build(BuildContext context) {
     // ConsumerStatefulWidget already provides `ref` — no nested Consumer needed.
     final donationState = ref.watch(donationPaginationFamily(_fetchConfig));
-    final c = context.comfort;
 
     final overview = DashboardPremiumOverview(
       currentDonations: _currentDonations,
@@ -462,8 +462,8 @@ class _DashboardTabState extends ConsumerState<DashboardTab> {
 
         return _ledger(context, overview, filtered, donations);
       },
-      loading: () => OfficeErpCard(
-        child: Center(child: CircularProgressIndicator(color: c.brand)),
+      loading: () => const OfficeErpCard(
+        child: GmwfLoading(message: 'Loading donations…', detail: 'Reading the donations saved on this PC, then the latest from the cloud.'),
       ),
       error: (err, _) => _errorNotice(context, err),
     );

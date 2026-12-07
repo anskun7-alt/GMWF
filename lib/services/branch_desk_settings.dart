@@ -1,31 +1,53 @@
 // lib/services/branch_desk_settings.dart
 //
-// Branch settings the desks must follow (2026-12-03). For now: the dual-token switch
-// ("Dual vitals tokens", field `allowVitalsToken`).
+// Branch settings the desks must follow.
+//   2026-12-03: the dual-token switch ("Dual vitals tokens", field `allowVitalsToken`).
+//   2026-12-05: also doctor approval (`allowDoctorInventoryApproval`), donation box
+//               (`allowDonationBox`), food details policy (`foodDetailsPolicy`), madrassa
+//               mode (`madrassaProgramMode`) and session timings (the session maps inside
+//               `sessionsConfig`). See [DeskSetting].
 //
-// The bug: the switch was saved on the PC that changed it and in the cloud document
+// The bug: a setting was saved on the PC that changed it and in the cloud document
 // `branches/<id>`, but nothing ever brought a branch's settings down to its desks. A
-// reception desk only holds a {id, name} stub of its branch, so it always fell back to
-// "allowed" and kept showing the vitals token button.
+// desk often holds only a {id, name} stub of its branch, so it fell back to defaults.
 //
-// Travel now:
+// Travel now (each setting on its own):
 //   • saved in Hive at once (every stored copy of the branch record), with its own time
-//     `allowVitalsTokenAt`; the newest change wins;
+//     `<field>At` (e.g. `allowVitalsTokenAt`, `sessionTimingsAt`); the newest change wins;
+//     a value with no time (older builds) only fills in where this PC has no dated change;
 //   • written to `branches/<id>` (nested fields merged properly);
 //   • a PC that talks to Firestore follows its own branch document;
-//   • the LAN server passes the value to its desks (when a desk connects and on every
-//     change) as ONE new server → desk event, `branch_settings_changed`. Older builds
-//     ignore an event they do not know; desks never send it.
-// Screens listen to [revision], so the button appears / disappears without a restart.
+//   • the LAN server passes the values to its desks (when a desk connects and on every
+//     change) in ONE server → desk event, `branch_settings_changed`. Older builds ignore
+//     an event they do not know, and older desks read only the dual-token fields of it;
+//     desks never send it.
+// Screens listen to [revision], so a change shows without a restart.
 
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 
 import 'cloud/cloud_db.dart';
 import 'local_storage_service.dart';
+
+/// The branch settings the desks follow. [field] is the top-level field of the branch
+/// record (for [sessionTimings] the session maps inside `sessionsConfig`), [stamp] the
+/// field holding the time of the last change.
+enum DeskSetting {
+  vitalsToken('allowVitalsToken'),
+  doctorApproval('allowDoctorInventoryApproval'),
+  donationBox('allowDonationBox'),
+  foodDetailsPolicy('foodDetailsPolicy'),
+  madrassaMode('madrassaProgramMode'),
+  sessionTimings('sessionTimings');
+
+  const DeskSetting(this.field);
+  final String field;
+  String get stamp => '${field}At';
+}
 
 class BranchDeskSettings {
   BranchDeskSettings._();
@@ -34,7 +56,6 @@ class BranchDeskSettings {
   static const String changedEvent = 'branch_settings_changed';
 
   static const String _field = 'allowVitalsToken';
-  static const String _stamp = 'allowVitalsTokenAt';
 
   /// Tests: no LAN, no cloud (temp-dir Hive only).
   @visibleForTesting
@@ -48,9 +69,14 @@ class BranchDeskSettings {
 
   static final Map<String, StreamSubscription> _cloudSubs = {};
 
-  // ── The rule ───────────────────────────────────────────────────────────────
+  // ── Reading a record ───────────────────────────────────────────────────────
 
   static bool _truthy(Object? v) => v == true || v == 'true' || v == 1;
+
+  static Map? _mapAt(Map? m, String key) {
+    final v = m?[key];
+    return v is Map ? v : null;
+  }
 
   /// The value a branch record states for the dual-token switch, or null when it
   /// states nothing (a {id, name} stub, an unknown branch).
@@ -72,6 +98,145 @@ class BranchDeskSettings {
     return null;
   }
 
+  /// Doctor approves stock requests: same places and order as the old reader
+  /// (`LocalStorageService.isDoctorInventoryApprovalAllowed`).
+  static bool? explicitDoctorApproval(Map? record) {
+    if (record == null) return null;
+    const f = 'allowDoctorInventoryApproval';
+    if (record[f] != null) return _truthy(record[f]);
+    final s = _mapAt(record, 'sessionsConfig');
+    final d = _mapAt(s, 'dispensary');
+    if (d?[f] != null) return _truthy(d![f]);
+    if (s?[f] != null) return _truthy(s![f]);
+    return null;
+  }
+
+  /// Donation box allowed: the old reader's places and order, then the literal dotted
+  /// names an older cloud write left behind.
+  static bool? explicitDonationBox(Map? record) {
+    if (record == null) return null;
+    for (final k in const ['allowDonationBox', 'donationBoxAllowed', 'donationBoxEnabled']) {
+      if (record[k] != null) return _truthy(record[k]);
+    }
+    final s = _mapAt(record, 'sessionsConfig');
+    final box = _mapAt(s, 'donationBox');
+    if (box?['allowDonationBox'] != null) return _truthy(box!['allowDonationBox']);
+    if (s?['allowDonationBox'] != null) return _truthy(s!['allowDonationBox']);
+    if (s?['donationBoxAllowed'] != null) return _truthy(s!['donationBoxAllowed']);
+    for (final k in const ['sessionsConfig.donationBox.allowDonationBox', 'sessionsConfig.allowDonationBox']) {
+      if (record[k] != null) return _truthy(record[k]);
+    }
+    return null;
+  }
+
+  static const Set<String> _foodPolicies = {'disabled', 'office_boy', 'kitchen', 'both'};
+
+  /// Who records food details ('disabled' / 'office_boy' / 'kitchen' / 'both'): the old
+  /// reader's first stated value; an unknown value counts as nothing stated.
+  static String? explicitFoodDetailsPolicy(Map? record) {
+    if (record == null) return null;
+    final s = _mapAt(record, 'sessionsConfig');
+    final d = _mapAt(s, 'dasterkhwaan');
+    final raw = record['dasterkhwaanFoodDetailsPolicy'] ??
+        record['foodDetailsPolicy'] ??
+        d?['foodDetailsPolicy'] ??
+        d?['dasterkhwaanFoodDetailsPolicy'] ??
+        s?['foodDetailsPolicy'] ??
+        s?['dasterkhwaanFoodDetailsPolicy'] ??
+        record['sessionsConfig.dasterkhwaan.foodDetailsPolicy'] ??
+        record['sessionsConfig.foodDetailsPolicy'];
+    if (raw == null) return null;
+    final p = raw.toString().toLowerCase().trim();
+    if (p == 'none') return 'disabled';
+    return _foodPolicies.contains(p) ? p : null;
+  }
+
+  static String? _text(Object? v) {
+    if (v == null) return null;
+    final t = v.toString();
+    return t.isEmpty ? null : t;
+  }
+
+  /// Madrassa programme mode ('both' / 'hifz_only' / 'nazra_only'): same places and
+  /// order as the old reader (`LocalStorageService.getMadrassaProgramMode`).
+  static String? explicitMadrassaMode(Map? record) {
+    if (record == null) return null;
+    final top = _text(record['madrassaProgramMode']) ?? _text(record['madrassaMode']);
+    if (top != null) return top;
+    final s = _mapAt(record, 'sessionsConfig');
+    if (s != null) {
+      final m = _mapAt(s, 'madrassa');
+      if (m != null) {
+        final v = _text(m['madrassaProgramMode']) ?? _text(m['madrassaMode']);
+        if (v != null) return v;
+        if (m['isNazraOnly'] == true) return 'nazra_only';
+      }
+      final v = _text(s['madrassaProgramMode']) ?? _text(s['madrassaMode']);
+      if (v != null) return v;
+      if (s['isNazraOnly'] == true) return 'nazra_only';
+    }
+    if (record['isNazraOnly'] == true || record['madrassaNazraOnly'] == true) return 'nazra_only';
+    return null;
+  }
+
+  static const List<String> _departments = ['dispensary', 'dasterkhwaan', 'madrassa', 'school'];
+  static const Set<String> _sessionKeys = {'morning', 'evening', 'night', 'breakfast', 'lunch', 'dinner'};
+
+  /// Plain copy (Hive-safe: maps with text keys, lists, text / numbers / booleans).
+  static Object? _plain(Object? v) {
+    if (v is Map) return {for (final e in v.entries) e.key.toString(): _plain(e.value)};
+    if (v is List) return [for (final x in v) _plain(x)];
+    if (v is Timestamp) return v.toDate().toUtc().toIso8601String();
+    if (v is DateTime) return v.toUtc().toIso8601String();
+    if (v == null || v is String || v is num || v is bool) return v;
+    return v.toString();
+  }
+
+  /// The session timings a record states: the session maps (morning, evening, night,
+  /// breakfast, lunch, dinner) inside `sessionsConfig`, per department and at the top
+  /// level, or null when there are none. Rules stored next to them (dual tokens, food
+  /// policy …) are not part of it.
+  static Map<String, dynamic>? sessionTimingsIn(Map? record) {
+    final s = _mapAt(record, 'sessionsConfig');
+    if (s == null) return null;
+    final out = <String, dynamic>{};
+    for (final e in s.entries) {
+      final k = e.key.toString();
+      if (_sessionKeys.contains(k) && e.value is Map) out[k] = _plain(e.value);
+    }
+    for (final dept in _departments) {
+      final d = _mapAt(s, dept);
+      if (d == null) continue;
+      final sub = <String, dynamic>{};
+      for (final e in d.entries) {
+        final k = e.key.toString();
+        if (_sessionKeys.contains(k) && e.value is Map) sub[k] = _plain(e.value);
+      }
+      if (sub.isNotEmpty) out[dept] = sub;
+    }
+    return out.isEmpty ? null : out;
+  }
+
+  /// The value [record] states for [setting], or null.
+  static Object? explicitIn(DeskSetting setting, Map? record) {
+    switch (setting) {
+      case DeskSetting.vitalsToken:
+        return explicitVitalsToken(record);
+      case DeskSetting.doctorApproval:
+        return explicitDoctorApproval(record);
+      case DeskSetting.donationBox:
+        return explicitDonationBox(record);
+      case DeskSetting.foodDetailsPolicy:
+        return explicitFoodDetailsPolicy(record);
+      case DeskSetting.madrassaMode:
+        return explicitMadrassaMode(record);
+      case DeskSetting.sessionTimings:
+        return sessionTimingsIn(record);
+    }
+  }
+
+  // ── The rules with their defaults ──────────────────────────────────────────
+
   /// Whether the desks of a branch show the vitals token button ("Issue Vitals Only
   /// Token"). Allowed unless the branch record says otherwise.
   static bool vitalsTokenAllowedIn(Map? record) => explicitVitalsToken(record) ?? true;
@@ -85,11 +250,48 @@ class BranchDeskSettings {
     return incomingAt.compareTo(localAt) > 0;
   }
 
-  // ── Local record ───────────────────────────────────────────────────────────
-
   static String _clean(String branchId) => branchId.toLowerCase().trim();
 
   static bool _isRealBranch(String b) => b.isNotEmpty && b != 'all' && b != 'global';
+
+  /// Whether the desks of [branchId] may issue a vitals-only token.
+  static bool isVitalsTokenAllowed(String branchId) {
+    final b = _clean(branchId);
+    if (!_isRealBranch(b)) return true;
+    return vitalsTokenAllowedIn(recordOf(b));
+  }
+
+  /// Whether the doctor desk has the inventory and approves stock requests. Default
+  /// (nothing stated): on for Karachi, off elsewhere — as before.
+  static bool isDoctorApprovalAllowed(String branchId) {
+    final b = _clean(branchId);
+    if (!_isRealBranch(b)) return true;
+    return explicitDoctorApproval(recordOf(b)) ??
+        (b.contains('karachi') || b.contains('haji') || b.contains('saddar') || b.contains('kapaya'));
+  }
+
+  /// Whether the branch uses donation boxes. Default off.
+  static bool isDonationBoxAllowed(String branchId) {
+    final b = _clean(branchId);
+    if (!_isRealBranch(b)) return false;
+    return explicitDonationBox(recordOf(b)) ?? false;
+  }
+
+  /// Who records food details. Default 'disabled'.
+  static String foodDetailsPolicyOf(String branchId) {
+    final b = _clean(branchId);
+    if (!_isRealBranch(b)) return 'disabled';
+    return explicitFoodDetailsPolicy(recordOf(b)) ?? 'disabled';
+  }
+
+  /// The madrassa programme mode. Default 'both'.
+  static String madrassaModeOf(String branchId) {
+    final b = _clean(branchId);
+    if (!_isRealBranch(b)) return 'both';
+    return explicitMadrassaMode(recordOf(b)) ?? 'both';
+  }
+
+  // ── Local record ───────────────────────────────────────────────────────────
 
   /// Keys a branch record is stored under (all three are in use).
   static List<String> _keys(String b) => ['branch:$b', b, 'branch_$b'];
@@ -107,94 +309,265 @@ class BranchDeskSettings {
     return null;
   }
 
-  /// Whether the desks of [branchId] may issue a vitals-only token.
-  static bool isVitalsTokenAllowed(String branchId) {
-    final b = _clean(branchId);
-    if (!_isRealBranch(b)) return true;
-    return vitalsTokenAllowedIn(recordOf(b));
+  /// Keys holding a copy of the branch record on this PC: the usual three, or else any
+  /// record whose id is this branch.
+  static List<dynamic> _storedKeys(Box box, String b) {
+    final keys = <dynamic>[for (final k in _keys(b)) if (box.get(k) is Map) k];
+    if (keys.isNotEmpty) return keys;
+    for (final k in box.keys) {
+      final val = box.get(k);
+      if (val is Map && _clean((val['id'] ?? val['branchId'] ?? '').toString()) == b) keys.add(k);
+    }
+    return keys;
   }
 
   /// [record] with the switch set everywhere it is read from. Nothing else changes.
   static Map<String, dynamic> withVitalsToken(Map record, bool allowed, String at) {
+    final map = _withValue(record, DeskSetting.vitalsToken, allowed);
+    map[DeskSetting.vitalsToken.stamp] = at;
+    return map;
+  }
+
+  /// [record] with [value] written everywhere [setting] is read from (no time stamp).
+  /// Copies that do not exist are not created, except where the old writers created
+  /// them; nothing else in the record changes.
+  static Map<String, dynamic> _withValue(Map record, DeskSetting setting, Object value) {
     final map = Map<String, dynamic>.from(record);
-    map[_field] = allowed;
-    map[_stamp] = at;
-    for (final k in const ['vitalsTokenEnabled', 'sessionsConfig.dispensary.allowVitalsToken', 'sessionsConfig.allowVitalsToken']) {
-      if (map.containsKey(k)) map[k] = allowed;
+    Map<String, dynamic>? s = map['sessionsConfig'] is Map ? Map<String, dynamic>.from(map['sessionsConfig'] as Map) : null;
+    Map<String, dynamic>? dept(String key) => s?[key] is Map ? Map<String, dynamic>.from(s![key] as Map) : null;
+    void setIfPresent(Map m, String k, Object v) {
+      if (m.containsKey(k)) m[k] = v;
     }
-    if (map['sessionsConfig'] is Map) {
-      final s = Map<String, dynamic>.from(map['sessionsConfig'] as Map);
-      if (s['dispensary'] is Map) {
-        final d = Map<String, dynamic>.from(s['dispensary'] as Map);
-        d[_field] = allowed;
-        if (d.containsKey('vitalsTokenEnabled')) d['vitalsTokenEnabled'] = allowed;
-        s['dispensary'] = d;
-      }
-      s[_field] = allowed;
-      if (s.containsKey('vitalsTokenEnabled')) s['vitalsTokenEnabled'] = allowed;
-      map['sessionsConfig'] = s;
+
+    switch (setting) {
+      case DeskSetting.vitalsToken:
+        final allowed = value as bool;
+        map[_field] = allowed;
+        for (final k in const ['vitalsTokenEnabled', 'sessionsConfig.dispensary.allowVitalsToken', 'sessionsConfig.allowVitalsToken']) {
+          setIfPresent(map, k, allowed);
+        }
+        if (s != null) {
+          final d = dept('dispensary');
+          if (d != null) {
+            d[_field] = allowed;
+            setIfPresent(d, 'vitalsTokenEnabled', allowed);
+            s['dispensary'] = d;
+          }
+          s[_field] = allowed;
+          setIfPresent(s, 'vitalsTokenEnabled', allowed);
+        }
+      case DeskSetting.doctorApproval:
+        const f = 'allowDoctorInventoryApproval';
+        map[f] = value;
+        if (s != null) {
+          final d = dept('dispensary');
+          if (d != null) {
+            d[f] = value;
+            s['dispensary'] = d;
+          }
+          s[f] = value;
+        }
+      case DeskSetting.donationBox:
+        map['allowDonationBox'] = value;
+        map['donationBoxAllowed'] = value;
+        map['donationBoxEnabled'] = value;
+        for (final k in const ['sessionsConfig.donationBox.allowDonationBox', 'sessionsConfig.allowDonationBox']) {
+          setIfPresent(map, k, value);
+        }
+        if (s != null) {
+          final d = dept('donationBox') ?? <String, dynamic>{};
+          d['allowDonationBox'] = value;
+          s['donationBox'] = d;
+          s['allowDonationBox'] = value;
+          s['donationBoxAllowed'] = value;
+        }
+      case DeskSetting.foodDetailsPolicy:
+        map['foodDetailsPolicy'] = value;
+        map['dasterkhwaanFoodDetailsPolicy'] = value;
+        for (final k in const ['sessionsConfig.dasterkhwaan.foodDetailsPolicy', 'sessionsConfig.foodDetailsPolicy']) {
+          setIfPresent(map, k, value);
+        }
+        if (s != null) {
+          final d = dept('dasterkhwaan');
+          if (d != null) {
+            d['foodDetailsPolicy'] = value;
+            setIfPresent(d, 'dasterkhwaanFoodDetailsPolicy', value);
+            s['dasterkhwaan'] = d;
+          }
+          s['foodDetailsPolicy'] = value;
+          setIfPresent(s, 'dasterkhwaanFoodDetailsPolicy', value);
+        }
+      case DeskSetting.madrassaMode:
+        final nazra = value == 'nazra_only';
+        map['madrassaProgramMode'] = value;
+        map['madrassaMode'] = value;
+        map['isNazraOnly'] = nazra;
+        map['madrassaNazraOnly'] = nazra;
+        if (s != null) {
+          final m = dept('madrassa');
+          if (m != null) {
+            m['madrassaProgramMode'] = value;
+            m['madrassaMode'] = value;
+            m['isNazraOnly'] = nazra;
+            s['madrassa'] = m;
+          }
+          s['madrassaProgramMode'] = value;
+          s['madrassaMode'] = value;
+          s['isNazraOnly'] = nazra;
+          setIfPresent(s, 'madrassaNazraOnly', nazra);
+        }
+      case DeskSetting.sessionTimings:
+        // The session maps become exactly [value]; rules stored next to them stay.
+        final timings = value as Map;
+        s ??= <String, dynamic>{};
+        s.removeWhere((k, v) => _sessionKeys.contains(k) && v is Map);
+        for (final name in _departments) {
+          final d = dept(name);
+          if (d == null) continue;
+          d.removeWhere((k, v) => _sessionKeys.contains(k) && v is Map);
+          s[name] = d;
+        }
+        for (final e in timings.entries) {
+          final k = e.key.toString();
+          if (_departments.contains(k) && e.value is Map) {
+            final d = dept(k) ?? <String, dynamic>{};
+            d.addAll(Map<String, dynamic>.from(_plain(e.value) as Map));
+            s[k] = d;
+          } else if (_sessionKeys.contains(k) && e.value is Map) {
+            s[k] = _plain(e.value);
+          }
+        }
+    }
+    if (s != null) map['sessionsConfig'] = s;
+    return map;
+  }
+
+  /// [record] with every change and its time written.
+  static Map<String, dynamic> _withChanges(Map record, Map<DeskSetting, (Object, String)> changes) {
+    var map = Map<String, dynamic>.from(record);
+    for (final e in changes.entries) {
+      map = _withValue(map, e.key, e.value.$1);
+      map[e.key.stamp] = e.value.$2;
     }
     return map;
   }
 
-  /// Writes the switch into every stored copy of the branch record.
-  static Future<void> _writeLocal(String b, bool allowed, String at) async {
+  /// Writes the changes into every stored copy of the branch record (merged, never a
+  /// stub over a full record).
+  static Future<void> _writeLocal(String b, Map<DeskSetting, (Object, String)> changes) async {
     if (!Hive.isBoxOpen(LocalStorageService.branchesBox)) return;
     final box = Hive.box(LocalStorageService.branchesBox);
-    var written = false;
-    for (final key in _keys(b)) {
+    final keys = _storedKeys(box, b);
+    for (final key in keys) {
       final raw = box.get(key);
-      if (raw is! Map) continue;
-      await box.put(key, withVitalsToken(raw, allowed, at));
-      written = true;
+      if (raw is Map) await box.put(key, _withChanges(raw, changes));
     }
-    if (!written) {
-      await box.put('branch:$b', withVitalsToken({'id': b}, allowed, at));
+    if (keys.isEmpty) {
+      await box.put('branch:$b', _withChanges({'id': b}, changes));
     }
     revision.value++;
   }
 
+  /// Saves the facilities editor's fields into every stored copy of the branch record:
+  /// merged into what is there (`sessionsConfig` one level deep), so fields the editor
+  /// does not hold (donation box, times of other changes …) are kept. Then open screens
+  /// and, on the LAN server, the desks are told.
+  static Future<void> saveRecordFields(String branchId, Map<String, dynamic> fields) async {
+    final b = _clean(branchId);
+    if (!_isRealBranch(b) || !Hive.isBoxOpen(LocalStorageService.branchesBox)) return;
+    final box = Hive.box(LocalStorageService.branchesBox);
+    final keys = <dynamic>{'branch:$b', b, ..._storedKeys(box, b)};
+    final base = recordOf(b); // a key that holds no copy yet starts from the record this PC has
+    for (final key in keys) {
+      final raw = box.get(key) ?? base;
+      final map = raw is Map ? Map<String, dynamic>.from(raw) : <String, dynamic>{};
+      final oldSessions = map['sessionsConfig'];
+      map.addAll(fields);
+      if (oldSessions is Map && fields['sessionsConfig'] is Map) {
+        map['sessionsConfig'] = {
+          ...Map<String, dynamic>.from(oldSessions),
+          ...Map<String, dynamic>.from(fields['sessionsConfig'] as Map),
+        };
+      }
+      map['id'] ??= b;
+      await box.put(key, map);
+    }
+    revision.value++;
+    _tellDesks(b);
+  }
+
   static String _now() => DateTime.now().toUtc().toIso8601String();
 
-  static String _stampOf(Map? record) {
-    final v = record?[_stamp];
+  static String _stampOf(Map? record, String stamp) {
+    final v = record?[stamp];
     if (v is Timestamp) return v.toDate().toUtc().toIso8601String();
     return (v ?? '').toString();
   }
 
+  static bool _same(Object? a, Object? b) => const DeepCollectionEquality().equals(a, b);
+
   /// What the LAN server sends its desks for [branchId], or null when the branch record
-  /// states nothing.
+  /// states none of the settings. The dual-token fields keep their old names, so older
+  /// desks still read them; the session timings travel as `sessionsConfig`.
   static Map<String, dynamic>? payloadFor(String branchId) {
     final b = _clean(branchId);
     final rec = recordOf(b);
-    final value = explicitVitalsToken(rec);
-    if (value == null) return null;
-    return {
-      'event_type': changedEvent,
-      'branchId': b,
-      'data': {'branchId': b, _field: value, _stamp: _stampOf(rec)},
-    };
+    final data = <String, dynamic>{'branchId': b};
+    for (final s in DeskSetting.values) {
+      final value = explicitIn(s, rec);
+      if (value == null) continue;
+      data[s == DeskSetting.sessionTimings ? 'sessionsConfig' : s.field] = value;
+      data[s.stamp] = _stampOf(rec, s.stamp);
+    }
+    if (data.length == 1) return null;
+    return {'event_type': changedEvent, 'branchId': b, 'data': data};
   }
 
   // ── Changes ────────────────────────────────────────────────────────────────
 
   /// Switches dual tokens on / off for a branch (HQ Manager screen).
-  static Future<void> setVitalsTokenAllowed(String branchId, bool allowed) async {
+  static Future<void> setVitalsTokenAllowed(String branchId, bool allowed) =>
+      setSettings(branchId, {DeskSetting.vitalsToken: allowed});
+
+  /// Donation box on / off (Branches management).
+  static Future<void> setDonationBoxAllowed(String branchId, bool allowed) =>
+      setSettings(branchId, {DeskSetting.donationBox: allowed});
+
+  /// Who records food details: 'disabled' / 'office_boy' / 'kitchen' / 'both'.
+  static Future<void> setFoodDetailsPolicy(String branchId, String policy) {
+    final p = policy.toLowerCase().trim();
+    return setSettings(branchId, {DeskSetting.foodDetailsPolicy: p == 'none' ? 'disabled' : p});
+  }
+
+  /// Changes some session maps (e.g. `{'dasterkhwaan': {'lunch': {...}}}`); the rest of
+  /// the branch's timings stay as they are.
+  static Future<void> setSessionTimings(String branchId, Map<String, dynamic> timings) =>
+      setSettings(branchId, {DeskSetting.sessionTimings: timings});
+
+  /// Changes one or more settings of a branch: dated now, written to every stored copy,
+  /// passed to the desks (on the LAN server) and to the cloud (queued when it does not
+  /// answer within 6 s).
+  static Future<void> setSettings(String branchId, Map<DeskSetting, Object> values) async {
     final b = _clean(branchId);
-    if (!_isRealBranch(b)) return;
+    if (!_isRealBranch(b) || values.isEmpty) return;
     final at = _now();
-    await _writeLocal(b, allowed, at);
+    final changes = <DeskSetting, (Object, String)>{};
+    for (final e in values.entries) {
+      var value = e.value;
+      if (e.key == DeskSetting.sessionTimings) {
+        value = _mergeTimings(sessionTimingsIn(recordOf(b)) ?? const {}, value as Map);
+      }
+      changes[e.key] = (value, at);
+    }
+    await _writeLocal(b, changes);
     _tellDesks(b);
     if (offlineForTests) return;
 
-    final data = <String, dynamic>{
-      _field: allowed,
-      _stamp: at,
-      'sessionsConfig': {
-        _field: allowed,
-        'dispensary': {_field: allowed},
-      },
-    };
+    final data = <String, dynamic>{};
+    for (final e in changes.entries) {
+      _deepMerge(data, _cloudFields(e.key, e.value.$1));
+      data[e.key.stamp] = at;
+    }
     try {
       // A cloud write only answers once the server has it: never wait on it for long.
       await FirebaseFirestore.instance
@@ -217,20 +590,113 @@ class BranchDeskSettings {
     }
   }
 
-  /// Takes a value from the cloud document or from the LAN server. Returns true when
-  /// this PC's value changed.
+  static Map<String, dynamic> _mergeTimings(Map local, Map change) {
+    final out = Map<String, dynamic>.from(_plain(local) as Map);
+    for (final e in change.entries) {
+      final k = e.key.toString();
+      if (_departments.contains(k) && e.value is Map) {
+        out[k] = {
+          if (out[k] is Map) ...Map<String, dynamic>.from(out[k] as Map),
+          ...Map<String, dynamic>.from(_plain(e.value) as Map),
+        };
+      } else if (_sessionKeys.contains(k) && e.value is Map) {
+        out[k] = _plain(e.value);
+      }
+    }
+    return out;
+  }
+
+  static void _deepMerge(Map<String, dynamic> into, Map<String, dynamic> from) {
+    for (final e in from.entries) {
+      final cur = into[e.key];
+      if (cur is Map<String, dynamic> && e.value is Map<String, dynamic>) {
+        _deepMerge(cur, e.value as Map<String, dynamic>);
+      } else {
+        into[e.key] = e.value;
+      }
+    }
+  }
+
+  /// The cloud fields of a setting (nested maps; merged into `branches/<id>`).
+  static Map<String, dynamic> _cloudFields(DeskSetting setting, Object value) {
+    switch (setting) {
+      case DeskSetting.vitalsToken:
+        return {
+          _field: value,
+          'sessionsConfig': {
+            _field: value,
+            'dispensary': {_field: value},
+          },
+        };
+      case DeskSetting.doctorApproval:
+        const f = 'allowDoctorInventoryApproval';
+        return {
+          f: value,
+          'sessionsConfig': {
+            f: value,
+            'dispensary': {f: value},
+          },
+        };
+      case DeskSetting.donationBox:
+        return {
+          'allowDonationBox': value,
+          'donationBoxAllowed': value,
+          'donationBoxEnabled': value,
+          'sessionsConfig': {
+            'allowDonationBox': value,
+            'donationBoxAllowed': value,
+            'donationBox': {'allowDonationBox': value},
+          },
+        };
+      case DeskSetting.foodDetailsPolicy:
+        return {
+          'foodDetailsPolicy': value,
+          'dasterkhwaanFoodDetailsPolicy': value,
+          'sessionsConfig': {
+            'foodDetailsPolicy': value,
+            'dasterkhwaanFoodDetailsPolicy': value,
+            'dasterkhwaan': {'foodDetailsPolicy': value, 'dasterkhwaanFoodDetailsPolicy': value},
+          },
+        };
+      case DeskSetting.madrassaMode:
+        final nazra = value == 'nazra_only';
+        return {
+          'madrassaProgramMode': value,
+          'madrassaMode': value,
+          'isNazraOnly': nazra,
+          'madrassaNazraOnly': nazra,
+          'sessionsConfig': {
+            'madrassaProgramMode': value,
+            'madrassaMode': value,
+            'isNazraOnly': nazra,
+            'madrassaNazraOnly': nazra,
+            'madrassa': {'madrassaProgramMode': value, 'madrassaMode': value, 'isNazraOnly': nazra},
+          },
+        };
+      case DeskSetting.sessionTimings:
+        return {'sessionsConfig': Map<String, dynamic>.from(_plain(value) as Map)};
+    }
+  }
+
+  /// Takes values from the cloud document or from the LAN server, each setting on its
+  /// own (newest wins). Returns true when any value on this PC changed.
   static Future<bool> applyRemote(String branchId, Map incoming, {bool fromCloud = false}) async {
     final b = _clean(branchId);
     if (!_isRealBranch(b)) return false;
-    final value = explicitVitalsToken(incoming);
-    if (value == null) return false;
-    final incomingAt = _stampOf(incoming);
     final local = recordOf(b);
-    final localValue = explicitVitalsToken(local);
-    final localAt = _stampOf(local);
-    if (localValue != null && !incomingWins(localAt: localAt, incomingAt: incomingAt)) return false;
-    if (localValue == value && localAt == incomingAt) return false;
-    await _writeLocal(b, value, incomingAt);
+    final changes = <DeskSetting, (Object, String)>{};
+    for (final s in DeskSetting.values) {
+      final value = explicitIn(s, incoming);
+      if (value == null) continue;
+      final incomingAt = _stampOf(incoming, s.stamp);
+      final localValue = explicitIn(s, local);
+      final localAt = _stampOf(local, s.stamp);
+      if (localValue != null && !incomingWins(localAt: localAt, incomingAt: incomingAt)) continue;
+      if (_same(localValue, value) && localAt == incomingAt) continue;
+      changes[s] = (value, incomingAt);
+    }
+    if (changes.isEmpty) return false;
+    await _writeLocal(b, changes);
     if (fromCloud) _tellDesks(b);
     return true;
   }

@@ -21,13 +21,19 @@ import '../school/school_dashboard.dart' show SchoolDashboard;
 
 @immutable
 class HomeSection {
-  const HomeSection(this.key, this.label, this.icon, {this.index});
+  const HomeSection(this.key, this.label, this.icon, {this.index, this.title, this.tagline});
   final String key;
   final String label;
   final IconData icon;
 
   /// Tab index in the module's screen, where it is index-driven.
   final int? index;
+
+  /// Shell header title for this section instead of `module · label`.
+  final String? title;
+
+  /// Short shell header line for this section instead of the module's description.
+  final String? tagline;
 }
 
 const Map<String, List<HomeSection>> homeSections = {
@@ -53,7 +59,9 @@ const Map<String, List<HomeSection>> homeSections = {
     HomeSection('audit', 'Audit trail', GIcons.audit, index: 8),
   ],
   'finance': [
-    HomeSection('treasury', 'Treasury & accounts', GIcons.bank, index: 0),
+    // Short header (user, 2026-12-05: "smaller tagline").
+    HomeSection('treasury', 'Overview', GIcons.bank,
+        index: 0, title: 'Finance overview', tagline: 'Bank, cash and ledger at a glance'),
     HomeSection('employees', 'Employees', GIcons.employee, index: 1),
     HomeSection('payroll', 'Payroll', GIcons.salary, index: 3),
     HomeSection('loans', 'Loans & advances', GIcons.cheque, index: 4),
@@ -94,10 +102,12 @@ const Map<String, (String, String)> homeFolded = {
 
 String? defaultSection(String moduleId) => homeSections[moduleId]?.first.key;
 
-String? sectionLabel(String moduleId, String? section) {
+String? sectionLabel(String moduleId, String? section) => homeSectionOf(moduleId, section)?.label;
+
+HomeSection? homeSectionOf(String moduleId, String? section) {
   if (section == null) return null;
   for (final s in homeSections[moduleId] ?? const <HomeSection>[]) {
-    if (s.key == section) return s.label;
+    if (s.key == section) return s;
   }
   return null;
 }

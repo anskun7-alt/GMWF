@@ -44,6 +44,7 @@ import 'package:gmwf/services/auth_service.dart';
 import 'package:gmwf/services/pre_login_security_service.dart';
 
 import 'package:gmwf/services/network_health_service.dart';
+import 'package:gmwf/services/connection_notice.dart';
 import 'package:gmwf/services/auto_update_service.dart';
 import 'package:gmwf/services/stock/stock_ledger.dart';
 import 'package:gmwf/services/stock/stock_repair.dart';
@@ -279,6 +280,7 @@ class SyncService {
       // Runs only if this module's backfill hasn't run yet this session (e.g. the app
       // opened on a dispensary screen and now a school/donations screen starts).
       _scheduleBackgroundBackfill(cleanBranch, moduleScope: moduleScope);
+      _startStockBookIfUsed(cleanBranch); // a stock role signed in after a madrassa one
       triggerUpload();
       return;
     }
@@ -291,6 +293,8 @@ class SyncService {
         .toList();
 
     NetworkHealthService().start();
+    // Short notices when the LAN server / internet link is lost or back (watch only, once per run).
+    if (!suppressUploadsForTests) ConnectionNotice.instance.start();
     _setupCloudSyncTriggerListener();
     
     _connectivitySub?.cancel();
@@ -346,7 +350,32 @@ class SyncService {
 
     // Old-format stock changes still queued from before the stock book (none are created now).
     HourlyDispensarySync.start();
-    // Stock book: one-time repair on this PC, then movements / cloud following / weekly check.
+    _startStockBookIfUsed(branchId);
+    LanFirestoreGate.start(); // dispensary desks on the LAN leave Firestore to the server
+    // Branch settings the desks follow (dual-token switch): this branch's cloud document.
+    if (!suppressUploadsForTests) BranchDeskSettings.follow(cleanBranch);
+
+    ConnectionManager().removeReconnectListener(_onLanReconnected);
+    ConnectionManager().addReconnectListener(_onLanReconnected);
+
+    triggerUpload();
+    Logger().d("SyncService started for branch: $branchId");
+    unawaited(_probeFirebaseHealth());
+  }
+
+  final Set<String> _stockBookBranches = {};
+
+  /// Stock book: one-time repair on this PC, then movements / cloud following / weekly check.
+  /// Only where this PC's role works with stock (user, 2026-12-05): guardian phones and
+  /// madrassa / school / donation PCs ran it too, and its cloud listener read the branch's
+  /// WHOLE stock collection on every phone, then every changed batch again on every phone
+  /// (each dispense) — a large share of the free daily read limit, and slow phones.
+  /// A role with every module (scope not set) still starts it, as before; a later screen
+  /// of a stock role starts it through the early-return path of [start].
+  void _startStockBookIfUsed(String branchId) {
+    if (!LocalStorageService.roleUsesBox(LocalStorageService.stockBox)) return;
+    // Once per branch per run (start() for another branch follows that branch's stock, as before).
+    if (!_stockBookBranches.add(_cleanBranch(branchId))) return;
     unawaited(() async {
       try {
         await StockLedger.ensureOpen();
@@ -360,16 +389,6 @@ class SyncService {
         Logger().w('[SyncService] stock book start failed: $e');
       }
     }());
-    LanFirestoreGate.start(); // dispensary desks on the LAN leave Firestore to the server
-    // Branch settings the desks follow (dual-token switch): this branch's cloud document.
-    if (!suppressUploadsForTests) BranchDeskSettings.follow(cleanBranch);
-
-    ConnectionManager().removeReconnectListener(_onLanReconnected);
-    ConnectionManager().addReconnectListener(_onLanReconnected);
-
-    triggerUpload();
-    Logger().d("SyncService started for branch: $branchId");
-    unawaited(_probeFirebaseHealth());
   }
 
   DateTime? _lastVersionCheckAt;
@@ -753,6 +772,36 @@ class SyncService {
     final until = changedAt.add(_coalesceDelay);
     return now.isBefore(until) ? until : null;
   }
+
+  /// LAN server token items (one per token, queued by the server screen's
+  /// `_enqueueTokenState`; only they carry `lastChangeAt`) go up once the visit has settled:
+  /// dispensed, or unchanged for 10 minutes, or first queued 45 minutes ago. So a visit
+  /// (issued → prescribed → dispensed) costs one upload of its 3–4 documents instead of one
+  /// per step. The old server uploader had this rule; it was lost when SyncService took over
+  /// the server's queue (2026-12-05). Returns when the item may go, or null = now. Nothing
+  /// is dropped: the item only waits. A manual (forced) sync sends it at once.
+  @visibleForTesting
+  static DateTime? tokenSettleUntil(Map item, DateTime now) {
+    if ((item['type'] ?? '').toString() != 'save_entry') return null;
+    final last = DateTime.tryParse((item['lastChangeAt'] ?? '').toString());
+    if (last == null) return null;
+    final data = item['data'];
+    if (data is Map && data['dispenseStatus']?.toString() == 'dispensed') return null;
+    var until = last.add(const Duration(minutes: 10));
+    final created = DateTime.tryParse((item['createdAt'] ?? '').toString());
+    if (created != null) {
+      final cap = created.add(const Duration(minutes: 45));
+      if (cap.isBefore(until)) until = cap;
+    }
+    return now.isBefore(until) ? until : null;
+  }
+
+  /// Revision of a queued item: enqueueSync stamps `enqueuedAt`, the LAN server's token
+  /// items stamp `lastChangeAt` (they had no `enqueuedAt`, so a change merged in during an
+  /// upload was not noticed and the item was removed with the older state uploaded).
+  @visibleForTesting
+  static String queueItemRevision(Map? item) =>
+      item == null ? '' : '${item['enqueuedAt'] ?? ''}|${item['lastChangeAt'] ?? ''}';
 
   int _failuresLoggedThisMinute = 0;
   DateTime _failureLogWindowStart = DateTime.now();
@@ -2689,6 +2738,8 @@ class SyncService {
         bool isKeyReady(dynamic k) {
           final raw = candidateData[k];
           if (raw == null) return false;
+          // A LAN server token still in progress waits until its visit settles (urgent too).
+          if (!force && tokenSettleUntil(raw, DateTime.now()) != null) return false;
           final nextRetryAtStr = raw['nextRetryAt'] as String?;
           final coalesceUntil = (force || urgent || queueBox.length > 5) ? null : _coalesceUntil(raw);
           if (coalesceUntil != null) {
@@ -2848,10 +2899,10 @@ class SyncService {
         // into the same key (and stamps a new enqueuedAt) while the upload is in flight; the
         // item must then stay queued (success) and must not be overwritten with this older
         // copy (failure) — both lost the newer edit, e.g. a dispense merged into a token upload.
-        final startRevision = raw['enqueuedAt']?.toString();
+        final startRevision = queueItemRevision(raw);
         bool changedSinceStart() {
           final cur = queueBox.get(key);
-          return cur is Map && cur['enqueuedAt']?.toString() != startRevision;
+          return cur is Map && queueItemRevision(cur) != startRevision;
         }
         // Self-heal action payload on the fly (repairs missing camp, invalid branch, corrupt date)
         QueueSelfHealingService.healAction(action, fallbackBranch: _currentBranchId);
@@ -3109,6 +3160,25 @@ class SyncService {
             // counted as newer than every later edit from other PCs) — unless a newer edit
             // was made here after the uploaded one.
             await PatientRecordRules.markUploaded(patientId, PatientRecordRules.updatedAtOf(action['data'] is Map ? action['data'] as Map : data));
+          }
+          else if (type == 'mark_patient_merged') {
+            // Patient merge (Step B.1): the copy under an old spelling / token number is MARKED
+            // with the id it was merged into — never deleted, never a delete_patient (the shared
+            // deleted list would then hide the merged patient on every PC). update(): a copy that
+            // never reached the cloud is not created as a stub.
+            final oldId = (action['patientId'] ?? '').toString().trim();
+            final into = (action['mergedInto'] ?? '').toString().trim();
+            final bId = _cleanBranch(action['branchId'] ?? branchId);
+            if (oldId.isNotEmpty && into.isNotEmpty && oldId != into) {
+              try {
+                await _db.collection('branches').doc(bId).collection('patients').doc(oldId).update({
+                  'mergedInto': into,
+                  'mergedAt': (action['mergedAt'] ?? DateTime.now().toIso8601String()).toString(),
+                });
+              } on FirebaseException catch (e) {
+                if (e.code != 'not-found') rethrow;
+              }
+            }
           }
           else if (type == 'delete_patient') {
             final patientId = action['patientId']?.toString();
@@ -5210,6 +5280,42 @@ class SyncService {
               }
             }
           }
+          else if (type == 'mark_madrassa_student_merged') {
+            // Madrassa student merge (Step B.3): the merged-away record's document is MARKED
+            // with the id it went into; downloads skip it. Never deleted.
+            final studentId = (action['studentId'] ?? '').toString().trim();
+            final bId = MadrassaLocalStorage.normalizeBranch((action['branchId'] ?? '').toString());
+            final into = (action['mergedInto'] ?? '').toString().trim();
+            if (studentId.isNotEmpty && into.isNotEmpty && into != studentId && bId != 'all' && bId.isNotEmpty) {
+              try {
+                await _db.collection('branches').doc(bId).collection('madrassa_students').doc(studentId).update({
+                  'mergedInto': into,
+                  'mergedAt': (action['mergedAt'] ?? DateTime.now().toIso8601String()).toString(),
+                  'lastUpdatedAt': FieldValue.serverTimestamp(),
+                });
+              } on FirebaseException catch (e) {
+                if (e.code != 'not-found') rethrow;
+              }
+            }
+          }
+          else if (type == 'mark_madrassa_student_transferred') {
+            // A transfer marks the old branch's document instead of deleting it (Step E.4).
+            // update(): a document that never reached the cloud is not created as a stub.
+            final studentId = (action['studentId'] ?? '').toString().trim();
+            final bId = MadrassaLocalStorage.normalizeBranch((action['branchId'] ?? '').toString());
+            final to = MadrassaLocalStorage.normalizeBranch((action['transferredTo'] ?? '').toString());
+            if (studentId.isNotEmpty && to.isNotEmpty && bId != to && bId != 'all' && bId.isNotEmpty) {
+              try {
+                await _db.collection('branches').doc(bId).collection('madrassa_students').doc(studentId).update({
+                  'transferredTo': to,
+                  'transferredAt': (action['transferredAt'] ?? DateTime.now().toIso8601String()).toString(),
+                  'lastUpdatedAt': FieldValue.serverTimestamp(),
+                });
+              } on FirebaseException catch (e) {
+                if (e.code != 'not-found') rethrow;
+              }
+            }
+          }
           else if (type == 'permanent_delete_madrassa_student') {
             final studentId = action['studentId'] as String?;
             final rawBId = action['branchId']?.toString() ?? branchId;
@@ -5676,6 +5782,7 @@ class SyncService {
             break;
           }
           if (_coalesceUntil(v) != null) continue;
+          if (tokenSettleUntil(v, now) != null) continue;
           final next = DateTime.tryParse((v['nextRetryAt'] ?? '').toString());
           if (next == null || !now.isBefore(next)) {
             hasReadyItems = true;
@@ -5894,34 +6001,39 @@ class SyncService {
           Hive.box(LocalStorageService.patientsBox).isEmpty) {
         // Bounded: a pending whole-collection read on flaky Wi-Fi kept every later step (and
         // the 'done' flag) waiting for many minutes. A timeout retries on the next start.
-        final patientsSnap = await _db
-            .collection('branches')
-            .doc(normBranchId)
-            .collection('patients')
-            .get()
-            .timeout(const Duration(seconds: 90));
-        final List<Map<String, dynamic>> patientsList = [];
-        for (final doc in patientsSnap.docs) {
-          final d = doc.data();
-          d['patientId'] = doc.id;
-          d['branchId'] = normBranchId;
-          patientsList.add(d);
-        }
-        await LocalStorageService.saveAllLocalPatients(patientsList);
+        // Each step is labelled so the status pill says what is arriving ("Downloading
+        // patients (1/7)"), step by step. Labels only: the same calls, in the same order.
+        await SyncActivity.download('patients (1/7)', () async {
+          final patientsSnap = await _db
+              .collection('branches')
+              .doc(normBranchId)
+              .collection('patients')
+              .get()
+              .timeout(const Duration(seconds: 90));
+          final List<Map<String, dynamic>> patientsList = [];
+          for (final doc in patientsSnap.docs) {
+            final d = doc.data();
+            d['patientId'] = doc.id;
+            d['branchId'] = normBranchId;
+            patientsList.add(d);
+          }
+          await LocalStorageService.saveAllLocalPatients(patientsList);
+        });
       }
 
-      await LocalStorageService.downloadTodayTokens(normBranchId);
+      await SyncActivity.download("today's tokens (2/7)", () => LocalStorageService.downloadTodayTokens(normBranchId));
       await Future.delayed(const Duration(milliseconds: 50));
-      await LocalStorageService.downloadDasterkhwaanTokens(normBranchId, days: 7);
+      await SyncActivity.download('food tokens (3/7)', () => LocalStorageService.downloadDasterkhwaanTokens(normBranchId, days: 7));
       await Future.delayed(const Duration(milliseconds: 50));
-      await LocalStorageService.downloadInventory(normBranchId);
+      await SyncActivity.download('medicine stock (4/7)', () => LocalStorageService.downloadInventory(normBranchId));
       await Future.delayed(const Duration(milliseconds: 50));
-      await DonationsLocalStorage.downloadAllDonations(normBranchId);
+      await SyncActivity.download('donations (5/7)', () => DonationsLocalStorage.downloadAllDonations(normBranchId));
       await Future.delayed(const Duration(milliseconds: 50));
-      await DonationsLocalStorage.downloadDonors(normBranchId);
+      await SyncActivity.download('donors (6/7)', () => DonationsLocalStorage.downloadDonors(normBranchId));
       await Future.delayed(const Duration(milliseconds: 50));
       // Nine sequential collection downloads; a stalled one throws here (flag stays unset).
-      await FinanceLocalStorage.downloadAllFinanceData(normBranchId).timeout(const Duration(minutes: 3));
+      await SyncActivity.download('finance (7/7)',
+          () => FinanceLocalStorage.downloadAllFinanceData(normBranchId).timeout(const Duration(minutes: 3)));
       await Future.delayed(const Duration(milliseconds: 50));
       await FinanceLoansStorage.migrateLegacyAdvancesToLoans(performedBy: 'System');
       await settings.put(key, true);

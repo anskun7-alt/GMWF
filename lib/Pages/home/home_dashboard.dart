@@ -35,6 +35,8 @@ import '../branches.dart' show Branches;
 import 'home_data.dart';
 import 'home_motion.dart';
 import 'home_widgets.dart';
+import 'package:gmwf/widgets/gmwf_loading.dart';
+import 'package:gmwf/widgets/charts/gmwf_bar_charts.dart' show GmwfMonthBarsPanel;
 
 class HomeDashboard extends ConsumerStatefulWidget {
   const HomeDashboard({
@@ -825,20 +827,22 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
       );
     }
 
-    // Plain-words reading of the selected measure: latest period, change, best period.
-    String insight() {
-      if (m.values.length < 2) return '';
-      final last = m.values.last;
-      final prev = m.values[m.values.length - 2];
-      var bestI = 0;
-      for (var i = 1; i < m.values.length; i++) {
-        if (m.values[i] > m.values[bestI]) bestI = i;
-      }
-      final change = prev == 0
-          ? (last == 0 ? 'no change' : 'up from 0')
-          : '${last >= prev ? '+' : ''}${(((last - prev) / prev) * 100).round()}% vs ${fmt.format(pts[pts.length - 2].date)}';
-      return '${fmt.format(pts.last.date)}: ${show(last)} ($change) · Best: ${fmt.format(pts[bestI].date)}, ${show(m.values[bestI])}';
-    }
+    // Nothing recorded: one plain line with a picture (user, 2026-12-05: the
+    // flat "PKR 0" bars said nothing).
+    final emptyWhat = switch (sel) {
+      0 => 'donations',
+      1 => 'dispensary revenue',
+      2 => 'food tokens',
+      _ => 'patients',
+    };
+    final emptyKind = switch (sel) {
+      0 || 1 => GEmptyIllustrationKind.finance,
+      2 => GEmptyIllustrationKind.kitchen,
+      _ => GEmptyIllustrationKind.people,
+    };
+    final emptyTitle = pts.isEmpty
+        ? 'No $emptyWhat recorded yet'
+        : 'No $emptyWhat recorded since ${fmt.format(pts.first.date)}';
 
     final String subtitle;
     if (pts.isEmpty) {
@@ -884,39 +888,22 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
           child: Row(children: [for (var i = 0; i < metrics.length; i++) metricCell(i)]),
         ),
         const SizedBox(height: Gsp.sp2),
-        if (insight().isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(bottom: Gsp.sp1),
-            child: Text(insight(), style: GText.caption(c.textSecondary), maxLines: 1, overflow: TextOverflow.ellipsis),
-          ),
+        // One bar per period from 0, the figure on each bar, the latest period at
+        // full strength; above it a ▲/▼ change badge and the best period.
         Expanded(
           child: (_loadingYearlyChart && _yearlyChartPointsMap[activeBranch] == null)
               ? const Center(child: CircularProgressIndicator.adaptive())
-              : (pts.length < 2
-                  ? const HomeEmpty('The chart fills in as days are recorded', icon: GIcons.chart)
-                  : LayoutBuilder(builder: (context, box) {
-                      final h = box.maxHeight.isFinite ? box.maxHeight : 220.0;
-                      // Few periods (months): bars, each with its figure. Many (days): one line.
-                      if (pts.length <= 14) {
-                        return GBarChart(
-                          height: h,
-                          color: c.brand.withValues(alpha: 0.45),
-                          highlight: pts.length - 1,
-                          format: show,
-                          data: [
-                            for (var i = 0; i < pts.length; i++)
-                              GDatum(fmt.format(pts[i].date), m.values[i],
-                                  color: i == pts.length - 1 ? c.brand : null),
-                          ],
-                        );
-                      }
-                      return GLineChart(
-                        height: h,
-                        xLabels: [for (final p in pts) fmt.format(p.date)],
-                        format: show,
-                        series: [GSeries(m.label, m.values, color: c.brand)],
-                      );
-                    })),
+              : GmwfMonthBarsPanel(
+                  labels: [for (final p in pts) fmt.format(p.date)],
+                  values: m.values,
+                  color: c.brand,
+                  seriesLabel: m.label,
+                  barFormat: (v) => GFormat.compact(v.round()),
+                  detailFormat: show,
+                  emptyIllustration: emptyKind,
+                  emptyTitle: emptyTitle,
+                  bestWord: monthly || _operationsYearly ? 'Best month' : 'Best day',
+                ),
         ),
       ]),
     );
@@ -1213,7 +1200,15 @@ class _HomeDashboardState extends ConsumerState<HomeDashboard> {
       homeRow(width, height: 380, [(2, block(380)), (3, block(380))]),
     ]);
     if (!shimmer) content = content.loadingShimmer(context);
-    return content;
+    // Say what is loading above the placeholder blocks (user, 2026-12-05).
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      const GmwfLoading.inline(
+        message: 'Loading the dashboard figures…',
+        detail: 'From this PC first, then the latest from the cloud.',
+        padding: EdgeInsets.only(bottom: Gsp.sp4),
+      ),
+      content,
+    ]);
   }
 }
 

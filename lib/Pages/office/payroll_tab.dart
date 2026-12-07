@@ -27,6 +27,7 @@ import '../../services/local_storage_service.dart';
 
 import '../../services/permission_service.dart';
 import '../../services/payroll_calculator_service.dart';
+import '../../services/payroll_payout_rules.dart';
 import '../../services/salary_security.dart';
 import 'package:collection/collection.dart';
 import 'shared_widgets.dart';
@@ -106,6 +107,9 @@ class _PayRow {
   final List presentDates;
   final List absentDates;
   final List paidLeaveDates;
+
+  /// Two (or more) live payments for this month: a person must reverse one.
+  bool get paidTwice => payouts.length > 1;
 
   String get name => emp['name']?.toString() ?? '';
   String get role => emp['role']?.toString() ?? '';
@@ -368,19 +372,10 @@ class _PayrollTabState extends State<PayrollTab> {
         double disbursedTotal = 0.0;
         double pendingTotal = 0.0;
 
-        // O(1) payout lookup table
-        final Map<String, List<Map<String, dynamic>>> payoutsByEmp = {};
-        for (final val in ledgerBox.values) {
-          if (val is Map) {
-            final entry = Map<String, dynamic>.from(val);
-            if (entry['monthKey'] == widget.monthKey && entry['type'] == 'payout' && entry['isVoided'] != true) {
-              final eId = entry['employeeId']?.toString();
-              if (eId != null && eId.isNotEmpty) {
-                payoutsByEmp.putIfAbsent(eId, () => []).add(entry);
-              }
-            }
-          }
-        }
+        // Live payments per employee, earliest first (copies of one payment count
+        // once; a second payment = "Paid twice — check"; 2026-12-05).
+        final Map<String, List<Map<String, dynamic>>> payoutsByEmp =
+            PayrollPayoutRules.livePaymentsByEmployee(ledgerBox.values, widget.monthKey);
 
         final curMonthStr = DateFormat('yyyy-MM').format(DateTime.now());
         final isPreviousMonth = widget.monthKey.compareTo(curMonthStr) < 0;
@@ -613,6 +608,10 @@ class _PayrollTabState extends State<PayrollTab> {
 
   Widget _payStatusChip(_PayRow r) {
     final c = context.comfort;
+    if (r.paidTwice) {
+      final amounts = r.payouts.map((p) => _fmtCurrency(_asNumDouble(p['amount']))).join(' + ');
+      return OfficeErpChip('Paid twice — check ($amounts)', color: c.danger, icon: Icons.warning_amber_rounded);
+    }
     return r.isPaid
         ? OfficeErpChip('PAID', color: c.success, icon: Icons.check_circle_rounded)
         : OfficeErpChip('UNPAID', color: c.warning, icon: Icons.pending_actions_rounded);
@@ -787,6 +786,15 @@ class _PayrollTabState extends State<PayrollTab> {
                 onPressed: () => _openLogRepaymentDialog(context, r.empId, r.name),
               ),
           ],
+        ] else if (r.paidTwice && ps.hasPermission(widget.userRole, AppPermission.voidFinanceRecord)) ...[
+          // Paid twice: one labelled button per payment; a person picks which to reverse.
+          for (var i = 0; i < r.payouts.length; i++)
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(foregroundColor: c.danger),
+              icon: const Icon(Icons.undo, size: 16),
+              label: Text('Reverse payment ${i + 1} (PKR ${_fmtCurrency(_asNumDouble(r.payouts[i]['amount']))})'),
+              onPressed: isLocked ? null : () => _showVoidDialog(context, PayrollPayoutRules.idOf(r.payouts[i])),
+            ),
         ] else if (ps.hasPermission(widget.userRole, AppPermission.voidFinanceRecord))
           OutlinedButton.icon(
             style: OutlinedButton.styleFrom(foregroundColor: c.danger),
@@ -796,6 +804,12 @@ class _PayrollTabState extends State<PayrollTab> {
           ),
       ],
       children: [
+        if (r.paidTwice)
+          OfficeErpFacts(title: 'Paid twice — check', facts: [
+            ('What to do', 'This month was paid ${r.payouts.length} times (two PCs, or old records). Check with the cashier and reverse the wrong payment. Nothing is reversed automatically.'),
+            for (var i = 0; i < r.payouts.length; i++)
+              ('Payment ${i + 1}', PayrollPayoutRules.describePayment(r.payouts[i])),
+          ]),
         OfficeErpFacts(title: 'Pay', facts: [
           (r.isPaid ? 'Net paid' : 'Net estimate', 'PKR ${_fmtCurrency(r.netPayDisplay)}'),
           ('Base Salary', 'PKR ${NumberFormat('#,###').format(r.baseSalaryEarned)}'),
@@ -1122,6 +1136,27 @@ class _PayrollTabState extends State<PayrollTab> {
     );
   }
 
+  /// Refusal shown when the month is already paid (who, when, which PC).
+  Future<void> _showAlreadyPaidDialog(BuildContext context, String message) {
+    return showDialog<void>(
+      context: context,
+      builder: (dCtx) {
+        final c = dCtx.comfort;
+        return AlertDialog(
+          title: Row(children: [
+            Icon(Icons.block_rounded, color: c.danger, size: 20),
+            const SizedBox(width: 8),
+            Expanded(child: Text('Already paid', style: TextStyle(color: c.textPrimary, fontWeight: FontWeight.bold))),
+          ]),
+          content: Text(message, style: TextStyle(color: c.textSecondary, fontSize: 13)),
+          actions: [
+            FilledButton(onPressed: () => Navigator.pop(dCtx), child: const Text('OK')),
+          ],
+        );
+      },
+    );
+  }
+
   void _showVoidDialog(BuildContext context, String recordId) {
     final reasonController = TextEditingController();
 
@@ -1169,7 +1204,7 @@ class _PayrollTabState extends State<PayrollTab> {
                 try {
                   final curUser = LocalStorageService.getActiveUsername();
 
-                  await FinanceLocalStorage.voidLedgerEntry(
+                  final note = await FinanceLocalStorage.voidLedgerEntry(
                     branchId: widget.branchId,
                     recordId: recordId,
                     voidedBy: curUser,
@@ -1180,8 +1215,10 @@ class _PayrollTabState extends State<PayrollTab> {
                   if (ctx.mounted) {
                     Navigator.pop(ctx);
                     AppToast.showSnackBar(context, SnackBar(
-                      content: const Text('Transaction voided and ledger recalculated.'),
-                      backgroundColor: c.success,
+                      content: Text(note == null
+                          ? 'Transaction voided and ledger recalculated.'
+                          : 'Transaction voided. Note: $note.'),
+                      backgroundColor: note == null ? c.success : c.warning,
                       behavior: SnackBarBehavior.floating,
                     ));
                   }
@@ -1501,6 +1538,7 @@ class _PayrollTabState extends State<PayrollTab> {
     String otherDeductionsType = defaultDeductionType;
 
     double netPaid = (baseSalaryEarned - absenceDeductions - defaultDeduction - defaultSecurity + overtimeBonusTotal).clamp(0.0, double.infinity);
+    bool checkingPaid = false; // "Checking other PCs…" while the paid check runs
 
     showModalBottomSheet(
       context: context,
@@ -1827,23 +1865,28 @@ class _PayrollTabState extends State<PayrollTab> {
                       style: FilledButton.styleFrom(
                         padding: const EdgeInsets.symmetric(vertical: 14),
                       ),
-                      onPressed: () async {
+                      onPressed: checkingPaid ? null : () async {
                         final otherDed = double.tryParse(otherDeductionsCtrl.text.trim()) ?? 0.0;
                         final arrs = double.tryParse(arrearsCtrl.text.trim()) ?? 0.0;
                         final otBonus = double.tryParse(overtimeBonusCtrl.text.trim()) ?? 0.0;
 
-                        // Check if already paid to prevent duplicate payouts
-                        final doubleCheckPaid = FinanceLocalStorage.salaryLedgerBox.values.any((val) {
-                          if (val is! Map) return false;
-                          final entry = Map<String, dynamic>.from(val);
-                          return entry['employeeId'] == employeeId &&
-                                 entry['monthKey'] == widget.monthKey &&
-                                 entry['type'] == 'payout' &&
-                                 entry['isVoided'] != true;
-                        });
-
-                        if (doubleCheckPaid) {
-                          showCustomSnackBar(sheetCtx, 'Salary has already been processed for this month.', error: true);
+                        // Already paid? This PC, and the cloud when it answers within a
+                        // few seconds (offline still works; 2026-12-05).
+                        setSheetState(() => checkingPaid = true);
+                        PayoutCheck paidCheck;
+                        try {
+                          paidCheck = await FinanceLocalStorage.checkPayoutAllowed(
+                            employeeId: employeeId,
+                            monthKey: widget.monthKey,
+                            branchIds: [widget.branchId, (emp?['branchId'] ?? '').toString()],
+                            employeeName: employeeName,
+                          );
+                        } finally {
+                          if (sheetCtx.mounted) setSheetState(() => checkingPaid = false);
+                        }
+                        if (!sheetCtx.mounted) return;
+                        if (!paidCheck.allowed) {
+                          await _showAlreadyPaidDialog(sheetCtx, paidCheck.message);
                           return;
                         }
 
@@ -1935,6 +1978,22 @@ class _PayrollTabState extends State<PayrollTab> {
                                       ],
                                     ),
                                   ),
+                                  if (!paidCheck.cloudChecked) ...[
+                                    const SizedBox(height: 10),
+                                    Row(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Icon(Icons.wifi_off_rounded, size: 16, color: cc.warning),
+                                        const SizedBox(width: 6),
+                                        Expanded(
+                                          child: Text(
+                                            'Other PCs could not be checked (no internet). Only this PC\'s records were checked. Make sure nobody else is paying this salary.',
+                                            style: TextStyle(color: cc.warning, fontSize: 11, fontWeight: FontWeight.w600),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
                                 ],
                               ),
                               actions: [
@@ -1986,6 +2045,8 @@ class _PayrollTabState extends State<PayrollTab> {
                             data: ledgerData,
                             performedBy: curUser,
                           );
+                          final savedPayout = FinanceLocalStorage.salaryLedgerBox.get(payoutId);
+                          final payoutToken = savedPayout is Map ? savedPayout['paymentToken']?.toString() : null;
                           // First security collected: fix the target at today's salary.
                           final secTaken = double.tryParse(securityCtrl.text) ?? 0.0;
                           if (secTaken > 0 && ((emp?['securityTarget'] as num?) ?? 0) <= 0) {
@@ -2015,6 +2076,7 @@ class _PayrollTabState extends State<PayrollTab> {
                                   date: repayDate,
                                   source: 'payroll',
                                   payoutId: payoutId,
+                                  payoutToken: payoutToken,
                                 );
                                 remainingToDeduct -= deductFromThis;
                               }
@@ -2025,12 +2087,14 @@ class _PayrollTabState extends State<PayrollTab> {
                             Navigator.pop(sheetCtx);
                             showCustomSnackBar(context, 'Salary processed successfully for $employeeName. Net Paid: PKR ${NumberFormat('#,###').format(netPaid)}');
                           }
+                        } on PayoutAlreadyPaidException catch (e) {
+                          if (sheetCtx.mounted) await _showAlreadyPaidDialog(sheetCtx, e.message);
                         } catch (e) {
                           showCustomSnackBar(sheetCtx, 'Failed: $e', error: true);
                         }
                       },
 
-                      child: const Text('Disburse Payout', style: TextStyle(fontWeight: FontWeight.bold)),
+                      child: Text(checkingPaid ? 'Checking other PCs…' : 'Disburse Payout', style: const TextStyle(fontWeight: FontWeight.bold)),
                     ),
                   ),
                 ],

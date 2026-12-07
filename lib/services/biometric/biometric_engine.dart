@@ -407,7 +407,8 @@ class BiometricEngine extends ChangeNotifier {
 
   /// Status fields only (so HQ sees Online / serial / clock). Merge write, every 15 min.
   /// deviceId → (status signature, when uploaded). A device is written only when
-  /// its status changed, and at most hourly otherwise (was 1 write / device / 15 min).
+  /// its status changed, and at most every [statusHeartbeatEvery] otherwise (was 1 write /
+  /// device / 15 min, then hourly).
   final Map<String, (String, DateTime)> _uploadedStatus = {};
 
   /// The fields whose change is worth a cloud write (not heartbeat times).
@@ -419,8 +420,12 @@ class BiometricEngine extends ChangeNotifier {
         d.clockFixedAt?.toIso8601String() ?? '',
       ].join('|');
 
+  /// Unchanged status: one write every 3 hours (was hourly; 2026-12-05 quota work). A change
+  /// (error / back to ok, serial, model, firmware, clock fixed) is still written at once.
+  static const Duration statusHeartbeatEvery = Duration(hours: 3);
+
   static bool statusUploadDue(String signature, (String, DateTime)? last, DateTime now) =>
-      last == null || last.$1 != signature || now.difference(last.$2) >= const Duration(hours: 1);
+      last == null || last.$1 != signature || now.difference(last.$2) >= statusHeartbeatEvery;
 
   Future<void> _uploadStatus() async {
     _lastCloudStatusAt = DateTime.now();

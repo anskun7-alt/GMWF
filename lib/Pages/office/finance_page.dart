@@ -30,6 +30,7 @@ import 'finance_overview_dashboard.dart';
 import 'report_builder_page.dart';
 import 'bank_accounts_sheet.dart';
 import 'package:gmwf/widgets/erp/office_erp.dart';
+import 'package:gmwf/widgets/gmwf_menu_button.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' show Gsp, GText, GIcons, Gr;
 
 // Colours come only from the user's app theme (`context.comfort`); the page is
@@ -303,9 +304,9 @@ class _FinancePageState extends State<FinancePage> {
   // ── Shell: ERP header (tabs · branch/department filters · actions) · tab body ──
   // Inside the executive shell OfficeErpPage drops its title row (one header
   // rule). The branch / department filters sit in that same header row
-  // (user, 2026-12-03: no separate filter row); the treasury description and
-  // "Manage Org Accounts" are this header's subtitle and action, so the
-  // overview starts straight with its figures.
+  // (user, 2026-12-03: no separate filter row). On the overview the row is
+  // tabs · filters · sync pill · "More" · "Manage accounts", with no long
+  // subtitle (user, 2026-12-05), so the overview starts with its figures.
   Widget _buildShell(BuildContext ctx, String userRole, Widget content) {
     final c = ctx.comfort;
     final showCashTabs = _selectedIndex == 0 || _selectedIndex == 6;
@@ -317,8 +318,10 @@ class _FinancePageState extends State<FinancePage> {
         icon: _sectionIcons[_selectedIndex],
         breadcrumbs: const ['Finance'],
         flush: true,
-        filters: _buildFilters(ctx, userRole),
-        menuActions: [
+        filters: _buildFilters(ctx, userRole, overview: showCashTabs),
+        // Overview / Audit log: the secondary actions sit behind one labelled
+        // "More" button (user, 2026-12-05: no bare ⋮, no hover-only icons).
+        menuActions: showCashTabs ? const [] : [
           OfficeErpAction(
             label: 'Force Refresh Data',
             icon: _isDownloadingData ? GIcons.sync : GIcons.refresh,
@@ -337,17 +340,32 @@ class _FinancePageState extends State<FinancePage> {
         ],
         actions: [
           _buildSyncChip(ctx),
-          if (_selectedIndex == 0)
+          if (showCashTabs)
+            GmwfMenuButton<int>(
+              onSelected: (v) => switch (v) {
+                0 => _triggerDownloadForActiveBranch(force: true),
+                1 => _openExportDialog(ctx),
+                _ => _openHolidaysManager(ctx),
+              },
+              items: [
+                GmwfMenuItem(0, _isDownloadingData ? 'Refreshing…' : 'Refresh data',
+                    icon: _isDownloadingData ? GIcons.sync : GIcons.refresh, enabled: !_isDownloadingData),
+                const GmwfMenuItem(1, 'Export reports', icon: GIcons.download),
+                const GmwfMenuItem(2, 'Manage holidays', icon: GIcons.calendar),
+              ],
+            ),
+          // Phones: the Accounts card's "Add account" opens the same sheet.
+          if (_selectedIndex == 0 && MediaQuery.sizeOf(ctx).width >= 700)
             OutlinedButton.icon(
               // Same call the overview's own button made.
               onPressed: () => BankAccountsSheet.show(context, onSaved: () => setState(() {})),
               icon: const Icon(GIcons.bank, size: 16),
-              label: const Text('Manage Org Accounts'),
+              label: const Text('Manage accounts'),
             ),
         ],
         tabs: showCashTabs
             ? OfficeErpTabs(
-                labels: const ['Treasury Overview', 'Audit Trail & Security Logs'],
+                labels: const ['Overview', 'Audit log'],
                 icons: const [GIcons.bank, GIcons.audit],
                 selected: _selectedIndex == 6 ? 1 : 0,
                 onChanged: (i) => setState(() => _selectedIndex = i == 1 ? 6 : 0),
@@ -363,13 +381,12 @@ class _FinancePageState extends State<FinancePage> {
   /// Header subtitle per section. Employees has its own subtitle beside its
   /// tabs, and the audit trail needs none.
   static String? _sectionSubtitle(int index) => switch (index) {
-        0 => 'Live double-entry general ledger summary & org bank accounts balance',
-        1 || 2 || 6 => null,
+        0 || 1 || 2 || 6 => null,
         _ => 'Manage and track employees across all branches and departments.',
       };
 
   static const _sectionTitles = [
-    'Treasury & Accounts', 'Employee Management', 'Employee Management', 'Payroll',
+    'Finance overview', 'Employee Management', 'Employee Management', 'Payroll',
     'Loans & Advances', 'Expenses', 'Audit Trail & Security Logs', 'Reports & Reconcile'
   ];
   static const _sectionIcons = [
@@ -381,8 +398,13 @@ class _FinancePageState extends State<FinancePage> {
   // as before); shown in the page header row.
   static const double _filterWidth = 180;
 
-  List<Widget> _buildFilters(BuildContext ctx, String userRole) {
+  /// [overview]: Overview / Audit log. The department filter changes nothing
+  /// there, so it is left out; on phones the filter is narrower and Reset is
+  /// left out too (pick "All Branches" instead), so the header stays one row.
+  List<Widget> _buildFilters(BuildContext ctx, String userRole, {bool overview = false}) {
     final c = ctx.comfort;
+    final phone = MediaQuery.sizeOf(ctx).width < 700;
+    final filterWidth = overview && phone ? 160.0 : _filterWidth;
     final cleanRole = userRole.toLowerCase().trim();
     final bool isBranchScoped = cleanRole == 'branch manager' || cleanRole == 'supervisor' || !BranchLock.canPickOtherBranches();
     final effectiveUserBranch = _getEffectiveUserBranch();
@@ -396,7 +418,7 @@ class _FinancePageState extends State<FinancePage> {
     final filters = <Widget>[];
     if (isBranchScoped) {
       filters.add(SizedBox(
-        width: _filterWidth,
+        width: filterWidth,
         height: 38,
         child: InputDecorator(
           decoration: InputDecoration(
@@ -425,7 +447,7 @@ class _FinancePageState extends State<FinancePage> {
       filters.add(OfficeErpFilter<String>(
         label: 'Branch',
         value: safeBranchValue,
-        width: _filterWidth,
+        width: filterWidth,
         options: branchOptions,
         onChanged: (val) {
           setState(() {
@@ -435,18 +457,23 @@ class _FinancePageState extends State<FinancePage> {
         },
       ));
     }
-    filters.add(OfficeErpFilter<String>(
-      label: 'Department',
-      value: safeDeptValue,
-      width: _filterWidth,
-      options: deptOptions,
-      onChanged: (val) {
-        setState(() {
-          _selectedDeptFilter = val;
-        });
-      },
-    ));
-    if ((!isBranchScoped && _activeBranchId != 'all') || _selectedDeptFilter != 'all') {
+    if (!overview) {
+      filters.add(OfficeErpFilter<String>(
+        label: 'Department',
+        value: safeDeptValue,
+        width: _filterWidth,
+        options: deptOptions,
+        onChanged: (val) {
+          setState(() {
+            _selectedDeptFilter = val;
+          });
+        },
+      ));
+    }
+    final canReset = overview
+        ? !phone && !isBranchScoped && _activeBranchId != 'all'
+        : (!isBranchScoped && _activeBranchId != 'all') || _selectedDeptFilter != 'all';
+    if (canReset) {
       filters.add(TextButton.icon(
         style: TextButton.styleFrom(foregroundColor: c.textSecondary, minimumSize: const Size(0, 34)),
         icon: const Icon(GIcons.close, size: 14),
@@ -686,7 +713,7 @@ class _FinancePageState extends State<FinancePage> {
       final isOnline = _syncBox.get('last_online_state') as bool? ?? true;
       tone = isOnline ? c.success : c.info;
       lead = Icon(isOnline ? GIcons.checkCircle : GIcons.cloudOff, color: tone, size: 12);
-      label = isOnline ? '✓ Synced' : '● Offline';
+      label = isOnline ? 'Synced' : 'Offline';
     }
     return InkWell(
       onTap: _showSyncStatusDialog,

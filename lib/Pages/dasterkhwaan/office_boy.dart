@@ -31,6 +31,7 @@ import '../../services/donation_box_storage.dart';
 import '../../models/donation_box_models.dart';
 import '../../widgets/app_feedback.dart';
 import '../../services/local_storage_service.dart';
+import '../../services/branch_desk_settings.dart';
 import '../../services/camp_session_service.dart';
 import '../../services/branch_directory.dart';
 import '../../utils/formatters.dart';
@@ -165,6 +166,12 @@ class _DasterkhwaanOfficeBoyState extends State<DasterkhwaanOfficeBoy> {
       _loadUserAndBranch();
     }
     _selectedSession = CampSessionService.resolveDasterkhwaanSession(null, _branchId);
+    // Who records food details / meal timings can change at HQ: show it without a restart.
+    BranchDeskSettings.revision.addListener(_onBranchSettingsChanged);
+  }
+
+  void _onBranchSettingsChanged() {
+    if (mounted) setState(() {});
   }
 
   void _goToTab(int index) {
@@ -206,6 +213,7 @@ class _DasterkhwaanOfficeBoyState extends State<DasterkhwaanOfficeBoy> {
 
   @override
   void dispose() {
+    BranchDeskSettings.revision.removeListener(_onBranchSettingsChanged);
     _dayDocSub?.cancel();
     _tokensSub?.cancel();
     _qtyCtrl.dispose();

@@ -181,3 +181,68 @@ Probe: `sandbox/madrassa_lines_probe_test.dart` (copies of this PC's data).
   a re-join no longer wins). The daily log list uses the same rule (`isOnRollOn`). Monthly report no
   longer lists "pending" (not approved yet) students unless paid. Students screen unchanged (all
   statuses listed). Probe: `sandbox/madrassa_status_probe_test.dart` (counts only). 3 tests added.
+- 2026-12-05: **Step E.4 done** (user: "yes do them all"): `utils/madrassa_transfer_rules.dart`.
+  A transfer keeps program / class / nazra / `prevHifzLines` / qaida lesson / hifz dates (a blank
+  or lower value from the screen never wins), adds ONE history line (`type: branch_transfer`, from →
+  to, lines at transfer, latest sabki / manzil para) with no status, and the old branch's cloud
+  document is MARKED `transferredTo` (`mark_madrassa_student_transferred`), never deleted. Queued
+  uploads of the old branch copy are dropped. Downloads / the live listener skip a marked document
+  and move the local copy to the new branch (`rehomeMovedAwayLocal`); a `mergedInto` copy goes to
+  `local_madrassa_students_merged`. Guardian download follows `transferredTo`. Lines follow the
+  student by id (rule E.1). Status menu history shows "transfer".
+- 2026-12-05: **Step E.5 done:** daily-log save no longer writes the student's counter straight to
+  the cloud; one queued `update_madrassa_student` to the student's OWN branch, and only when the
+  counter really changed (the student cache is not rewritten either when unchanged). Patient
+  repairs: ids are compared as the same patient (`samePatientId`, dashed = plain), an identical
+  child copy is not rewritten, and the identity repair only sets an id the base repair agrees with.
+  On a copy of this PC's data the two repairs swapped the id of **60 visits** back and forth on
+  EVERY run (child id ↔ adult CNIC); the identity repair's second run still changed 120 visits
+  before this fix; now the second run changes 0 / 0 / 0 (the first run on a PC still settles 8
+  patients, 269 visits and 9,888 prescriptions once, on this PC only, nothing uploaded). Legacy heal writes its flags only once; `markUploaded` skips synced records.
+  Patients under two ids are only fixed by the B.1 merge. `[CloudUsage]` today on this PC
+  (before the fix is live): madrassa students 12, madrassa daily logs 2, fee payments 13, users 5.
+- 2026-12-05: **Step C done (new / edited records only):** `PatientRecordRules.dashedCnic` (13
+  digits in any typing, Urdu digits too → `99999-9999999-9`; anything else unchanged).
+  `saveLocalPatient` saves CNIC / patient CNIC / guardian CNIC dashed. Search finds both forms
+  (test). Stored records are NOT converted here: that is part of the B.1 real run.
+- 2026-12-05: **Step B dry runs** (copies of this PC's Hive files; probe
+  `sandbox/data_merge_dry_run_probe_test.dart`, env `GMWF_MERGE_HIVE`; counts only):
+  - **B.1 patients:** 1,606 records = 1,027 patients. **544 patients are stored under 2+ keys**;
+    628 keys would move to `local_patients_merged`; 56 kept dashed keys do not exist yet (made by
+    the merge); 3 merged patients get their category fixed. Key shapes: 478 dashed + plain, 44 plain
+    + token number, 10 plain + 2 token numbers, 7 dashed + plain + token number, 5 others. Left
+    alone: 0 groups with a deleted copy, 1 token-number record with no CNIC, 6 other keys.
+  - **C (in the same run):** 20 records still hold a CNIC without dashes after the merge; 276 single
+    records hold a token state (completed / waiting …) as category — it is moved to
+    `statusWasTokenState` and the category left empty.
+  - **B.2 clean-up (after the merge):** 35 patients fail the rule — 8 no gender, 27 no CNIC and no
+    guardian CNIC. By branch: Karachi 11, Jalalpur Jattan 15, Gujrat 7, Sialkot 2.
+  - **B.3 madrassa:** 101 student records, 100 ids. **1 branch leak** (one key under a branch with
+    0 log days, removed here). **1 proposed duplicate** (2 ids, both with days): 6 day entries move
+    to the kept id, 5 of them on days both copies have (entry with more marks kept), 0 fee records.
+    13 settings records sit in the students box, 7 under another branch's key (left alone).
+  - **B.4 users / employees (report only):** 386 user keys = 97 accounts; 0 accounts share a CNIC
+    or e-mail with another uid; 0 offline twins. 80 employees, 0 share a CNIC; 18 ids on the deleted
+    list, 0 of them with the same name still here; 0 copies in `local_employees_merged`.
+    Nothing to merge by hand on this PC.
+  - **What the real runs will do (NOT started; nothing in the app calls them):**
+    - `PatientMerge.runOnce(approved: true)` (flag `patient_merge_v1`, once per PC): every copy of
+      the 544 patients goes to `local_patients_merged` (with `mergedInto`); the kept record (dashed
+      key, newest value of each field, blanks filled, real category) is saved and uploaded
+      (`save_patient`); the cloud documents under the other spellings / token numbers are marked
+      `mergedInto` (`mark_patient_merged`), never deleted; then every remaining record's CNIC fields
+      get dashes and token states leave the category (each changed record uploaded once). Tokens and
+      prescriptions are not rewritten. Downloads / LAN skip `mergedInto` copies.
+    - `PatientMerge.runCleanup(approved: true)` (after the merge): each failing patient copied to
+      `local_patients_merged` (`removedBy: patient_cleanup_v1`), then the normal delete that keeps
+      the medical history.
+    - `MadrassaStudentMerge.fixLeak`: the wrong-branch copy archived in
+      `local_madrassa_students_merged`, removed here, blanks of the kept copy filled, its cloud
+      document marked `transferredTo` the kept branch.
+    - `MadrassaStudentMerge.mergeStudents` (per pair, user approves): day entries of the other id
+      move to the kept id (same day: more marks wins, leave histories joined), fee records move (a
+      month the kept id has stays; the other goes to the archive), guardian `studentIds` and local
+      biometric links follow, the other record archived and its cloud document marked `mergedInto`.
+      Its old day entries stay inside the cloud day documents (not shown: no student record).
+  - Tests: `sandbox/data_merge_steps_ce_test.dart` (13), `sandbox/data_merge_step_b_test.dart` (11).
+    Not seen in the running app.

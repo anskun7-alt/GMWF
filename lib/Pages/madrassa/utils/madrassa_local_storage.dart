@@ -19,6 +19,8 @@ import '../../../services/network_health_service.dart';
 import '../../school/utils/school_local_storage.dart';
 import '../models/madrassa_config.dart';
 import '../madrassa_strings.dart';
+import 'madrassa_transfer_rules.dart';
+import 'madrassa_cloud_freshness.dart';
 
 
 class MadrassaLocalStorage {
@@ -370,6 +372,38 @@ class MadrassaLocalStorage {
     await box.flush();
   }
 
+
+  /// Box holding student copies that were merged into another record (nothing is erased).
+  static const String studentsMergedBox = 'local_madrassa_students_merged';
+
+  /// A cloud copy under [branch] says the student moved away ([cloud] has `transferredTo` or
+  /// `mergedInto`). This PC's copy under [branch] follows it: a transferred student's record
+  /// moves to the new branch's key (unless one is there already); a merged-away copy moves to
+  /// [studentsMergedBox]. Nothing is erased. Returns true when something moved.
+  static Future<bool> rehomeMovedAwayLocal(Box box, String branch, String studentId, Map cloud) async {
+    final oldKey = _studentKey(normalizeBranch(branch), studentId);
+    final local = box.get(oldKey);
+    if (local is! Map) return false;
+    final mergedInto = (cloud['mergedInto'] ?? '').toString().trim();
+    if (mergedInto.isNotEmpty) {
+      final archive = await LocalStorageService.ensureBoxOpen(studentsMergedBox);
+      await archive.put(oldKey, _sanitize({
+        ...Map<String, dynamic>.from(local),
+        'mergedInto': mergedInto,
+        'mergedAt': (cloud['mergedAt'] ?? DateTime.now().toIso8601String()).toString(),
+      }));
+      await box.delete(oldKey);
+      return true;
+    }
+    final to = normalizeBranch((cloud['transferredTo'] ?? '').toString());
+    if (!_isRealBranch(to) || to == normalizeBranch(branch)) return false;
+    final newKey = _studentKey(to, studentId);
+    if (box.get(newKey) is! Map) {
+      await box.put(newKey, _sanitize({...Map<String, dynamic>.from(local), 'id': studentId, 'branchId': to}));
+    }
+    await box.delete(oldKey);
+    return true;
+  }
 
   /// Saves student locally in Hive immediately, writes to disk, routes over LAN WebSocket,
   /// enqueues for offline Firestore sync, and attempts background cloud write.
@@ -801,12 +835,20 @@ class MadrassaLocalStorage {
     return result;
   }
 
-  /// Transfers a student from oldBranch to newBranch:
-  /// - Updates student data to new branch and stores in Hive under newBranch__std__id
-  /// - Immediately removes oldBranch__std__id and any other branch duplicates from Hive
-  /// - Deletes cloud Firestore record from branches/oldBranch/madrassa_students/studentId
-  /// - Enqueues offline deletion from oldBranch and upload to newBranch
-  /// - Logs central audit action
+  /// True when a cloud copy of a student read under [branch] has moved away (transferred to
+  /// another branch, or merged into another record): downloads and live listeners skip it.
+  static bool isMovedAwayDoc(Map data, String branch) =>
+      MadrassaTransferRules.isMovedAway(data, branch, normalizeBranch);
+
+  /// Transfers a student from oldBranch to newBranch (DATA_MERGE_PLAN Step E.4):
+  /// - the record under the new branch keeps the study fields (program, qaida lesson, lines
+  ///   before joining, counter) and the latest Sabqi / Manzil position, with one history line
+  ///   (from → to, lines at transfer); lines follow the student by id (MadrassaHifzProgress);
+  /// - this PC's old-branch key goes (the record now lives under the new key);
+  /// - the old branch's cloud document is MARKED `transferredTo` (queued), never deleted;
+  /// - queued uploads of the student to the old branch are dropped (the new-branch save
+  ///   carries the whole record);
+  /// - logs a central audit action.
   static Future<void> transferStudentBranch({
     required String oldBranch,
     required String newBranch,
@@ -821,18 +863,20 @@ class MadrassaLocalStorage {
     if (cleanId.isEmpty || normOld == normNew) return;
 
     final box = await LocalStorageService.ensureBoxOpen(studentsBox);
+    final logs = await LocalStorageService.ensureBoxOpen(logsBox);
 
-    // 1. Fetch current data
-    final existingData = studentData ??
-        getStudentCached(normOld, cleanId) ??
-        getStudentCached(normNew, cleanId) ??
-        <String, dynamic>{};
-
-    final updatedData = Map<String, dynamic>.from(existingData);
+    // 1. The stored copy + the screen's copy, study progress kept, history line added.
+    final stored = getStudentCached(normOld, cleanId) ?? getStudentCached(normNew, cleanId);
+    final updatedData = MadrassaTransferRules.transferredRecord(
+      stored: stored,
+      given: studentData,
+      from: normOld,
+      to: normNew,
+      linesHere: MadrassaTransferRules.linesHere(logs, cleanId),
+      by: editorUsername ?? 'HQ Manager',
+      position: MadrassaTransferRules.latestPosition(logs.toMap().entries, cleanId),
+    );
     updatedData['id'] = cleanId;
-    updatedData['branchId'] = normNew;
-    updatedData['lastUpdatedAt'] = DateTime.now().toIso8601String();
-    updatedData['syncStatus'] = 'pending';
 
     // 2. Save under new branch in Hive and queue sync
     await saveStudentLocalAndSync(
@@ -856,41 +900,61 @@ class MadrassaLocalStorage {
     }
     await box.flush();
 
-    // 4. Remove from old branch collection in Firestore
-    try {
-      if (NetworkHealthService().isStableOnline) {
-        unawaited(FirebaseFirestore.instance
-            .collection('branches')
-            .doc(normOld)
-            .collection('madrassa_students')
-            .doc(cleanId)
-            .delete()
-            .catchError((_) {}));
-      }
-    } catch (_) {}
+    // 4. Queued uploads of this student to the OLD branch are superseded by the new-branch save;
+    // left in the queue they would write the old copy back over the marked document.
+    await dropQueuedOldBranchUploads(normOld, cleanId);
 
-    // Enqueue cloud deletion for old branch so sync service handles it if offline
+    // 5. The old branch's cloud document is marked, never deleted (nothing is deleted). It
+    // uploads after the new-branch save (queue order), and downloads skip it (isMovedAwayDoc).
     try {
       await LocalStorageService.enqueueSync({
-        'type': 'permanent_delete_madrassa_student',
+        'type': 'mark_madrassa_student_transferred',
         'branchId': normOld,
         'studentId': cleanId,
+        'entityId': cleanId,
+        'transferredTo': normNew,
+        'transferredAt': updatedData['transferredAt'],
       });
       unawaited(SyncService().triggerUpload(urgent: true));
     } catch (e) {
-      debugPrint('[MadrassaLocalStorage] Error enqueuing old branch delete on transfer: $e');
+      debugPrint('[MadrassaLocalStorage] Error enqueuing old branch mark on transfer: $e');
     }
 
-    // 5. Central audit log
+    // 6. Central audit log
     unawaited(MadrassaAuditService.logAction(
       branchId: normNew,
       editor: editorUsername ?? 'HQ Manager',
       role: editorRole ?? 'hqmanager',
       type: 'student_transfer',
-      message: 'Transferred student ${updatedData['name'] ?? cleanId} (Roll: ${updatedData['rollNumber'] ?? '-'}) from branch ${normOld.toUpperCase()} to ${normNew.toUpperCase()}',
+      message: 'Transferred student ${updatedData['name'] ?? cleanId} (Roll: ${updatedData['rollNumber'] ?? '-'}) from branch ${normOld.toUpperCase()} to ${normNew.toUpperCase()}'
+          ' — ${(updatedData['auditLog'] as List).last['linesAtTransfer']} lines memorised at transfer',
       studentId: cleanId,
       studentName: updatedData['name'] as String?,
     ));
+  }
+
+  /// Removes queued student uploads (`save_madrassa_student` / `save_madrassa_admission` /
+  /// `update_madrassa_student`) of [studentId] addressed to [branch]. Returns how many went.
+  static Future<int> dropQueuedOldBranchUploads(String branch, String studentId) async {
+    if (!Hive.isBoxOpen(LocalStorageService.syncBox)) return 0;
+    final sBox = Hive.box(LocalStorageService.syncBox);
+    final normB = normalizeBranch(branch);
+    final drop = <dynamic>[];
+    for (final k in sBox.keys) {
+      final e = sBox.get(k);
+      if (e is! Map) continue;
+      final t = (e['type'] ?? '').toString();
+      if (t != 'save_madrassa_student' && t != 'save_madrassa_admission' && t != 'update_madrassa_student') continue;
+      final rawId = (e['studentId'] ?? (e['data'] is Map ? (e['data']['id'] ?? e['data']['studentId']) : null) ?? '').toString();
+      final id = rawId.contains('__std__') ? rawId.split('__std__').last.trim() : rawId.trim();
+      if (id != studentId) continue;
+      if (normalizeBranch((e['branchId'] ?? '').toString()) != normB) continue;
+      drop.add(k);
+    }
+    for (final k in drop) {
+      await sBox.delete(k);
+    }
+    return drop.length;
   }
 
 
@@ -1209,6 +1273,11 @@ class MadrassaLocalStorage {
             continue;
           }
           if (docData == null) continue;
+          // Transferred / merged away: this branch's copy moves to where the student is now.
+          if (isMovedAwayDoc(docData, normBranch)) {
+            await rehomeMovedAwayLocal(box, normBranch, doc.id, docData);
+            continue;
+          }
           final data = expandMediaFromCloud(docData);
           final rawDocBranch = (data['branchId'] ?? data['branch'] ?? '').toString().trim();
           final docBranch = rawDocBranch.isNotEmpty ? normalizeBranch(rawDocBranch) : normBranch;
@@ -1274,6 +1343,7 @@ class MadrassaLocalStorage {
         .snapshots()
         .listen((snap) async {
       try {
+        if (!snap.metadata.isFromCache) MadrassaCloudFreshness.recordSuccess(normBranch);
         if (!snap.exists || snap.data() == null) return;
         final cloudData = snap.data()!;
         final box = await LocalStorageService.ensureBoxOpen(logsBox);
@@ -1289,6 +1359,7 @@ class MadrassaLocalStorage {
       }
     }, onError: (e) {
       debugPrint('[MadrassaLocalStorage] Error on daily logs snapshot listener: $e');
+      MadrassaCloudFreshness.recordFailure(normBranch, e);
       _logSubscriptions.remove(subKey);
       Timer(const Duration(seconds: 30), () => listenToLogsRealtime(normBranch, dateKey));
     });
@@ -1502,7 +1573,13 @@ class MadrassaLocalStorage {
       // Cloud documents are only read here. Documents whose branchId names another branch used
       // to be deleted from this branch's collection; with branch aliases (grt vs gujrat) that
       // deleted real students. They are now just cached under the branch they name.
+      final movedAway = <String, Map<String, dynamic>>{};
       void cacheDoc(String id, Map<String, dynamic> data) {
+        // Transferred / merged away (Step E.4 / B.3): never cached under this branch again.
+        if (isMovedAwayDoc(data, normBranch)) {
+          movedAway[id] = data;
+          return;
+        }
         final rawDocBranch = (data['branchId'] ?? data['branch'] ?? '').toString().trim();
         final docBranch = rawDocBranch.isNotEmpty ? normalizeBranch(rawDocBranch) : normBranch;
         final targetBranch = docBranch == 'all' ? normBranch : docBranch;
@@ -1536,6 +1613,7 @@ class MadrassaLocalStorage {
           if (canonicalIds.contains(doc.id)) continue;
           // A newer status stub (e.g. offboarded) in the canonical folder wins over the old copy.
           final full = {...doc.data(), ...?canonicalStubs[doc.id]};
+          if (isMovedAwayDoc(full, normBranch)) continue;
           cacheDoc(doc.id, full);
           canonicalIds.add(doc.id);
           final data = Map<String, dynamic>.from(_sanitize({...full, 'id': doc.id, 'branchId': normBranch}));
@@ -1555,6 +1633,9 @@ class MadrassaLocalStorage {
       if (studentUpdates.isNotEmpty) {
         await box.putAll(studentUpdates);
         await box.flush();
+      }
+      for (final e in movedAway.entries) {
+        await rehomeMovedAwayLocal(box, normBranch, e.key, e.value);
       }
       if (migrated > 0) unawaited(SyncService().triggerUpload(urgent: true));
       _markFetched('students|$normBranch');
@@ -1619,6 +1700,26 @@ class MadrassaLocalStorage {
               }
             } catch (_) {}
           }
+        }
+
+        // Transferred away: read the copy in the branch the student moved to.
+        final movedTo = (doc?.data()?['transferredTo'] ?? '').toString().trim();
+        if (doc != null && doc.exists && movedTo.isNotEmpty && normalizeBranch(movedTo) != normBranch) {
+          try {
+            final moved = await FirebaseFirestore.instance
+                .collection('branches')
+                .doc(normalizeBranch(movedTo))
+                .collection('madrassa_students')
+                .doc(id)
+                .get()
+                .timeout(const Duration(seconds: 4));
+            doc = moved.exists ? moved : null;
+          } catch (_) {
+            doc = null;
+          }
+        }
+        if (doc != null && doc.exists && doc.data() != null && (doc.data()!['mergedInto'] ?? '').toString().trim().isNotEmpty) {
+          doc = null;
         }
 
         if (doc != null && doc.exists && doc.data() != null) {
@@ -2241,6 +2342,16 @@ class MadrassaLocalStorage {
     return source().distinct((a, b) => _deepEq.equals(a, b));
   }
 
+  /// True when a student's running counter really changes ([stored] → [incoming]); 106 and
+  /// "106" are the same figure.
+  static bool counterChanged(Object? stored, Object? incoming) {
+    int? n(Object? v) => v is num ? v.toInt() : int.tryParse((v ?? '').toString().trim());
+    final a = n(stored);
+    final b = n(incoming);
+    if (a == null || b == null) return stored?.toString() != incoming?.toString();
+    return a != b;
+  }
+
   static Future<void> saveLogRecordLocal({
     required String branchId,
     required String dateKey,
@@ -2269,6 +2380,7 @@ class MadrassaLocalStorage {
     final nowIso = DateTime.now().toUtc().toIso8601String();
     final studentDeltas = <String, Map<String, dynamic>>{};
     final studentWrites = <Future<void>>[];
+    final counterUploads = <String, String>{}; // studentId -> the student's own branch
     logData.forEach((sId, data) {
       if (data is Map) {
         final existingStudentLog = updated[sId] is Map ? Map<String, dynamic>.from(updated[sId] as Map) : <String, dynamic>{};
@@ -2313,11 +2425,14 @@ class MadrassaLocalStorage {
           ...incoming,
         };
 
-        // Also update local cached student's currentLines if updated
+        // Also update local cached student's currentLines if updated — only when the figure
+        // really changed (Step E.5: never write a record that has not changed). The upload of
+        // the counter goes through the queue only (below), to the student's OWN branch.
         if (data.containsKey('currentLines')) {
           final studentCache = getStudentCached(effectiveBranch, sId);
-          if (studentCache != null) {
+          if (studentCache != null && counterChanged(studentCache['currentLines'], data['currentLines'])) {
             studentCache['currentLines'] = data['currentLines'];
+            counterUploads[sId] = ownBranchFor(effectiveBranch, sId.toString(), studentCache);
             studentWrites.add(cacheStudent(effectiveBranch, sId, studentCache));
           }
         }
@@ -2385,19 +2500,20 @@ class MadrassaLocalStorage {
         'forceUpload': true,
       });
 
-      // Enqueue sync actions for changed students' currentLines
-      for (final entry in logData.entries) {
+      // Changed counters only, one queued upload each (the direct cloud write of the same
+      // figure was removed: two writes per change, and under the SCREEN's branch it made
+      // nameless stub documents for a student who lives in another branch).
+      for (final entry in counterUploads.entries) {
         final sId = entry.key;
-        final data = entry.value;
-        if (data is Map && data.containsKey('currentLines')) {
-          await LocalStorageService.enqueueSync({
-            'type': 'update_madrassa_student',
-            'branchId': effectiveBranch,
-            'studentId': sId,
-            'entityId': sId, // stable key: repeated edits coalesce instead of piling up
-            'currentLines': data['currentLines'],
-          });
-        }
+        final data = logData[sId];
+        if (data is! Map) continue;
+        await LocalStorageService.enqueueSync({
+          'type': 'update_madrassa_student',
+          'branchId': entry.value,
+          'studentId': sId,
+          'entityId': sId, // stable key: repeated edits coalesce instead of piling up
+          'currentLines': data['currentLines'],
+        });
       }
     } catch (e) {
       debugPrint('[MadrassaLocalStorage] enqueueSync error: $e');
@@ -2472,23 +2588,8 @@ class MadrassaLocalStorage {
               .set(cloudDelta, SetOptions(merge: true))
               .timeout(const Duration(seconds: 10));
 
-          // Also push changed students' currentLines directly
-          for (final entry in logData.entries) {
-            final sId = entry.key;
-            final data = entry.value;
-            if (data is Map && data.containsKey('currentLines')) {
-              unawaited(
-                FirebaseFirestore.instance
-                    .collection('branches')
-                    .doc(effectiveBranch)
-                    .collection('madrassa_students')
-                    .doc(sId)
-                    .set({'currentLines': data['currentLines']}, SetOptions(merge: true))
-                    .timeout(const Duration(seconds: 8))
-                    .catchError((_) {}),
-              );
-            }
-          }
+          // The students' counters are NOT written here as well: they are queued once
+          // (update_madrassa_student) — one upload path per change (Step E.5).
 
           directUploaded = true;
 
@@ -2618,6 +2719,21 @@ class MadrassaLocalStorage {
     return DateTime.now().difference(last) >= const Duration(minutes: 30);
   }
 
+  /// Whether this device should read [year]-[month] of [branchId] from the cloud again.
+  static bool monthLogsDue(String branchId, int year, int month) =>
+      _monthLogsDue(normalizeBranch(branchId), year, month);
+
+  /// After a month read: only an answer from the cloud itself counts as read (and as
+  /// "last updated"); the phone's own copy (offline) is noted as offline.
+  static void noteMonthRead(String normBranch, int year, int month, {required bool fromCache}) {
+    if (fromCache) {
+      MadrassaCloudFreshness.recordProblem(normBranch, MadrassaCloudProblem.offline);
+      return;
+    }
+    MadrassaCloudFreshness.recordSuccess(normBranch);
+    _markFetched('logs|$normBranch|$year-$month');
+  }
+
   static final Map<String, Future<void>> _inFlightLogDownloads = {};
 
   static Future<void> downloadLogsForMonth(String branchId, int year, int month, {bool force = false}) async {
@@ -2668,6 +2784,13 @@ class MadrassaLocalStorage {
           // arrived when someone happened to reopen the screen.
           .timeout(const Duration(seconds: 15), onTimeout: () => throw TimeoutException('downloadLogsForMonth timeout'));
 
+      // With no connection the Firestore SDK answers from the phone's own old copy without an
+      // error. That answer was marked "read" — for 30 minutes, and for good once the month is
+      // settled — so a guardian phone that opened the portal offline never read that month
+      // from the cloud again. Such an answer is still merged (it is not older than what this
+      // device has), but it never counts as a read.
+      final fromCache = snap.metadata.isFromCache;
+
       final box = await LocalStorageService.ensureBoxOpen(logsBox);
       await _loadPendingFields();
       final Map<String, dynamic> logUpdates = {};
@@ -2685,10 +2808,11 @@ class MadrassaLocalStorage {
         await box.putAll(logUpdates);
       }
       await box.flush();
-      _markFetched('logs|$normBranch|$year-$month');
+      noteMonthRead(normBranch, year, month, fromCache: fromCache);
       pendingHeals.forEach((dateKey, items) => _healLeaveDecisions(normBranch, dateKey, items));
-      debugPrint('[MadrassaLocalStorage] Downloaded ${snap.docs.length} daily log documents for $normBranch ($year-$month).');
+      debugPrint('[MadrassaLocalStorage] Downloaded ${snap.docs.length} daily log documents for $normBranch ($year-$month)${fromCache ? ' (device copy only, offline)' : ''}.');
     } catch (e) {
+      MadrassaCloudFreshness.recordFailure(normBranch, e);
       debugPrint('[MadrassaLocalStorage] Error downloading daily logs: $e');
     }
   }
@@ -2788,7 +2912,8 @@ class MadrassaLocalStorage {
 
   static List<Map<String, dynamic>> getHolidaysCached(String branchId) {
     if (!Hive.isBoxOpen(holidaysBox)) return const [];
-    final prefix = '${branchId.toLowerCase().trim()}__hol__';
+    // Keys are always written with the folded branch ([_holidayKey]).
+    final prefix = '${normalizeBranch(branchId)}__hol__';
     final box = _getHolidaysBox();
     return box.keys
         .where((k) => k.toString().startsWith(prefix))
@@ -2893,7 +3018,12 @@ class MadrassaLocalStorage {
     }
   }
 
-  static Future<void> downloadHolidays(String branchId, {bool force = false}) async {
+  static Future<void> downloadHolidays(String rawBranchId, {bool force = false}) async {
+    // One branch spelling for the cloud path, the stored keys and the clean-up below
+    // ([_holidayKey] always folded it). A caller passing e.g. "Gujrat" read the empty
+    // `branches/Gujrat` path and then DELETED this branch's stored holidays (prefix
+    // "gujrat__hol__"), so the guardian portal counted holidays as missed days.
+    final branchId = normalizeBranch(rawBranchId);
     // Read budget: holidays change rarely (and LAN peers send new ones at once).
     if (!force &&
         !_fetchDue('holidays|${branchId.toLowerCase().trim()}', const Duration(hours: 6)) &&
@@ -3189,6 +3319,84 @@ class MadrassaLocalStorage {
     } catch (e) {
       debugPrint('[MadrassaLocalStorage] Error downloading fee payments: $e');
     }
+  }
+
+  /// One student's saved fee payments (every month) for the guardian portal.
+  ///
+  /// Guardian phones never read `madrassa_fee_payments` (only the madrassa dashboard and the
+  /// monthly report did), so a payment taken at the desk never reached the parent: the
+  /// portal's fee card kept saying the month was unpaid (user, 2026-12-05). This reads only
+  /// THIS student's records (a query on `studentId`, one read per month on record), at most
+  /// every 30 minutes unless [force]. Stored with the same rule as
+  /// [downloadFeePaymentsForMonth] (a newer payment taken on this device is kept).
+  static Future<void> downloadFeePaymentsForStudent(String branchId, String studentId, {bool force = false}) async {
+    final normBranch = normalizeBranch(branchId);
+    final cleanId = studentId.contains('__std__') ? studentId.split('__std__').last.trim() : studentId.trim();
+    if (!_isRealBranch(normBranch) || cleanId.isEmpty || Firebase.apps.isEmpty) return;
+    final what = 'fees|$normBranch|$cleanId';
+    if (!force && !_fetchDue(what, const Duration(minutes: 30))) return;
+    try {
+      final snap = await FirebaseFirestore.instance
+          .collection('branches')
+          .doc(normBranch)
+          .collection('madrassa_fee_payments')
+          .where('studentId', isEqualTo: cleanId)
+          .get()
+          .timeout(const Duration(seconds: 15));
+      await applyCloudFeePayments(normBranch, [
+        for (final d in snap.docs) {...d.data(), '_docId': d.id},
+      ]);
+      if (!snap.metadata.isFromCache) _markFetched(what);
+    } catch (e) {
+      debugPrint('[MadrassaLocalStorage] Error downloading fee payments for one student: $e');
+    }
+  }
+
+  /// Stores fee payment documents read from the cloud (`_docId` = the document id,
+  /// "year_month_studentId"). A record on this device edited later than the cloud copy
+  /// is kept, exactly as [downloadFeePaymentsForMonth] does. Returns how many were stored.
+  static Future<int> applyCloudFeePayments(String branchId, List<Map<String, dynamic>> docs) async {
+    final normBranch = normalizeBranch(branchId);
+    final box = await LocalStorageService.ensureBoxOpen(feesBox);
+    final updates = <String, dynamic>{};
+    for (final raw in docs) {
+      final data = Map<String, dynamic>.from(raw);
+      final docId = (data.remove('_docId') ?? '').toString();
+      final parts = docId.split('_');
+      final year = (data['year'] is num)
+          ? (data['year'] as num).toInt()
+          : int.tryParse('${data['year'] ?? (parts.isNotEmpty ? parts[0] : '')}');
+      final month = (data['month'] is num)
+          ? (data['month'] as num).toInt()
+          : int.tryParse('${data['month'] ?? (parts.length > 1 ? parts[1] : '')}');
+      final sId = (data['studentId'] ?? (parts.length > 2 ? parts.sublist(2).join('_') : '')).toString().trim();
+      if (year == null || month == null || month < 1 || month > 12 || sId.isEmpty) continue;
+      final key = _feeKey(normBranch, year, month, sId);
+      final local = box.get(key);
+      if (local is Map) {
+        final localAt = _parseTimestamp(local['lastUpdatedAt']);
+        final cloudAt = _parseTimestamp(data['lastUpdatedAt']);
+        if (localAt != null && (cloudAt == null || localAt.isAfter(cloudAt))) continue;
+      }
+      updates[key] = _sanitize(data);
+    }
+    if (updates.isNotEmpty) {
+      await box.putAll(updates);
+      await box.flush();
+    }
+    return updates.length;
+  }
+
+  /// The guardian portal's copy of one student's record, read again from the cloud at most
+  /// every 30 minutes (unless [force]). Before, a phone read the record once — when it first
+  /// opened the portal — and then kept showing that copy (status, class, photo, programme).
+  static Future<void> refreshGuardianStudent(String branchId, String studentId, {bool force = false}) async {
+    final normBranch = normalizeBranch(branchId);
+    if (!_isRealBranch(normBranch) || studentId.trim().isEmpty || Firebase.apps.isEmpty) return;
+    final what = 'student|$normBranch|${studentId.trim()}';
+    if (!force && !_fetchDue(what, const Duration(minutes: 30))) return;
+    await downloadStudentsForGuardian(normBranch, [studentId.trim()]);
+    _markFetched(what);
   }
 
   // ── Teachers Cache & Querying ──────────────────────────────────────────────

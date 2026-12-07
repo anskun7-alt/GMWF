@@ -98,6 +98,13 @@ class FinanceExpensesStorage {
     DateTime? date,
     String? accountCode,    // Bank/Cash COA Code e.g. "1010", "1030"
     String? departmentId,   // Canonical department ID
+    /// Fixed id (salary payout copy: `payout_exp_<paymentToken>`); random when null.
+    String? id,
+    /// What made this expense (e.g. 'PAYROLL_PAYOUT') and its record id, so
+    /// reversing that record can find and reverse this expense too.
+    String? sourceType,
+    String? sourceRefId,
+    String? paymentToken,
   }) async {
     final transactionDate = date ?? DateTime.now();
     final dateKey = DateFormat('yyyy-MM-dd').format(transactionDate);
@@ -109,7 +116,13 @@ class FinanceExpensesStorage {
       throw Exception('Expenses cannot be recorded in a closed and locked month: $monthKey');
     }
 
-    final id = _newLocalId();
+    final fixedId = (id ?? '').trim();
+    if (fixedId.isNotEmpty && expensesBox.get(fixedId) is Map) {
+      // The same source already wrote its expense (fixed id): never a second copy.
+      debugPrint('[ExpensesStorage] Expense $fixedId already recorded; skipped.');
+      return;
+    }
+    final expenseId = fixedId.isNotEmpty ? fixedId : _newLocalId();
     final now = _nowIso();
     final amountMinor = (amount * 100).round();
     final bankCoaCode = accountCode ?? '1030'; // Default Cash
@@ -117,7 +130,7 @@ class FinanceExpensesStorage {
     final dept = departmentId ?? _getExpenseDeptId(category);
 
     final expenseMap = {
-      'id': id,
+      'id': expenseId,
       'branchId': branchId,
       'amount': amount,
       'amountMinor': amountMinor,
@@ -139,19 +152,22 @@ class FinanceExpensesStorage {
       'lastModifiedBy': performedBy,
       'isVoided': false,
       'syncStatus': 'pending',
+      if (sourceType != null) 'sourceType': sourceType,
+      if (sourceRefId != null) 'sourceRefId': sourceRefId,
+      if (paymentToken != null) 'paymentToken': paymentToken,
     };
 
     final sanitized = _sanitize(expenseMap);
-    await expensesBox.put(id, sanitized);
+    await expensesBox.put(expenseId, sanitized);
 
     // ── ERP Double-Entry Journal Posting ────────────────────────────────────
     try {
       final entry = JournalEntry(
-        id: 'je_exp_$id',
+        id: 'je_exp_$expenseId',
         date: dateKey,
         postedAt: now,
         sourceType: JournalSourceType.expense.toCode(),
-        sourceRefId: id,
+        sourceRefId: expenseId,
         branchId: branchId,
         departmentId: dept,
         description: 'Expense [$category]: $description',
@@ -170,12 +186,12 @@ class FinanceExpensesStorage {
     await LocalStorageService.enqueueSync({
       'type': 'save_expense',
       'branchId': branchId,
-      'expenseId': id,
+      'expenseId': expenseId,
       'data': sanitized,
       'createdAt': now,
     });
 
-    debugPrint('[ExpensesStorage] Expense saved locally & sync enqueued: $id');
+    debugPrint('[ExpensesStorage] Expense saved locally & sync enqueued: $expenseId');
   }
 
   static Future<void> voidExpense({
@@ -198,7 +214,7 @@ class FinanceExpensesStorage {
       }
     }
 
-    final amountMinor = (localRecord['amountMinor'] as num?)?.toInt() ?? ((localRecord['amount'] as num?)?.toDouble() ?? 0.0 * 100).round();
+    final amountMinor = (localRecord['amountMinor'] as num?)?.toInt() ?? (((localRecord['amount'] as num?)?.toDouble() ?? 0.0) * 100).round();
     final bankCoaCode = localRecord['accountCode']?.toString() ?? '1030';
     final category = localRecord['category']?.toString() ?? 'General';
     final expenseCoaCode = _getExpenseCoaCode(category);
@@ -252,6 +268,61 @@ class FinanceExpensesStorage {
     debugPrint('[ExpensesStorage] Expense voided locally & sync enqueued: $expenseId');
   }
 
+
+  /// The expense copy a salary payout wrote ("Salaries & Payroll"), so reversing
+  /// the payout reverses it too (2026-12-05). New payouts link it by payment token
+  /// / payout id; older ones only by the same text, amount and branch, written
+  /// within a day of the payout (the closest one wins). Null when this PC does
+  /// not hold it.
+  static String? findPayoutExpenseId({
+    required String payoutId,
+    String? paymentToken,
+    required String branchId,
+    required String employeeName,
+    required String monthKey,
+    required int amountMinor,
+    DateTime? payoutCreatedAt,
+  }) {
+    if (!Hive.isBoxOpen(LocalStorageService.expensesBox)) return null;
+    final tok = (paymentToken ?? '').trim();
+    if (tok.isNotEmpty && expensesBox.get('payout_exp_$tok') is Map) return 'payout_exp_$tok';
+    String? best;
+    Duration? bestGap;
+    final undated = <String>[];
+    final legacyText = 'Salary Payout – $employeeName ($monthKey)';
+    for (final key in expensesBox.keys) {
+      final v = expensesBox.get(key);
+      if (v is! Map) continue;
+      if (tok.isNotEmpty && (v['paymentToken'] ?? '').toString() == tok) return key.toString();
+      if ((v['sourceRefId'] ?? '').toString() == payoutId && (v['sourceType'] ?? '').toString() == 'PAYROLL_PAYOUT') {
+        // Linked to this payout id; with a token it must be this payment's copy.
+        final vt = (v['paymentToken'] ?? '').toString();
+        if (tok.isEmpty || vt.isEmpty || vt == tok) return key.toString();
+        continue;
+      }
+      // Older payouts: no link was stored.
+      if (v['isVoided'] == true) continue;
+      if ((v['sourceRefId'] ?? '').toString().isNotEmpty) continue;
+      if ((v['category'] ?? '').toString() != 'Salaries & Payroll') continue;
+      if ((v['description'] ?? '').toString() != legacyText) continue;
+      if ((v['branchId'] ?? '').toString() != branchId) continue;
+      final vMinor = (v['amountMinor'] as num?)?.toInt() ?? (((v['amount'] as num?)?.toDouble() ?? 0.0) * 100).round();
+      if (vMinor != amountMinor) continue;
+      final created = DateTime.tryParse((v['createdAt'] ?? '').toString());
+      if (payoutCreatedAt == null || created == null) {
+        undated.add(key.toString());
+        continue;
+      }
+      final gap = created.difference(payoutCreatedAt).abs();
+      if (gap > const Duration(days: 1)) continue;
+      if (bestGap == null || gap < bestGap) {
+        best = key.toString();
+        bestGap = gap;
+      }
+    }
+    // Without dates only a single unmistakable match is taken.
+    return best ?? (undated.length == 1 ? undated.first : null);
+  }
 
   // ── Queries and Summaries ──────────────────────────────────────────────────
 

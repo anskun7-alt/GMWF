@@ -36,6 +36,7 @@ import 'package:gmwf/services/stock/stock_authority.dart';
 import 'package:gmwf/services/stock/stock_ledger.dart';
 import 'package:gmwf/services/stock/proforma_branch_access.dart';
 import 'package:gmwf/widgets/gmwf_select.dart';
+import 'package:gmwf/widgets/gmwf_menu_button.dart';
 import 'package:gmwf/services/stock/stock_movement.dart';
 import 'package:gmwf/services/stock/stock_log.dart';
 import 'package:gmwf/services/stock/stock_pool.dart';
@@ -54,6 +55,7 @@ import 'inventory_pdf_helper.dart';
 import 'package:gmwf/design/design_system.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' show GIcons;
 import 'package:gmwf/widgets/blurred_dialog_observer.dart';
+import 'package:gmwf/widgets/gmwf_loading.dart';
 
 class InventoryPage extends StatefulWidget {
   final String branchId;
@@ -105,12 +107,12 @@ class InventoryPage extends StatefulWidget {
       return false;
     }
 
-    // Allowed: HQ Manager, Branch Manager, Supervisor, and executive roles above them
+    // Who may register a brand-new medicine (user, 2026-12-05): HQ level and Branch
+    // Managers only. Supervisors and desk staff may not (they request it from HQ).
+    if (role.contains('supervisor')) return false;
     return role == 'branch manager' ||
         role == 'branch_manager' ||
         role == 'bm' ||
-        role == 'supervisor' ||
-        role.contains('supervisor') ||
         role.contains('branch manager') ||
         role.contains('branch_manager') ||
         role == 'hq manager' ||
@@ -2289,7 +2291,13 @@ class _InventoryPageState extends State<InventoryPage>
   // ── Stock Tab ─────────────────────────────────────────────────────────────
   Widget _stockTab() {
     if (_rawItems.isEmpty) {
-      final emptyCard = Center(
+      // Nothing on this PC yet while the stock is being fetched: say so, not "No medicines".
+      final emptyCard = _isRefreshingInventory
+          ? GmwfLoading(
+              message: 'Loading ${_getBranchName()} medicines…',
+              detail: 'Getting the latest stock from the server or the cloud.',
+            )
+          : Center(
         child: Container(
           constraints: const BoxConstraints(maxWidth: 500),
           margin: const EdgeInsets.all(24),
@@ -3198,227 +3206,198 @@ class _InventoryPageState extends State<InventoryPage>
     );
   }
 
-  /// Dedicated Higher Authority Controls strip — visible ONLY to Chairman, HQ Manager & Admins,
-  /// explicitly communicating that these controls are hidden from lower-level users.
+  /// HQ tools bar — visible ONLY to Chairman, HQ Manager & Admins. One slim card in the
+  /// stock screens' look (user, 2026-12-05: "redesign this"): who sees it on the left, the
+  /// everyday actions as buttons, the removal tools in one labelled "Clean up" menu.
   Widget _buildHigherAuthorityControls() {
     final c = context.comfort;
     final isCompact = GBreakpoint.isCompact(context);
-    final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(8));
-    final btnPad = EdgeInsets.symmetric(horizontal: isCompact ? 8 : 9);
-    final labelStyle = TextStyle(fontWeight: FontWeight.w700, fontSize: isCompact ? 11 : 11.5);
-    const ctrlHeight = 30.0;
+    const h = 36.0;
+    final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(9));
+    const pad = EdgeInsets.symmetric(horizontal: 12);
+    const labelStyle = TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5);
+    final busy = _isDeletingBatches;
 
-    final accentBorder = c.warning.withValues(alpha: 0.40);
-    final accentBg = c.warningBg;
-    final badgeFg = c.warning;
+    void openRegister() {
+      const regIdx = 2;
+      if (regIdx < _tabCtrl.length) {
+        _tabCtrl.animateTo(regIdx);
+        setState(() {});
+      } else {
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => InventoryUpdatePage(
+              branchId: _effectiveBranchId,
+              isAdmin: widget.isAdmin,
+              isDispenser: widget.isDispenser,
+              isDoctor: widget.isDoctor,
+              showMode: 2,
+            ),
+          ),
+        );
+      }
+    }
 
-    return Container(
-      margin: const EdgeInsets.fromLTRB(12, 0, 12, 6),
-      decoration: BoxDecoration(
-        color: accentBg,
-        borderRadius: BorderRadius.circular(11),
-        border: Border.all(color: accentBorder, width: 1),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: IntrinsicHeight(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Container(width: 3.5, color: badgeFg),
-            Expanded(
-              child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: isCompact ? 9 : 12, vertical: 7),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 4,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(GIcons.shield, size: 15, color: badgeFg),
-                            const SizedBox(width: 6),
-                            Text(
-                              'Higher Authority Controls',
-                              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: c.textPrimary),
-                            ),
-                          ],
-                        ),
-                        Tooltip(
-                          message:
-                              'Visible only to Chairman, HQ Manager & Admins — these management and permanent deletion tools are not visible to lower-level staff.',
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: badgeFg.withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(color: badgeFg.withValues(alpha: 0.32)),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(GIcons.visibilityOff, size: 11, color: badgeFg),
-                                const SizedBox(width: 4),
-                                Text(
-                                  'Hidden from lower-level users',
-                                  style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: badgeFg),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                        if (!isCompact)
-                          Text(
-                            'Chairman, HQ Manager & Admins only',
-                            style: TextStyle(fontSize: 10.5, color: c.textMuted, fontWeight: FontWeight.w500),
-                          ),
-                      ],
+    final who = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 38,
+          height: 38,
+          decoration: BoxDecoration(
+            color: c.warningBg,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: c.warning.withValues(alpha: 0.24)),
+          ),
+          child: Icon(GIcons.shield, color: c.warning, size: 19),
+        ),
+        const SizedBox(width: 12),
+        Flexible(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('HQ tools', style: TextStyle(color: c.textPrimary, fontSize: 14, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 2),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(GIcons.visibilityOff, size: 12, color: c.textMuted),
+                  const SizedBox(width: 4),
+                  Flexible(
+                    child: Text(
+                      'Only Chairman, HQ Manager & Admins see this',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: c.textSecondary, fontSize: 11.5, fontWeight: FontWeight.w600),
                     ),
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        if (_canRegisterMedicine)
-                          SizedBox(
-                            height: ctrlHeight,
-                            child: ElevatedButton.icon(
-                              onPressed: () {
-                                const regIdx = 2;
-                                if (regIdx < _tabCtrl.length) {
-                                  _tabCtrl.animateTo(regIdx);
-                                  setState(() {});
-                                } else {
-                                  Navigator.push(
-                                    context,
-                                    MaterialPageRoute(
-                                      builder: (_) => InventoryUpdatePage(
-                                        branchId: _effectiveBranchId,
-                                        isAdmin: widget.isAdmin,
-                                        isDispenser: widget.isDispenser,
-                                        isDoctor: widget.isDoctor,
-                                        showMode: 2,
-                                      ),
-                                    ),
-                                  );
-                                }
-                              },
-                              icon: const Icon(GIcons.add, size: 14),
-                              label: Text('Register Medicine', style: labelStyle),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: c.brandStrong,
-                                foregroundColor: c.onBrand,
-                                elevation: 0,
-                                padding: btnPad,
-                                shape: shape,
-                              ),
-                            ),
-                          ),
-                        SizedBox(
-                          height: ctrlHeight,
-                          child: OutlinedButton.icon(
-                            onPressed: _isRefreshingInventory ? null : _syncInventoryFromCloud,
-                            icon: _isRefreshingInventory
-                                ? SizedBox(
-                                    width: 12,
-                                    height: 12,
-                                    child: CircularProgressIndicator(strokeWidth: 2, color: c.textSecondary),
-                                  )
-                                : Icon(GIcons.sync, size: 14, color: c.textPrimary),
-                            label: Text(_isRefreshingInventory ? 'Syncing…' : 'Sync / Restore Cloud', style: labelStyle),
-                            style: OutlinedButton.styleFrom(
-                              backgroundColor: c.surface,
-                              foregroundColor: c.textPrimary,
-                              side: BorderSide(color: c.borderStrong),
-                              padding: btnPad,
-                              shape: shape,
-                            ),
-                          ),
-                        ),
-                        SizedBox(
-                          height: ctrlHeight,
-                          child: ElevatedButton.icon(
-                            onPressed: _isDeletingBatches
-                                ? null
-                                : () {
-                                    setState(() {
-                                      _isSelectMode = !_isSelectMode;
-                                      if (!_isSelectMode) _selectedBatchKeys.clear();
-                                    });
-                                  },
-                            icon: Icon(_isSelectMode ? GIcons.close : GIcons.checklist, size: 14),
-                            label: Text(_isSelectMode ? 'Cancel Selection' : 'Select & Delete', style: labelStyle),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: _isSelectMode ? c.textSecondary : c.danger,
-                              foregroundColor: _isSelectMode ? c.surface : c.onBrand,
-                              elevation: 0,
-                              padding: btnPad,
-                              shape: shape,
-                            ),
-                          ),
-                        ),
-                        SizedBox(
-                          height: ctrlHeight,
-                          child: OutlinedButton.icon(
-                            onPressed: _isDeletingBatches ? null : _showSelectByBarcodesDialog,
-                            icon: const Icon(GIcons.qr, size: 14),
-                            label: Text('Remove by Barcodes', style: labelStyle),
-                            style: OutlinedButton.styleFrom(
-                              backgroundColor: c.surface,
-                              foregroundColor: c.danger,
-                              side: BorderSide(color: c.danger.withValues(alpha: 0.55)),
-                              padding: btnPad,
-                              shape: shape,
-                            ),
-                          ),
-                        ),
-                        SizedBox(
-                          height: ctrlHeight,
-                          child: OutlinedButton.icon(
-                            onPressed: _isDeletingBatches ? null : _showRemoveUnbarcodedDialog,
-                            icon: const Icon(GIcons.filter, size: 14),
-                            label: Text('Remove Unbarcoded Meds', style: labelStyle),
-                            style: OutlinedButton.styleFrom(
-                              backgroundColor: c.surface,
-                              foregroundColor: c.warning,
-                              side: BorderSide(color: c.warning.withValues(alpha: 0.60)),
-                              padding: btnPad,
-                              shape: shape,
-                            ),
-                          ),
-                        ),
-                        SizedBox(
-                          height: ctrlHeight,
-                          child: OutlinedButton.icon(
-                            onPressed: _isDeletingBatches ? null : _confirmWipeSelectedPool,
-                            icon: const Icon(GIcons.delete, size: 14),
-                            label: Text('Wipe Selected Pool', style: labelStyle),
-                            style: OutlinedButton.styleFrom(
-                              backgroundColor: c.surface,
-                              foregroundColor: c.danger,
-                              side: BorderSide(color: c.danger.withValues(alpha: 0.55)),
-                              padding: btnPad,
-                              shape: shape,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+
+    final actions = Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        if (_canRegisterMedicine)
+          SizedBox(
+            height: h,
+            child: ElevatedButton.icon(
+              onPressed: openRegister,
+              icon: const Icon(GIcons.add, size: 16),
+              label: const Text('Register medicine', style: labelStyle),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: c.brand,
+                foregroundColor: c.onBrand,
+                elevation: 0,
+                padding: pad,
+                shape: shape,
               ),
             ),
-          ],
+          ),
+        SizedBox(
+          height: h,
+          child: OutlinedButton.icon(
+            onPressed: _isRefreshingInventory ? null : _syncInventoryFromCloud,
+            icon: _isRefreshingInventory
+                ? SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(strokeWidth: 2, color: c.textSecondary),
+                  )
+                : Icon(GIcons.sync, size: 16, color: c.brand),
+            label: Text(_isRefreshingInventory ? 'Syncing…' : 'Sync from cloud', style: labelStyle),
+            style: OutlinedButton.styleFrom(
+              backgroundColor: c.surfaceSunken,
+              foregroundColor: c.textPrimary,
+              side: BorderSide(color: c.border),
+              padding: pad,
+              shape: shape,
+            ),
+          ),
         ),
+        SizedBox(
+          height: h,
+          child: OutlinedButton.icon(
+            onPressed: busy
+                ? null
+                : () => setState(() {
+                      _isSelectMode = !_isSelectMode;
+                      if (!_isSelectMode) _selectedBatchKeys.clear();
+                    }),
+            icon: Icon(_isSelectMode ? GIcons.close : GIcons.checklist, size: 16),
+            label: Text(_isSelectMode ? 'Stop selecting' : 'Select to delete', style: labelStyle),
+            style: OutlinedButton.styleFrom(
+              backgroundColor: _isSelectMode ? c.dangerBg : c.surfaceSunken,
+              foregroundColor: c.danger,
+              side: BorderSide(color: c.danger.withValues(alpha: _isSelectMode ? 0.8 : 0.45)),
+              padding: pad,
+              shape: shape,
+            ),
+          ),
+        ),
+        Opacity(
+          opacity: busy ? 0.5 : 1,
+          child: IgnorePointer(
+            ignoring: busy,
+            child: GmwfMenuButton<String>(
+              label: 'Clean up',
+              icon: GIcons.delete,
+              tooltip: 'Remove medicines from this branch / camp',
+              items: [
+                GmwfMenuItem('barcodes', 'Remove by barcodes…', icon: GIcons.qr, tone: c.danger),
+                GmwfMenuItem('unbarcoded', 'Remove medicines without a barcode…', icon: GIcons.filter, tone: c.warning),
+                GmwfMenuItem('wipe', 'Wipe this pool (all stock here)…', icon: GIcons.delete, tone: c.danger),
+              ],
+              onSelected: (v) {
+                switch (v) {
+                  case 'barcodes':
+                    _showSelectByBarcodesDialog();
+                  case 'unbarcoded':
+                    _showRemoveUnbarcodedDialog();
+                  case 'wipe':
+                    _confirmWipeSelectedPool();
+                }
+              },
+            ),
+          ),
+        ),
+      ],
+    );
+
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+      padding: EdgeInsets.symmetric(horizontal: isCompact ? 10 : 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: c.surface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: c.border),
       ),
+      child: LayoutBuilder(builder: (context, box) {
+        if (box.maxWidth < 900) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [who, const SizedBox(height: 10), actions],
+          );
+        }
+        return Row(
+          children: [
+            Flexible(child: who),
+            const SizedBox(width: 16),
+            actions,
+          ],
+        );
+      }),
     );
   }
-
   /// Higher Authority tool: paste/type 3-digit barcodes (e.g. `012, 040, 046, 053, 059, 063, 071`)
   /// to immediately preview and either select or permanently delete all matching batches in the
   /// currently selected Branch / Camp.
@@ -5852,8 +5831,7 @@ class _InventoryPageState extends State<InventoryPage>
         future: _fetchEditRequests('pending'),
         builder: (context, snap) {
           if (snap.connectionState == ConnectionState.waiting) {
-            return Center(
-                child: CircularProgressIndicator(color: _teal));
+            return const GmwfLoading(message: 'Loading pending stock requests…');
           }
           var docs = snap.data?.docs ?? [];
 
@@ -5948,7 +5926,7 @@ class _InventoryPageState extends State<InventoryPage>
         builder: (context, snap) {
           final c = context.comfort;
           if (!snap.hasData) {
-            return Center(child: CircularProgressIndicator(color: _teal));
+            return const GmwfLoading(message: 'Loading stock activity…');
           }
           final all = snap.data!;
           final q = _logQuery.trim().toLowerCase();
@@ -6209,8 +6187,7 @@ class _InventoryPageState extends State<InventoryPage>
         future: _fetchEditRequests(status),
         builder: (context, snap) {
           if (snap.connectionState == ConnectionState.waiting) {
-            return Center(
-                child: CircularProgressIndicator(color: _teal));
+            return const GmwfLoading(message: 'Loading stock requests…');
           }
           var docs = snap.data?.docs ?? [];
 
@@ -6791,14 +6768,16 @@ class _InventoryPageState extends State<InventoryPage>
         drops: drops,
         campId: effCamp,
       );
-      // Only a quantity the request really changed is applied (as a counted difference),
-      // so stock dispensed since the request was made is not undone.
+      // Approval OVERWRITES the quantity with the approved figure (user, 2026-12-05), only
+      // when the request changed it (expiry-only edits leave the shelf figure alone).
+      // Once per request, so approving on two PCs moves stock once.
       final qtyChanged = originalQty == null || originalQty != qty;
 
       if (targetDocId.isNotEmpty && targetDocId == newId) {
         await StockActions.saveDetails(pool, targetDocId, updateData);
         if (qtyChanged) {
-          await StockActions.setCounted(pool, targetDocId, qty.toDouble(), reason: 'approved edit');
+          await StockActions.setApprovedQuantity(pool, targetDocId, qty.toDouble(),
+              requestId: requestId, name: name, reason: 'approved edit');
         }
       } else {
         // The id changes: hide the old batch and open the new one with the old batch's
@@ -6812,7 +6791,8 @@ class _InventoryPageState extends State<InventoryPage>
             ref: 'approved edit (renamed)',
             opKey: requestId ?? 'edit:$targetDocId');
         if (qtyChanged || oldItem == null) {
-          await StockActions.setCounted(pool, newId, qty.toDouble(), reason: 'approved edit');
+          await StockActions.setApprovedQuantity(pool, newId, qty.toDouble(),
+              requestId: requestId, name: name, reason: 'approved edit');
         }
       }
     }

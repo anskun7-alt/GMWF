@@ -89,6 +89,22 @@ class StockActions {
     return m;
   }
 
+  /// An approved edit request SETS the batch to the approved figure (user, 2026-12-05: "we
+  /// need to overwrite it from approvals"). Recorded as one counted movement from what this
+  /// PC holds now to [approved], once-only per [requestId]: approving the same request on two
+  /// PCs moves stock once. Without a request id it falls back to [setCounted].
+  static Future<StockMovement?> setApprovedQuantity(StockPool pool, String medicineId, double approved,
+      {String? requestId, String name = '', String reason = 'edit approved'}) async {
+    if (approved < 0) approved = 0;
+    final rid = (requestId ?? '').trim();
+    if (rid.isEmpty) return setCounted(pool, medicineId, approved, reason: reason);
+    await StockLedger.sanitizeNegativesOnce();
+    final it = StockLedger.item(pool.key, medicineId.trim());
+    final now = it == null ? 0.0 : StockReader.qty(it);
+    return countDifference(pool, medicineId, approved - now,
+        name: name.isNotEmpty ? name : (it?['name'] ?? '').toString(), reason: reason, opKey: 'set-$rid');
+  }
+
   /// Records a counted correction of exactly [delta] (used when the record is below 0, where
   /// [setCounted] would start from the displayed 0 instead of the true figure).
   /// [opKey] makes it once-only (e.g. an approved request id): approving the same request on

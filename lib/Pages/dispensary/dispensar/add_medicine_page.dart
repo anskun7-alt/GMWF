@@ -13,9 +13,11 @@
 //   and Log/History tabs behave identically to before.
 
 import 'package:gmwf/services/branch_lock.dart';
+import 'package:gmwf/widgets/gmwf_select.dart';
 import 'dart:async';
 
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart' show Firebase;
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -41,6 +43,7 @@ import 'package:gmwf/services/stock/proforma_branch_access.dart';
 import 'package:gmwf/pages/dispensary/proforma_access/proforma_add_medicine_wizard.dart';
 import 'package:gmwf/pages/dispensary/proforma_access/proforma_hidden_matches.dart';
 import 'package:gmwf/pages/dispensary/widgets/medicine_icon_badge.dart';
+import 'package:gmwf/pages/dispensary/widgets/stock_kpi_tile.dart';
 import 'package:gmwf/services/stock/stock_actions.dart';
 import 'package:gmwf/services/stock/stock_pool.dart';
 import 'package:gmwf/services/stock/stock_reader.dart';
@@ -152,7 +155,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
   // ── Shared Search & Expandable Full List ──────────────────────────────────
   final TextEditingController _searchCtrl = TextEditingController();
   final FocusNode _searchFocusNode = FocusNode();
-  bool _showFullList = false;
+  bool _showFullList = true; // list visible at once, like Update Stock
   String _selectedTypeFilter = 'All';
 
   // ── Guided Mode State ─────────────────────────────────────────────────────
@@ -482,17 +485,6 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
         CampSessionService.getActiveCamp(branch),
         fallbackCamp: CampSessionService.getActiveCamp(branch),
       );
-
-  String _activeScopeLabel() {
-    final branch = _resolvedBranch();
-    final bName = LocalStorageService.getBranchName(branch);
-    final pool = _stockPool(branch);
-    if (pool == null) return '$bName (Select camp)';
-    if (pool.camp != null && pool.camp!.isNotEmpty) {
-      return '$bName • ${CampSessionService.getCampLabel(pool.camp!, branch)}';
-    }
-    return bName;
-  }
 
   // ── Catalog & Stock Loading ───────────────────────────────────────────────
   void _loadCatalogAndStock() {
@@ -1137,7 +1129,8 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
       }
 
       final poolBatches = StockReader.batches(pool);
-      final user = FirebaseAuth.instance.currentUser;
+      // Firebase not started (offline preview / tests): the user comes from Hive below.
+      final user = Firebase.apps.isNotEmpty ? FirebaseAuth.instance.currentUser : null;
       String addedBy = 'Dispenser';
       String performedByRole = 'Dispenser';
       String performedByEmail = user?.email ?? '';
@@ -1889,143 +1882,103 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
 
   // ── Top Header + Guided | Express Switch ──────────────────────────────────
   Widget _buildTopModeHeader(GComfortColors c) {
-    final poolMissing = _stockPool(_resolvedBranch()) == null;
+    // Same stat tiles as Update Stock (user, 2026-12-05: the stock screens must look alike).
+    // The shell already shows the page title, so no title bar here (CLAUDE.md §4b).
+    final branch = _resolvedBranch();
+    final pool = _stockPool(branch);
+    final poolMissing = pool == null;
+    final fmt = NumberFormat('#,###');
+    final express = _mode == AddMedicineMode.express;
 
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: Gsp.sp4, vertical: Gsp.sp2 + 2),
-      decoration: BoxDecoration(
-        color: c.surface,
-        border: Border(bottom: BorderSide(color: c.border)),
+    final int listCount;
+    final int units;
+    final int needs;
+    if (express) {
+      listCount = _expressList.length;
+      units = _expressList.fold<int>(0, (s, d) => s + (d.quantity > 0 ? d.quantity : (_expressBulkQty ?? 0)));
+      needs = _expressList
+          .where((d) => (d.quantity <= 0 && d.expiryDate == null) || _isPastDate(d.expiryDate))
+          .length;
+    } else {
+      listCount = _sessionAdded.length;
+      units = _sessionAdded.fold<int>(0, (s, r) => s + r.qtyAdded);
+      needs = 0;
+    }
+
+    final campLabel = (pool?.camp != null && pool!.camp!.isNotEmpty)
+        ? CampSessionService.getCampLabel(pool.camp!, branch)
+        : null;
+
+    final tiles = <Widget>[
+      StockKpiTile(
+        icon: GIcons.medicine,
+        accent: c.brand,
+        tint: c.brandSoft,
+        value: '$listCount',
+        label: express ? 'In your list' : 'Added this session',
+        active: listCount > 0,
       ),
-      child: LayoutBuilder(
-        builder: (ctx, box) {
-          final isNarrow = box.maxWidth < 680;
-          final titleBlock = Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: c.brandSoft,
-                  borderRadius: OfficeErp.radius,
-                ),
-                child: Icon(GIcons.medicine, color: c.brand, size: 20),
-              ),
-              const SizedBox(width: Gsp.sp3),
-              Flexible(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text('Add Medicine', style: GText.h3(c.textPrimary)),
-                    const SizedBox(height: 1),
-                    if (_showBranchPicker) _buildBranchPicker(c, poolMissing: poolMissing) else Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          poolMissing ? GIcons.warning : GIcons.location,
-                          size: 13,
-                          color: poolMissing ? c.danger : c.textMuted,
-                        ),
-                        const SizedBox(width: 4),
-                        Flexible(
-                          child: Text(
-                            _activeScopeLabel(),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: GText.caption(poolMissing ? c.danger : c.textSecondary)
-                                .copyWith(fontWeight: FontWeight.w600),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          );
-
-          final modeSwitch = _buildModeSegmentedSwitch(c);
-
-          if (isNarrow) {
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                titleBlock,
-                const SizedBox(height: Gsp.sp2),
-                Align(alignment: AlignmentDirectional.centerStart, child: modeSwitch),
-              ],
-            );
-          }
-          return Row(
-            children: [
-              Expanded(child: titleBlock),
-              const SizedBox(width: 16),
-              modeSwitch,
-            ],
-          );
-        },
+      StockKpiTile(
+        icon: GIcons.inventory,
+        accent: c.info,
+        tint: c.infoBg,
+        value: fmt.format(units),
+        label: express ? 'Units to add' : 'Units added',
       ),
+      if (express)
+        StockKpiTile(
+          icon: needs > 0 ? GIcons.warning : GIcons.checkCircle,
+          accent: needs > 0 ? c.warning : c.success,
+          tint: needs > 0 ? c.warningBg : c.successBg,
+          value: listCount == 0 ? '—' : (needs > 0 ? '$needs' : 'All ready'),
+          label: needs > 0 ? 'Need quantity / expiry' : 'Ready to add',
+        )
+      else
+        StockKpiTile(
+          icon: GIcons.catalogue,
+          accent: c.success,
+          tint: c.successBg,
+          value: fmt.format(_catalogItems.length),
+          label: 'Medicines in catalogue',
+        ),
+      StockKpiTile(
+        icon: poolMissing ? GIcons.warning : GIcons.branch,
+        accent: poolMissing ? c.danger : c.success,
+        tint: poolMissing ? c.dangerBg : c.successBg,
+        value: _showBranchPicker ? null : LocalStorageService.getBranchName(branch),
+        valueWidget: _showBranchPicker ? _buildBranchPicker(c, poolMissing: poolMissing) : null,
+        label: poolMissing ? 'Select a camp first' : (campLabel ?? 'Adding stock to'),
+      ),
+    ];
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(Gsp.sp4, Gsp.sp3, Gsp.sp4, 0),
+      child: StockKpiRow(tiles: tiles, trailing: _buildModeSegmentedSwitch(c), twoRowsBelow: 900),
     );
   }
 
-  /// "Adding stock to: [branch ▾]" shown when the top bar says "All Branches" (HQ):
-  /// the stock goes to the branch picked here, never silently to the user's own.
+  /// Branch dropdown inside the "Adding stock to" tile, shown when the top bar says
+  /// "All Branches" (HQ): the stock goes to the branch picked here, never silently to the
+  /// user's own.
   Widget _buildBranchPicker(GComfortColors c, {required bool poolMissing}) {
     final options = _pickableBranches();
-    final branch = _resolvedBranch();
-    final pool = _stockPool(branch);
     final value = options.any((o) => o.key == _pickedBranch) ? _pickedBranch : options.first.key;
-    final campNote = pool == null
-        ? 'Select camp'
-        : ((pool.camp != null && pool.camp!.isNotEmpty) ? CampSessionService.getCampLabel(pool.camp!, branch) : null);
-    return Padding(
-      padding: const EdgeInsets.only(top: 3),
-      child: Wrap(
-        spacing: 6,
-        runSpacing: 4,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          Row(mainAxisSize: MainAxisSize.min, children: [
-            Icon(GIcons.location, size: 14, color: c.brand),
-            const SizedBox(width: 4),
-            Text('Adding stock to:', style: GText.body2Bold(c.textPrimary)),
-          ]),
-          Container(
-            height: 30,
-            constraints: const BoxConstraints(maxWidth: 240),
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            decoration: BoxDecoration(
-              color: c.brandSoft,
-              borderRadius: OfficeErp.radius,
-              border: Border.all(color: c.brand.withValues(alpha: 0.5)),
-            ),
-            child: DropdownButtonHideUnderline(
-              child: DropdownButton<String>(
-                value: value,
-                isDense: true,
-                dropdownColor: c.surface,
-                icon: Icon(GIcons.chevronDown, size: 16, color: c.brandStrong),
-                style: GText.body2Bold(c.brandStrong),
-                items: [
-                  for (final o in options)
-                    DropdownMenuItem<String>(
-                      value: o.key,
-                      child: Text(o.value, maxLines: 1, overflow: TextOverflow.ellipsis),
-                    ),
-                ],
-                onChanged: _isSaving ? null : _onPickBranch,
-              ),
-            ),
-          ),
-          if (campNote != null)
-            Text(
-              poolMissing ? '($campNote)' : '• $campNote',
-              style: GText.caption(poolMissing ? c.danger : c.textSecondary).copyWith(fontWeight: FontWeight.w600),
+    return DropdownButtonHideUnderline(
+      child: DropdownButton<String>(
+        value: value,
+        isDense: true,
+        isExpanded: true,
+        dropdownColor: c.surface,
+        icon: Icon(GIcons.chevronDown, size: 18, color: c.success),
+        style: TextStyle(color: c.textPrimary, fontSize: 16, fontWeight: FontWeight.w800),
+        items: [
+          for (final o in options)
+            DropdownMenuItem<String>(
+              value: o.key,
+              child: Text(o.value, maxLines: 1, overflow: TextOverflow.ellipsis),
             ),
         ],
+        onChanged: _isSaving ? null : _onPickBranch,
       ),
     );
   }
@@ -3065,36 +3018,40 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
       listArea = SingleChildScrollView(child: listArea);
     }
 
+    // Same search + type-pill card as Update Stock.
     return OfficeErpCard(
       expand: expandList,
-      title: 'Find & scan medicines',
-      subtitle: 'Scan box after box (Enter adds & clears) or search by name.',
       toolbar: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          _buildSearchField(c),
-          const SizedBox(height: Gsp.sp2),
+          const SizedBox(height: 2),
           Row(
             children: [
-              Expanded(
-                child: Text(
-                  (hasQuery || _showFullList)
-                      ? 'Showing ${results.length} of ${_catalogItems.length} medicines'
-                      : '${_catalogItems.length} medicines in the catalogue',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: GText.caption(c.textMuted).copyWith(fontWeight: FontWeight.w600),
-                ),
-              ),
+              Expanded(child: _buildSearchField(c)),
               const SizedBox(width: Gsp.sp2),
               _fullListToggleButton(c),
             ],
           ),
-          if (_showFullList) ...[
-            const SizedBox(height: Gsp.sp1),
-            _buildTypeFilterPills(c),
-          ],
+          const SizedBox(height: Gsp.sp2),
+          _buildTypeFilterPills(c),
+          const SizedBox(height: Gsp.sp2),
+          Row(
+            children: [
+              Icon(Icons.playlist_add_check_circle_rounded, size: 15, color: c.brand),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  (hasQuery || _showFullList)
+                      ? 'Showing ${results.length} of ${_catalogItems.length} medicines · Enter adds the scanned medicine'
+                      : '${_catalogItems.length} medicines · scan box after box (Enter adds) or type a name',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: c.textPrimary, fontWeight: FontWeight.w700, fontSize: 12.5),
+                ),
+              ),
+            ],
+          ),
         ],
       ),
       padding: const EdgeInsets.all(Gsp.sp3),
@@ -3102,98 +3059,133 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
     );
   }
 
-  /// Bulk settings for the whole list: expiry, quantity and stock month as compact
-  /// labelled rows. Same handlers as before (bulk expiry / bulk qty / book month).
+  /// Bulk settings for the whole list as ONE row of shared dropdowns (user, 2026-12-05:
+  /// "user cannot even see the med they added" — the old block took a third of the panel).
+  /// Same handlers as before (bulk expiry / bulk qty / book month).
   Widget _buildExpressBulkSettings(GComfortColors c) {
-    final expiryIsQuick = _expressBulkExpiry != null &&
-        const [6, 12, 24, 36].any((m) {
-          final t = _addMonths(m);
-          final s = _expressBulkExpiry!;
-          return s.year == t.year && s.month == t.month && s.day == t.day;
-        });
+    // Expiry for all
+    String expiryKey = 'none';
+    final be = _expressBulkExpiry;
+    if (be != null) {
+      expiryKey = 'custom';
+      for (final m in const [6, 12, 24, 36]) {
+        final t = _addMonths(m);
+        if (be.year == t.year && be.month == t.month) expiryKey = '$m';
+      }
+    }
+    final expiryItems = <GmwfSelectItem<String>>[
+      const GmwfSelectItem('none', 'Not set', icon: GIcons.close),
+      const GmwfSelectItem('6', '6 months', icon: GIcons.event),
+      const GmwfSelectItem('12', '1 year', icon: GIcons.event),
+      const GmwfSelectItem('24', '2 years', icon: GIcons.event),
+      const GmwfSelectItem('36', '3 years', icon: GIcons.event),
+      if (expiryKey == 'custom') GmwfSelectItem('custom', _formatDisplayDate(be!), icon: GIcons.calendar),
+      const GmwfSelectItem('pick', 'Pick a month…', icon: GIcons.calendar),
+    ];
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
+    // Quantity for all
+    final bq = _expressBulkQty;
+    const presets = [10, 20, 50, 100, 200, 500];
+    final qtyKey = bq == null ? 'none' : (presets.contains(bq) ? '$bq' : 'custom');
+    final qtyItems = <GmwfSelectItem<String>>[
+      const GmwfSelectItem('none', 'Not set', icon: GIcons.close),
+      for (final q in presets) GmwfSelectItem('$q', '$q'),
+      if (qtyKey == 'custom') GmwfSelectItem('custom', '$bq'),
+      const GmwfSelectItem('other', 'Other quantity…', icon: GIcons.edit),
+    ];
+
+    // Stock month
+    final now = DateTime.now();
+    final monthItems = <GmwfSelectItem<String>>[
+      GmwfSelectItem('', 'Automatic (${DateFormat('MMM yyyy').format(now)})'),
+      for (var i = 1; i <= 11; i++)
+        GmwfSelectItem(
+          DateFormat('yyyy-MM').format(DateTime(now.year, now.month - i)),
+          DateFormat('MMMM yyyy').format(DateTime(now.year, now.month - i)),
+        ),
+    ];
+
+    return Wrap(
+      spacing: Gsp.sp2,
+      runSpacing: Gsp.sp2,
+      crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        Padding(
-          padding: const EdgeInsets.only(top: 2, bottom: Gsp.sp2),
-          child: Text('SAME FOR EVERY ITEM', style: GText.overline(c.textMuted)),
-        ),
-        _AddMedSettingRow(
+        GmwfSelect<String>(
+          label: 'Expiry for all',
           icon: GIcons.event,
-          label: 'Expiry',
-          child: Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              _expiryQuickChip(c, '6 months', _addMonths(6), _expressBulkExpiry, _applyBulkExpiryToExpressList),
-              _expiryQuickChip(c, '1 year', _addMonths(12), _expressBulkExpiry, _applyBulkExpiryToExpressList),
-              _expiryQuickChip(c, '2 years', _addMonths(24), _expressBulkExpiry, _applyBulkExpiryToExpressList),
-              _expiryQuickChip(c, '3 years', _addMonths(36), _expressBulkExpiry, _applyBulkExpiryToExpressList),
-              _compactChip(
-                c,
-                icon: GIcons.calendar,
-                label: (_expressBulkExpiry != null && !expiryIsQuick)
-                    ? _formatDisplayDate(_expressBulkExpiry!)
-                    : 'Pick date',
-                selected: _expressBulkExpiry != null && !expiryIsQuick,
-                onTap: () async {
-                  final picked = await _openExpiryPicker(initialDate: _expressBulkExpiry);
-                  if (picked != null && mounted) _applyBulkExpiryToExpressList(picked);
-                },
-              ),
-              if (_expressBulkExpiry != null)
-                _clearIconButton(c, tooltip: 'Clear all dates', onTap: () => _applyBulkExpiryToExpressList(null)),
-            ],
-          ),
+          height: 34,
+          enabled: !_isSaving,
+          value: expiryKey,
+          items: expiryItems,
+          onChanged: (k) async {
+            if (k == 'none') {
+              _applyBulkExpiryToExpressList(null);
+            } else if (k == 'pick' || k == 'custom') {
+              final picked = await _openExpiryPicker(initialDate: _expressBulkExpiry);
+              if (picked != null && mounted) _applyBulkExpiryToExpressList(picked);
+            } else {
+              _applyBulkExpiryToExpressList(_addMonths(int.parse(k)));
+            }
+          },
         ),
-        const SizedBox(height: Gsp.sp2),
-        _AddMedSettingRow(
+        GmwfSelect<String>(
+          label: 'Quantity for all',
           icon: GIcons.stock,
-          label: 'Quantity',
-          child: Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              for (final q in const [10, 20, 50, 100, 200, 500]) _qtyQuickChip(c, q),
-              SizedBox(
-                width: 92,
-                height: 32,
-                child: TextField(
-                  controller: _expressBulkQtyCtrl,
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                  style: GText.body2Bold(c.textPrimary),
-                  decoration: _compactInputDecoration(c, hint: 'Other qty'),
-                  onSubmitted: (v) => _applyBulkQtyToExpressList(int.tryParse(v.trim())),
-                ),
-              ),
-              _actionChipButton(
-                c,
-                label: 'Apply to all',
-                onTap: _isSaving
-                    ? null
-                    : () => _applyBulkQtyToExpressList(int.tryParse(_expressBulkQtyCtrl.text.trim())),
-              ),
-              if (_expressBulkQty != null)
-                _clearIconButton(c, tooltip: 'Clear all quantities', onTap: () => _applyBulkQtyToExpressList(null)),
-            ],
-          ),
+          height: 34,
+          enabled: !_isSaving,
+          value: qtyKey,
+          items: qtyItems,
+          onChanged: (k) async {
+            if (k == 'none') {
+              _applyBulkQtyToExpressList(null);
+            } else if (k == 'other' || k == 'custom') {
+              final q = await _askOtherQuantity(c);
+              if (q != null && mounted) _applyBulkQtyToExpressList(q);
+            } else {
+              _applyBulkQtyToExpressList(int.parse(k));
+            }
+          },
         ),
-        const SizedBox(height: Gsp.sp2),
-        _AddMedSettingRow(
-          icon: GIcons.ledger,
+        GmwfSelect<String>(
           label: 'Stock month',
-          child: _bookMonthPicker(c, showLabel: false),
+          icon: GIcons.ledger,
+          height: 34,
+          enabled: !_isSaving,
+          value: _bookMonth ?? '',
+          items: monthItems,
+          onChanged: (k) => setState(() => _bookMonth = k.isEmpty ? null : k),
         ),
-        const SizedBox(height: 2),
       ],
     );
   }
 
+  Future<int?> _askOtherQuantity(GComfortColors c) async {
+    _expressBulkQtyCtrl.text = _expressBulkQty?.toString() ?? '';
+    return showDialog<int>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Same quantity for every item', style: GText.body1Bold(c.textPrimary)),
+        content: SizedBox(
+          width: 280,
+          child: TextField(
+            controller: _expressBulkQtyCtrl,
+            autofocus: true,
+            keyboardType: TextInputType.number,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            decoration: const InputDecoration(labelText: 'Quantity', hintText: 'e.g. 150'),
+            onSubmitted: (v) => Navigator.pop(ctx, int.tryParse(v.trim())),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, int.tryParse(_expressBulkQtyCtrl.text.trim())),
+            child: const Text('Apply to all'),
+          ),
+        ],
+      ),
+    );
+  }
   /// Pinned footer: the warning line and the one primary button (same rules as before).
   Widget _buildExpressFooter(GComfortColors c) {
     final count = _expressList.length;
@@ -3391,15 +3383,10 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
             ],
           ),
           const SizedBox(height: Gsp.sp2),
-          Padding(
-            padding: const EdgeInsetsDirectional.only(end: Gsp.sp2),
-            child: Wrap(
-              spacing: Gsp.sp3,
-              runSpacing: Gsp.sp2,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                // Quantity Stepper
-                Row(
+          // Quantity, expiry and the stock line on ONE row when there is room (user,
+          // 2026-12-05: the list must show the medicines that were added).
+          Builder(builder: (context) {
+            final stepper =                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     _stepperIconButton(
@@ -3441,9 +3428,8 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
                       primaryTint: true,
                     ),
                   ],
-                ),
-                // Expiry Picker
-                Row(
+                );
+            final expiry =                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     SizedBox(
@@ -3474,14 +3460,8 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
                     if (exp != null)
                       _clearIconButton(c, tooltip: 'Clear expiry date', onTap: () => setState(() => draft.expiryDate = null)),
                   ],
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 6),
-          Padding(
-            padding: const EdgeInsetsDirectional.only(end: Gsp.sp2),
-            child: isPast
+                );
+            final status = isPast
                 ? statusLine(GIcons.error, 'Expiry must be after this month.', c.danger)
                 : isMissingBoth
                     ? statusLine(GIcons.warning, 'Enter a quantity or pick an expiry date.', c.warning)
@@ -3495,8 +3475,30 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
                         : qty > 0
                             ? statusLine(null, 'Stock after adding: $currentStock + $qty = ${currentStock + qty}', c.success)
                             : statusLine(null, 'Will update expiry date only (stock stays $currentStock).', c.brandStrong,
-                                bold: false),
-          ),
+                                bold: false);
+            return LayoutBuilder(builder: (context, box) {
+              if (box.maxWidth >= 430) {
+                return Padding(
+                  padding: const EdgeInsetsDirectional.only(end: Gsp.sp2),
+                  child: Row(children: [
+                    stepper,
+                    const SizedBox(width: Gsp.sp2),
+                    expiry,
+                    const SizedBox(width: Gsp.sp3),
+                    Expanded(child: status),
+                  ]),
+                );
+              }
+              return Padding(
+                padding: const EdgeInsetsDirectional.only(end: Gsp.sp2),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                  Wrap(spacing: Gsp.sp3, runSpacing: Gsp.sp2, crossAxisAlignment: WrapCrossAlignment.center, children: [stepper, expiry]),
+                  const SizedBox(height: 6),
+                  status,
+                ]),
+              );
+            });
+          }),
         ],
       ),
     );
@@ -3647,7 +3649,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
   // ═══════════════════════════════════════════════════════════════════════════
   Widget _buildSearchField(GComfortColors c) {
     OutlineInputBorder border(Color color, [double width = 1]) => OutlineInputBorder(
-          borderRadius: OfficeErp.radius,
+          borderRadius: BorderRadius.circular(10),
           borderSide: BorderSide(color: color, width: width),
         );
     return Semantics(
@@ -3738,16 +3740,16 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
   /// Type filter as one row of underlined tabs with counts (scrolls sideways when
   /// there are more types than room).
   Widget _buildTypeFilterPills(GComfortColors c) {
+    // Same pills as Update Stock (type icon + name + count). Picking a type opens the list.
     final counts = _typeCounts();
-    final selected = _availableTypes.indexOf(_selectedTypeFilter);
-    return Container(
-      decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border))),
-      child: OfficeErpTabs(
-        labels: _availableTypes,
-        selected: selected < 0 ? 0 : selected,
-        counts: [for (final t in _availableTypes) counts[t]],
-        onChanged: (i) => setState(() => _selectedTypeFilter = _availableTypes[i]),
-      ),
+    return StockTypePills(
+      types: _availableTypes,
+      selected: _availableTypes.contains(_selectedTypeFilter) ? _selectedTypeFilter : _availableTypes.first,
+      counts: counts,
+      onSelect: (t) => setState(() {
+        _selectedTypeFilter = t;
+        _showFullList = true;
+      }),
     );
   }
 
@@ -4444,15 +4446,6 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
     );
   }
 
-  Widget _qtyQuickChip(GComfortColors c, int qty) {
-    return _compactChip(
-      c,
-      label: '$qty',
-      selected: _expressBulkQty == qty,
-      onTap: _isSaving ? null : () => _applyBulkQtyToExpressList(qty),
-    );
-  }
-
   Widget _expiryQuickChip(
     GComfortColors c,
     String label,
@@ -4604,41 +4597,3 @@ class _AddMedDialogShell extends StatelessWidget {
 /// One labelled row of the express "same for every item" card: icon + label in a
 /// fixed column on the left, controls on the right. Below 440 px the label sits
 /// above the controls.
-class _AddMedSettingRow extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final Widget child;
-
-  const _AddMedSettingRow({required this.icon, required this.label, required this.child});
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.comfort;
-    final head = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 14, color: c.textMuted),
-        const SizedBox(width: 6),
-        Flexible(
-          child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.body2Bold(c.textSecondary)),
-        ),
-      ],
-    );
-    return LayoutBuilder(builder: (context, box) {
-      if (box.maxWidth < 440) {
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [head, const SizedBox(height: 6), child],
-        );
-      }
-      return Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(width: 108, child: Padding(padding: const EdgeInsets.only(top: 8), child: head)),
-          Expanded(child: child),
-        ],
-      );
-    });
-  }
-}

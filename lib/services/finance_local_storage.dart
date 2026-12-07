@@ -2,6 +2,7 @@
 
 import 'package:gmwf/services/branch_scope.dart';
 import 'dart:async';
+import 'dart:io' show Platform;
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 import 'package:gmwf/services/sync_activity.dart';
@@ -15,6 +16,7 @@ import 'deleted_records.dart';
 import 'finance_loans_storage.dart';
 import 'finance_ledger_storage.dart';
 import 'finance_expenses_storage.dart';
+import 'payroll_payout_rules.dart';
 import 'zkteco_network_service.dart';
 import 'camp_session_service.dart';
 import 'package:gmwf/realtime/realtime_manager.dart';
@@ -1755,10 +1757,18 @@ class FinanceLocalStorage {
     final box = employeesBox;
     final cleanBranch = branchId.toLowerCase().trim();
     final isGlobal = cleanBranch.isEmpty || cleanBranch == 'all' || cleanBranch == 'global';
+    // The loan balance is worked out from the loans when shown (the stored copy is
+    // not updated by repayments; 2026-12-05), as getEmployees / getEmployee do.
+    final balances = FinanceLoansStorage.getAllEmployeeOutstandingBalances();
 
     return box.values
         .whereType<Map>()
-        .map((v) => Map<String, dynamic>.from(v))
+        .map((v) {
+          final emp = Map<String, dynamic>.from(v);
+          final id = (emp['localId'] ?? emp['id'] ?? '').toString();
+          emp['currentAdvanceBalance'] = balances[id] ?? 0.0;
+          return emp;
+        })
         .where((emp) {
           final bId = (emp['branchId'] ?? '').toString().toLowerCase().trim();
           if (!isGlobal && bId.isNotEmpty && bId != cleanBranch) return false;
@@ -3633,12 +3643,40 @@ class FinanceLocalStorage {
       throw Exception('This month ($monthKey) is closed and locked. Modifying ledger entries is blocked.');
     }
 
-    final localId = _newLocalId();
+    final isPayout = data['type']?.toString() == 'payout';
+    String localId = _newLocalId();
+    String? paymentToken;
+    int payoutRun = 0;
+    if (isPayout) {
+      // One payout per employee per month (2026-12-05): refuse when one is live,
+      // and give the new one the fixed id so two PCs write the same record.
+      final empId = (data['employeeId'] ?? '').toString();
+      final existing = PayrollPayoutRules.livePayments(
+        PayrollPayoutRules.payoutsFor(salaryLedgerBox.values, empId, monthKey),
+      );
+      if (existing.isNotEmpty) {
+        throw PayoutAlreadyPaidException(
+          existing.first,
+          PayrollPayoutRules.alreadyPaidMessage(existing.first, employeeName: data['employeeName']?.toString()),
+        );
+      }
+      payoutRun = PayrollPayoutRules.nextRun(salaryLedgerBox.values, empId, monthKey);
+      localId = PayrollPayoutRules.fixedPayoutId(empId, monthKey, run: payoutRun);
+      paymentToken = _newLocalId();
+    }
     final now = _nowIso();
 
     final record = Map<String, dynamic>.from(data);
     record['id'] = localId;
     record['localId'] = localId;
+    if (isPayout) {
+      record['monthKey'] = monthKey;
+      record['paymentToken'] = paymentToken;
+      record['payoutRun'] = payoutRun;
+      record['payBranchId'] = branchId; // the branch it was paid and uploaded under
+      final pc = thisPcName();
+      if (pc.isNotEmpty) record['paidOnPc'] = pc;
+    }
     record['remoteId'] = null;
     record['updatedAt'] = now;
     record['syncStatus'] = 'pending';
@@ -3704,9 +3742,13 @@ class FinanceLocalStorage {
         final String empName = record['employeeName']?.toString() ?? 'Employee';
         final String mKey = record['monthKey']?.toString() ?? DateFormat('yyyy-MM').format(DateTime.now());
 
+        // Ids of the journal entry and the expense copy follow the payment (its
+        // token), so two different payments that share the fixed payout id never
+        // overwrite each other's books (2026-12-05).
+        final tok = (record['paymentToken'] ?? '').toString();
         try {
           final je = JournalEntry(
-            id: 'JE_PAYOUT_$localId',
+            id: tok.isNotEmpty ? 'JE_PAYOUT_${localId}_${tok.substring(0, 8)}' : 'JE_PAYOUT_$localId',
             branchId: branchId,
             date: DateFormat('yyyy-MM-dd').format(DateTime.now()),
             sourceType: 'PAYROLL_PAYOUT',
@@ -3744,6 +3786,10 @@ class FinanceLocalStorage {
             performedByName: performedBy,
             accountCode: accCode,
             departmentId: 'ADM',
+            id: tok.isNotEmpty ? payoutExpenseId(tok) : null,
+            sourceType: 'PAYROLL_PAYOUT',
+            sourceRefId: localId,
+            paymentToken: tok.isNotEmpty ? tok : null,
           );
         } catch (expErr) {
           debugPrint('[FinanceLocalStorage] Auto expense post warning: $expErr');
@@ -3766,7 +3812,10 @@ class FinanceLocalStorage {
     return localId;
   }
 
-  static Future<void> voidLedgerEntry({
+  /// Reverses a salary ledger entry. Returns a short note for the user when part
+  /// of it could not be done on this PC (e.g. the payout's expense copy is not
+  /// here), else null.
+  static Future<String?> voidLedgerEntry({
     required String branchId,
     required String recordId,
     required String voidedBy,
@@ -3783,7 +3832,7 @@ class FinanceLocalStorage {
     }
 
     final entry = Map<String, dynamic>.from(raw);
-    if (entry['isVoided'] == true) return; // already voided
+    if (entry['isVoided'] == true) return null; // already voided
 
     final monthKey = entry['monthKey']?.toString() ?? DateFormat('yyyy-MM').format(DateTime.now());
     final isLocked = Hive.box(LocalStorageService.financeSettingsBox).get('month_lock_$monthKey') == true;
@@ -3806,8 +3855,20 @@ class FinanceLocalStorage {
 
     // Loan instalments taken from this payout go back on the loan (they stayed
     // repaid before, so paying the month again deducted them twice; 2026-12-03).
+    String? note;
     if (entry['type'] == 'payout') {
-      await FinanceLoansStorage.voidRepaymentsForPayout(payoutId: recordId, performedBy: voidedBy, reason: voidReason);
+      final tok = (entry['paymentToken'] ?? '').toString();
+      // A kept copy of a two-PC clash (`<id>_dup_…`) has its repayments under the
+      // original id; the token tells which ones are this payment's.
+      final origId = (entry['copyOfId'] ?? '').toString();
+      await FinanceLoansStorage.voidRepaymentsForPayout(
+        payoutId: origId.isNotEmpty ? origId : recordId,
+        payoutToken: tok.isNotEmpty ? tok : null,
+        performedBy: voidedBy,
+        reason: voidReason,
+      );
+      await _voidOtherCopiesOfPayment(entry, recordId: recordId, now: now);
+      note = await _voidPayoutExpenseCopy(entry, recordId: recordId, branchId: branchId, voidedBy: voidedBy, voidReason: voidReason);
     }
 
     // Trigger update of parent employee cached advance balance
@@ -3885,9 +3946,83 @@ class FinanceLocalStorage {
       action: 'void',
       performedBy: voidedBy,
       approvedBy: approvedBy,
-      reason: 'Voided entry: $voidReason',
+      reason: 'Voided entry: $voidReason${note != null ? ' ($note)' : ''}',
       rawData: sanitized,
     );
+    return note;
+  }
+
+  /// Other stored copies of the same payment (same token, e.g. a copy kept from a
+  /// two-PC clash) are marked reversed too, so the payment does not stay "paid"
+  /// through a copy. Flags only: the books are reversed once, above.
+  static Future<void> _voidOtherCopiesOfPayment(Map<String, dynamic> entry, {required String recordId, required String now}) async {
+    final tok = (entry['paymentToken'] ?? '').toString();
+    if (tok.isEmpty) return;
+    for (final key in salaryLedgerBox.keys.toList()) {
+      if (key.toString() == recordId) continue;
+      final v = salaryLedgerBox.get(key);
+      if (v is! Map || (v['paymentToken'] ?? '').toString() != tok || v['isVoided'] == true) continue;
+      final copy = Map<String, dynamic>.from(v)
+        ..['isVoided'] = true
+        ..['voidedBy'] = entry['voidedBy']
+        ..['voidedAt'] = now
+        ..['voidReason'] = entry['voidReason']
+        ..['updatedAt'] = now
+        ..['syncStatus'] = 'pending';
+      final s = _sanitize(copy);
+      await salaryLedgerBox.put(key, s);
+      final b = _ledgerBranchOf(s);
+      await LocalStorageService.enqueueSync({
+        'type': 'save_salary_ledger',
+        'branchId': b.isNotEmpty ? b : _ledgerBranchOf(entry),
+        'recordId': key.toString(),
+        'data': s,
+      });
+    }
+  }
+
+  /// Reverses the "Salaries & Payroll" expense the payout wrote (it stayed as an
+  /// expense after the payout was reversed; 2026-12-05). Returns a note when it
+  /// could not be reversed here.
+  static Future<String?> _voidPayoutExpenseCopy(
+    Map<String, dynamic> entry, {
+    required String recordId,
+    required String branchId,
+    required String voidedBy,
+    required String voidReason,
+  }) async {
+    if (!Hive.isBoxOpen(LocalStorageService.expensesBox)) return 'the expense copy of this payout is not on this PC, reverse it in Expenses';
+    final amt = (entry['amount'] as num?)?.toDouble() ?? 0.0;
+    final paisa = (entry['amountMinor'] as num?)?.toInt() ?? (amt * 100).round();
+    if (paisa <= 0) return null; // a zero payout writes no expense
+    final stored = (entry['branchId'] ?? '').toString();
+    final branch = stored.isNotEmpty ? stored : branchId;
+    final expId = FinanceExpensesStorage.findPayoutExpenseId(
+      payoutId: recordId,
+      paymentToken: entry['paymentToken']?.toString(),
+      branchId: branch,
+      employeeName: entry['employeeName']?.toString() ?? 'Employee',
+      monthKey: entry['monthKey']?.toString() ?? '',
+      amountMinor: paisa,
+      payoutCreatedAt: DateTime.tryParse((entry['createdAt'] ?? '').toString()),
+    );
+    if (expId == null) {
+      return 'the expense copy of this payout is not on this PC, reverse it in Expenses';
+    }
+    final exp = FinanceExpensesStorage.expensesBox.get(expId);
+    if (exp is Map && exp['isVoided'] == true) return null;
+    try {
+      await FinanceExpensesStorage.voidExpense(
+        branchId: (exp is Map ? exp['branchId'] : null)?.toString() ?? branch,
+        expenseId: expId,
+        voidedBy: voidedBy,
+        voidReason: 'Salary payout reversed: $voidReason',
+      );
+      return null;
+    } catch (e) {
+      debugPrint('[FinanceLocalStorage] payout expense copy $expId not reversed: $e');
+      return 'the expense copy of this payout could not be reversed ($e)';
+    }
   }
 
   static List<Map<String, dynamic>> getLedgerEntries(String branchId, {String? employeeId}) {
@@ -4739,40 +4874,255 @@ class FinanceLocalStorage {
         } catch (_) {}
       }
 
-      final box = salaryLedgerBox;
-      final Map<String, dynamic> updates = {};
+      final remote = <Map<String, dynamic>>[];
       for (final doc in docs) {
-        final data = doc.data();
-        final recordId = data['localId'] as String? ?? doc.id;
-        final localRecord = box.get(recordId);
-        if (localRecord is Map && localRecord['syncStatus'] == 'pending') {
-          continue;
-        }
-        final docBranchId = data['branchId'] as String? ?? doc.reference.parent.parent?.id ?? branchId;
-
-        final record = Map<String, dynamic>.from(data);
-        record['id'] = recordId;
-        record['localId'] = recordId;
-        record['branchId'] = docBranchId;
-        record['syncStatus'] = 'synced';
-
-        for (final field in ['date', 'createdAt', 'updatedAt', 'voidedAt']) {
-          if (record[field] is Timestamp) {
-            record[field] = (record[field] as Timestamp).toDate().toIso8601String();
-          }
-        }
-
-        updates[recordId] = _sanitize(record);
+        remote.add(_ledgerRecordFromCloud(doc.data(), doc.id, doc.reference.parent.parent?.id ?? branchId));
       }
-      if (updates.isNotEmpty) {
-        await box.putAll(updates);
-      }
-      await box.flush();
+      await mergeDownloadedSalaryLedger(remote);
       await _markRefreshed(key);
       debugPrint('[FinanceLS] Downloaded ${docs.length} ledger entries');
     } catch (e) {
       debugPrint('[FinanceLS] downloadSalaryLedger error: $e');
     }
+  }
+
+  /// A cloud salary-ledger document as a local record (same fields as before).
+  static Map<String, dynamic> _ledgerRecordFromCloud(Map<String, dynamic> data, String docId, String pathBranchId) {
+    final recordId = data['localId'] as String? ?? docId;
+    final record = Map<String, dynamic>.from(data);
+    record['id'] = recordId;
+    record['localId'] = recordId;
+    record['branchId'] = data['branchId'] as String? ?? pathBranchId;
+    record['syncStatus'] = 'synced';
+    for (final field in ['date', 'createdAt', 'updatedAt', 'voidedAt']) {
+      if (record[field] is Timestamp) {
+        record[field] = (record[field] as Timestamp).toDate().toIso8601String();
+      }
+    }
+    return _sanitize(record);
+  }
+
+  /// Merges downloaded salary-ledger records into this PC (2026-12-05).
+  /// As before: a cloud copy replaces this PC's uploaded copy, and an unsent local
+  /// copy is never overwritten. New: when a cloud payout and this PC's payout share
+  /// one id but are different payments (two offline PCs paid the same month), both
+  /// are kept — the one that is not the cloud's copy goes under
+  /// `<id>_dup_<token>` and is uploaded — and the later payment is marked
+  /// "possible duplicate". Nothing is deleted or reversed.
+  static Future<void> mergeDownloadedSalaryLedger(List<Map<String, dynamic>> remoteRecords) async {
+    final box = salaryLedgerBox;
+    final updates = <String, dynamic>{};
+    for (final r in remoteRecords) {
+      final recordId = (r['localId'] ?? r['id'] ?? '').toString();
+      if (recordId.isEmpty) continue;
+      final remote = Map<String, dynamic>.from(r)
+        ..['id'] = recordId
+        ..['localId'] = recordId
+        ..['syncStatus'] = 'synced';
+      final local = box.get(recordId);
+      final localPending = local is Map && local['syncStatus'] == 'pending';
+
+      if (local is Map &&
+          PayrollPayoutRules.isPayout(local) &&
+          PayrollPayoutRules.isPayout(remote) &&
+          PayrollPayoutRules.hasToken(local) &&
+          PayrollPayoutRules.hasToken(remote) &&
+          PayrollPayoutRules.paymentKeyOf(local) != PayrollPayoutRules.paymentKeyOf(remote)) {
+        final localCopy = Map<String, dynamic>.from(local);
+        if (localPending && !PayrollPayoutRules.isReversed(remote)) {
+          // Our unsent payout will replace the cloud copy: keep the cloud one aside.
+          await _keepPaymentCopy(remote, recordId, alsoCheck: updates);
+          continue;
+        }
+        // The cloud copy stays under the id; ours is kept aside and uploaded. (A
+        // reversed cloud copy would refuse our unsent one under the same id.)
+        await _keepPaymentCopy(localCopy, recordId, alsoCheck: updates);
+        if (localPending) await _dropQueuedLedgerUpload(recordId, localCopy['paymentToken']?.toString());
+        updates[recordId] = _sanitize(remote);
+        continue;
+      }
+
+      if (localPending) continue;
+      updates[recordId] = _sanitize(remote);
+    }
+    if (updates.isNotEmpty) {
+      await box.putAll(updates);
+    }
+    await box.flush();
+    await markPossibleDuplicatePayouts();
+  }
+
+  /// Stores [payment] under `<recordId>_dup_<token>` (pending upload) unless this
+  /// PC already holds a record of that payment.
+  static Future<void> _keepPaymentCopy(Map<String, dynamic> payment, String recordId, {Map<String, dynamic> alsoCheck = const {}}) async {
+    final tok = (payment['paymentToken'] ?? '').toString();
+    if (tok.isEmpty) return;
+    for (final key in salaryLedgerBox.keys) {
+      if (key.toString() == recordId) continue;
+      final v = salaryLedgerBox.get(key);
+      if (v is Map && (v['paymentToken'] ?? '').toString() == tok) return; // already kept
+    }
+    for (final e in alsoCheck.entries) {
+      if (e.key == recordId) continue;
+      final v = e.value;
+      if (v is Map && (v['paymentToken'] ?? '').toString() == tok) return; // arriving in this download
+    }
+    final copyId = PayrollPayoutRules.duplicateCopyId(recordId, tok);
+    final now = _nowIso();
+    final copy = Map<String, dynamic>.from(payment)
+      ..['id'] = copyId
+      ..['localId'] = copyId
+      ..['remoteId'] = null
+      ..['copyOfId'] = recordId
+      ..['keptFromClashAt'] = now
+      ..['syncStatus'] = 'pending';
+    final s = _sanitize(copy);
+    await salaryLedgerBox.put(copyId, s);
+    final copyBranch = _ledgerBranchOf(s);
+    await LocalStorageService.enqueueSync({
+      'type': 'save_salary_ledger',
+      'branchId': copyBranch,
+      'recordId': copyId,
+      'data': s,
+    });
+    await logAction(
+      branchId: copyBranch,
+      entityType: 'salary_ledger',
+      entityId: copyId,
+      action: 'keep_duplicate_payout',
+      performedBy: 'system',
+      reason: 'Two PCs saved a salary payout for the same employee and month under $recordId. '
+          'This payment is kept as $copyId so a person can check it: ${PayrollPayoutRules.describePayment(s)}.',
+      rawData: s,
+    );
+  }
+
+  /// Removes this PC's queued upload of [recordId] when it holds payment [token]
+  /// (that payment now uploads under its kept-copy id instead).
+  static Future<void> _dropQueuedLedgerUpload(String recordId, String? token) async {
+    if (token == null || token.isEmpty || !Hive.isBoxOpen(LocalStorageService.syncBox)) return;
+    final q = Hive.box(LocalStorageService.syncBox);
+    for (final key in q.keys.toList()) {
+      final k = key.toString();
+      if (!k.startsWith('sync_save_salary_ledger_') || !k.endsWith('_$recordId')) continue;
+      final item = q.get(key);
+      if (item is! Map || item['type'] != 'save_salary_ledger' || item['recordId']?.toString() != recordId) continue;
+      final data = item['data'];
+      if (data is Map && (data['paymentToken'] ?? '').toString() == token) await q.delete(key);
+    }
+  }
+
+  /// Marks every live payout after the first one of an employee + month as
+  /// "possible duplicate" (`possibleDuplicate`, `duplicateOfId`) and clears the
+  /// mark once only one is left. Local marks only: never reverses anything.
+  static Future<void> markPossibleDuplicatePayouts() async {
+    final box = salaryLedgerBox;
+    final marks = PayrollPayoutRules.duplicateMarks(box.values);
+    final changes = <dynamic, dynamic>{};
+    for (final key in box.keys) {
+      final v = box.get(key);
+      if (v is! Map || !PayrollPayoutRules.isPayout(v)) continue;
+      final id = PayrollPayoutRules.idOf(v);
+      final want = marks[id];
+      final has = v['possibleDuplicate'] == true;
+      if (want != null && (!has || v['duplicateOfId'] != want)) {
+        changes[key] = Map<String, dynamic>.from(v)
+          ..['possibleDuplicate'] = true
+          ..['duplicateOfId'] = want;
+      } else if (want == null && has) {
+        changes[key] = Map<String, dynamic>.from(v)
+          ..['possibleDuplicate'] = false
+          ..remove('duplicateOfId');
+      }
+    }
+    if (changes.isNotEmpty) await box.putAll(changes);
+  }
+
+  /// The branch a ledger record uploads under: its branch (downloaded records),
+  /// else the branch it was paid under, else the employee's branch.
+  static String _ledgerBranchOf(Map rec) {
+    for (final f in ['branchId', 'payBranchId']) {
+      final b = (rec[f] ?? '').toString().trim();
+      if (b.isNotEmpty && b != 'all' && b != 'global') return b;
+    }
+    final emp = getEmployee((rec['employeeId'] ?? '').toString());
+    return (emp?['branchId'] ?? '').toString().trim();
+  }
+
+  /// The expense copy id of a payout payment.
+  static String payoutExpenseId(String paymentToken) => 'payout_exp_$paymentToken';
+
+  static String Function()? pcNameForTests;
+
+  /// This PC's name as shown to people ("on PC OFFICE-1"); '' when unknown.
+  static String thisPcName() {
+    final f = pcNameForTests;
+    if (f != null) return f();
+    if (kIsWeb) return 'Web browser';
+    try {
+      return Platform.localHostname;
+    } catch (_) {
+      return '';
+    }
+  }
+
+  /// Test hook: replaces the cloud read of an employee's salary records.
+  static Future<List<Map<String, dynamic>>> Function(String employeeId, List<String> branchIds)? cloudPayoutsFetcherForTests;
+
+  /// Checks, before paying, whether [employeeId] already has a live payout for
+  /// [monthKey]: on this PC, and in the cloud when it answers within [timeout]
+  /// (offline still works: then only this PC is checked, `cloudChecked` false).
+  /// Cloud records found are stored here like a download.
+  static Future<PayoutCheck> checkPayoutAllowed({
+    required String employeeId,
+    required String monthKey,
+    required List<String> branchIds,
+    String? employeeName,
+    Duration timeout = const Duration(seconds: 5),
+  }) async {
+    var cloudChecked = false;
+    final branches = <String>{
+      for (final b in branchIds)
+        if (b.trim().isNotEmpty) b.trim(), // 'all' too: an HQ payout uploads there
+    }.toList();
+    if (branches.isNotEmpty) {
+      try {
+        final fetch = cloudPayoutsFetcherForTests ?? _fetchCloudPayouts;
+        final remote = await fetch(employeeId, branches).timeout(timeout);
+        cloudChecked = true;
+        final forMonth = remote
+            .where((r) => PayrollPayoutRules.isPayout(r) && (r['monthKey'] ?? '').toString() == monthKey)
+            .toList();
+        if (forMonth.isNotEmpty) await mergeDownloadedSalaryLedger(forMonth);
+      } catch (e) {
+        debugPrint('[FinanceLS] payout cloud check not done: $e');
+      }
+    }
+    final live = PayrollPayoutRules.livePayments(
+      PayrollPayoutRules.payoutsFor(salaryLedgerBox.values, employeeId, monthKey),
+    );
+    if (live.isEmpty) return PayoutCheck(existing: null, cloudChecked: cloudChecked);
+    return PayoutCheck(
+      existing: live.first,
+      cloudChecked: cloudChecked,
+      message: PayrollPayoutRules.alreadyPaidMessage(live.first, employeeName: employeeName),
+    );
+  }
+
+  static Future<List<Map<String, dynamic>>> _fetchCloudPayouts(String employeeId, List<String> branchIds) async {
+    final out = <Map<String, dynamic>>[];
+    for (final bId in branchIds) {
+      final snap = await FirebaseFirestore.instance
+          .collection('branches')
+          .doc(bId)
+          .collection('employee_salaries')
+          .where('employeeId', isEqualTo: employeeId)
+          .get(const GetOptions(source: Source.server));
+      for (final doc in snap.docs) {
+        out.add(_ledgerRecordFromCloud(doc.data(), doc.id, bId));
+      }
+    }
+    return out;
   }
 
   static Future<void> downloadFinanceSettings(String branchId, {bool force = false}) async {

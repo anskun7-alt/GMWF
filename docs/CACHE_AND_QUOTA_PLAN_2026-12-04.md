@@ -128,3 +128,21 @@ Each step: tests in `sandbox/`, LAN tests from §4l pass, nothing committed with
 - Tests: `sandbox/cloud_usage_meter_test.dart` (3); 149 school / madrassa / attendance tests pass. Not seen in the running app; not committed.
 - Next: Q4 (skip unchanged uploads — CloudDb already fingerprints single writes; extend to
   batches), L1 server jobs (after A1), L3/L4 Office, L5 School, L6 madrassa, L7 users, L8 archive.
+- [x] Q3/Q4 round (2026-12-05). Evidence: on 12-05 the quota was gone ~50 min after the 13:00
+  reset while this PC wrote 126; the server log (12-02 / 12-03) shows 2,386 items → 7,982
+  writes and 1,600 → 5,954 (~3.4 writes per item: a token upload writes serials + dispensary
+  + prescriptions + patient). Changes:
+  - CloudDb: batches are now fingerprinted per write (they never were; e.g. every token
+    upload re-wrote the same patient stub). A document written twice in one batch, deletes
+    (now also single deletes), increments / array changes and transactions are always sent.
+    Comparison is order-free (sorted keys / mask) and ignores only the VALUE of upload / LAN
+    stamps (`cloudSyncedAt`, `lastSyncedAt`, `lanPushedAt`, …): a LAN re-send of an unchanged
+    token no longer re-writes its 3–4 documents.
+  - SyncService: LAN server token items (`lastChangeAt`) wait until the visit settled
+    (dispensed, or 10 min unchanged, max 45 min) — the old server uploader's rule, lost when
+    SyncService took over; a forced sync sends at once. Queue revision now also reads
+    `lastChangeAt` (a change merged in during an upload was lost on the server).
+  - StockCloud: transactions counted in the meter; details / deleted marks go through CloudDb
+    (counted, unchanged ones skipped). Biometric status: unchanged every 3 h (was hourly).
+  - `CloudUsageMeter.todayUsage()` / `.shortLine()`: today's writes + skipped by kind.
+  Tests: `sandbox/cloud_quota_skip_rules_test.dart` (19). Not seen on the server PC yet.

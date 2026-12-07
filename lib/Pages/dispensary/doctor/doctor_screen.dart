@@ -19,6 +19,7 @@ import 'package:gmwf/realtime/realtime_events.dart';
 import 'package:gmwf/widgets/connection_status_widget.dart';
 import 'package:gmwf/widgets/gmwf_app_bar.dart';
 import 'package:gmwf/services/camp_session_service.dart';
+import 'package:gmwf/services/branch_desk_settings.dart';
 import 'package:gmwf/widgets/clock_skew_warning_banner.dart';
 import 'package:gmwf/utils/formatters.dart';
 import 'package:gmwf/utils/notification_deduper.dart';
@@ -128,6 +129,8 @@ class _DoctorScreenState extends State<DoctorScreen>
     _tabController = TabController(length: 3, vsync: this);
 
     LocalStorageService.ensureDoctorBoxesOpen();
+    // "Doctor approves stock requests" can change at HQ: show it without a restart.
+    BranchDeskSettings.revision.addListener(_onActiveCampChanged);
 
     if (!widget.isEmbedded) {
       SyncService().start(widget.branchId, moduleScope: 'dispensary');
@@ -1966,6 +1969,7 @@ class _DoctorScreenState extends State<DoctorScreen>
     // [BUG-13] Unregister from ConnectionManager's listener list
     _removeReconnectListener?.call();
     CampSessionService.activeCampNotifier.removeListener(_onActiveCampChanged);
+    BranchDeskSettings.revision.removeListener(_onActiveCampChanged);
     // The LAN link is shared by every desk screen and only logout stops it. Stopping it here
     // (e.g. when this screen was replaced or popped) left the PC disconnected, with Retry
     // doing nothing, until the next login.

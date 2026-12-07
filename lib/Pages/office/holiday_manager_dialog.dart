@@ -11,6 +11,7 @@ import '../../services/finance_local_storage.dart';
 import '../../services/local_storage_service.dart';
 import 'shared_widgets.dart';
 import '../../design/design_system.dart';
+import '../../widgets/gmwf_dialog.dart';
 
 class HolidayManagerDialog extends StatefulWidget {
   final String branchId;
@@ -1803,15 +1804,12 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
       context: context,
       builder: (ctx) {
         final c = ctx.comfort;
-        return AlertDialog(
-          title: Row(
-            children: [
-              Icon(Icons.bolt, color: c.warning, size: 22),
-              const SizedBox(width: 8),
-              Text('Quick Add Standard Holidays', style: TextStyle(color: c.textPrimary, fontWeight: FontWeight.bold, fontSize: 15)),
-            ],
-          ),
-          content: Column(
+        return GmwfDialog(
+          icon: Icons.bolt,
+          tone: c.warning,
+          title: 'Quick Add Standard Holidays',
+          onClose: () => Navigator.pop(ctx, false),
+          body: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -1846,9 +1844,10 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
               onPressed: () => Navigator.pop(ctx, false),
               child: const Text('Cancel'),
             ),
-            FilledButton(
+            GmwfPrimaryButton(
+              label: 'Add 5 Holidays',
+              icon: Icons.add_rounded,
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Add 5 Holidays', style: TextStyle(fontWeight: FontWeight.bold)),
             ),
           ],
         );
@@ -2026,43 +2025,26 @@ class _HolidayManagerDialogState extends State<HolidayManagerDialog> {
   // Delete Holiday Logic
   // ─────────────────────────────────────────────────────────────────────────
 
-  void _confirmDelete(String holidayId, List<String> branches) {
-    showDialog(
-      context: context,
-      builder: (ctx) {
-        final c = ctx.comfort;
-        return AlertDialog(
-          title: Text('Delete Holiday Schedule', style: TextStyle(color: c.textPrimary, fontWeight: FontWeight.bold, fontSize: 15)),
-          content: Text(
-            'Are you sure you want to cancel and delete this holiday schedule? This will restore regular work hour calculations for all employees on this date.',
-            style: TextStyle(color: c.textSecondary, fontSize: 12),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: c.danger, foregroundColor: c.onBrand),
-              onPressed: () async {
-                Navigator.pop(ctx);
-                try {
-                  final curUser = LocalStorageService.getActiveUsername();
-                  await FinanceLocalStorage.deleteHoliday(
-                    holidayId: holidayId,
-                    branches: branches,
-                    performedBy: curUser,
-                  );
-                  if (mounted) showCustomSnackBar(context, 'Holiday schedule removed.');
-                } catch (e) {
-                  if (mounted) showCustomSnackBar(context, 'Failed: $e', error: true);
-                }
-              },
-              child: const Text('Delete', style: TextStyle(fontWeight: FontWeight.bold)),
-            ),
-          ],
-        );
-      },
+  Future<void> _confirmDelete(String holidayId, List<String> branches) async {
+    final ok = await confirmGmwf(
+      context,
+      title: 'Delete Holiday Schedule',
+      message: 'Are you sure you want to cancel and delete this holiday schedule? This will restore regular work hour calculations for all employees on this date.',
+      confirmLabel: 'Delete',
+      danger: true,
+      icon: Icons.delete_rounded,
     );
+    if (!ok) return;
+    try {
+      final curUser = LocalStorageService.getActiveUsername();
+      await FinanceLocalStorage.deleteHoliday(
+        holidayId: holidayId,
+        branches: branches,
+        performedBy: curUser,
+      );
+      if (mounted) showCustomSnackBar(context, 'Holiday schedule removed.');
+    } catch (e) {
+      if (mounted) showCustomSnackBar(context, 'Failed: $e', error: true);
+    }
   }
 }

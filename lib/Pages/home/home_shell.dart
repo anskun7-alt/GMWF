@@ -298,8 +298,9 @@ class _HomeShellState extends State<HomeShell> {
   (String, String) get _titles {
     final m = _hosted;
     if (m != null) {
-      final sec = sectionLabel(m.id, _section);
-      return (sec == null ? m.title : '${m.title} · $sec', '${m.category.label} · ${m.description}');
+      final s = homeSectionOf(m.id, _section);
+      final title = s?.title ?? (s == null ? m.title : '${m.title} · ${s.label}');
+      return (title, s?.tagline ?? '${m.category.label} · ${m.description}');
     }
     final cat = HomeDest.categoryOf(_selected);
     if (cat != null) {

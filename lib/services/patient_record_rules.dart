@@ -22,6 +22,22 @@ class PatientRecordRules {
   static String _dashed13(String digits) =>
       '${digits.substring(0, 5)}-${digits.substring(5, 12)}-${digits.substring(12)}';
 
+  /// One CNIC rule (user, 2026-12-05; DATA_MERGE_PLAN Step C): a CNIC is stored WITH dashes,
+  /// `99999-9999999-9`. [raw] typed or scanned with spaces, dots, dashes in other places or
+  /// Urdu digits (۰–۹ / ٠–٩) becomes the dashed form when it holds exactly 13 digits and nothing
+  /// else; anything else (empty, partial, letters) comes back trimmed and unchanged.
+  static String dashedCnic(Object? raw) {
+    final s = (raw ?? '').toString().trim();
+    if (s.isEmpty) return s;
+    final ascii = s.replaceAllMapped(RegExp('[۰-۹٠-٩]'), (m) {
+      final c = m[0]!.codeUnitAt(0);
+      return String.fromCharCode(48 + (c >= 0x06F0 ? c - 0x06F0 : c - 0x0660));
+    });
+    if (!RegExp(r'^[\d\s\-._/]+$').hasMatch(ascii)) return s;
+    final digits = ascii.replaceAll(RegExp(r'\D'), '');
+    return digits.length == 13 ? _dashed13(digits) : s;
+  }
+
   /// The spellings one patient id can be stored under: with and without CNIC dashes, for an
   /// adult key and for the guardian part of a `<guardian>_child_<name>` key.
   static List<String> idVariants(String? id) {
@@ -102,6 +118,8 @@ class PatientRecordRules {
         if (r is! Map) continue;
         final mine = updatedAtOf(r);
         if (uploadedUpdatedAt != null && mine != null && mine.isAfter(uploadedUpdatedAt)) continue;
+        // Already marked: no rewrite (Step E.5, never write a record that has not changed).
+        if (r['syncStatus'] == 'synced' && r['synced'] == true && r['pendingSync'] == false) continue;
         await box.put(
             k,
             Map<String, dynamic>.from(r)

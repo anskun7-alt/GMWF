@@ -29,6 +29,7 @@ import '../../widgets/global_module_wrapper.dart';
 import '../home/home_module_host.dart';
 import '../../services/auth_service.dart';
 import '../../services/local_storage_service.dart';
+import '../../services/branch_desk_settings.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import '../../services/camp_session_service.dart';
 import '../../realtime/realtime_manager.dart';
@@ -219,6 +220,8 @@ class _DasterkhwaanKitchenState extends State<DasterkhwaanKitchen>
     );
     _selectedSession = CampSessionService.resolveDasterkhwaanSession(null, widget.branchId);
     _role = widget.role;
+    // Who records food details / meal timings can change at HQ: show it without a restart.
+    BranchDeskSettings.revision.addListener(_onBranchSettingsChanged);
 
     if (widget.branchId != null && widget.branchId!.isNotEmpty && widget.branchId != 'all') {
       _branchId = LocalStorageService.sanitizeBranchId(widget.branchId);
@@ -233,10 +236,15 @@ class _DasterkhwaanKitchenState extends State<DasterkhwaanKitchen>
 
   @override
   void dispose() {
+    BranchDeskSettings.revision.removeListener(_onBranchSettingsChanged);
     _animCtrl.dispose();
     _pulseCtrl.dispose();
     _qtyCtrl.dispose();
     super.dispose();
+  }
+
+  void _onBranchSettingsChanged() {
+    if (mounted) setState(() {});
   }
 
   // ── Firebase helpers ─────────────────────────────────────────────────────

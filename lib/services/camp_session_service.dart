@@ -11,6 +11,7 @@ import 'package:gmwf/realtime/realtime_events.dart';
 import 'package:gmwf/services/finance_local_storage.dart';
 import 'package:gmwf/services/cloud/lan_firestore_gate.dart';
 import 'package:gmwf/services/branch_create_permission.dart';
+import 'package:gmwf/services/branch_desk_settings.dart';
 
 class CampSessionService {
   static const String _activeCampKey = 'active_camp_id';
@@ -878,7 +879,7 @@ class CampSessionService {
       final b = branchId.toLowerCase().trim();
       try {
         if (Hive.isBoxOpen('local_branches')) {
-          final raw = Hive.box('local_branches').get('branch:$b');
+          final raw = Hive.box('local_branches').get('branch:$b') ?? Hive.box('local_branches').get(b);
           if (raw is Map && raw['sessionsConfig'] is Map) {
             final conf = Map<String, dynamic>.from(raw['sessionsConfig'] as Map);
             if (dep.isNotEmpty && conf[dep] is Map) {
@@ -1035,26 +1036,11 @@ class CampSessionService {
       },
     };
 
+    // Session timings reach the branch's desks (2026-12-05): dated, every stored copy of
+    // the branch record, the cloud, and from the LAN server to its desks. Only the meal
+    // session maps change; the dasterkhwaan rules next to them (food details policy) stay.
     try {
-      if (Hive.isBoxOpen('local_branches')) {
-        final box = Hive.box('local_branches');
-        final raw = box.get('branch:$b');
-        if (raw is Map) {
-          final updated = Map<String, dynamic>.from(raw);
-          final sessions = (updated['sessionsConfig'] is Map)
-              ? Map<String, dynamic>.from(updated['sessionsConfig'] as Map)
-              : <String, dynamic>{};
-          sessions['dasterkhwaan'] = dasterkhwaanConfig;
-          updated['sessionsConfig'] = sessions;
-          await box.put('branch:$b', updated);
-        }
-      }
-    } catch (_) {}
-
-    try {
-      await FirebaseFirestore.instance.collection('branches').doc(b).set({
-        'sessionsConfig': {'dasterkhwaan': dasterkhwaanConfig}
-      }, SetOptions(merge: true));
+      await BranchDeskSettings.setSessionTimings(b, {'dasterkhwaan': dasterkhwaanConfig});
     } catch (_) {}
   }
 

@@ -396,43 +396,9 @@ class LocalStorageService {
   }
 
   static String getMadrassaProgramMode(String branchId) {
-    final b = branchId.toLowerCase().trim();
-    if (b.isEmpty || b == 'all' || b == 'global') return 'both';
-
-    if (Hive.isBoxOpen(branchesBox)) {
-      final box = Hive.box(branchesBox);
-      final raw = box.get('branch:$b') ?? box.get(b);
-      if (raw is Map) {
-        if (raw['madrassaProgramMode'] != null && raw['madrassaProgramMode'].toString().isNotEmpty) {
-          return raw['madrassaProgramMode'].toString();
-        }
-        if (raw['madrassaMode'] != null && raw['madrassaMode'].toString().isNotEmpty) {
-          return raw['madrassaMode'].toString();
-        }
-        if (raw['sessionsConfig'] is Map) {
-          final s = raw['sessionsConfig'] as Map;
-          if (s['madrassa'] is Map) {
-            final m = s['madrassa'] as Map;
-            if (m['madrassaProgramMode'] != null && m['madrassaProgramMode'].toString().isNotEmpty) {
-              return m['madrassaProgramMode'].toString();
-            }
-            if (m['madrassaMode'] != null && m['madrassaMode'].toString().isNotEmpty) {
-              return m['madrassaMode'].toString();
-            }
-            if (m['isNazraOnly'] == true) return 'nazra_only';
-          }
-          if (s['madrassaProgramMode'] != null && s['madrassaProgramMode'].toString().isNotEmpty) {
-            return s['madrassaProgramMode'].toString();
-          }
-          if (s['madrassaMode'] != null && s['madrassaMode'].toString().isNotEmpty) {
-            return s['madrassaMode'].toString();
-          }
-          if (s['isNazraOnly'] == true) return 'nazra_only';
-        }
-        if (raw['isNazraOnly'] == true || raw['madrassaNazraOnly'] == true) return 'nazra_only';
-      }
-    }
-    return 'both';
+    // One rule, in BranchDeskSettings (same fields and order as before; the value
+    // reaches the desks there, dated).
+    return BranchDeskSettings.madrassaModeOf(branchId);
   }
 
   static bool isMadrassaNazraOnly(String branchId) {
@@ -476,87 +442,13 @@ class LocalStorageService {
   }
 
   static bool isDoctorInventoryApprovalAllowed(String branchId) {
-    final b = branchId.toLowerCase().trim();
-    if (b.isEmpty || b == 'all' || b == 'global') return true;
-
-    if (Hive.isBoxOpen(branchesBox)) {
-      final box = Hive.box(branchesBox);
-      dynamic raw = box.get('branch:$b') ?? box.get(b);
-      if (raw == null) {
-        for (final val in box.values) {
-          if (val is Map) {
-            final id = (val['id'] ?? val['branchId'] ?? '').toString().toLowerCase().trim();
-            if (id == b) {
-              raw = val;
-              break;
-            }
-          }
-        }
-      }
-
-      if (raw is Map) {
-        if (raw['allowDoctorInventoryApproval'] != null) {
-          final v = raw['allowDoctorInventoryApproval'];
-          return v == true || v == 'true' || v == 1;
-        }
-        if (raw['sessionsConfig'] is Map) {
-          final s = raw['sessionsConfig'] as Map;
-          if (s['dispensary'] is Map && s['dispensary']['allowDoctorInventoryApproval'] != null) {
-            final v = s['dispensary']['allowDoctorInventoryApproval'];
-            return v == true || v == 'true' || v == 1;
-          }
-          if (s['allowDoctorInventoryApproval'] != null) {
-            final v = s['allowDoctorInventoryApproval'];
-            return v == true || v == 'true' || v == 1;
-          }
-        }
-      }
-    }
-    // Default enabled for Karachi, disabled by default for other branches unless toggled ON
-    return b.contains('karachi') || b.contains('haji') || b.contains('saddar') || b.contains('kapaya');
+    // One rule, in BranchDeskSettings (same fields, order and Karachi default as before).
+    return BranchDeskSettings.isDoctorApprovalAllowed(branchId);
   }
 
   static bool isDonationBoxAllowed(String branchId) {
-    final b = branchId.toLowerCase().trim();
-    if (b.isEmpty || b == 'all' || b == 'global') return false;
-
-    if (Hive.isBoxOpen(branchesBox)) {
-      final box = Hive.box(branchesBox);
-      dynamic raw = box.get('branch:$b') ?? box.get(b);
-      if (raw == null) {
-        for (final val in box.values) {
-          if (val is Map) {
-            final id = (val['id'] ?? val['branchId'] ?? '').toString().toLowerCase().trim();
-            if (id == b) {
-              raw = val;
-              break;
-            }
-          }
-        }
-      }
-
-      if (raw is Map) {
-        if (raw['allowDonationBox'] != null) return raw['allowDonationBox'] == true || raw['allowDonationBox'] == 'true' || raw['allowDonationBox'] == 1;
-        if (raw['donationBoxAllowed'] != null) return raw['donationBoxAllowed'] == true || raw['donationBoxAllowed'] == 'true' || raw['donationBoxAllowed'] == 1;
-        if (raw['donationBoxEnabled'] != null) return raw['donationBoxEnabled'] == true || raw['donationBoxEnabled'] == 'true' || raw['donationBoxEnabled'] == 1;
-        if (raw['sessionsConfig'] is Map) {
-          final s = raw['sessionsConfig'] as Map;
-          if (s['donationBox'] is Map && s['donationBox']['allowDonationBox'] != null) {
-            final v = s['donationBox']['allowDonationBox'];
-            return v == true || v == 'true' || v == 1;
-          }
-          if (s['allowDonationBox'] != null) {
-            final v = s['allowDonationBox'];
-            return v == true || v == 'true' || v == 1;
-          }
-          if (s['donationBoxAllowed'] != null) {
-            final v = s['donationBoxAllowed'];
-            return v == true || v == 'true' || v == 1;
-          }
-        }
-      }
-    }
-    return false;
+    // One rule, in BranchDeskSettings (same fields and order as before; default off).
+    return BranchDeskSettings.isDonationBoxAllowed(branchId);
   }
 
   static Future<void> setVitalsTokenAllowed(String branchId, bool allowed) async {
@@ -566,44 +458,9 @@ class LocalStorageService {
   }
 
   static Future<void> setDonationBoxAllowed(String branchId, bool allowed) async {
-    final b = branchId.toLowerCase().trim();
-    if (b.isEmpty || b == 'all' || b == 'global') return;
-
-    if (Hive.isBoxOpen(branchesBox)) {
-      final box = Hive.box(branchesBox);
-      final raw = box.get('branch:$b');
-      final map = raw is Map ? Map<String, dynamic>.from(raw) : <String, dynamic>{'id': b};
-      map['allowDonationBox'] = allowed;
-      map['donationBoxAllowed'] = allowed;
-      map['donationBoxEnabled'] = allowed;
-      if (map['sessionsConfig'] is Map) {
-        final s = Map<String, dynamic>.from(map['sessionsConfig'] as Map);
-        if (s['donationBox'] is Map) {
-          final d = Map<String, dynamic>.from(s['donationBox'] as Map);
-          d['allowDonationBox'] = allowed;
-          s['donationBox'] = d;
-        } else {
-          s['donationBox'] = {'allowDonationBox': allowed};
-        }
-        s['allowDonationBox'] = allowed;
-        s['donationBoxAllowed'] = allowed;
-        map['sessionsConfig'] = s;
-      }
-      await box.put('branch:$b', map);
-    }
-
-    try {
-      await FirebaseFirestore.instance.collection('branches').doc(b).set({
-        'allowDonationBox': allowed,
-        'donationBoxAllowed': allowed,
-        'donationBoxEnabled': allowed,
-        'sessionsConfig.allowDonationBox': allowed,
-        'sessionsConfig.donationBox.allowDonationBox': allowed,
-        'updatedAt': FieldValue.serverTimestamp(),
-      }, SetOptions(merge: true));
-    } catch (e) {
-      debugPrint('[LocalStorageService] setDonationBoxAllowed firestore error: $e');
-    }
+    // Dated, saved in every stored copy, sent to the cloud (nested fields, queued when it
+    // does not answer) and from the LAN server to the desks: see BranchDeskSettings.
+    await BranchDeskSettings.setDonationBoxAllowed(branchId, allowed);
   }
 
   // ── Dasterkhwaan Food Details Policy ─────────────────────────────────────────
@@ -615,41 +472,9 @@ class LocalStorageService {
   /// Returns the food details logging authorization policy for a branch.
   /// Options: 'disabled' (default), 'office_boy', 'kitchen', 'both'.
   static String getDasterkhwaanFoodDetailsPolicy(String branchId) {
-    final b = branchId.toLowerCase().trim();
-    if (b.isEmpty || b == 'all' || b == 'global') return dasterkhwaanFoodDetailsPolicyDisabled;
-
-    if (Hive.isBoxOpen(branchesBox)) {
-      final box = Hive.box(branchesBox);
-      dynamic raw = box.get('branch:$b') ?? box.get(b);
-      if (raw == null) {
-        for (final val in box.values) {
-          if (val is Map) {
-            final id = (val['id'] ?? val['branchId'] ?? '').toString().toLowerCase().trim();
-            if (id == b) {
-              raw = val;
-              break;
-            }
-          }
-        }
-      }
-
-      if (raw is Map) {
-        final policy = raw['dasterkhwaanFoodDetailsPolicy'] ??
-            raw['foodDetailsPolicy'] ??
-            (raw['sessionsConfig'] is Map && (raw['sessionsConfig'] as Map)['dasterkhwaan'] is Map
-                ? (raw['sessionsConfig']['dasterkhwaan'] as Map)['foodDetailsPolicy']
-                : null) ??
-            (raw['sessionsConfig'] is Map ? (raw['sessionsConfig'] as Map)['foodDetailsPolicy'] : null);
-        if (policy != null && policy.toString().trim().isNotEmpty) {
-          final p = policy.toString().toLowerCase().trim();
-          if (p == 'office_boy' || p == 'kitchen' || p == 'both' || p == 'disabled' || p == 'none') {
-            return p == 'none' ? dasterkhwaanFoodDetailsPolicyDisabled : p;
-          }
-        }
-      }
-    }
-    // Default is disabled as per organizational policy
-    return dasterkhwaanFoodDetailsPolicyDisabled;
+    // One rule, in BranchDeskSettings (same fields and order as before; default
+    // 'disabled' as per organizational policy).
+    return BranchDeskSettings.foodDetailsPolicyOf(branchId);
   }
 
   static bool canOfficeBoyLogFoodDetails(String branchId) {
@@ -663,47 +488,9 @@ class LocalStorageService {
   }
 
   static Future<void> setDasterkhwaanFoodDetailsPolicy(String branchId, String policy) async {
-    final b = branchId.toLowerCase().trim();
-    if (b.isEmpty || b == 'all' || b == 'global') return;
-    final cleanPolicy = policy.toLowerCase().trim();
-
-    if (Hive.isBoxOpen(branchesBox)) {
-      final box = Hive.box(branchesBox);
-      final raw = box.get('branch:$b');
-      final map = raw is Map ? Map<String, dynamic>.from(raw) : <String, dynamic>{'id': b};
-      map['dasterkhwaanFoodDetailsPolicy'] = cleanPolicy;
-      map['foodDetailsPolicy'] = cleanPolicy;
-      if (map['sessionsConfig'] is Map) {
-        final s = Map<String, dynamic>.from(map['sessionsConfig'] as Map);
-        if (s['dasterkhwaan'] is Map) {
-          final d = Map<String, dynamic>.from(s['dasterkhwaan'] as Map);
-          d['foodDetailsPolicy'] = cleanPolicy;
-          s['dasterkhwaan'] = d;
-        } else {
-          s['dasterkhwaan'] = {'foodDetailsPolicy': cleanPolicy};
-        }
-        s['foodDetailsPolicy'] = cleanPolicy;
-        map['sessionsConfig'] = s;
-      } else {
-        map['sessionsConfig'] = {
-          'dasterkhwaan': {'foodDetailsPolicy': cleanPolicy},
-          'foodDetailsPolicy': cleanPolicy,
-        };
-      }
-      await box.put('branch:$b', map);
-    }
-
-    try {
-      await FirebaseFirestore.instance.collection('branches').doc(b).set({
-        'dasterkhwaanFoodDetailsPolicy': cleanPolicy,
-        'foodDetailsPolicy': cleanPolicy,
-        'sessionsConfig.foodDetailsPolicy': cleanPolicy,
-        'sessionsConfig.dasterkhwaan.foodDetailsPolicy': cleanPolicy,
-        'updatedAt': FieldValue.serverTimestamp(),
-      }, SetOptions(merge: true));
-    } catch (e) {
-      debugPrint('[LocalStorageService] setDasterkhwaanFoodDetailsPolicy firestore error: $e');
-    }
+    // Dated, saved in every stored copy, sent to the cloud (nested fields, queued when it
+    // does not answer) and from the LAN server to the desks: see BranchDeskSettings.
+    await BranchDeskSettings.setFoodDetailsPolicy(branchId, policy);
   }
 
   static bool hasSchoolFacility(String branchId) {
@@ -6445,20 +6232,25 @@ class LocalStorageService {
     bool recordAudit = false,
     bool isFromSync = false,
   }) async {
+    // A copy merged into another record (Step B.1) arriving from the cloud / LAN is skipped.
+    if (isFromSync && (patient['mergedInto'] ?? '').toString().trim().isNotEmpty) return;
     var sanitized      = sanitize(patient);
 
-    // Normalize raw 13-digit CNIC into standardized Pakistani format: xxxxx-xxxxxxx-x
+    // One CNIC rule (Step C): CNICs are saved with dashes, xxxxx-xxxxxxx-x — also when typed
+    // or scanned with spaces / other separators / Urdu digits (PatientRecordRules.dashedCnic).
     final rawCnic = (sanitized['cnic'] ?? sanitized['patientCnic'])?.toString().trim();
-    if (rawCnic != null && RegExp(r'^\d{13}$').hasMatch(rawCnic)) {
-      final formatted = '${rawCnic.substring(0, 5)}-${rawCnic.substring(5, 12)}-${rawCnic.substring(12, 13)}';
-      sanitized['cnic'] = formatted;
-      if (sanitized.containsKey('patientCnic')) {
-        sanitized['patientCnic'] = formatted;
+    if (rawCnic != null && rawCnic.isNotEmpty) {
+      final formatted = PatientRecordRules.dashedCnic(rawCnic);
+      if (formatted != rawCnic || sanitized['cnic'] != null) {
+        sanitized['cnic'] = formatted;
+        if (sanitized.containsKey('patientCnic')) {
+          sanitized['patientCnic'] = formatted;
+        }
       }
     }
     final rawGuard = sanitized['guardianCnic']?.toString().trim();
-    if (rawGuard != null && RegExp(r'^\d{13}$').hasMatch(rawGuard)) {
-      sanitized['guardianCnic'] = '${rawGuard.substring(0, 5)}-${rawGuard.substring(5, 12)}-${rawGuard.substring(12, 13)}';
+    if (rawGuard != null && rawGuard.isNotEmpty) {
+      sanitized['guardianCnic'] = PatientRecordRules.dashedCnic(rawGuard);
     }
 
     final box = await ensureBoxOpen(patientsBox);
@@ -7239,6 +7031,9 @@ class LocalStorageService {
     final updates = <String, Map<String, dynamic>>{};
     for (final patient in patients) {
       try {
+        // A cloud copy merged into another record (patient merge, Step B.1) is not a patient
+        // of its own: never cached again, and never read as a delete.
+        if ((patient['mergedInto'] ?? '').toString().trim().isNotEmpty) continue;
         var s = sanitize(patient);
         // Standardize CNIC fields and repair adult/child identity before keying/merging
         _standardizePatientCnicFields(s);
@@ -9267,9 +9062,10 @@ class LocalStorageService {
 
             final empId = (map['employeeId'] ?? map['empId'] ?? map['userId'] ?? '').toString().trim();
             final dateStr = (map['date'] ?? (dt.year > 2000 ? DateFormat('yyyy-MM-dd').format(dt) : '')).toString().trim();
+            // Flags already set are not written again (this ran for every record every 6 h).
             if (flags != null) {
-              await flags.put('attendance_synced_$k', true);
-              if (empId.isNotEmpty && dateStr.isNotEmpty) {
+              if (flags.get('attendance_synced_$k') != true) await flags.put('attendance_synced_$k', true);
+              if (empId.isNotEmpty && dateStr.isNotEmpty && flags.get('attendance_synced_${empId}_$dateStr') != true) {
                 await flags.put('attendance_synced_${empId}_$dateStr', true);
               }
             }
@@ -9310,9 +9106,9 @@ class LocalStorageService {
               patientsHealed++;
             }
             if (flags != null) {
-              await flags.put('patient_synced_$k', true);
+              if (flags.get('patient_synced_$k') != true) await flags.put('patient_synced_$k', true);
               final cnic = (map['cnic'] ?? map['patientCnic'] ?? '').toString().replaceAll(RegExp(r'[^0-9]'), '');
-              if (cnic.isNotEmpty) {
+              if (cnic.isNotEmpty && flags.get('patient_synced_$cnic') != true) {
                 await flags.put('patient_synced_$cnic', true);
               }
             }
@@ -12474,6 +12270,17 @@ class LocalStorageService {
     return rawPid.isNotEmpty ? rawPid : _cleanId(cnic);
   }
 
+  /// True when two patient ids name the same patient (dashed / plain CNIC, either child form).
+  /// The repairs below wrote the plain id where saves had written the dashed one (and the
+  /// other way round), so the same records were rewritten every 6 hours (Step E.5).
+  static bool samePatientId(String a, String b) {
+    final x = a.trim();
+    final y = b.trim();
+    if (x == y) return true;
+    if (x.isEmpty || y.isEmpty) return false;
+    return PatientRecordRules.idVariants(x).contains(y);
+  }
+
   /// Scans local patient records, entries, and prescriptions.
   /// Identifies records with missing patientId, malformed IDs, missing isAdult flags,
   /// or unlinked names, and repairs them using unified individual identity resolution.
@@ -12494,7 +12301,7 @@ class LocalStorageService {
 
           final resolvedId = resolveIndividualPatientId(pMap);
           final currentId = (pMap['patientId'] ?? pMap['id'] ?? '').toString().trim();
-          if (resolvedId.isNotEmpty && (currentId.isEmpty || currentId != resolvedId)) {
+          if (resolvedId.isNotEmpty && (currentId.isEmpty || !samePatientId(currentId, resolvedId))) {
             pMap['patientId'] = resolvedId;
             pMap['id'] = resolvedId;
             changed = true;
@@ -12537,7 +12344,7 @@ class LocalStorageService {
 
           final resolvedId = resolveIndividualPatientId(eMap);
           final currentId = (eMap['patientId'] ?? eMap['id'] ?? '').toString().trim();
-          if (resolvedId.isNotEmpty && (currentId.isEmpty || currentId != resolvedId)) {
+          if (resolvedId.isNotEmpty && (currentId.isEmpty || !samePatientId(currentId, resolvedId))) {
             eMap['patientId'] = resolvedId;
             changed = true;
           }
@@ -12570,7 +12377,7 @@ class LocalStorageService {
 
           final resolvedId = resolveIndividualPatientId(prMap);
           final currentId = (prMap['patientId'] ?? prMap['id'] ?? '').toString().trim();
-          if (resolvedId.isNotEmpty && (currentId.isEmpty || currentId != resolvedId)) {
+          if (resolvedId.isNotEmpty && (currentId.isEmpty || !samePatientId(currentId, resolvedId))) {
             prMap['patientId'] = resolvedId;
             changed = true;
           }
@@ -12651,6 +12458,11 @@ class LocalStorageService {
         }
 
         final sanitized = sanitize(pMap);
+        // Already there and the same: no rewrite (this ran every 6 hours for each such child).
+        final already = pBox.get(newChildKey);
+        if (already is Map && const DeepCollectionEquality().equals(Map<String, dynamic>.from(already), sanitized)) {
+          continue;
+        }
         await pBox.put(newChildKey, sanitized);
         patientsRepaired++;
       }
@@ -12681,7 +12493,13 @@ class LocalStorageService {
 
       if (cnic.isNotEmpty && name.isNotEmpty) {
         final correctPid = patientKeyByName['${cnic}_$name'];
-        if (correctPid != null && correctPid.isNotEmpty && correctPid != currentPid) {
+        // Only an id the base repair above agrees with: otherwise the two repairs swapped
+        // the id back and forth on every run (DATA_MERGE_PLAN Step E.5).
+        final resolved = resolveIndividualPatientId(prMap);
+        if (correctPid != null &&
+            correctPid.isNotEmpty &&
+            !samePatientId(correctPid, currentPid) &&
+            (resolved.isEmpty || samePatientId(correctPid, resolved))) {
           prMap['patientId'] = correctPid;
           if (correctPid.contains('_child_')) {
             prMap['isAdult'] = false;
@@ -12704,7 +12522,11 @@ class LocalStorageService {
 
       if (cnic.isNotEmpty && name.isNotEmpty) {
         final correctPid = patientKeyByName['${cnic}_$name'];
-        if (correctPid != null && correctPid.isNotEmpty && correctPid != currentPid) {
+        final resolved = resolveIndividualPatientId(eMap);
+        if (correctPid != null &&
+            correctPid.isNotEmpty &&
+            !samePatientId(correctPid, currentPid) &&
+            (resolved.isEmpty || samePatientId(correctPid, resolved))) {
           eMap['patientId'] = correctPid;
           if (correctPid.contains('_child_')) {
             eMap['isAdult'] = false;

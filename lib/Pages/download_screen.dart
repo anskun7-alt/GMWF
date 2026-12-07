@@ -20,6 +20,7 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import '../services/local_storage_service.dart';
+import '../services/branch_desk_settings.dart';
 import '../services/dispensary_archive.dart';
 import '../services/finance_local_storage.dart';
 import '../services/donations_local_storage.dart';
@@ -179,7 +180,16 @@ class _DownloadScreenState extends State<DownloadScreen>
         final data = d.data();
         final name = (data['name'] ?? d.id).toString();
         list.add({'id': d.id, 'name': name});
-        await localBranchesBox.put('branch:${d.id}', {'id': d.id, 'name': name});
+        // Merge, never a {id, name} stub over a record this PC already holds (its
+        // settings, sessions and facilities would be lost).
+        final kept = localBranchesBox.get('branch:${d.id}');
+        await localBranchesBox.put('branch:${d.id}', {
+          if (kept is Map) ...Map<String, dynamic>.from(kept),
+          'id': d.id,
+          'name': name,
+        });
+        // The branch's desk-facing settings, dated (newest wins; nothing else is stored).
+        await BranchDeskSettings.applyRemote(d.id, data);
       }
       
       if (mounted) {

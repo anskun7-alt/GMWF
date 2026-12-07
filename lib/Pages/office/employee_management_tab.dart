@@ -31,6 +31,8 @@ import 'holiday_manager_dialog.dart';
 import 'employee_detail_page.dart';
 import 'offboard_dialog.dart';
 import '../../widgets/gmwf_pickers.dart';
+import '../../widgets/gmwf_dialog.dart';
+import '../../widgets/gmwf_empty_state.dart';
 import 'finance_report_helper.dart';
 
 /// One roster line: the attendance record of the day plus the fields the
@@ -209,7 +211,7 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
     }
   }
 
-  // ── Shared dialog shell (same look as offboard_dialog.dart) ────────────────
+  // ── Dialog shell: the app-wide GmwfDialog (lib/widgets/gmwf_dialog.dart) ───
   Widget _dialogShell(
     BuildContext ctx, {
     required IconData icon,
@@ -224,72 +226,18 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
     bool scrollBody = true,
     VoidCallback? onClose,
   }) {
-    final c = ctx.comfort;
-    final t = tone ?? c.brand;
-    return Dialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-      clipBehavior: Clip.antiAlias,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: maxWidth, maxHeight: maxHeight),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Container(
-              padding: const EdgeInsetsDirectional.fromSTEB(20, 16, 12, 14),
-              decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border))),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  Container(
-                    width: 32,
-                    height: 32,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(color: t.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(8)),
-                    child: Icon(icon, color: t, size: 18),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(title, style: GText.body1Bold(c.textPrimary)),
-                        if (subtitle != null && subtitle.isNotEmpty) ...[
-                          const SizedBox(height: 2),
-                          Text(subtitle, style: GText.caption(c.textSecondary)),
-                        ],
-                      ],
-                    ),
-                  ),
-                  ...headerActions,
-                  IconButton(
-                    tooltip: 'Close',
-                    onPressed: onClose ?? () => Navigator.pop(ctx),
-                    icon: Icon(GIcons.close, color: c.textSecondary),
-                  ),
-                ],
-              ),
-            ),
-            Flexible(
-              child: scrollBody
-                  ? SingleChildScrollView(padding: const EdgeInsets.all(20), child: body)
-                  : Padding(padding: const EdgeInsets.all(20), child: body),
-            ),
-            if (actions.isNotEmpty)
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                decoration: BoxDecoration(border: Border(top: BorderSide(color: c.border))),
-                child: Wrap(
-                  alignment: WrapAlignment.end,
-                  spacing: 12,
-                  runSpacing: 8,
-                  children: actions,
-                ),
-              ),
-          ],
-        ),
-      ),
+    return GmwfDialog(
+      icon: icon,
+      tone: tone,
+      title: title,
+      subtitle: subtitle,
+      body: body,
+      actions: actions,
+      headerActions: headerActions,
+      maxWidth: maxWidth,
+      maxHeight: maxHeight,
+      scrollBody: scrollBody,
+      onClose: onClose ?? () => Navigator.pop(ctx),
     );
   }
 
@@ -1164,43 +1112,33 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
             Text('Click a day to show its attendance. Showing now: ${GmwfDates.dayDmy(widget.date)}.',
                 style: GText.caption(c.textMuted)),
           ]);
-          return Dialog(
-            backgroundColor: c.surface,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 760),
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(20, 18, 20, 14),
-                child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  Row(children: [
-                    Icon(GIcons.calendar, size: 18, color: c.brand),
-                    const SizedBox(width: Gsp.sp2),
-                    Expanded(child: Text('Attendance calendar', style: GText.h3(c.textPrimary))),
-                    TextButton(onPressed: () => Navigator.of(ctx).pop(DateTime(now.year, now.month, now.day)), child: const Text('Go to today')),
-                  ]),
-                  const SizedBox(height: Gsp.sp3),
-                  LayoutBuilder(builder: (_, box) {
-                    if (box.maxWidth < 620) {
-                      return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                        grid,
-                        Divider(height: Gsp.sp5, color: c.border),
-                        figures,
-                      ]);
-                    }
-                    return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      SizedBox(width: 360, child: grid),
-                      const SizedBox(width: Gsp.sp5),
-                      Expanded(child: figures),
-                    ]);
-                  }),
-                  const SizedBox(height: Gsp.sp2),
-                  Align(
-                    alignment: AlignmentDirectional.centerEnd,
-                    child: TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Close')),
-                  ),
-                ]),
-              ),
-            ),
+          return _dialogShell(
+            ctx,
+            icon: GIcons.calendar,
+            title: 'Attendance calendar',
+            subtitle: 'Pick a day to see its attendance',
+            maxWidth: 760,
+            maxHeight: 820,
+            headerActions: [
+              TextButton(onPressed: () => Navigator.of(ctx).pop(DateTime(now.year, now.month, now.day)), child: const Text('Go to today')),
+            ],
+            body: LayoutBuilder(builder: (_, box) {
+              if (box.maxWidth < 620) {
+                return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  grid,
+                  Divider(height: Gsp.sp5, color: c.border),
+                  figures,
+                ]);
+              }
+              return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                SizedBox(width: 360, child: grid),
+                const SizedBox(width: Gsp.sp5),
+                Expanded(child: figures),
+              ]);
+            }),
+            actions: [
+              TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Close')),
+            ],
           );
         });
       },
@@ -1426,10 +1364,10 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
       rowHeight: 52,
       pageSizes: const [50, 100, 200],
       onRowTap: (r) => _onRowTap(r, monthKey, isSunday, wide),
-      empty: AppEmptyState(
-        icon: GIcons.users,
+      empty: GmwfEmptyState(
+        illustration: GEmptyIllustrationKind.people,
         title: 'No employees found',
-        subtitle: 'Add a new employee to get started or adjust your filters.',
+        message: 'Add a new employee to get started or adjust your filters.',
         compact: true,
         action: FilledButton.icon(
           onPressed: widget.onAddEmployee,
@@ -2250,10 +2188,10 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
           );
         }).whenComplete(() => _sheetKey = null);
       },
-      empty: const AppEmptyState(
-        icon: GIcons.users,
+      empty: const GmwfEmptyState(
+        illustration: GEmptyIllustrationKind.people,
         title: 'No offboarded staff found',
-        subtitle: 'Employees moved to offboarded status will appear in this category.',
+        message: 'Employees moved to offboarded status will appear in this category.',
         compact: true,
       ),
       columns: [
@@ -2342,9 +2280,13 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
     final reasonC = TextEditingController();
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Delete $name permanently?'),
-        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      builder: (ctx) => _dialogShell(
+        ctx,
+        icon: GIcons.delete,
+        tone: ctx.comfort.danger,
+        title: 'Delete $name permanently?',
+        onClose: () => Navigator.pop(ctx, false),
+        body: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text('The employee record is removed on every PC and does not come back. This cannot be undone. '
               'Any login account of this person is NOT touched (Users screen).',
               style: GText.body2(ctx.comfort.textSecondary)),
@@ -2353,12 +2295,13 @@ class _EmployeeManagementTabState extends State<EmployeeManagementTab> {
         ]),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: ctx.comfort.danger),
+          GmwfPrimaryButton(
+            label: 'Delete',
+            icon: GIcons.delete,
+            danger: true,
             onPressed: () {
               if (reasonC.text.trim().length >= 3) Navigator.pop(ctx, true);
             },
-            child: const Text('Delete'),
           ),
         ],
       ),

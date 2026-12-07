@@ -533,7 +533,8 @@ class StatusActionMenu extends StatelessWidget {
                       itemCount: auditList.length,
                       itemBuilder: (context, idx) {
                         final log = auditList[idx];
-                        final logStatus = log['status'] ?? 'unknown';
+                        // A transfer line carries no status (the fee rules would read it as one).
+                        final logStatus = log['status'] ?? (log['type'] == 'branch_transfer' ? 'transfer' : 'unknown');
                         final logType = log['type'] ?? 'info';
                         final logDate = _parseDateTime(log['date']);
                         final logReason = log['reason'] ?? '';

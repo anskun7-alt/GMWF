@@ -15,6 +15,7 @@ import '../services/local_storage_service.dart';
 import '../services/cloud_messaging_service.dart';
 import '../services/auto_update_service.dart';
 import '../widgets/notification_bell_popover.dart';
+import '../widgets/gmwf_empty_state.dart';
 import 'request.dart';
 import 'home/home_module_host.dart';
 
@@ -736,31 +737,14 @@ class _NotificationScreenState extends State<NotificationScreen> {
 
             final emptyState = Center(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const GEmptyIllustration(
-                      GEmptyIllustrationKind.notifications,
-                      size: 140,
-                      fallbackIcon: Icons.notifications_none_outlined,
-                    ),
-                    const SizedBox(height: Gsp.sp3),
-                    Text(
-                      _filterStatus == 'unread'
-                          ? 'No unread notifications or pending requests'
-                          : 'No notifications yet',
-                      style: GText.body1Bold(c.textPrimary),
-                    ),
-                    const SizedBox(height: Gsp.sp1),
-                    Text(
-                      _filterStatus == 'unread'
-                          ? 'You are all caught up on alerts and updates.'
-                          : 'New alerts, approvals, and announcements will appear here.',
-                      textAlign: TextAlign.center,
-                      style: GText.body2(c.textSecondary),
-                    ),
-                  ],
+                child: GmwfEmptyState(
+                  illustration: GEmptyIllustrationKind.notifications,
+                  title: _filterStatus == 'unread'
+                      ? 'No unread notifications or pending requests'
+                      : 'No notifications yet',
+                  message: _filterStatus == 'unread'
+                      ? 'You are all caught up on alerts and updates.'
+                      : 'New alerts, approvals, and announcements will appear here.',
                 ),
               ),
             );

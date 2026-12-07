@@ -18,6 +18,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 
+import '../cloud/cloud_db.dart';
+import '../cloud/cloud_usage_meter.dart';
 import '../cloud/sync_log.dart';
 import '../local_storage_service.dart';
 import '../quota_service.dart';
@@ -157,7 +159,9 @@ class StockCloud {
   static Future<({double quantity, int rev, List<String> lastOps})?> _applyGroup(
       StockPool pool, String medicineId, List<StockMovement> moves, Map<String, dynamic>? details) async {
     final ref = docRef(pool, medicineId);
+    var wrote = false;
     final txFuture = FirebaseFirestore.instance.runTransaction((tx) async {
+      wrote = false; // a retried transaction starts again
       final snap = await tx.get(ref);
       final cur = snap.exists ? snap.data() : null;
       // Never resurrect a wiped/deleted batch in Firestore from an orphan dispense movement.
@@ -181,6 +185,7 @@ class StockCloud {
         'lastUpdated': FieldValue.serverTimestamp(),
       };
       tx.set(ref, write, SetOptions(merge: true));
+      wrote = true;
       return (
         quantity: (merged['quantity'] as num).toDouble(),
         rev: merged['rev'] as int,
@@ -190,7 +195,17 @@ class StockCloud {
     // When the time limit ends the wait first, the transaction's own later failure (quota,
     // timeout) must not surface as an unhandled error in gmwf_crash.log.
     guardLateError(txFuture);
-    return txFuture.timeout(_timeout);
+    final res = await txFuture.timeout(_timeout);
+    // SDK transaction: not seen by CloudDb, so it is counted here (one write per batch).
+    if (wrote) _countWrite(ref.path);
+    return res;
+  }
+
+  static void _countWrite(String path) {
+    try {
+      QuotaService.recordWrites(1);
+      CloudUsageMeter.recordWrites([path]);
+    } catch (_) {}
   }
 
   /// Marks [f]'s eventual error as handled (the caller already stopped waiting for it).
@@ -228,7 +243,11 @@ class StockCloud {
       return false;
     }
     try {
-      final w = docRef(pool, medicineId)
+      // Through CloudDb (2026-12-05): counted, and skipped when this PC already delivered
+      // exactly these details (every restock with details and every LAN re-send of them
+      // rewrote the document before).
+      final w = CloudDb.instance
+          .doc(docRef(pool, medicineId).path)
           .set({...d, 'updatedAt': FieldValue.serverTimestamp()}, SetOptions(merge: true));
       guardLateError(w);
       await w.timeout(_timeout);
@@ -248,7 +267,8 @@ class StockCloud {
       return false;
     }
     try {
-      final w = docRef(pool, medicineId)
+      final w = CloudDb.instance
+          .doc(docRef(pool, medicineId).path)
           .set({'deleted': true, 'updatedAt': FieldValue.serverTimestamp()}, SetOptions(merge: true));
       guardLateError(w);
       await w.timeout(_timeout);

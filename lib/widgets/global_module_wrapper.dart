@@ -199,7 +199,12 @@ class _GlobalModuleWrapperState extends State<GlobalModuleWrapper>
             .doc(myBranchId)
             .get();
         final name = (doc.data()?['name'] as String?) ?? myBranchId;
-        await localBranchesBox.put('branch:$myBranchId', {'id': myBranchId, 'name': name});
+        final kept = localBranchesBox.get('branch:$myBranchId'); // merge, never a stub over a record
+        await localBranchesBox.put('branch:$myBranchId', {
+          if (kept is Map) ...Map<String, dynamic>.from(kept),
+          'id': myBranchId,
+          'name': name,
+        });
 
         if (mounted) {
           setState(() {
@@ -272,7 +277,9 @@ class _GlobalModuleWrapperState extends State<GlobalModuleWrapper>
         final idLower = id.toLowerCase();
         final isOffboarded = data['isOffboarded'] == true || data['status'] == 'offboarded';
         
+        final kept = localBranchesBox.get('branch:$id'); // merge, never a stub over a record
         await localBranchesBox.put('branch:$id', {
+          if (kept is Map) ...Map<String, dynamic>.from(kept),
           'id': id,
           'name': name,
           'isOffboarded': isOffboarded,

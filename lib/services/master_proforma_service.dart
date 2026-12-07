@@ -3056,7 +3056,7 @@ class MasterProformaService {
   }
 
   /// Checks whether a given user/role has permission to add Proforma catalog items (Register Medicine).
-  /// Strictly allowed: Chairman, HQ Manager / Admin / Supervisor.
+  /// Allowed: Chairman, HQ Manager / Admin, Branch Manager (not Supervisor, user 2026-12-05).
   /// Strictly blocked: Doctor, Dispenser, Hybrid, Receptionist.
   static bool canManageProformaCatalog({String? role, Map<String, dynamic>? userData}) {
     String r = (role ?? '').trim().toLowerCase();
@@ -3078,8 +3078,11 @@ class MasterProformaService {
     if (r.contains('doctor') || r.contains('dispens') || r.contains('hybrid') || r.contains('reception')) {
       return false;
     }
+    // Registering / editing the master list: HQ level and Branch Managers only
+    // (user, 2026-12-05). Supervisors request new medicines from HQ instead.
+    if (r.contains('supervisor')) return false;
 
-    // Allow Chairman, HQ Manager, Admin, Supervisor, President
+    // Allow Chairman, HQ Manager, Admin, Branch Manager, President
     if (r.contains('chairman') ||
         r.contains('president') ||
         r.contains('hqmanager') ||

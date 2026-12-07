@@ -2,11 +2,10 @@
 
 import 'dart:async';
 import 'package:gmwf/widgets/gmwf_pickers.dart';
-import 'package:gmwf/design/tokens/soft_palette.dart';
 import 'package:gmwf/pages/home/home_module_host.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/foundation.dart' show listEquals, kIsWeb;
 import 'package:flutter/rendering.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:intl/intl.dart' hide TextDirection;
@@ -18,6 +17,8 @@ import '../models/madrassa_hifz_progress.dart';
 import '../widgets/madrassa_common_widgets.dart';
 import '../utils/madrassa_report_helper.dart';
 import '../utils/madrassa_local_storage.dart';
+import '../utils/madrassa_cloud_freshness.dart';
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import '../../../services/firebase_session_guard.dart';
@@ -27,7 +28,8 @@ import '../../../services/image_upload_service.dart';
 import '../../../widgets/read_only_document_tile.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import '../../../widgets/appearance_dialog.dart';
-import 'package:gmwf_ui/gmwf_ui.dart' as ui show GTheme, GThemeChoice;
+import 'package:gmwf_ui/gmwf_ui.dart' as ui show GTheme, GThemeChoice, GText;
+import 'package:gmwf_ui/gmwf_ui.dart' show GIcons;
 import '../../../services/user_theme_service.dart';
 import '../../../services/sync_service.dart';
 import '../utils/islamic_calendar_helper.dart';
@@ -94,7 +96,7 @@ class ParentReportCard extends StatefulWidget {
   State<ParentReportCard> createState() => _ParentReportCardState();
 }
 
-class _ParentReportCardState extends State<ParentReportCard> {
+class _ParentReportCardState extends State<ParentReportCard> with WidgetsBindingObserver {
   late int _selectedYear;
   late int _selectedMonth;
   late DateTime _selectedDate;
@@ -121,17 +123,58 @@ class _ParentReportCardState extends State<ParentReportCard> {
 
   bool _isSyncing = false;
   DateTime? _lastSyncTime;
-  static const Duration _syncCooldown = Duration(seconds: 60);
+
+  /// A manual refresh (pull down / menu) reads again at most this often.
+  static const Duration _syncCooldown = Duration(seconds: 20);
+
+  /// Reads this student's month, fee payments and record from the cloud (user, 2026-12-05:
+  /// parents saw old data with nothing to say so). [force]: a manual refresh, which reads
+  /// even inside the read budget; otherwise (screen opened / app back on screen) each part
+  /// reads only when its budget allows (MadrassaLocalStorage). The result shows in the
+  /// "Last updated" line ([MadrassaCloudFreshness]).
+  Future<void> _refreshFromCloud({required bool force}) async {
+    final branch = _effectiveBranch;
+    if (branch.isEmpty || widget.studentId.isEmpty || Firebase.apps.isEmpty) return;
+    // No connection at all: say so at once instead of waiting for time-outs.
+    if (!kIsWeb) {
+      try {
+        final links = await Connectivity().checkConnectivity();
+        if (links.every((r) => r == ConnectivityResult.none)) {
+          MadrassaCloudFreshness.recordProblem(branch, MadrassaCloudProblem.offline);
+          return;
+        }
+      } catch (_) {}
+    }
+    // The open day and the next stay live (after midnight the date changes, so listen again).
+    final now = DateTime.now();
+    for (final d in [now, now.add(const Duration(days: 1))]) {
+      MadrassaLocalStorage.listenToLogsRealtime(branch, DateFormat('yyyy-MM-dd').format(d));
+    }
+    const limit = Duration(seconds: 20);
+    await Future.wait([
+      MadrassaLocalStorage.downloadLogsForMonth(branch, _selectedYear, _selectedMonth, force: force)
+          .timeout(limit, onTimeout: () => MadrassaCloudFreshness.recordProblem(branch, MadrassaCloudProblem.unreachable)),
+      MadrassaLocalStorage.downloadFeePaymentsForStudent(branch, widget.studentId, force: force)
+          .timeout(limit, onTimeout: () {}),
+      MadrassaLocalStorage.refreshGuardianStudent(branch, widget.studentId, force: force)
+          .timeout(limit, onTimeout: () {}),
+      if (force) MadrassaLocalStorage.downloadHolidays(branch, force: true).timeout(limit, onTimeout: () {}),
+      if (force) MadrassaLocalStorage.downloadConfig(branch).timeout(limit, onTimeout: () {}),
+    ]);
+    if (mounted) setState(() {}); // the fee card and the student record are read in build
+  }
 
   Future<void> _syncLatestData(BuildContext context) async {
     if (_isSyncing) return;
     final now = DateTime.now();
+    final urdu = context.isUrdu;
     if (_lastSyncTime != null && now.difference(_lastSyncTime!) < _syncCooldown) {
+      final at = MadrassaCloudFreshness.lastSuccess(_effectiveBranch);
       if (mounted) {
-        AppToast.showSnackBar(context, 
+        AppToast.showSnackBar(context,
           SnackBar(
-            content: Text(context.isUrdu ? 'مقامی ڈیٹا پہلے ہی تازہ ترین ہے' : 'Showing up-to-date data from local storage'),
-            backgroundColor: context.comfort.brand,
+            content: Text(MadrassaCloudFreshness.lastUpdatedLine(at, now: now, urdu: urdu),
+                style: TextStyle(fontFamily: urdu ? 'Noori' : null)),
             behavior: SnackBarBehavior.floating,
             duration: const Duration(seconds: 2),
           ),
@@ -142,32 +185,26 @@ class _ParentReportCardState extends State<ParentReportCard> {
     _lastSyncTime = now;
     setState(() => _isSyncing = true);
     try {
-      if (widget.branchId.isNotEmpty) {
-        if (widget.studentId.isNotEmpty) {
-          await MadrassaLocalStorage.downloadStudentsForGuardian(widget.branchId, [widget.studentId])
-              .timeout(const Duration(seconds: 5), onTimeout: () {});
-        }
-        await MadrassaLocalStorage.downloadLogsForMonth(widget.branchId, _selectedYear, _selectedMonth, force: true)
-            .timeout(const Duration(seconds: 5), onTimeout: () {});
-        await MadrassaLocalStorage.downloadHolidays(widget.branchId, force: true)
-            .timeout(const Duration(seconds: 5), onTimeout: () {});
-        await MadrassaLocalStorage.downloadConfig(widget.branchId)
-            .timeout(const Duration(seconds: 5), onTimeout: () {});
-      }
+      await _refreshFromCloud(force: true);
+      // The guardian's own replies / leave requests still waiting on this phone go out too.
       await SyncService().triggerUpload().timeout(const Duration(seconds: 5), onTimeout: () {});
-      if (mounted) {
-        AppToast.showSnackBar(context, 
+      if (mounted && context.mounted) {
+        final problem = MadrassaCloudFreshness.problemFor(_effectiveBranch);
+        final msg = MadrassaCloudFreshness.problemMessage(problem, urdu: urdu) ??
+            (urdu ? 'تازہ معلومات آ گئیں' : 'Information updated');
+        AppToast.showSnackBar(context,
           SnackBar(
             content: Row(
               children: [
-                Icon(Icons.cloud_done_rounded, color: context.comfort.onBrand, size: 20),
+                Icon(problem == MadrassaCloudProblem.none ? Icons.cloud_done_rounded : Icons.cloud_off_rounded,
+                    color: context.comfort.onBrand, size: 20),
                 const SizedBox(width: 8),
-                Text(context.isUrdu ? 'کلاؤڈ سے تازہ ترین معلومات حاصل کر لی گئیں' : 'Latest records downloaded from Cloud'),
+                Expanded(child: Text(msg, style: TextStyle(fontFamily: urdu ? 'Noori' : null))),
               ],
             ),
-            backgroundColor: context.comfort.brand,
+            backgroundColor: problem == MadrassaCloudProblem.none ? context.comfort.brand : context.comfort.warning,
             behavior: SnackBarBehavior.floating,
-            duration: const Duration(seconds: 2),
+            duration: Duration(seconds: problem == MadrassaCloudProblem.none ? 2 : 5),
           ),
         );
       }
@@ -177,6 +214,20 @@ class _ParentReportCardState extends State<ParentReportCard> {
         setState(() => _isSyncing = false);
       }
     }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Back on screen (phones keep the app in memory for days): read what is due.
+    if (state == AppLifecycleState.resumed && !_isSyncing) {
+      unawaited(_refreshFromCloud(force: false));
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
   }
 
   final Set<String> _dismissedCongratsMonths = {};
@@ -262,6 +313,7 @@ class _ParentReportCardState extends State<ParentReportCard> {
     _selectedYear = widget.year ?? now.year;
     _selectedMonth = widget.month ?? now.month;
     _selectedDate = now;
+    WidgetsBinding.instance.addObserver(this);
     _initStreams();
   }
 
@@ -316,6 +368,16 @@ class _ParentReportCardState extends State<ParentReportCard> {
       final cached = MadrassaLocalStorage.getLogsForMonthCached(effBranch, _selectedYear, _selectedMonth);
       if (cached.isEmpty || isCurrent) {
         MadrassaLocalStorage.downloadLogsForMonth(effBranch, _selectedYear, _selectedMonth);
+      }
+      // Fee payments taken at the desk and the student's own record (both were never read
+      // again on a guardian phone); each within its read budget.
+      if (widget.studentId.isNotEmpty) {
+        unawaited(Future.wait([
+          MadrassaLocalStorage.downloadFeePaymentsForStudent(effBranch, widget.studentId),
+          MadrassaLocalStorage.refreshGuardianStudent(effBranch, widget.studentId),
+        ]).then((_) {
+          if (mounted) setState(() {});
+        }).catchError((_) {}));
       }
     }
   }
@@ -2404,70 +2466,98 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
     );
   }
 
+  /// Month switcher: labelled "Previous" / "Next" buttons around the month (2026-12-05: visible
+  /// labels); a narrow slot (< 320 px, e.g. beside the export button on a phone) keeps the
+  /// arrows only. Changing the month runs the same code as before.
   Widget _buildMonthSelector() {
     final date = DateTime(_selectedYear, _selectedMonth);
     final c = context.comfort;
-    return Container(
-      height: 46,
-      padding: const EdgeInsets.symmetric(horizontal: 4),
-      decoration: BoxDecoration(
-        color: c.surface,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: c.border),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          IconButton(
-            visualDensity: VisualDensity.compact,
-            icon: Icon(Icons.chevron_left_rounded, color: c.textSecondary),
-            onPressed: () {
-              setState(() {
-                if (_selectedMonth == 1) {
-                  _selectedMonth = 12;
-                  _selectedYear--;
-                } else {
-                  _selectedMonth--;
-                }
-                _onMonthChanged();
-              });
-            },
-          ),
-          Row(
-            children: [
-              Icon(Icons.calendar_month_rounded, size: 18, color: c.brand),
-              const SizedBox(width: 8),
-              Text(
-                _formatMonthYear(date),
-                style: TextStyle(
-                  fontWeight: FontWeight.w700,
-                  fontSize: 15,
-                  color: c.textPrimary,
-                  fontFamily: context.isUrdu ? 'Noori' : null,
-                ),
-              ),
-            ],
-          ),
-          IconButton(
-            visualDensity: VisualDensity.compact,
-            icon: Icon(Icons.chevron_right_rounded, color: c.textSecondary),
-            onPressed: () {
-              setState(() {
-                if (_selectedMonth == 12) {
-                  _selectedMonth = 1;
-                  _selectedYear++;
-                } else {
-                  _selectedMonth++;
-                }
-                _onMonthChanged();
-              });
-            },
-          ),
-        ],
-      ),
-    );
-  }
+    final urdu = context.isUrdu;
+    void prev() => setState(() {
+          if (_selectedMonth == 1) {
+            _selectedMonth = 12;
+            _selectedYear--;
+          } else {
+            _selectedMonth--;
+          }
+          _onMonthChanged();
+        });
+    void next() => setState(() {
+          if (_selectedMonth == 12) {
+            _selectedMonth = 1;
+            _selectedYear++;
+          } else {
+            _selectedMonth++;
+          }
+          _onMonthChanged();
+        });
+    final labelStyle = urdu
+        ? ui.GText.urdu(c.brand, size: 13, weight: FontWeight.w600).copyWith(height: 1.4)
+        : ui.GText.label(c.brand).copyWith(fontWeight: FontWeight.w600);
+    Widget button({required bool back, required bool labelled}) {
+      final icon = Icon(back ? GIcons.back : GIcons.forward, size: 18);
+      final text = Text(back ? (urdu ? 'پچھلا' : 'Previous') : (urdu ? 'اگلا' : 'Next'), style: labelStyle);
+      if (!labelled) {
+        return IconButton(
+          visualDensity: VisualDensity.compact,
+          tooltip: back ? (urdu ? 'پچھلا مہینہ' : 'Previous month') : (urdu ? 'اگلا مہینہ' : 'Next month'),
+          color: c.textSecondary,
+          icon: icon,
+          onPressed: back ? prev : next,
+        );
+      }
+      return TextButton(
+        onPressed: back ? prev : next,
+        style: TextButton.styleFrom(
+          foregroundColor: c.brand,
+          visualDensity: VisualDensity.compact,
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+        ),
+        child: Row(mainAxisSize: MainAxisSize.min, children: back ? [icon, const SizedBox(width: 4), text] : [text, const SizedBox(width: 4), icon]),
+      );
+    }
 
+    return LayoutBuilder(builder: (context, box) {
+      final labelled = box.maxWidth >= 320;
+      return Container(
+        height: 46,
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        decoration: BoxDecoration(
+          color: c.surface,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: c.border),
+        ),
+        child: Row(
+          children: [
+            button(back: true, labelled: labelled),
+            Expanded(
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(GIcons.calendar, size: 18, color: c.brand),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      _formatMonthYear(date),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 15,
+                        color: c.textPrimary,
+                        fontFamily: urdu ? 'Noori' : null,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            button(back: false, labelled: labelled),
+          ],
+        ),
+      );
+    });
+  }
 
 
   String _logDocId(dynamic l) {
@@ -3552,111 +3642,27 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
     );
   }
 
-  Widget _buildFeeSummaryCompact({required double due, required double totalSavings, required double baseFee, required Map<String, dynamic> fee}) {
-    final c = context.comfort;
-    final urdu = context.isUrdu;
-    String rs(double v) => urdu ? 'روپے ${v.toStringAsFixed(0)}' : 'Rs ${v.toStringAsFixed(0)}';
-
-    final attSavings = (fee['attSavings'] as num?)?.toDouble() ?? 0.0;
-    final uniSavings = (fee['uniSavings'] as num?)?.toDouble() ?? 0.0;
-    final msgSavings = (fee['msgSavings'] as num?)?.toDouble() ?? 0.0;
-    final ptmSavings = (fee['ptmSavings'] as num?)?.toDouble() ?? 0.0;
-    final proRatedBaseFee = (fee['proRatedBaseFee'] as num?)?.toDouble() ?? 0.0;
-    final isProRated = proRatedBaseFee > 0 && proRatedBaseFee < baseFee;
-    final monthText = DateFormat('MMMM yyyy').format(DateTime(_selectedYear, _selectedMonth));
-
+  /// The fee card (guardian home and Fees page). Look only: the figures are the fee logic's
+  /// (`fee`) and the saved payment of the month (same cached read as before).
+  Widget _buildFeeSummaryCompact({
+    required double due,
+    required double totalSavings,
+    required double baseFee,
+    required Map<String, dynamic> fee,
+    MadrassaConfig? config,
+    VoidCallback? onOpenStatement,
+  }) {
     final payment = MadrassaLocalStorage.getFeePaymentCached(widget.branchId, _selectedYear, _selectedMonth, widget.studentId);
-    final payState = MadrassaFeeLogic.paymentState(due, payment);
-    final amountPaid = payState.amountPaid;
-    final discount = payState.discount;
-    final balance = payState.balanceDue;
-    final isPaid = payState.isPaid || due <= 0;
-    final isPartial = !isPaid && payState.isPartial;
-
-    final Color tone = isPaid ? c.success : (isPartial ? c.warning : c.danger);
-    final String statusText = due <= 0
-        ? (urdu ? 'معاف' : 'Waived')
-        : isPaid
-            ? (urdu ? 'ادا شدہ' : 'Paid')
-            : (isPartial ? (urdu ? 'جزوی ادا' : 'Part paid') : (urdu ? 'باقی' : 'Unpaid'));
-
-    final String tip;
-    if (due <= 0) {
-      tip = urdu ? 'ماشاء اللہ! اس مہینے فیس مکمل معاف ہے۔' : 'MashaAllah! The fee is fully waived this month.';
-    } else if (totalSavings > 0) {
-      tip = urdu
-          ? 'آپ نے ${rs(totalSavings)} بچائے۔ حاضری، یونیفارم اور جواب سے مزید بچت ہوتی ہے۔'
-          : 'You saved ${rs(totalSavings)}. Attendance, uniform and replies save more.';
-    } else {
-      tip = urdu ? 'روزانہ حاضری، صاف یونیفارم اور جواب سے فیس کم ہوتی ہے۔' : 'Daily attendance, a clean uniform and replies lower the fee.';
-    }
-
-    Widget row(String label, String value, {Color? color, bool bold = false}) => Padding(
-          padding: const EdgeInsets.symmetric(vertical: 3),
-          child: Row(children: [
-            Expanded(
-              child: Text(label,
-                  style: TextStyle(
-                      fontSize: 13,
-                      color: bold ? c.textPrimary : c.textSecondary,
-                      fontWeight: bold ? FontWeight.w700 : FontWeight.w400,
-                      fontFamily: urdu ? 'Noori' : null)),
-            ),
-            Text(value,
-                style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: bold ? FontWeight.w700 : FontWeight.w600,
-                    color: color ?? c.textPrimary,
-                    fontFeatures: const [FontFeature.tabularFigures()])),
-          ]),
-        );
-
-    return MadrassaCard(
-      icon: Icons.account_balance_wallet_rounded,
-      title: urdu ? 'فیس' : 'Fees',
-      subtitle: monthText,
-      trailing: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-        decoration: BoxDecoration(color: tone.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12)),
-        child: Text(statusText, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: tone, fontFamily: urdu ? 'Noori' : null)),
-      ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-        Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(urdu ? 'باقی رقم' : 'Still to pay', style: TextStyle(fontSize: 12, color: c.textMuted, fontFamily: urdu ? 'Noori' : null)),
-              Text(rs(balance),
-                  style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: tone, fontFeatures: const [FontFeature.tabularFigures()])),
-            ]),
-          ),
-          if (totalSavings > 0)
-            Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-              Text(urdu ? 'بچت' : 'Saved', style: TextStyle(fontSize: 12, color: c.textMuted, fontFamily: urdu ? 'Noori' : null)),
-              Text(rs(totalSavings), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: c.success)),
-            ]),
-        ]),
-        const SizedBox(height: 10),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-          decoration: BoxDecoration(color: c.surfaceSunken, borderRadius: BorderRadius.circular(10)),
-          child: Row(children: [
-            Icon(due <= 0 ? Icons.celebration_rounded : Icons.lightbulb_outline_rounded, size: 16, color: c.brand),
-            const SizedBox(width: 8),
-            Expanded(child: Text(tip, style: TextStyle(fontSize: 12.5, color: c.textSecondary, fontFamily: urdu ? 'Noori' : null))),
-          ]),
-        ),
-        const SizedBox(height: 10),
-        row(context.t('Standard Monthly Base Fee'), rs(baseFee), bold: true),
-        if (isProRated) row(urdu ? 'داخلے کے دن سے فیس' : 'Fee from joining date', rs(proRatedBaseFee)),
-        row(context.t('Attendance Reward'), '− ${rs(attSavings)}', color: c.success),
-        row(context.t('Uniform Cleanliness Reward'), '− ${rs(uniSavings)}', color: c.success),
-        row(context.t('Teacher Reply Response Reward'), '− ${rs(msgSavings)}', color: c.success),
-        row(context.t('PTM Meeting Reward'), '− ${rs(ptmSavings)}', color: c.success),
-        if (amountPaid > 0) row(urdu ? 'ادا کر دیا' : 'Paid', '− ${rs(amountPaid)}', color: c.success),
-        if (discount > 0) row(urdu ? 'خصوصی رعایت' : 'Special concession', '− ${rs(discount)}', color: c.success),
-        Divider(height: 16, color: c.border),
-        row(urdu ? 'اس مہینے کی فیس' : 'Fee for this month', rs(due), bold: true),
-      ]),
+    return GuardianFeeCard(
+      year: _selectedYear,
+      month: _selectedMonth,
+      due: due,
+      totalSavings: totalSavings,
+      baseFee: baseFee,
+      fee: fee,
+      payment: payment,
+      config: config,
+      onOpenStatement: onOpenStatement,
     );
   }
 
@@ -4173,19 +4179,14 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
     final selectedDateStr = DateFormat('yyyy-MM-dd').format(_selectedDate);
     final c = context.comfort;
 
-    final feeSummary = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _buildFeeSummaryCompact(due: due, totalSavings: totalSavings, baseFee: proRatedBaseFee, fee: fee),
-        const SizedBox(height: 6),
-        Align(
-          alignment: AlignmentDirectional.centerEnd,
-          child: Text(
-            context.isUrdu ? 'مکمل فیس کی تفصیلات دیکھیں ←' : 'View Detailed Fee Statement →',
-            style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: c.brand, fontFamily: context.isUrdu ? 'Noori' : null),
-          ),
-        ),
-      ],
+    // The card itself and its labelled "View detailed fee statement" button open the Fees page.
+    final feeSummary = _buildFeeSummaryCompact(
+      due: due,
+      totalSavings: totalSavings,
+      baseFee: proRatedBaseFee,
+      fee: fee,
+      config: config,
+      onOpenStatement: () => _changeTab(3),
     );
 
     final joinDateVal = _studentJoinDate;
@@ -4288,7 +4289,7 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
           const SizedBox(height: 12),
           _buildMonthSelector(),
           const SizedBox(height: 12),
-          _AttendanceCalendar(
+          GuardianAttendanceCalendar(
             studentId: widget.studentId,
             logs: allLogs,
             year: _selectedYear,
@@ -4308,11 +4309,7 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
     // The Quran card opens the Quran page itself (MadrassaCard onTap).
     final clickableQuranCard = embeddedQuranCard;
 
-    final clickableFeeSummary = InkWell(
-      onTap: () => _changeTab(3),
-      borderRadius: MadrassaErp.cardRadius,
-      child: feeSummary,
-    );
+    final clickableFeeSummary = feeSummary;
 
     // Reimagined home: header → today → reminders → calendar → Quran → fees →
     // day details. One column on phones, columns on wider screens.
@@ -4615,7 +4612,7 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
     final urdu = context.isUrdu;
     final wide = isDesktop || isTablet;
     const gap = SizedBox(height: 12);
-    final feeSummary = _buildFeeSummaryCompact(due: due, totalSavings: totalSavings, baseFee: proRatedBaseFee, fee: fee);
+    final feeSummary = _buildFeeSummaryCompact(due: due, totalSavings: totalSavings, baseFee: proRatedBaseFee, fee: fee, config: displayConfig);
 
     final ledgerCard = MadrassaCard(
       icon: Icons.list_alt_rounded,
@@ -5752,9 +5749,9 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
             ),
             const SizedBox(height: 12),
             if (_attendanceFilter == 'all') ...[
-              const _CalendarLegend(),
-              const SizedBox(height: 10),
-              _AttendanceCalendar(
+              GuardianAttendanceCalendar(
+                // The filter chips above already carry this month's counts.
+                showCounts: false,
                 studentId: widget.studentId,
                 logs: allLogs,
                 year: _selectedYear,
@@ -6743,7 +6740,17 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
                                     child: Container(
                                       // Wider on desktop for the three-column home.
                                       constraints: BoxConstraints(maxWidth: isDesktop ? 1440 : 1200),
-                                    child: _buildTabContent(
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        // Is this information current? (user, 2026-12-05)
+                                        if (_selectedTab == 0)
+                                          _DataFreshnessBar(
+                                            branchId: _effectiveBranch,
+                                            refreshing: _isSyncing,
+                                            onRefresh: () => _syncLatestData(context),
+                                          ),
+                                        _buildTabContent(
                                       _selectedTab,
                                       isDesktop: isDesktop,
                                       isTablet: isTablet,
@@ -6771,6 +6778,8 @@ Future<void> _showChangePasswordDialog(BuildContext context) async {
                                       rejoinReason: rejoinReason,
                                       rejoinDate: rejoinDate,
                                       auditList: auditList,
+                                    ),
+                                      ],
                                     ),
                                   ),
                                 ),
@@ -6919,70 +6928,16 @@ class _SectionTitle extends StatelessWidget {
   }
 }
 
-class _CalendarLegend extends StatelessWidget {
-  const _CalendarLegend();
+enum _GDay { none, beforeJoin, holiday, sunday, present, late, leave, absent, closed, notMarked }
 
-  @override
-  Widget build(BuildContext context) {
-    final c = context.comfort;
-    final urdu = context.isUrdu;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    // Refined non-neon theme colours for both light and dark modes.
-    final presentBg = isDark ? const Color(0xFF142B24) : c.successBg;
-    final presentBorder = isDark ? const Color(0xFF234B3D) : c.success.withValues(alpha: 0.4);
-    final presentFg = isDark ? const Color(0xFFCBD5E1) : c.success;
-
-    final absentBg = isDark ? const Color(0xFF2C191B) : c.dangerBg;
-    final absentBorder = isDark ? const Color(0xFF4A2529) : c.danger.withValues(alpha: 0.4);
-    final absentFg = isDark ? const Color(0xFFFCA5A5) : c.danger;
-
-    final leaveBg = isDark ? const Color(0xFF152338) : c.infoBg;
-    final leaveBorder = isDark ? const Color(0xFF223859) : c.info.withValues(alpha: 0.4);
-    final leaveFg = isDark ? const Color(0xFF93C5FD) : c.info;
-
-    final holidayBg = isDark ? const Color(0xFF2A2318) : c.brandSoft;
-    final holidayBorder = isDark ? const Color(0xFF483A24) : c.brand.withValues(alpha: 0.4);
-    final holidayFg = isDark ? const Color(0xFFFDE68A) : c.brand;
-
-    final islamicBg = isDark ? const Color(0xFF2D2416) : c.warningBg;
-    final islamicBorder = isDark ? const Color(0xFF4E3D1F) : c.warning.withValues(alpha: 0.4);
-    final islamicFg = isDark ? const Color(0xFFFDE68A) : c.warning;
-
-    final ptmPresentDot = isDark ? const Color(0xFF4ADE80) : c.success;
-    final ptmMissedDot = isDark ? const Color(0xFFF87171) : c.danger;
-
-    final items = <(Color, Color, Color, String, bool)>[
-      (presentBg, presentBorder, presentFg, urdu ? 'حاضر' : 'Present', false),
-      (absentBg, absentBorder, absentFg, urdu ? 'غیر حاضر' : 'Absent', false),
-      (leaveBg, leaveBorder, leaveFg, urdu ? 'رخصت' : 'Leave', false),
-      (holidayBg, holidayBorder, holidayFg, urdu ? 'چھٹی' : 'Holiday', false),
-      (islamicBg, islamicBorder, islamicFg, urdu ? 'اسلامی تہوار' : 'Islamic holiday', false),
-      (ptmPresentDot, ptmPresentDot, ptmPresentDot, urdu ? 'پی ٹی ایم: شریک' : 'PTM attended', true),
-      (ptmMissedDot, ptmMissedDot, ptmMissedDot, urdu ? 'پی ٹی ایم: غیر حاضر' : 'PTM missed', true),
-    ];
-    return Wrap(
-      spacing: 12,
-      runSpacing: 8,
-      children: [
-        for (final (bg, borderCol, fg, label, isDot) in items)
-          Row(mainAxisSize: MainAxisSize.min, children: [
-            isDot
-                ? Container(width: 7, height: 7, decoration: BoxDecoration(color: fg, shape: BoxShape.circle))
-                : Container(
-                    width: 14,
-                    height: 14,
-                    decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(4), border: Border.all(color: borderCol)),
-                  ),
-            const SizedBox(width: 5),
-            Text(label, style: TextStyle(fontSize: 11.5, color: c.textSecondary, fontFamily: urdu ? 'Noori' : null)),
-          ]),
-      ],
-    );
-  }
-}
-
-class _AttendanceCalendar extends StatelessWidget {
+/// Guardian attendance calendar in the app's one calendar look ([GmwfMonthGrid], redesign
+/// 2026-12-05, look only): Monday first, a soft fill + dot per status (present, late, absent,
+/// leave, holiday, closed, not marked), Sundays tinted, today's number in a filled circle, the
+/// picked day outlined, a PTM icon in the corner, and a legend with the month's counts.
+/// Reads exactly what it read before: the month's logs plus the local day-log cache.
+/// "Closed" = a past working day on which nobody was marked (the fee rule's closed day);
+/// "Not marked" = others were marked that day but this student was not.
+class GuardianAttendanceCalendar extends StatelessWidget {
   final String studentId;
   final List<dynamic> logs;
   final int year;
@@ -6997,8 +6952,17 @@ class _AttendanceCalendar extends StatelessWidget {
   /// False inside a card that already has a frame (no box inside a box).
   final bool framed;
 
-  const _AttendanceCalendar({
+  /// Legend shows the month's counts ("Present 3"); false = colour key only.
+  final bool showCounts;
+
+  /// Today (tests only; null = the clock).
+  final DateTime? now;
+
+  const GuardianAttendanceCalendar({
+    super.key,
     this.framed = true,
+    this.showCounts = true,
+    this.now,
     required this.studentId,
     required this.logs,
     required this.year,
@@ -7011,215 +6975,610 @@ class _AttendanceCalendar extends StatelessWidget {
     this.branchId,
   });
 
+  static const _urduWeekdays = ['پیر', 'منگل', 'بدھ', 'جمعرات', 'جمعہ', 'ہفتہ', 'اتوار'];
+
+  static bool _hasMark(dynamic m) {
+    if (m is! Map) return false;
+    final a = m['attendance']?.toString().toLowerCase().trim() ?? '';
+    return a == 'present' || a == 'absent' || a == 'leave' || a == 'late';
+  }
+
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark || UserThemeService.isDarkMode();
-    final now = DateTime.now();
-    final firstDay = DateTime(year, month, 1);
-    final daysInMonth = DateTime(year, month + 1, 0).day;
-    final firstWeekday = firstDay.weekday; 
-    const dayHeaders = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
-    final ptmDate = config.getPtmDate();
-
-    final activeHijri = IslamicCalendarHelper.fromGregorian(selectedDate);
-    final hijriDateStr = activeHijri.format(isUrdu: context.isUrdu);
-
     final c = context.comfort;
+    final urdu = context.isUrdu;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final clock = now ?? DateTime.now();
+    final todayZero = DateTime(clock.year, clock.month, clock.day);
+    final daysInMonth = DateTime(year, month + 1, 0).day;
+    // The PTM of the month on screen (the fee rule reads the same date).
+    final ptmDate = config.getPtmDate(targetYear: year, targetMonth: month);
+    final joinZero = joinDate == null ? null : DateTime(joinDate!.year, joinDate!.month, joinDate!.day);
+
+    // Logs by day id, read once (the first copy of a day wins, as before).
+    final byId = <String, Map<String, dynamic>>{};
+    for (final l in logs) {
+      try {
+        final lid = (l is Map ? (l['id'] ?? l['date']) : (l is QueryDocumentSnapshot ? l.id : null))?.toString();
+        if (lid == null || byId.containsKey(lid)) continue;
+        final doc = l is Map ? Map<String, dynamic>.from(l) : (l is QueryDocumentSnapshot ? l.data() as Map<String, dynamic>? : null);
+        if (doc != null) byId[lid] = doc;
+      } catch (_) {}
+    }
+
+    // Pass 1: this student's entry per day, and the days on which anyone was marked.
+    final studentData = <int, Map<String, dynamic>?>{};
+    final anyoneMarked = <int>{};
+    for (var d = 1; d <= daysInMonth; d++) {
+      final dateStr = DateFormat('yyyy-MM-dd').format(DateTime(year, month, d));
+      try {
+        final doc = byId[dateStr];
+        final cached = (branchId != null && branchId!.isNotEmpty) ? MadrassaLocalStorage.getDailyLogCached(branchId!, dateStr) : null;
+        if ((doc?.values.any(_hasMark) ?? false) || (cached?.values.any(_hasMark) ?? false)) anyoneMarked.add(d);
+        final logStudentMap = (doc != null && doc[studentId] is Map) ? Map<String, dynamic>.from(doc[studentId] as Map) : <String, dynamic>{};
+        final cachedMap = (cached != null && cached[studentId] is Map) ? Map<String, dynamic>.from(cached[studentId] as Map) : <String, dynamic>{};
+        if (logStudentMap.isNotEmpty || cachedMap.isNotEmpty) studentData[d] = {...logStudentMap, ...cachedMap};
+      } catch (_) {}
+    }
+    final monthHasMarks = anyoneMarked.isNotEmpty;
+
+    // Pass 2: one status per day.
+    final status = <int, _GDay>{};
+    final hints = <int, String>{};
+    final ptmBadge = <int, Color>{};
+    for (var d = 1; d <= daysInMonth; d++) {
+      final date = DateTime(year, month, d);
+      final isPast = date.isBefore(todayZero);
+      final isBeforeJoin = joinZero != null && date.isBefore(joinZero);
+      Map<String, dynamic>? holidayDoc;
+      for (final h in holidaysData) {
+        final hDate = h['date'] as DateTime?;
+        if (hDate != null && hDate.year == date.year && hDate.month == date.month && hDate.day == date.day) {
+          holidayDoc = h;
+          break;
+        }
+      }
+      final islamicEvent = IslamicCalendarHelper.getIslamicEvent(date);
+      final isIslamicHoliday = islamicEvent != null && islamicEvent.isOfficialHoliday;
+      final isHoliday = holidayDoc != null || isIslamicHoliday;
+
+      final data = studentData[d];
+      final att = data?['attendance']?.toString().toLowerCase().trim();
+      final leaveStatus = data?['leaveStatus']?.toString().toLowerCase().trim();
+      final isLeave = att == 'leave' ||
+          att == 'leave_requested' ||
+          ((att == null || att.isEmpty) &&
+              (leaveStatus == 'approved' ||
+                  (data?['isParentRequested'] == true &&
+                      leaveStatus != 'denied' &&
+                      leaveStatus != 'declined' &&
+                      leaveStatus != 'cancelled')));
+
+      final _GDay s;
+      if (isBeforeJoin) {
+        s = _GDay.beforeJoin;
+      } else if (isHoliday) {
+        s = _GDay.holiday;
+        hints[d] = (isIslamicHoliday && holidayDoc == null)
+            ? (urdu ? islamicEvent.titleUr : islamicEvent.titleEn)
+            : (holidayDoc?['name']?.toString() ?? (urdu ? 'چھٹی' : 'Holiday'));
+      } else if (att == 'present') {
+        s = _GDay.present;
+      } else if (att == 'late') {
+        s = _GDay.late;
+      } else if (isLeave) {
+        s = _GDay.leave;
+      } else if (att == 'absent') {
+        s = _GDay.absent;
+      } else if (date.weekday == DateTime.sunday) {
+        s = _GDay.sunday;
+      } else if (!isPast) {
+        s = _GDay.none;
+      } else if (monthHasMarks && !anyoneMarked.contains(d)) {
+        s = _GDay.closed;
+      } else {
+        s = _GDay.notMarked;
+      }
+      status[d] = s;
+
+      final isPtm = date.year == ptmDate.year && date.month == ptmDate.month && date.day == ptmDate.day;
+      if (isPtm && !isBeforeJoin) {
+        final attended = data?['ptm'] == true;
+        ptmBadge[d] = isPast ? (attended ? c.success : c.danger) : c.info;
+        hints[d] = isPast
+            ? (attended ? (urdu ? 'پی ٹی ایم: شریک' : 'PTM: attended') : (urdu ? 'پی ٹی ایم: شریک نہیں' : 'PTM: missed'))
+            : (urdu ? 'پی ٹی ایم' : 'PTM');
+      }
+    }
+
+    Color soft(Color col) => Color.alphaBlend(col.withValues(alpha: isDark ? 0.22 : 0.13), c.surface);
+    String word(_GDay s) => switch (s) {
+          _GDay.present => urdu ? 'حاضر' : 'Present',
+          _GDay.late => urdu ? 'دیر سے' : 'Late',
+          _GDay.absent => urdu ? 'غیر حاضر' : 'Absent',
+          _GDay.leave => urdu ? 'رخصت' : 'Leave',
+          _GDay.holiday => urdu ? 'چھٹی' : 'Holiday',
+          _GDay.closed => urdu ? 'بند' : 'Closed',
+          _GDay.notMarked => urdu ? 'درج نہیں' : 'Not marked',
+          _GDay.sunday => urdu ? 'اتوار' : 'Sunday',
+          _GDay.beforeJoin => urdu ? 'داخلے سے پہلے' : 'Before joining',
+          _GDay.none => '',
+        };
+    Color? tone(_GDay s) => switch (s) {
+          _GDay.present => c.success,
+          _GDay.late => c.warning,
+          _GDay.absent => c.danger,
+          _GDay.leave => c.info,
+          _GDay.holiday => c.brand,
+          _ => null,
+        };
+
+    GmwfDayLook look(DateTime date) {
+      final d = date.day;
+      final s = status[d] ?? _GDay.none;
+      final col = tone(s);
+      return GmwfDayLook(
+        fill: col != null ? soft(col) : (s == _GDay.closed ? c.surfaceSunken : null),
+        border: s == _GDay.notMarked ? c.border : null,
+        foreground: switch (s) {
+          _GDay.closed => c.textMuted,
+          _GDay.notMarked || _GDay.none => c.textSecondary,
+          _GDay.sunday => c.warning,
+          _ => c.textPrimary,
+        },
+        dot: col,
+        faded: s == _GDay.beforeJoin,
+        badge: ptmBadge[d] != null ? GIcons.team : null,
+        badgeColor: ptmBadge[d],
+        tooltip: hints[d],
+        status: [word(s), ?hints[d]].where((e) => e.isNotEmpty).join(', '),
+      );
+    }
+
+    // Legend with the month's counts.
+    final counts = <_GDay, int>{};
+    for (final s in status.values) {
+      counts[s] = (counts[s] ?? 0) + 1;
+    }
+    final keyItems = <_GDay>[
+      _GDay.present,
+      if (!showCounts || (counts[_GDay.late] ?? 0) > 0) _GDay.late,
+      _GDay.absent,
+      _GDay.leave,
+      if (!showCounts || (counts[_GDay.holiday] ?? 0) > 0) _GDay.holiday,
+      if ((counts[_GDay.closed] ?? 0) > 0) _GDay.closed,
+      if (!showCounts || (counts[_GDay.notMarked] ?? 0) > 0) _GDay.notMarked,
+    ];
+    final legendStyle = urdu
+        ? ui.GText.urdu(c.textSecondary, size: 12).copyWith(height: 1.5)
+        : ui.GText.caption(c.textSecondary);
+    final countStyle = ui.GText.caption(c.textPrimary).copyWith(fontWeight: FontWeight.w700, fontFeatures: const [FontFeature.tabularFigures()]);
+    Widget swatch(_GDay s) {
+      final col = tone(s);
+      if (col != null) {
+        return Container(
+          width: 14,
+          height: 14,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(color: soft(col), borderRadius: BorderRadius.circular(4)),
+          child: Container(width: 6, height: 6, decoration: BoxDecoration(color: col, shape: BoxShape.circle)),
+        );
+      }
+      return Container(
+        width: 14,
+        height: 14,
+        decoration: BoxDecoration(
+          color: s == _GDay.closed ? c.surfaceSunken : null,
+          borderRadius: BorderRadius.circular(4),
+          border: Border.all(color: s == _GDay.closed ? c.border.withValues(alpha: 0.5) : c.border),
+        ),
+      );
+    }
+
+    Widget keyItem(Widget mark, String label, {int? count}) => Row(mainAxisSize: MainAxisSize.min, children: [
+          mark,
+          const SizedBox(width: 5),
+          Text(label, style: legendStyle),
+          if (count != null) ...[
+            const SizedBox(width: 4),
+            Text('$count', style: countStyle),
+          ],
+        ]);
+
+    final hasPtm = ptmBadge.isNotEmpty;
+    final legend = Wrap(
+      spacing: 12,
+      runSpacing: 6,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        for (final s in keyItems) keyItem(swatch(s), word(s), count: showCounts ? (counts[s] ?? 0) : null),
+        if (hasPtm || !showCounts) keyItem(Icon(GIcons.team, size: 14, color: hasPtm ? ptmBadge.values.first : c.info), urdu ? 'پی ٹی ایم' : 'PTM'),
+        keyItem(
+          Container(width: 14, height: 14, decoration: BoxDecoration(color: c.brand, shape: BoxShape.circle)),
+          urdu ? 'آج' : 'Today',
+        ),
+      ],
+    );
+
+    final hijriDateStr = IslamicCalendarHelper.fromGregorian(selectedDate).format(isUrdu: urdu);
     return Container(
       padding: framed ? const EdgeInsets.all(12) : EdgeInsets.zero,
       decoration: framed
-          ? BoxDecoration(
-              color: c.surface,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: c.border),
-            )
+          ? BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(12), border: Border.all(color: c.border))
           : null,
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-            margin: const EdgeInsets.only(bottom: 12),
-            decoration: BoxDecoration(color: c.surfaceSunken, borderRadius: BorderRadius.circular(14)),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
+          Center(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              margin: const EdgeInsets.only(bottom: 10),
+              decoration: BoxDecoration(color: c.surfaceSunken, borderRadius: BorderRadius.circular(14)),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
                 Icon(Icons.nightlight_round, size: 14, color: c.textMuted),
                 const SizedBox(width: 6),
-                Text(
-                  hijriDateStr,
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c.textSecondary, fontFamily: context.isUrdu ? 'Noori' : null),
-                ),
-              ],
-            ),
-          ),
-          Row(
-            children: dayHeaders
-                .map((d) => Expanded(child: Center(child: Text(d, style: TextStyle(fontSize: 11, color: c.textMuted, fontWeight: FontWeight.w700)))))
-                .toList(),
-          ),
-          const SizedBox(height: 8),
-          LayoutBuilder(builder: (context, box) => GridView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 7,
-              mainAxisSpacing: 6,
-              crossAxisSpacing: 6,
-              // Square on phones; on wide screens the boxes stay 46 px tall instead of
-              // growing into large tiles (user, 2026-12-02: desktop layout).
-              mainAxisExtent: (((box.maxWidth - 36) / 7).clamp(28.0, 46.0)).toDouble(),
-            ),
-            itemCount: daysInMonth + (firstWeekday - 1),
-            itemBuilder: (context, index) {
-              if (index < firstWeekday - 1) return const SizedBox();
-              final day = index - (firstWeekday - 2);
-              final date = DateTime(year, month, day);
-              final dateStr = DateFormat('yyyy-MM-dd').format(date);
-              final isPtm = date.year == ptmDate.year && date.month == ptmDate.month && date.day == ptmDate.day;
-              final isPast = date.isBefore(DateTime(now.year, now.month, now.day));
-              final isToday = day == now.day && month == now.month && year == now.year;
-              final isSelectedDate = day == selectedDate.day && month == selectedDate.month && year == selectedDate.year;
-
-              final isBeforeJoin = joinDate != null && DateTime(date.year, date.month, date.day).isBefore(DateTime(joinDate!.year, joinDate!.month, joinDate!.day));
-
-              Map<String, dynamic>? holidayDoc;
-              for (final h in holidaysData) {
-                final hDate = h['date'] as DateTime?;
-                if (hDate != null && hDate.year == date.year && hDate.month == date.month && hDate.day == date.day) {
-                  holidayDoc = h;
-                  break;
-                }
-              }
-              final islamicEvent = IslamicCalendarHelper.getIslamicEvent(date);
-              final isIslamicHoliday = islamicEvent != null && islamicEvent.isOfficialHoliday;
-              final isHoliday = holidayDoc != null || isIslamicHoliday;
-
-              Map<String, dynamic>? statusData;
-              try {
-                Map<String, dynamic>? doc;
-                for (final l in logs) {
-                  final lid = (l is Map ? (l['id'] ?? l['date']) : (l is QueryDocumentSnapshot ? l.id : null))?.toString();
-                  if (lid == dateStr) {
-                    doc = l is Map ? Map<String, dynamic>.from(l) : (l is QueryDocumentSnapshot ? l.data() as Map<String, dynamic>? : null);
-                    break;
-                  }
-                }
-                final logStudentMap = (doc != null && doc[studentId] is Map)
-                    ? Map<String, dynamic>.from(doc[studentId] as Map)
-                    : <String, dynamic>{};
-                final cached = (branchId != null && branchId!.isNotEmpty)
-                    ? MadrassaLocalStorage.getDailyLogCached(branchId!, dateStr)
-                    : null;
-                final cachedMap = (cached != null && cached[studentId] is Map)
-                    ? Map<String, dynamic>.from(cached[studentId] as Map)
-                    : <String, dynamic>{};
-                if (logStudentMap.isNotEmpty || cachedMap.isNotEmpty) {
-                  statusData = {...logStudentMap, ...cachedMap};
-                }
-              } catch (_) {}
-
-              final c = context.comfort;
-              final ptmAttended = statusData?['ptm'] == true;
-              final isSunday = date.weekday == DateTime.sunday;
-              final att = statusData?['attendance']?.toString().toLowerCase().trim();
-              final leaveStatus = statusData?['leaveStatus']?.toString().toLowerCase().trim();
-              final isLeave = att == 'leave' ||
-                  att == 'leave_requested' ||
-                  ((att == null || att.isEmpty) &&
-                      (leaveStatus == 'approved' ||
-                          (statusData?['isParentRequested'] == true &&
-                              leaveStatus != 'denied' &&
-                              leaveStatus != 'declined' &&
-                              leaveStatus != 'cancelled')));
-
-              // Calm, elegant theme colours without any harsh neon glare in dark mode.
-              Color bg = c.surfaceSunken;
-              Color fg = c.textMuted;
-              Color? cellBorder;
-              String? hint;
-
-              if (isBeforeJoin) {
-                bg = Colors.transparent;
-                fg = c.textMuted.withValues(alpha: 0.4);
-              } else if (isHoliday) {
-                final islamicOnly = isIslamicHoliday && holidayDoc == null;
-                bg = isDark
-                    ? (islamicOnly ? const Color(0xFF2D2416) : const Color(0xFF2A2318))
-                    : (islamicOnly ? c.warningBg : c.brandSoft);
-                cellBorder = isDark
-                    ? (islamicOnly ? const Color(0xFF4E3D1F) : const Color(0xFF483A24))
-                    : null;
-                fg = isDark
-                    ? const Color(0xFFFDE68A)
-                    : (islamicOnly ? c.warning : c.brand);
-                hint = islamicOnly
-                    ? (context.isUrdu ? islamicEvent.titleUr : islamicEvent.titleEn)
-                    : (holidayDoc?['name']?.toString() ?? (context.isUrdu ? 'چھٹی' : 'Holiday'));
-              } else if (att == 'present') {
-                bg = isDark ? const Color(0xFF142B24) : c.successBg;
-                cellBorder = isDark ? const Color(0xFF234B3D) : null;
-                fg = isDark ? const Color(0xFFE2E8F0) : c.success;
-              } else if (isLeave) {
-                bg = isDark ? const Color(0xFF152338) : c.infoBg;
-                cellBorder = isDark ? const Color(0xFF223859) : null;
-                fg = isDark ? const Color(0xFF93C5FD) : c.info;
-              } else if (att == 'absent' || (isPast && !isSunday)) {
-                bg = isDark ? const Color(0xFF2C191B) : c.dangerBg;
-                cellBorder = isDark ? const Color(0xFF4A2529) : null;
-                fg = isDark ? const Color(0xFFFCA5A5) : c.danger;
-              } else if (isSunday) {
-                bg = Colors.transparent;
-                fg = c.textMuted;
-              }
-
-              Color? dot;
-              if (isPtm && !isBeforeJoin) {
-                dot = isPast
-                    ? (ptmAttended
-                        ? (isDark ? const Color(0xFF4ADE80) : c.success)
-                        : (isDark ? const Color(0xFFF87171) : c.danger))
-                    : (isDark ? const Color(0xFF60A5FA) : c.info);
-                hint = isPast
-                    ? (ptmAttended ? (context.isUrdu ? 'پی ٹی ایم: شریک' : 'PTM: attended') : (context.isUrdu ? 'پی ٹی ایم: شریک نہیں' : 'PTM: missed'))
-                    : (context.isUrdu ? 'پی ٹی ایم' : 'PTM');
-              }
-
-              final cell = Container(
-                decoration: BoxDecoration(
-                  color: bg,
-                  borderRadius: BorderRadius.circular(8),
-                  border: isSelectedDate
-                      ? Border.all(color: isDark ? const Color(0xFFE2E8F0) : c.brand, width: 1.8)
-                      : (isToday
-                          ? Border.all(color: (isDark ? const Color(0xFF94A3B8) : c.brand).withValues(alpha: 0.6), width: 1.2)
-                          : (cellBorder != null ? Border.all(color: cellBorder, width: 1) : null)),
-                ),
-                child: Stack(alignment: Alignment.center, children: [
-                  Text(
-                    '$day',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: isSelectedDate || isToday ? FontWeight.w700 : FontWeight.w500,
-                      color: fg,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
+                Flexible(
+                  child: Text(
+                    hijriDateStr,
+                    overflow: TextOverflow.ellipsis,
+                    style: urdu
+                        ? ui.GText.urdu(c.textSecondary, size: 12, weight: FontWeight.w600).copyWith(height: 1.5)
+                        : ui.GText.caption(c.textSecondary).copyWith(fontWeight: FontWeight.w600),
                   ),
-                  if (dot != null)
-                    Positioned(bottom: 4, child: Container(width: 5, height: 5, decoration: BoxDecoration(color: dot, shape: BoxShape.circle))),
-                  if (isHoliday && dot == null)
-                    Positioned(top: 3, right: 3, child: Icon(Icons.flag_rounded, size: 9, color: fg)),
-                ]),
-              );
-              return GestureDetector(
-                onTap: () => onDateSelected(date),
-                child: hint == null ? cell : Tooltip(message: hint, child: cell),
-              );
-            },
-          )),
+                ),
+              ]),
+            ),
+          ),
+          GmwfMonthGrid(
+            month: DateTime(year, month),
+            onMonth: (_) {},
+            first: DateTime(year, month, 1),
+            last: DateTime(year, month, daysInMonth),
+            today: todayZero,
+            start: selectedDate,
+            onTap: onDateSelected,
+            dayLook: look,
+            showHeader: false,
+            weekdayLabels: urdu ? _urduWeekdays : null,
+            maxCellHeight: 46,
+          ),
+          const SizedBox(height: 12),
+          legend,
         ],
       ),
     );
   }
+}
+
+/// Guardian portal fee card (redesign 2026-12-05, look only): a ring of the month's fee
+/// (saved / paid / concession / still to pay), the status pill, one row per reward with the
+/// days that earned it and a bar of earned vs possible, the tip, the sum and the statement
+/// button. Every figure comes from [MadrassaFeeLogic.calculateStudentFee] (`fee`, `due`,
+/// `totalSavings`) and [MadrassaFeeLogic.paymentState] (`payment`); "possible" per reward is
+/// the same rule with every counted day earned (config maximum × the student's counted days ÷
+/// the madrassa's counted days).
+class GuardianFeeCard extends StatelessWidget {
+  const GuardianFeeCard({
+    super.key,
+    required this.year,
+    required this.month,
+    required this.due,
+    required this.totalSavings,
+    required this.baseFee,
+    required this.fee,
+    this.payment,
+    this.config,
+    this.onOpenStatement,
+  });
+
+  final int year, month;
+  final double due, totalSavings, baseFee;
+  final Map<String, dynamic> fee;
+  final Map<String, dynamic>? payment;
+  final MadrassaConfig? config;
+  final VoidCallback? onOpenStatement;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.comfort;
+    final urdu = context.isUrdu;
+    String rs(double v) => urdu ? 'روپے ${v.toStringAsFixed(0)}' : 'Rs ${v.toStringAsFixed(0)}';
+    TextStyle words(Color col, {double size = 13, FontWeight weight = FontWeight.w400}) => urdu
+        ? ui.GText.urdu(col, size: size, weight: weight).copyWith(height: 1.55)
+        : TextStyle(fontSize: size, fontWeight: weight, color: col);
+    TextStyle money(Color col, {double size = 13, FontWeight weight = FontWeight.w600}) => TextStyle(
+          fontSize: size,
+          fontWeight: weight,
+          color: col,
+          fontFeatures: const [FontFeature.tabularFigures()],
+          fontFamilyFallback: const ['Noori'],
+        );
+
+    double numOf(String k) => (fee[k] as num?)?.toDouble() ?? 0.0;
+    int intOf(String k) => (fee[k] as num?)?.toInt() ?? 0;
+    final attSavings = numOf('attSavings');
+    final uniSavings = numOf('uniSavings');
+    final msgSavings = numOf('msgSavings');
+    final ptmSavings = numOf('ptmSavings');
+    final proRatedBaseFee = numOf('proRatedBaseFee');
+    final isProRated = proRatedBaseFee > 0 && proRatedBaseFee < baseFee;
+    final monthText = DateFormat('MMMM yyyy').format(DateTime(year, month));
+
+    final payState = MadrassaFeeLogic.paymentState(due, payment);
+    final amountPaid = payState.amountPaid;
+    final discount = payState.discount;
+    final balance = payState.balanceDue;
+    final isPaid = payState.isPaid || due <= 0;
+    final isPartial = !isPaid && payState.isPartial;
+
+    final Color tone = isPaid ? c.success : (isPartial ? c.warning : c.danger);
+    final String statusText = due <= 0
+        ? (urdu ? 'معاف' : 'Waived')
+        : isPaid
+            ? (urdu ? 'ادا شدہ' : 'Paid')
+            : (isPartial ? (urdu ? 'جزوی ادا' : 'Part paid') : (urdu ? 'باقی' : 'Unpaid'));
+    final IconData statusIcon = due <= 0 ? GIcons.star : (isPaid ? GIcons.checkCircle : (isPartial ? GIcons.partial : GIcons.time));
+
+    final String tip;
+    if (due <= 0) {
+      tip = urdu ? 'ماشاء اللہ! اس مہینے فیس مکمل معاف ہے۔' : 'MashaAllah! The fee is fully waived this month.';
+    } else if (totalSavings > 0) {
+      tip = urdu
+          ? 'آپ نے ${rs(totalSavings)} بچائے۔ حاضری، یونیفارم اور جواب سے مزید بچت ہوتی ہے۔'
+          : 'You saved ${rs(totalSavings)}. Attendance, uniform and replies save more.';
+    } else {
+      tip = urdu ? 'روزانہ حاضری، صاف یونیفارم اور جواب سے فیس کم ہوتی ہے۔' : 'Daily attendance, a clean uniform and replies lower the fee.';
+    }
+
+    // ── Ring: the month's fee split into saved / paid / concession / still to pay.
+    final saved = math.max(0.0, totalSavings);
+    final parts = <(double, Color)>[
+      (saved, c.success),
+      (math.max(0.0, amountPaid), c.info),
+      (math.max(0.0, discount), c.textSecondary),
+      (math.max(0.0, balance), tone),
+    ];
+    final savedPct = baseFee > 0 ? ((saved / baseFee) * 100).clamp(0, 100).round() : (due <= 0 ? 100 : 0);
+    final ring = SizedBox(
+      width: 92,
+      height: 92,
+      child: CustomPaint(
+        painter: _FeeRingPainter(parts: parts, total: math.max(baseFee, 0.0), track: c.surfaceSunken),
+        child: Center(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text('$savedPct%', style: money(c.textPrimary, size: 18, weight: FontWeight.w800)),
+            Text(urdu ? 'بچت' : 'saved', style: words(c.textMuted, size: 11).copyWith(height: urdu ? 1.3 : 1.1)),
+          ]),
+        ),
+      ),
+    );
+
+    Widget keyLine(Color dot, String label, String value) => Padding(
+          padding: const EdgeInsets.only(top: 3),
+          child: Row(children: [
+            Container(width: 8, height: 8, decoration: BoxDecoration(color: dot, shape: BoxShape.circle)),
+            const SizedBox(width: 6),
+            Expanded(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: words(c.textSecondary, size: 12))),
+            const SizedBox(width: 6),
+            Text(value, style: money(c.textPrimary, size: 12.5)),
+          ]),
+        );
+
+    final summary = Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+      ring,
+      const SizedBox(width: 14),
+      Expanded(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+          Text(urdu ? 'باقی رقم' : 'Still to pay', style: words(c.textMuted, size: 12)),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: AlignmentDirectional.centerStart,
+            child: Text(rs(balance), style: money(tone, size: 24, weight: FontWeight.w800)),
+          ),
+          const SizedBox(height: 4),
+          keyLine(c.success, urdu ? 'آپ نے بچائے' : 'You saved', rs(saved)),
+          if (amountPaid > 0) keyLine(c.info, urdu ? 'ادا کر دیا' : 'Paid', rs(amountPaid)),
+          if (discount > 0) keyLine(c.textSecondary, urdu ? 'خصوصی رعایت' : 'Special concession', rs(discount)),
+          if (balance > 0) keyLine(tone, urdu ? 'ادا کرنا باقی' : 'Still to pay', rs(balance)),
+        ]),
+      ),
+    ]);
+
+    // ── Rewards: earned, how many days earned it, and a bar of earned vs possible.
+    final active = intOf('activeWorkingDays');
+    final counted = intOf('workingDays');
+    double? possible(double? max) =>
+        (config == null || max == null || counted <= 0) ? null : max * active / counted;
+    String daysText(int earned) => active <= 0
+        ? (urdu ? 'ابھی کوئی دن شمار نہیں ہوا' : 'No school days counted yet')
+        : (urdu ? '$active میں سے $earned دن' : '$earned of $active days');
+    final String ptmText;
+    if (ptmSavings > 0) {
+      ptmText = fee['ptm'] == true
+          ? (urdu ? 'میٹنگ میں شریک ہوئے' : 'Attended')
+          : fee['ptmNotYet'] == true
+              ? (urdu ? 'میٹنگ ابھی نہیں ہوئی' : 'Not held yet')
+              : fee['ptmNotHeld'] == true
+                  ? (urdu ? 'اس مہینے میٹنگ نہیں ہوئی' : 'Not held this month')
+                  : (urdu ? 'میٹنگ کے بعد داخلہ' : 'Joined after the meeting');
+    } else {
+      ptmText = urdu ? 'میٹنگ میں شریک نہیں ہوئے' : 'Missed';
+    }
+    final present = intOf('present') + intOf('leave');
+    final rewards = <(IconData, String, double, double?, String, int?)>[
+      (GIcons.attendance, urdu ? 'حاضری' : 'Attendance', attSavings, possible(config?.attendanceMaxDeduction), daysText(present), present),
+      (GIcons.clothes, urdu ? 'صاف یونیفارم' : 'Clean uniform', uniSavings, possible(config?.uniformMaxDeduction), daysText(intOf('uniform')), intOf('uniform')),
+      (GIcons.send, urdu ? 'استاد کے پیغام کا جواب' : 'Reply to teacher', msgSavings, possible(config?.messageTotalDeduction), daysText(intOf('message')), intOf('message')),
+      (GIcons.team, urdu ? 'والدین اساتذہ میٹنگ' : 'Parent-teacher meeting', ptmSavings, config?.ptmDeduction, ptmText, null),
+    ];
+
+    Widget rewardRow((IconData, String, double, double?, String, int?) r) {
+      final (icon, label, earned, max, caption, days) = r;
+      double? value;
+      if (max != null && max > 0) {
+        value = (earned / max).clamp(0.0, 1.0);
+      } else if (days != null && active > 0) {
+        value = (days / active).clamp(0.0, 1.0);
+      }
+      final full = value != null && value >= 0.999;
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Container(
+            width: 32,
+            height: 32,
+            decoration: BoxDecoration(color: c.brand.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(8)),
+            child: Icon(icon, size: 17, color: c.brand),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+              Row(children: [
+                Expanded(
+                  child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: words(c.textPrimary, size: 13, weight: FontWeight.w600)),
+                ),
+                const SizedBox(width: 8),
+                Text('− ${rs(earned)}', style: money(earned > 0 ? c.success : c.textMuted, size: 13, weight: FontWeight.w700)),
+              ]),
+              if (value != null) ...[
+                const SizedBox(height: 5),
+                LinearProgressIndicator(
+                  value: value,
+                  minHeight: 6,
+                  borderRadius: BorderRadius.circular(4),
+                  backgroundColor: c.surfaceSunken,
+                  color: full ? c.success : c.success.withValues(alpha: 0.75),
+                ),
+              ],
+              const SizedBox(height: 3),
+              Row(children: [
+                Expanded(child: Text(caption, maxLines: 1, overflow: TextOverflow.ellipsis, style: words(c.textMuted, size: 11.5))),
+                if (max != null) ...[
+                  const SizedBox(width: 6),
+                  Text(urdu ? '${rs(max)} میں سے' : 'of ${rs(max)}', style: words(c.textMuted, size: 11.5)),
+                ],
+              ]),
+            ]),
+          ),
+        ]),
+      );
+    }
+
+    Widget sumRow(String label, String value, {Color? color, bool bold = false}) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          child: Row(children: [
+            Expanded(
+              child: Text(label, style: words(bold ? c.textPrimary : c.textSecondary, size: 12.5, weight: bold ? FontWeight.w700 : FontWeight.w400)),
+            ),
+            const SizedBox(width: 8),
+            Text(value, style: money(color ?? c.textPrimary, size: 13, weight: bold ? FontWeight.w700 : FontWeight.w600)),
+          ]),
+        );
+
+    return MadrassaCard(
+      icon: GIcons.fees,
+      title: urdu ? 'فیس' : 'Fees',
+      subtitle: monthText,
+      onTap: onOpenStatement,
+      trailing: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        decoration: BoxDecoration(color: tone.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12)),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(statusIcon, size: 14, color: tone),
+          const SizedBox(width: 5),
+          Text(statusText, style: words(tone, size: 12, weight: FontWeight.w700).copyWith(height: urdu ? 1.4 : null)),
+        ]),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+        summary,
+        const SizedBox(height: 12),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: BoxDecoration(color: c.surfaceSunken, borderRadius: BorderRadius.circular(10)),
+          child: Row(children: [
+            Icon(due <= 0 ? GIcons.star : GIcons.info, size: 16, color: c.brand),
+            const SizedBox(width: 8),
+            Expanded(child: Text(tip, style: words(c.textSecondary, size: 12.5))),
+          ]),
+        ),
+        const SizedBox(height: 10),
+        Text(urdu ? 'اس مہینے کے انعامات' : 'Rewards this month', style: words(c.textSecondary, size: 12, weight: FontWeight.w700)),
+        for (final r in rewards) rewardRow(r),
+        const SizedBox(height: 6),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: BoxDecoration(borderRadius: BorderRadius.circular(10), border: Border.all(color: c.border)),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            sumRow(context.t('Standard Monthly Base Fee'), rs(baseFee), bold: true),
+            if (isProRated) sumRow(urdu ? 'داخلے کے دن سے فیس' : 'Fee from joining date', rs(proRatedBaseFee)),
+            sumRow(urdu ? 'انعامات کی بچت' : 'Rewards saved', '− ${rs(totalSavings)}', color: c.success),
+            Divider(height: 12, color: c.border),
+            sumRow(urdu ? 'اس مہینے کی فیس' : 'Fee for this month', rs(due), bold: true),
+            if (amountPaid > 0) sumRow(urdu ? 'ادا کر دیا' : 'Paid', '− ${rs(amountPaid)}', color: c.success),
+            if (discount > 0) sumRow(urdu ? 'خصوصی رعایت' : 'Special concession', '− ${rs(discount)}', color: c.success),
+            if (amountPaid > 0 || discount > 0) sumRow(urdu ? 'باقی رقم' : 'Still to pay', rs(balance), color: tone, bold: true),
+          ]),
+        ),
+        if (onOpenStatement != null) ...[
+          const SizedBox(height: 6),
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: TextButton(
+              onPressed: onOpenStatement,
+              style: TextButton.styleFrom(foregroundColor: c.brand, visualDensity: VisualDensity.compact),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Flexible(
+                  child: Text(
+                    urdu ? 'مکمل فیس کی تفصیلات دیکھیں' : 'View detailed fee statement',
+                    overflow: TextOverflow.ellipsis,
+                    style: words(c.brand, size: 12.5, weight: FontWeight.w700),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                const Icon(GIcons.forward, size: 16),
+              ]),
+            ),
+          ),
+        ],
+      ]),
+    );
+  }
+}
+
+/// The fee ring: segments drawn clockwise from the top, as shares of [total] (or of their
+/// own sum when that is larger); what is left of the circle stays the [track] colour.
+class _FeeRingPainter extends CustomPainter {
+  _FeeRingPainter({required this.parts, required this.total, required this.track});
+
+  final List<(double, Color)> parts;
+  final double total;
+  final Color track;
+  static const double _stroke = 11;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final side = math.min(size.width, size.height);
+    final rect = Rect.fromCenter(center: size.center(Offset.zero), width: side - _stroke, height: side - _stroke);
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = _stroke
+      ..strokeCap = StrokeCap.butt;
+    canvas.drawArc(rect, 0, math.pi * 2, false, paint..color = track);
+    final sum = parts.fold<double>(0, (s, e) => s + math.max(0.0, e.$1));
+    final whole = math.max(sum, total);
+    if (whole <= 0) return;
+    var start = -math.pi / 2;
+    for (final (v, col) in parts) {
+      if (v <= 0) continue;
+      final sweep = math.pi * 2 * (v / whole);
+      canvas.drawArc(rect, start, sweep, false, paint..color = col);
+      start += sweep;
+    }
+  }
+
+  @override
+  bool shouldRepaint(_FeeRingPainter old) => old.total != total || old.track != track || !listEquals(old.parts, parts);
 }
 
 /// Desktop home layout: a full-width [top] block, then [columns] of cards side by side.
@@ -7433,6 +7792,91 @@ class _PulsingPtmCellState extends State<_PulsingPtmCell> with SingleTickerProvi
               ),
             ],
           ),
+        );
+      },
+    );
+  }
+}
+
+/// "Last updated 2:05 PM · Pull down to refresh" with a Refresh button, on the guardian home
+/// (user, 2026-12-05: parents could not tell whether what they saw was current). When the
+/// last read failed it says why in plain words (offline / server busy / not reachable).
+class _DataFreshnessBar extends StatelessWidget {
+  final String branchId;
+  final bool refreshing;
+  final VoidCallback onRefresh;
+  const _DataFreshnessBar({required this.branchId, required this.refreshing, required this.onRefresh});
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<int>(
+      valueListenable: MadrassaCloudFreshness.revision,
+      builder: (context, revision, child) {
+        final c = context.comfort;
+        final urdu = context.isUrdu;
+        final font = urdu ? 'Noori' : null;
+        final problem = MadrassaCloudFreshness.problemFor(branchId);
+        final at = MadrassaCloudFreshness.lastSuccess(branchId);
+        final line = MadrassaCloudFreshness.lastUpdatedLine(at, now: DateTime.now(), urdu: urdu);
+        final hint = urdu ? 'تازہ کرنے کے لیے نیچے کھینچیں' : 'Pull down to refresh';
+        final message = MadrassaCloudFreshness.problemMessage(problem, urdu: urdu);
+        final ok = problem == MadrassaCloudProblem.none;
+        final tone = ok ? c.textMuted : c.warning;
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(ok ? Icons.cloud_done_rounded : Icons.cloud_off_rounded, size: 16, color: tone),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  '$line · $hint',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 12, color: c.textMuted, fontFamily: font, fontFamilyFallback: const ['Noori']),
+                ),
+              ),
+              const SizedBox(width: 4),
+              refreshing
+                  ? const Padding(
+                      padding: EdgeInsets.all(8),
+                      child: SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
+                    )
+                  : TextButton.icon(
+                      onPressed: onRefresh,
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        foregroundColor: c.brand,
+                      ),
+                      icon: const Icon(Icons.refresh_rounded, size: 16),
+                      label: Text(urdu ? 'تازہ کریں' : 'Refresh',
+                          style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, fontFamily: font)),
+                    ),
+            ]),
+            if (message != null)
+              Container(
+                margin: const EdgeInsets.only(top: 6),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                constraints: const BoxConstraints(maxWidth: 640),
+                decoration: BoxDecoration(
+                  color: c.warning.withValues(alpha: 0.10),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: c.warning.withValues(alpha: 0.35)),
+                ),
+                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Icon(problem == MadrassaCloudProblem.quota ? Icons.hourglass_top_rounded : Icons.wifi_off_rounded,
+                      size: 18, color: c.warning),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      message,
+                      style: TextStyle(fontSize: 12.5, height: 1.5, color: c.textPrimary, fontFamily: font, fontFamilyFallback: const ['Noori']),
+                    ),
+                  ),
+                ]),
+              ),
+          ]),
         );
       },
     );

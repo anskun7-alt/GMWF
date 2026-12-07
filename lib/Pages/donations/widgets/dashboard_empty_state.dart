@@ -7,6 +7,7 @@
 import 'package:flutter/material.dart';
 import 'package:gmwf_ui/gmwf_ui.dart';
 import '../donations_shared.dart';
+import '../../../widgets/gmwf_empty_state.dart';
 
 class DashboardEmptyState extends StatelessWidget {
   final DonationCategory selectedCategory;
@@ -49,41 +50,27 @@ class DashboardEmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.comfort;
     final filtered = _filtered;
+    // The app-wide empty state (lib/widgets/gmwf_empty_state.dart).
     return Center(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.all(Gsp.sp5),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            GEmptyIllustration(
-              filtered ? GEmptyIllustrationKind.search : GEmptyIllustrationKind.finance,
-              size: 140,
-              fallbackIcon: Icons.receipt_long_rounded,
-            ),
-            const SizedBox(height: Gsp.sp4),
-            Text('No Transactions Found', textAlign: TextAlign.center, style: GText.body1Bold(c.textPrimary)),
-            const SizedBox(height: Gsp.sp2),
-            Text(
-              'We couldn\'t find any donations matching your current filters.',
-              textAlign: TextAlign.center,
-              style: GText.body2(c.textSecondary),
-            ),
-            const SizedBox(height: Gsp.sp4),
-            if (filtered)
-              FilledButton.icon(
-                onPressed: onClearFilters,
-                icon: const Icon(Icons.filter_alt_off_rounded, size: 18),
-                label: const Text('Clear All Filters'),
-              )
-            else
-              FilledButton.icon(
-                onPressed: onAddTap,
-                icon: const Icon(Icons.add_rounded, size: 18),
-                label: const Text('Record First Donation'),
-              ),
-          ],
+        child: GmwfEmptyState(
+          illustration: filtered ? GEmptyIllustrationKind.search : GEmptyIllustrationKind.finance,
+          title: filtered ? 'No Transactions Found' : 'No donations yet',
+          message: filtered
+              ? 'We couldn\'t find any donations matching your current filters.'
+              : 'Record the first donation and it will be listed here.',
+          action: filtered
+              ? FilledButton.icon(
+                  onPressed: onClearFilters,
+                  icon: const Icon(Icons.filter_alt_off_rounded, size: 18),
+                  label: const Text('Clear All Filters'),
+                )
+              : FilledButton.icon(
+                  onPressed: onAddTap,
+                  icon: const Icon(Icons.add_rounded, size: 18),
+                  label: const Text('Record First Donation'),
+                ),
         ),
       ),
     );

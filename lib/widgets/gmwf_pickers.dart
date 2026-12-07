@@ -9,6 +9,8 @@
 // builder, locale, icons …) are accepted and ignored: these dialogs always use the app's
 // theme tokens and always show / accept dates as dd-mm-yyyy.
 
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:gmwf/design/tokens/comfort_colors.dart';
@@ -391,8 +393,57 @@ class _GmwfDateDialogState extends State<_GmwfDateDialog> {
   }
 }
 
+/// How one day looks in a status calendar ([GmwfMonthGrid.dayLook]): a soft fill, a small
+/// status dot under the number and an optional tiny corner icon. The colours should also be
+/// explained by a visible legend next to the grid.
+@immutable
+class GmwfDayLook {
+  const GmwfDayLook({
+    this.fill,
+    this.border,
+    this.foreground,
+    this.dot,
+    this.badge,
+    this.badgeColor,
+    this.tooltip,
+    this.status,
+    this.faded = false,
+  });
+
+  /// Soft cell background (null = none).
+  final Color? fill;
+
+  /// Thin cell outline (null = none).
+  final Color? border;
+
+  /// Colour of the day number (null = the grid's default: Sundays tinted).
+  final Color? foreground;
+
+  /// Small status dot under the number.
+  final Color? dot;
+
+  /// Tiny icon in the top corner (e.g. a meeting day) and its colour.
+  final IconData? badge;
+  final Color? badgeColor;
+
+  /// Extra detail on long-press / hover (never the only place the meaning is shown).
+  final String? tooltip;
+
+  /// Status word for screen readers ("Present", "Holiday" …).
+  final String? status;
+
+  /// Greyed out (e.g. before the student joined).
+  final bool faded;
+}
+
 /// A Monday-first month grid in the app's look: Sundays tinted, today outlined, the picked day
 /// (or range) filled. Used by the pickers and by screens that show a month inline.
+///
+/// Status calendars pass [dayLook]: each day gets its own fill / dot / corner icon, the picked
+/// day keeps its colours and gets a thick outline instead of a solid fill, and today's number
+/// sits in a filled circle. [showHeader] false hides the month / year row (the screen has its
+/// own month buttons), [weekdayLabels] replaces Mon…Sun (e.g. Urdu, Monday first) and
+/// [maxCellHeight] keeps the day boxes from growing tall on wide screens.
 class GmwfMonthGrid extends StatelessWidget {
   const GmwfMonthGrid({
     super.key,
@@ -407,6 +458,10 @@ class GmwfMonthGrid extends StatelessWidget {
     this.selectable,
     required this.onTap,
     this.dayMarker,
+    this.dayLook,
+    this.showHeader = true,
+    this.weekdayLabels,
+    this.maxCellHeight,
   });
 
   final DateTime month, first, last, today;
@@ -419,6 +474,29 @@ class GmwfMonthGrid extends StatelessWidget {
   /// Optional small colour dot under a day (e.g. a holiday).
   final Color? Function(DateTime day)? dayMarker;
 
+  /// Optional per-day status look (status calendars). Null for a day = plain day.
+  final GmwfDayLook? Function(DateTime day)? dayLook;
+
+  /// False hides the month / year row with its arrows.
+  final bool showHeader;
+
+  /// Seven weekday labels, Monday first (default Mon … Sun).
+  final List<String>? weekdayLabels;
+
+  /// Day boxes are square up to this height, then stay this tall (null = the picker's fixed
+  /// proportions).
+  final double? maxCellHeight;
+
+  static final RegExp _arabicScript = RegExp(r'[؀-ۿ]');
+
+  Widget _weekday(GComfortColors c, String label, bool sunday) {
+    final color = sunday ? c.warning : c.textMuted;
+    final style = _arabicScript.hasMatch(label)
+        ? GText.urdu(color, size: 11, weight: FontWeight.w600).copyWith(height: 1.4)
+        : GText.micro(color).copyWith(fontWeight: FontWeight.w600);
+    return Center(child: FittedBox(fit: BoxFit.scaleDown, child: Text(label, style: style)));
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.comfort;
@@ -428,15 +506,63 @@ class GmwfMonthGrid extends StatelessWidget {
     final canNext = DateTime(month.year, month.month + 1).compareTo(lastMonth) <= 0;
     final days = DateUtils.getDaysInMonth(month.year, month.month);
     final lead = DateTime(month.year, month.month, 1).weekday - 1; // Monday first
-    final cells = <Widget>[
-      for (final w in const ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'])
-        Center(child: Text(w, style: GText.micro(w == 'Sun' ? c.warning : c.textMuted).copyWith(fontWeight: FontWeight.w600))),
+    final labels = (weekdayLabels != null && weekdayLabels!.length == 7)
+        ? weekdayLabels!
+        : const ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    final dayCells = <Widget>[
       for (var i = 0; i < lead; i++) const SizedBox.shrink(),
       for (var d = 1; d <= days; d++) _dayCell(c, DateTime(month.year, month.month, d)),
     ];
 
+    final Widget grid;
+    if (maxCellHeight == null) {
+      grid = GridView.count(
+        crossAxisCount: 7,
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        mainAxisSpacing: 2,
+        crossAxisSpacing: 2,
+        childAspectRatio: 1.15,
+        children: [
+          for (var i = 0; i < 7; i++) _weekday(c, labels[i], i == 6),
+          ...dayCells,
+        ],
+      );
+    } else {
+      const gap = 4.0;
+      grid = Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        SizedBox(
+          height: 22,
+          child: Row(children: [
+            for (var i = 0; i < 7; i++) ...[
+              if (i > 0) const SizedBox(width: gap),
+              Expanded(child: _weekday(c, labels[i], i == 6)),
+            ],
+          ]),
+        ),
+        const SizedBox(height: 4),
+        LayoutBuilder(builder: (context, box) {
+          final cellW = math.max(0.0, (box.maxWidth - gap * 6) / 7);
+          final cellH = cellW.clamp(28.0, math.max(28.0, maxCellHeight!)).toDouble();
+          return GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 7,
+              mainAxisSpacing: gap,
+              crossAxisSpacing: gap,
+              mainAxisExtent: cellH,
+            ),
+            itemCount: dayCells.length,
+            itemBuilder: (_, i) => dayCells[i],
+          );
+        }),
+      ]);
+    }
+
     final years = [for (var y = first.year; y <= last.year; y++) y];
     return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (showHeader) ...[
       Row(children: [
         PopupMenuButton<int>(
           tooltip: 'Pick month',
@@ -485,15 +611,8 @@ class GmwfMonthGrid extends StatelessWidget {
         ),
       ]),
       const SizedBox(height: 4),
-      GridView.count(
-        crossAxisCount: 7,
-        shrinkWrap: true,
-        physics: const NeverScrollableScrollPhysics(),
-        mainAxisSpacing: 2,
-        crossAxisSpacing: 2,
-        childAspectRatio: 1.15,
-        children: cells,
-      ),
+      ],
+      grid,
     ]);
   }
 
@@ -504,6 +623,9 @@ class GmwfMonthGrid extends StatelessWidget {
     final inRange = range && start != null && end != null && d.isAfter(start!) && d.isBefore(end!);
     final picked = isStart || isEnd;
     final isToday = DateUtils.isSameDay(d, today);
+    if (dayLook != null) {
+      return _lookCell(c, d, dayLook!(d) ?? const GmwfDayLook(), enabled: enabled, picked: picked || inRange, isToday: isToday);
+    }
     final sunday = d.weekday == DateTime.sunday;
     final marker = dayMarker?.call(d);
     final fg = !enabled
@@ -543,6 +665,69 @@ class GmwfMonthGrid extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  /// A status-calendar day ([dayLook]): soft fill + dot; picked = thick outline (the status
+  /// colour stays visible); today = number in a filled circle.
+  Widget _lookCell(GComfortColors c, DateTime d, GmwfDayLook look,
+      {required bool enabled, required bool picked, required bool isToday}) {
+    final sunday = d.weekday == DateTime.sunday;
+    final fg = look.faded
+        ? c.textMuted.withValues(alpha: 0.45)
+        : (look.foreground ?? (sunday ? c.warning : c.textPrimary));
+    final number = Text(
+      '${d.day}',
+      style: GText.body2(isToday ? c.onBrand : fg).copyWith(
+        fontWeight: picked || isToday ? FontWeight.w700 : FontWeight.w500,
+        fontFeatures: const [FontFeature.tabularFigures()],
+        height: 1.0,
+      ),
+    );
+    final border = picked
+        ? Border.all(color: c.brand, width: 2)
+        : (look.border != null ? Border.all(color: look.border!) : null);
+    final status = look.status;
+    final cell = Semantics(
+      button: enabled,
+      selected: picked,
+      label: status == null || status.isEmpty ? GmwfDates.dayDmy(d) : '${GmwfDates.dayDmy(d)}, $status',
+      child: InkWell(
+        onTap: enabled ? () => onTap(d) : null,
+        borderRadius: BorderRadius.circular(8),
+        child: Container(
+          decoration: BoxDecoration(color: look.fill, borderRadius: BorderRadius.circular(8), border: border),
+          child: Stack(alignment: Alignment.center, children: [
+            if (isToday)
+              Container(
+                width: 24,
+                height: 24,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(color: c.brand, shape: BoxShape.circle),
+                child: number,
+              )
+            else
+              number,
+            if (look.dot != null)
+              Positioned(
+                bottom: 3,
+                child: Container(
+                  width: 6,
+                  height: 6,
+                  decoration: BoxDecoration(
+                    color: look.dot,
+                    shape: BoxShape.circle,
+                    border: isToday ? Border.all(color: c.surface, width: 1) : null,
+                  ),
+                ),
+              ),
+            if (look.badge != null)
+              PositionedDirectional(top: 2, end: 2, child: Icon(look.badge, size: 11, color: look.badgeColor ?? fg)),
+          ]),
+        ),
+      ),
+    );
+    final tip = look.tooltip;
+    return tip == null || tip.isEmpty ? cell : Tooltip(message: tip, child: cell);
   }
 }
 
