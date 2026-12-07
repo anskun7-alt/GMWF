@@ -34,6 +34,8 @@ import 'package:gmwf/services/staff_patient_link_service.dart';
 import 'package:gmwf/pages/dispensary/doctor/patient_info.dart';
 import 'package:gmwf/pages/dispensary/dispensar/patient_form_helper.dart';
 import 'package:gmwf/pages/dispensary/widgets/medicine_icon_badge.dart';
+import 'package:gmwf/pages/dispensary/widgets/doctor_medicine_fields.dart';
+import 'package:gmwf/pages/dispensary/doctor/doctor_right_panel.dart' show DoctorDeskDialog;
 
 class PatientQueue extends StatefulWidget {
   final String branchId;
@@ -1261,6 +1263,7 @@ class _PatientQueueState extends State<PatientQueue> {
         daysOfMedicine: daysOfMedicine,
       );
     }
+    final formula = (inventoryMed?['formula'] ?? existingMed?['formula'] ?? '').toString().trim();
 
     final result = await showDialog<Map<String, dynamic>>(
       context: context,
@@ -1273,12 +1276,11 @@ class _PatientQueueState extends State<PatientQueue> {
             });
           }
 
-          return AlertDialog(
-            backgroundColor: context.comfort.surface,
-            shape: _dialogShape(context),
-            title: _dialogTitle(context, Icons.medication_outlined, context.comfort.brand, isEditing
+          return DoctorDeskDialog(
+            icon: isEditing ? Icons.edit_note_rounded : (isInjection ? Icons.vaccines_rounded : Icons.medication_rounded),
+            title: isEditing
                 ? (isInventory ? 'Edit Inventory Medicine' : 'Edit Custom Medicine')
-                : (isInventory ? 'Add Inventory Medicine' : 'Add Custom Medicine')),
+                : (isInventory ? 'Add Inventory Medicine' : 'Add Custom Medicine'),
             content: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -1312,73 +1314,35 @@ class _PatientQueueState extends State<PatientQueue> {
                       ),
                     ),
                   ],
-                  if (isInventory) ...[
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                      margin: const EdgeInsets.only(bottom: 12),
-                      decoration: BoxDecoration(
-                        color: availableStock <= 0
-                            ? context.comfort.dangerBg
-                            : (availableStock <= 10 ? context.comfort.warningBg : context.comfort.successBg),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(
-                          color: availableStock <= 0
-                              ? context.comfort.danger
-                              : (availableStock <= 10 ? context.comfort.warning.withValues(alpha: 0.35) : context.comfort.success),
-                        ),
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(
-                            availableStock <= 0
-                                ? Icons.warning_amber_rounded
-                                : (availableStock <= 10 ? Icons.info_outline : Icons.inventory_2_outlined),
-                            size: 16,
-                            color: availableStock <= 0
-                                ? context.comfort.danger
-                                : (availableStock <= 10 ? context.comfort.warning : context.comfort.brand),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              availableStock <= 0
-                                  ? '⚠️ Out of Stock! (0 units available)'
-                                  : (availableStock <= 10
-                                      ? '⚠️ Low Stock: Only $availableStock units available'
-                                      : 'Available Stock: $availableStock units'),
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.bold,
-                                color: availableStock <= 0
-                                    ? context.comfort.danger
-                                    : (availableStock <= 10 ? context.comfort.warning : context.comfort.brand),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
                   TextField(
                     controller: nameCtrl,
                     readOnly: isInventory,
+                    style: TextStyle(color: context.comfort.textPrimary),
                     decoration: InputDecoration(
                       labelText: 'Medicine name',
                       border: const OutlineInputBorder(),
                       filled: isInventory,
                       fillColor: isInventory ? context.comfort.surfaceSunken : null,
+                      isDense: true,
                     ),
                     onChanged: (val) {
                       if (!isInventory) onNameChanged();
                     },
                   ),
+                  if (isInventory) ...[
+                    const SizedBox(height: 8),
+                    MedicineStockNote(available: availableStock, med: inventoryMed ?? existingMed),
+                    if (formula.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      MedicineFormulaLine(formula: formula),
+                    ],
+                  ],
                   const SizedBox(height: 12),
                   if (!isInjection) ...[
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text('Timing (Morning+Evening+Night):', style: TextStyle(fontWeight: FontWeight.w600)),
+                        const Text('Timing (Morning+Evening+Night):', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
                         Text('e.g. 1+0+1', style: TextStyle(fontSize: 11, color: context.comfort.textSecondary, fontStyle: FontStyle.italic)),
                       ],
                     ),
@@ -1390,6 +1354,7 @@ class _PatientQueueState extends State<PatientQueue> {
                       decoration: const InputDecoration(
                         hintText: 'e.g. 1+0+1 or 1+1+1',
                         border: OutlineInputBorder(),
+                        isDense: true,
                       ),
                       onChanged: (value) {
                         // '+' is inserted by DoseTimingInputFormatter as the doctor types.
@@ -1435,9 +1400,11 @@ class _PatientQueueState extends State<PatientQueue> {
                     const SizedBox(height: 12),
                     DropdownButtonFormField<String>(
                       value: validMealTimings.contains(mealTiming) ? mealTiming : 'After Meal',
+                      isDense: true,
                       decoration: const InputDecoration(
                         labelText: 'Timing Instruction',
                         border: OutlineInputBorder(),
+                        isDense: true,
                       ),
                       items: validMealTimings
                           .map((d) => DropdownMenuItem(value: d, child: Text(d)))
@@ -1453,9 +1420,11 @@ class _PatientQueueState extends State<PatientQueue> {
                       const SizedBox(height: 12),
                       DropdownButtonFormField<String>(
                         value: validDosages.contains(dosage) ? dosage : '1 spoon',
+                        isDense: true,
                         decoration: const InputDecoration(
                           labelText: 'Dosage',
                           border: OutlineInputBorder(),
+                          isDense: true,
                         ),
                         items: validDosages
                             .map((d) => DropdownMenuItem(value: d, child: Text(d)))
@@ -1468,17 +1437,21 @@ class _PatientQueueState extends State<PatientQueue> {
                         },
                       ),
                     ],
-                  ] else ...[
-                    TextField(
-                      controller: qtyCtrl,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(
-                        labelText: 'Quantity',
-                        border: OutlineInputBorder(),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 10),
+                      child: MedicineTotalNote(
+                        isSyrup: isSyrup,
+                        dailyCount: PatientFormHelper.resolveCanonicalTiming(timingCtrl.text, mealTiming: mealTiming).dailyQty,
+                        days: daysOfMedicine,
+                        dosage: dosage,
+                        mealTiming: mealTiming,
                       ),
-                      onChanged: (_) {
-                        setStateDialog(() => stockError = null);
-                      },
+                    ),
+                  ] else ...[
+                    MedicineQuantityStepper(
+                      controller: qtyCtrl,
+                      label: DoctorMedicineWords.quantityLabel(inventoryMed ?? existingMed),
+                      onChanged: () => setStateDialog(() => stockError = null),
                     ),
                   ],
                 ],

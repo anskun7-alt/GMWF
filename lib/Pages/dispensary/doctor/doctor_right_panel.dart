@@ -30,6 +30,7 @@ import 'package:gmwf/design/design_system.dart';
 import 'package:gmwf/utils/branch_labels.dart';
 import 'package:gmwf/pages/dispensary/dispensar/patient_form_helper.dart';
 import '../widgets/medicine_icon_badge.dart';
+import '../widgets/doctor_medicine_fields.dart';
 
 class DoctorRightPanel extends StatefulWidget {
   final String branchId;
@@ -2707,7 +2708,7 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                     readOnly: isInventory,
                     style: TextStyle(color: dialogCtx.comfort.textPrimary),
                     decoration: InputDecoration(
-                      labelText: isInventory ? 'Formula / Brand' : 'Medicine Name',
+                      labelText: 'Medicine name',
                       border: const OutlineInputBorder(),
                       filled: isInventory,
                       fillColor: isInventory ? dialogCtx.comfort.surfaceSunken : null,
@@ -2720,53 +2721,14 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                   ),
                   if (effectiveInv != null) ...[
                     const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        Icon(Icons.inventory_2, size: 16, color: dialogCtx.comfort.textMuted),
-                        const SizedBox(width: 4),
-                        Text(
-                          'Available: ${_getAvailableStock(effectiveInv)}',
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: _getAvailableStock(effectiveInv) < 10
-                                ? dialogCtx.comfort.danger
-                                : dialogCtx.comfort.textSecondary,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        if (_getReservedCount(effectiveInv) > 0) ...[
-                          const SizedBox(width: 8),
-                          Text(
-                            '(${_getReservedCount(effectiveInv)} reserved)',
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: dialogCtx.comfort.warning,
-                              fontStyle: FontStyle.italic,
-                            ),
-                          ),
-                        ],
-                      ],
+                    MedicineStockNote(
+                      available: _getAvailableStock(effectiveInv),
+                      reserved: _getReservedCount(effectiveInv),
+                      med: effectiveInv,
                     ),
                     if (formula.isNotEmpty) ...[
                       const SizedBox(height: 6),
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Icon(Icons.biotech_rounded, size: 15, color: dialogCtx.comfort.brand),
-                          const SizedBox(width: 4),
-                          Expanded(
-                            child: Text(
-                              formula,
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: dialogCtx.comfort.brand,
-                                fontStyle: FontStyle.italic,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
+                      MedicineFormulaLine(formula: formula),
                     ],
                   ],
                   const SizedBox(height: 12),
@@ -2864,140 +2826,22 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                         onChanged: (v) => setStateDialog(() => dosage = v ?? dosage),
                       ),
                     ],
-                    Builder(
-                      builder: (dctx) {
-                        final resolvedTiming = PatientFormHelper.resolveCanonicalTiming(
-                          timingCtrl.text,
-                          mealTiming: mealTiming,
-                        );
-                        final dailyCount = resolvedTiming.dailyQty;
-                        final totalUnits = isSyrup ? _daysOfMedicine : (dailyCount * _daysOfMedicine);
-
-                        return Container(
-                          margin: const EdgeInsets.only(top: 10),
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                          decoration: BoxDecoration(
-                            color: dctx.comfort.brand.withValues(alpha: 0.08),
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: dctx.comfort.brand.withValues(alpha: 0.25)),
-                          ),
-                          child: Row(
-                            children: [
-                              Icon(
-                                isSyrup ? Icons.science_outlined : Icons.calculate_outlined,
-                                color: dctx.comfort.brand,
-                                size: 18,
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  isSyrup
-                                      ? 'Quantity: $totalUnits bottle${totalUnits > 1 ? "s" : ""} (1/day × $_daysOfMedicine day${_daysOfMedicine > 1 ? "s" : ""}) • Dose: $dosage ($mealTiming)'
-                                      : 'Total Dispense: $totalUnits unit(s) ($dailyCount/day × $_daysOfMedicine day${_daysOfMedicine > 1 ? "s" : ""})',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.bold,
-                                    color: dctx.comfort.brand,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        );
-                      },
+                    Padding(
+                      padding: const EdgeInsets.only(top: 10),
+                      child: MedicineTotalNote(
+                        isSyrup: isSyrup,
+                        dailyCount: PatientFormHelper.resolveCanonicalTiming(timingCtrl.text, mealTiming: mealTiming).dailyQty,
+                        days: _daysOfMedicine,
+                        dosage: dosage,
+                        mealTiming: mealTiming,
+                      ),
                     ),
                   ] else ...[
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        const Text(
-                          'Quantity (Units / Vials / Ampoules):',
-                          style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
-                        ),
-                        Text(
-                          'Shelf: ${effectiveInv != null ? _getAvailableStock(effectiveInv) : "-"}',
-                          style: TextStyle(fontSize: 11, color: dialogCtx.comfort.textSecondary, fontWeight: FontWeight.bold),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    Row(
-                      children: [
-                        IconButton(
-                          onPressed: () {
-                            final current = int.tryParse(qtyCtrl.text.trim()) ?? 1;
-                            if (current > 1) {
-                              setStateDialog(() {
-                                qtyCtrl.text = (current - 1).toString();
-                                stockError = null;
-                              });
-                            }
-                          },
-                          icon: Icon(Icons.remove_circle_outline, color: dialogCtx.comfort.brand),
-                          tooltip: 'Decrease Quantity',
-                        ),
-                        Expanded(
-                          child: TextField(
-                            controller: qtyCtrl,
-                            keyboardType: TextInputType.number,
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                            decoration: const InputDecoration(
-                              labelText: 'Quantity',
-                              border: OutlineInputBorder(),
-                              isDense: true,
-                            ),
-                            onChanged: (_) => setStateDialog(() => stockError = null),
-                            onSubmitted: (_) => commitMedicine(closeAll: true),
-                          ),
-                        ),
-                        IconButton(
-                          onPressed: () {
-                            final current = int.tryParse(qtyCtrl.text.trim()) ?? 0;
-                            setStateDialog(() {
-                              qtyCtrl.text = (current + 1).toString();
-                              stockError = null;
-                            });
-                          },
-                          icon: Icon(Icons.add_circle_outline, color: dialogCtx.comfort.brand),
-                          tooltip: 'Increase Quantity',
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: ['1', '2', '3', '4', '5'].map((chip) {
-                        final isSelected = qtyCtrl.text.trim() == chip;
-                        return InkWell(
-                          onTap: () {
-                            setStateDialog(() {
-                              qtyCtrl.text = chip;
-                              stockError = null;
-                            });
-                          },
-                          borderRadius: BorderRadius.circular(16),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
-                            decoration: BoxDecoration(
-                              color: isSelected ? dialogCtx.comfort.brand : dialogCtx.comfort.surfaceSunken,
-                              borderRadius: BorderRadius.circular(16),
-                              border: Border.all(
-                                color: isSelected ? dialogCtx.comfort.brand : dialogCtx.comfort.border,
-                              ),
-                            ),
-                            child: Text(
-                              chip,
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.bold,
-                                color: isSelected ? dialogCtx.comfort.onBrand : dialogCtx.comfort.textPrimary,
-                              ),
-                            ),
-                          ),
-                        );
-                      }).toList(),
+                    MedicineQuantityStepper(
+                      controller: qtyCtrl,
+                      label: DoctorMedicineWords.quantityLabel(effectiveInv ?? existingPrescriptionMed),
+                      onChanged: () => setStateDialog(() => stockError = null),
+                      onSubmitted: () => commitMedicine(closeAll: true),
                     ),
                   ],
                 ],
