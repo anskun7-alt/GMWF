@@ -21,6 +21,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 
+import 'family_name_rules.dart';
 import 'firestore_service.dart';
 import 'local_storage_service.dart';
 import 'patient_record_rules.dart';
@@ -302,6 +303,12 @@ class PatientRepair {
       if (pBox.containsKey(key)) continue;
       // A child deleted on purpose keeps its tokens; it must not be rebuilt from them.
       if (PatientRecordRules.isDeleted(key)) continue;
+      // A child is only rebuilt into a family whose adult is on this PC (user, 2026-12-07: a
+      // child never exists without an adult; this repair rebuilt ~270 children with no adult
+      // on one PC from their tokens). And never a second person with the same name
+      // in the family.
+      if (!adultName.containsKey(g)) continue;
+      if (FamilyNameRules.findClash(name: name, familyCnic: g, patients: pBox.values, selfId: key) != null) continue;
       final age = _ageOf(m);
       final dob = m['dob'] ?? m['dateOfBirth'] ?? m['patientDob'];
       final gender = (m['gender'] ?? m['patientGender'] ??

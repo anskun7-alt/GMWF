@@ -13,6 +13,8 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter/services.dart';
 import 'package:gmwf/services/whatsapp_desktop_sender.dart';
 import 'package:gmwf/widgets/whatsapp_send_confirm.dart';
+import 'package:gmwf/widgets/gmwf_dialog.dart';
+import 'package:gmwf/widgets/gmwf_option_card.dart';
 
 class FileActionHelper {
   static const MethodChannel _whatsappChannel = MethodChannel('com.gmwf.app/whatsapp_share');
@@ -74,168 +76,129 @@ class FileActionHelper {
     final bool isPdf = fileName.toLowerCase().endsWith('.pdf') || (resolvedPath?.toLowerCase().endsWith('.pdf') ?? false);
     if (!context.mounted) return;
 
-    // Theme-aware: the sheet surface, corners and drag handle come from the theme.
+    // Shared dialog look (user, 2026-12-07: "the new shared design for the whole app"):
+    // GmwfDialog header (icon tile + title + file name), one card per choice, Close below.
     final comfort = context.comfort;
-    final accentColor = comfort.brand;
-    showModalBottomSheet(
+    final canWhatsApp = !personalDocument || WhatsAppSendConfirm.hasPhone(phoneNumber);
+    final hasFile = resolvedPath != null && resolvedPath.isNotEmpty && !kIsWeb;
+
+    Future<void> sendWhatsApp() async {
+      Uint8List? rawBytes = bytes;
+      if (rawBytes == null && resolvedPath != null && File(resolvedPath).existsSync()) {
+        rawBytes = await File(resolvedPath).readAsBytes();
+      }
+      final readyBytes = rawBytes;
+      if (personalDocument && readyBytes != null && context.mounted) {
+        // Confirm person + number, then the app sends it.
+        await WhatsAppSendConfirm.confirmAndSend(
+          context,
+          recipientName: recipientName ?? 'Patient',
+          phone: phoneNumber!,
+          document: title,
+          fileName: fileName,
+          text: shareText ?? 'Assalam-o-Alaikum, here is your medical prescription document from Gulzar Madina Free Dispensary.',
+          buildPdf: () async => readyBytes,
+          fallback: (b) => sharePdfToWhatsApp(bytes: b, fileName: fileName, phoneNumber: phoneNumber, text: shareText ?? ''),
+        );
+        return;
+      }
+      if (rawBytes != null) {
+        await sharePdfToWhatsApp(
+          bytes: rawBytes,
+          fileName: fileName,
+          phoneNumber: phoneNumber,
+          text: shareText ?? 'Assalam-o-Alaikum, here is your medical prescription document from Gulzar Madina Free Dispensary.',
+        );
+      }
+    }
+
+    Future<void> openFile() async {
+      final res = await OpenFilex.open(resolvedPath!);
+      if (res.type != ResultType.done && context.mounted) {
+        AppToast.show(message: 'Could not open the file: ${res.message}', kind: GToastKind.error);
+      }
+    }
+
+    Future<void> showInFolder() async {
+      try {
+        await Process.run('explorer.exe', ['/select,', resolvedPath!]);
+      } catch (_) {
+        try {
+          await OpenFilex.open(File(resolvedPath!).parent.path);
+        } catch (_) {}
+      }
+    }
+
+    Future<void> printFile() async {
+      try {
+        if (bytes != null) {
+          await Printing.layoutPdf(onLayout: (_) async => bytes);
+        } else if (resolvedPath != null && File(resolvedPath).existsSync()) {
+          final fBytes = await File(resolvedPath).readAsBytes();
+          await Printing.layoutPdf(onLayout: (_) async => fBytes);
+        }
+      } catch (e) {
+        AppToast.show(message: 'Printing failed: $e', kind: GToastKind.error);
+      }
+    }
+
+    await showDialog<void>(
       context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
       builder: (ctx) {
-        return SafeArea(
-          child: Container(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-            child: SingleChildScrollView(child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      width: 32,
-                      height: 32,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: accentColor.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Icon(
-                        isPdf ? Icons.picture_as_pdf_rounded : Icons.insert_drive_file_rounded,
-                        color: accentColor,
-                        size: 18,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            title,
-                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: comfort.textPrimary),
-                          ),
-                          Text(
-                            fileName,
-                            style: TextStyle(color: comfort.textMuted, fontSize: 12),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
+        // Closes this dialog first, then runs the choice.
+        VoidCallback run(Future<void> Function() action) => () {
+              Navigator.of(ctx).pop();
+              action();
+            };
+        return GmwfDialog(
+          icon: isPdf ? Icons.picture_as_pdf_rounded : Icons.insert_drive_file_rounded,
+          title: title,
+          subtitle: fileName,
+          maxWidth: 460,
+          actions: [
+            TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Close')),
+          ],
+          body: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              GmwfOptionCard(
+                leading: WhatsAppSendConfirm.icon(ctx, size: 20, color: canWhatsApp ? comfort.success : comfort.textMuted),
+                tone: comfort.success,
+                title: 'Send on WhatsApp',
+                subtitle: !canWhatsApp
+                    ? 'No phone number on record'
+                    : (phoneNumber != null && phoneNumber.isNotEmpty
+                        ? 'To ${WhatsAppSendConfirm.readable(phoneNumber)}'
+                        : 'Opens the chat with the PDF attached'),
+                primary: canWhatsApp,
+                onTap: canWhatsApp ? run(sendWhatsApp) : null,
+              ),
+              if (isPdf)
+                GmwfOptionCard(
+                  leading: Icon(Icons.print_rounded, size: 20, color: comfort.info),
+                  tone: comfort.info,
+                  title: 'Print',
+                  subtitle: 'Choose a printer',
+                  onTap: run(printFile),
                 ),
-                const SizedBox(height: 16),
-                const Divider(height: 1),
-                const SizedBox(height: 8),
-
-                // 1. WhatsApp Share (WhatsApp logo; personal documents need a phone number)
-                ListTile(
-                  enabled: !personalDocument || WhatsAppSendConfirm.hasPhone(phoneNumber),
-                  leading: WhatsAppSendConfirm.icon(ctx,
-                      size: 22,
-                      color: (!personalDocument || WhatsAppSendConfirm.hasPhone(phoneNumber)) ? comfort.success : comfort.textMuted),
-                  title: const Text('Send via WhatsApp', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
-                  subtitle: Text(
-                    personalDocument && !WhatsAppSendConfirm.hasPhone(phoneNumber)
-                        ? 'No phone number on record'
-                        : (phoneNumber != null && phoneNumber.isNotEmpty
-                            ? 'Send to ${WhatsAppSendConfirm.readable(phoneNumber)}'
-                            : 'Open chat with prefilled message & attached PDF'),
-                    style: const TextStyle(fontSize: 11),
-                  ),
-                  onTap: () async {
-                    Navigator.pop(ctx);
-                    Uint8List? rawBytes = bytes;
-                    if (rawBytes == null && resolvedPath != null && File(resolvedPath).existsSync()) {
-                      rawBytes = await File(resolvedPath).readAsBytes();
-                    }
-                    final readyBytes = rawBytes;
-                    if (personalDocument && readyBytes != null && context.mounted) {
-                      // Confirm person + number, then the app sends it.
-                      await WhatsAppSendConfirm.confirmAndSend(
-                        context,
-                        recipientName: recipientName ?? 'Patient',
-                        phone: phoneNumber!,
-                        document: title,
-                        fileName: fileName,
-                        text: shareText ?? 'Assalam-o-Alaikum, here is your medical prescription document from Gulzar Madina Free Dispensary.',
-                        buildPdf: () async => readyBytes,
-                        fallback: (b) => sharePdfToWhatsApp(bytes: b, fileName: fileName, phoneNumber: phoneNumber, text: shareText ?? ''),
-                      );
-                      return;
-                    }
-                    if (rawBytes != null) {
-                      await sharePdfToWhatsApp(
-                        bytes: rawBytes,
-                        fileName: fileName,
-                        phoneNumber: phoneNumber,
-                        text: shareText ?? 'Assalam-o-Alaikum, here is your medical prescription document from Gulzar Madina Free Dispensary.',
-                      );
-                    }
-                  },
+              if (hasFile)
+                GmwfOptionCard(
+                  leading: Icon(Icons.open_in_new_rounded, size: 20, color: comfort.brand),
+                  tone: comfort.brand,
+                  title: 'Open',
+                  subtitle: 'In the PDF reader on this PC',
+                  onTap: run(openFile),
                 ),
-
-                // 2. Open Document
-                if (resolvedPath != null && resolvedPath.isNotEmpty && !kIsWeb)
-                  ListTile(
-                    leading: Icon(Icons.open_in_new_rounded, color: accentColor),
-                    title: const Text('Open Document', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
-                    subtitle: const Text('Open with system default PDF reader', style: TextStyle(fontSize: 11)),
-                    onTap: () async {
-                      Navigator.pop(ctx);
-                      final res = await OpenFilex.open(resolvedPath!);
-                      if (res.type != ResultType.done && context.mounted) {
-                        AppToast.showSnackBar(context, 
-                          SnackBar(content: Text('Could not open file: ${res.message}')),
-                        );
-                      }
-                    },
-                  ),
-
-                // 3. Windows Explorer / Folder Location
-                if (!kIsWeb && Platform.isWindows && resolvedPath != null && resolvedPath.isNotEmpty)
-                  ListTile(
-                    leading: Icon(Icons.folder_open_rounded, color: comfort.warning),
-                    title: const Text('Show in Folder', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
-                    subtitle: const Text('Open file location in Windows Explorer for drag & drop', style: TextStyle(fontSize: 11)),
-                    onTap: () async {
-                      Navigator.pop(ctx);
-                      try {
-                        await Process.run('explorer.exe', ['/select,', resolvedPath!]);
-                      } catch (_) {
-                        try {
-                          await OpenFilex.open(File(resolvedPath!).parent.path);
-                        } catch (_) {}
-                      }
-                    },
-                  ),
-
-                // 4. Print Document (PDF only)
-                if (isPdf)
-                  ListTile(
-                    leading: Icon(Icons.print_rounded, color: comfort.info),
-                    title: const Text('Print Document', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
-                    subtitle: const Text('Send directly to local or network printer', style: TextStyle(fontSize: 11)),
-                    onTap: () async {
-                      Navigator.pop(ctx);
-                      try {
-                        if (bytes != null) {
-                          await Printing.layoutPdf(onLayout: (_) async => bytes);
-                        } else if (resolvedPath != null && File(resolvedPath).existsSync()) {
-                          final fBytes = await File(resolvedPath).readAsBytes();
-                          await Printing.layoutPdf(onLayout: (_) async => fBytes);
-                        }
-                      } catch (e) {
-                        if (context.mounted) {
-                          AppToast.showSnackBar(context, 
-                            SnackBar(content: Text('Printing failed: $e')),
-                          );
-                        }
-                      }
-                    },
-                  ),
-                const SizedBox(height: 8),
-              ],
-            )),
+              if (hasFile && Platform.isWindows)
+                GmwfOptionCard(
+                  leading: Icon(Icons.folder_open_rounded, size: 20, color: comfort.warning),
+                  tone: comfort.warning,
+                  title: 'Show in folder',
+                  subtitle: 'Find the file in Windows Explorer',
+                  onTap: run(showInFolder),
+                ),
+            ],
           ),
         );
       },

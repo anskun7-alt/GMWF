@@ -39,6 +39,7 @@ import 'stock/stock_sync.dart';
 import 'offline_auth_service.dart';
 import 'finance_local_storage.dart';
 import 'deleted_records.dart';
+import 'family_name_rules.dart';
 import 'enrich_lookup_cache.dart';
 import 'user_record_rules.dart';
 import 'patient_record_rules.dart';
@@ -6258,6 +6259,22 @@ class LocalStorageService {
     final existingPre = preKey.isNotEmpty
         ? (box.get(preKey) ?? box.get(preKey.replaceAll('-', '').trim()))
         : null;
+
+    // One name per family (user, 2026-12-07): a NEW child arriving from the cloud / LAN
+    // with the same name as the adult or a sibling on its CNIC is not stored (an older build
+    // or the old repairs made such copies). Records already on this PC are never touched here.
+    if (isFromSync && existingPre == null && preKey.contains('_child_') && isChildPatientRecord(sanitized)) {
+      final clash = FamilyNameRules.findClash(
+        name: FamilyNameRules.nameOf(sanitized),
+        familyCnic: FamilyNameRules.familyCnicOf(sanitized, preKey),
+        patients: box.values,
+        selfId: preKey,
+      );
+      if (clash != null) {
+        debugPrint('[LocalStorageService] skipped incoming child $preKey: same name as ${clash.patientId}');
+        return;
+      }
+    }
 
     // Detect renames when callers pass `{...existing, 'name': 'New Name'}` where `patientName`
     // or `fullName` still holds the old name; stamp all three name fields + `nameEditedAt`
@@ -12503,6 +12520,20 @@ class LocalStorageService {
         pMap['isAdult'] = false;
         if (pMap['guardianCnic'] == null || pMap['guardianCnic'].toString().isEmpty) {
           pMap['guardianCnic'] = effGuard;
+        }
+
+        // The record under the CNIC key stays where it is, so this copy would be a second person
+        // with the same name in the family (the "shaheer" Adult + Child case, 2026-12-07).
+        // One name per family: never make that copy.
+        if (!pBox.containsKey(newChildKey) &&
+            FamilyNameRules.findClash(
+                  name: name,
+                  familyCnic: cleanG,
+                  patients: pBox.values,
+                  selfId: newChildKey,
+                ) !=
+                null) {
+          continue;
         }
 
         final sanitized = sanitize(pMap);

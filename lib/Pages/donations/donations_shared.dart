@@ -22,6 +22,8 @@ import 'package:flutter/foundation.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import '../../services/local_storage_service.dart';
 import '../../widgets/whatsapp_send_confirm.dart';
+import '../../widgets/gmwf_dialog.dart';
+import '../../widgets/gmwf_option_card.dart';
 import '../../services/pdf/gmwf_pdf_theme.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -2861,235 +2863,164 @@ void showReceiptShareSheet(
   final goodsItem = donationData['goodsItem'] as String? ?? '';
   final date      = donationData['date'] as String? ?? '';
 
-  showModalBottomSheet(
+  // Shared dialog look (user, 2026-12-07): GmwfDialog header, a summary card, then one
+  // GmwfOptionCard per choice (same as the "Report ready" file dialog). Same actions as before.
+  String message({bool withBranch = false}) => buildThankYouMessage(
+        donorName:     donorName,
+        receiptNo:     receiptNo,
+        category:      DonationCategory.values.firstWhereOrNull((c) => c.name == (donationData['categoryId'] as String? ?? '')) ?? DonationCategory.gmwf,
+        amount:        amount,
+        unit:          donationData['unit'] as String? ?? 'PKR',
+        branchName:    donationData['branchName'] as String? ?? '',
+        paymentMethod: donationData['paymentMethod'] as String? ?? 'Cash',
+        isGoods:       isGoods,
+        date:          date,
+        goodsItem:     goodsItem,
+        branchId:      withBranch ? (donationData['branchId'] as String? ?? '') : '',
+      );
+  final hasPhone = WhatsAppSendConfirm.hasPhone(phone);
+
+  showDialog<void>(
     context: context,
-    isScrollControlled: true,
-    showDragHandle: true,
-    builder: (_) => StatefulBuilder(
-      builder: (context, setModalState) {
-        bool generating = false;
+    builder: (dialogCtx) {
+      bool printing = false;
+      return StatefulBuilder(
+        builder: (context, setModalState) {
+          final c = context.comfort;
+          VoidCallback run(Future<void> Function() action) => () {
+                Navigator.of(dialogCtx).pop();
+                action();
+              };
 
-        Future<void> shareFile() async {
-          setModalState(() => generating = true);
-          try {
-            final enriched = await injectPdfAssets(donationData);
-            final bytes = kIsWeb 
-                ? await _buildReceiptPdfIsolate(enriched)
-                : await compute(_buildReceiptPdfIsolate, enriched);
-            
-            // Build the caption message
-            final msg = buildThankYouMessage(
-              donorName:     donorName,
-              receiptNo:     receiptNo,
-              category:      DonationCategory.values.firstWhereOrNull((c) => c.name == (donationData['categoryId'] as String? ?? '')) ?? DonationCategory.gmwf,
-              amount:        amount,
-              unit:          donationData['unit'] as String? ?? 'PKR',
-              branchName:    donationData['branchName'] as String? ?? '',
-              paymentMethod: donationData['paymentMethod'] as String? ?? 'Cash',
-              isGoods:       isGoods,
-              date:          date,
-              goodsItem:     goodsItem,
+          Future<void> sendWhatsApp() async {
+            final msg = message();
+            // Send the receipt PDF to the DONOR (user, 2026-12-03): confirm donor + number,
+            // then the app opens the chat, attaches the PDF and presses Send.
+            // Phones / web: the earlier text link.
+            await WhatsAppSendConfirm.confirmAndSend(
+              context,
+              recipientName: donorName,
+              phone: phone,
+              document: 'Donation receipt $receiptNo',
+              fileName: 'Receipt-$receiptNo.pdf',
+              text: msg,
+              buildPdf: () async => compute(_buildReceiptPdfIsolate, await injectPdfAssets(donationData)),
+              fallback: (_) async {
+                String cleanPhone = phone;
+                if (cleanPhone.startsWith('0')) cleanPhone = '92${cleanPhone.substring(1)}';
+                final waUri = Uri.parse('https://wa.me/$cleanPhone?text=${Uri.encodeComponent(msg)}');
+                if (await canLaunchUrl(waUri)) await launchUrl(waUri, mode: LaunchMode.externalApplication);
+              },
             );
+          }
 
-            if (!kIsWeb && (Platform.isAndroid || Platform.isIOS || Platform.isWindows)) {
-              // MOBILE & WINDOWS: Share using XFiles to support attachments with captions
-              await Share.shareXFiles(
-                [XFile.fromData(bytes, name: 'Receipt-$receiptNo.pdf', mimeType: 'application/pdf')],
-                text: msg,
-              );
-            } else {
-              // WEB: Download PDF + Copy Text to Clipboard
-              await Printing.sharePdf(bytes: bytes, filename: 'Receipt-$receiptNo.pdf');
-              await Clipboard.setData(ClipboardData(text: msg));
-              
-              if (context.mounted) {
-                AppToast.showSnackBar(context, 
-                  SnackBar(
-                    content: const Text('PDF Saved & Message copied to clipboard!'),
-                    backgroundColor: context.comfort.brand,
-                  )
-                );
-              }
+          Future<void> sendSms() async {
+            final smsUri = Uri(scheme: 'sms', path: phone, queryParameters: {'body': message(withBranch: true)});
+            if (await canLaunchUrl(smsUri)) await launchUrl(smsUri, mode: LaunchMode.externalApplication);
+          }
+
+          Future<void> printPdf() async {
+            setModalState(() => printing = true);
+            try {
+              await printDonationReceipt(context, donationData, name: 'Receipt-$receiptNo');
+            } finally {
+              if (context.mounted) setModalState(() => printing = false);
             }
-          } finally {
-            setModalState(() => generating = false);
           }
-        }
 
-        Future<void> printPdf() async {
-          setModalState(() => generating = true);
-          try {
-            await printDonationReceipt(context, donationData, name: 'Receipt-$receiptNo');
-          } finally {
-            setModalState(() => generating = false);
+          Future<void> copyText() async {
+            await Clipboard.setData(ClipboardData(text: message()));
+            AppToast.show(message: 'Receipt message copied', kind: GToastKind.success);
           }
-        }
 
-        final c = context.comfort;
-        return SingleChildScrollView(
-          padding: EdgeInsets.fromLTRB(24, 0, 24, MediaQuery.of(context).padding.bottom + 24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                children: [
-                  Image.asset('assets/logo/gmwf-1.webp', height: 32),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text('Share receipt', style: GText.h3(c.textPrimary)),
-                  ),
-                  IconButton(
-                    onPressed: () => Navigator.pop(context),
-                    icon: Icon(Icons.close_rounded, color: c.textMuted),
-                    tooltip: 'Close',
-                  ),
-                ],
-              ),
-              const SizedBox(height: 20),
-
-              // Amount Card
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 12),
-                decoration: BoxDecoration(
-                  color: c.surfaceSunken,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: c.border),
-                ),
-                child: Column(
-                  children: [
-                    Text(donorName.toUpperCase(),
-                        textAlign: TextAlign.center,
-                        style: GText.overline(c.textMuted)),
-                    const SizedBox(height: 8),
-                    if (isGoods)
-                      Text(goodsItem.isNotEmpty ? goodsItem : 'Goods Donation',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: c.textPrimary))
-                    else
-                      FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text('PKR ${NumberFormat('#,##0').format(amount)}',
-                            style: GoogleFonts.inter(fontFeatures: const [FontFeature.tabularFigures()], fontSize: 32, fontWeight: FontWeight.w900, color: c.textPrimary)),
-                      ),
-                    const SizedBox(height: 4),
-                    Text('Receipt #$receiptNo', style: GoogleFonts.inter(fontFeatures: const [FontFeature.tabularFigures()], fontSize: 12, color: c.brand, fontWeight: FontWeight.w700)),
-                  ],
-                ),
-              ),
-
-              const SizedBox(height: 20),
-
-              Padding(
-                padding: EdgeInsets.zero,
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _premiumShareBtn(
-                      label: 'WhatsApp',
-                      color: c.success,
-                      asset: 'assets/icons/WA.webp',
-                      onTap: !WhatsAppSendConfirm.hasPhone(phone)
-                          ? null // no donor phone on record: WhatsApp disabled (user, 2026-12-03)
-                          : () async {
-                        final msg = buildThankYouMessage(
-                          donorName:     donorName,
-                          receiptNo:     receiptNo,
-                          category:      DonationCategory.values.firstWhereOrNull((c) => c.name == (donationData['categoryId'] as String? ?? '')) ?? DonationCategory.gmwf,
-                          amount:        amount,
-                          unit:          donationData['unit'] as String? ?? 'PKR',
-                          branchName:    donationData['branchName'] as String? ?? '',
-                          paymentMethod: donationData['paymentMethod'] as String? ?? 'Cash',
-                          isGoods:       isGoods,
-                          date:          date,
-                          goodsItem:     goodsItem,
-                        );
-                        // Send the receipt PDF to the DONOR (user, 2026-12-03): confirm donor +
-                        // number, then the app opens the chat, attaches the PDF and presses Send.
-                        // Phones / web: the earlier text link.
-                        await WhatsAppSendConfirm.confirmAndSend(
-                          context,
-                          recipientName: donorName,
-                          phone: phone,
-                          document: 'Donation receipt $receiptNo',
-                          fileName: 'Receipt-$receiptNo.pdf',
-                          text: msg,
-                          buildPdf: () async => compute(_buildReceiptPdfIsolate, await injectPdfAssets(donationData)),
-                          fallback: (_) async {
-                            String cleanPhone = phone;
-                            if (cleanPhone.startsWith('0')) cleanPhone = '92${cleanPhone.substring(1)}';
-                            final waUri = Uri.parse('https://wa.me/$cleanPhone?text=${Uri.encodeComponent(msg)}');
-                            if (await canLaunchUrl(waUri)) await launchUrl(waUri, mode: LaunchMode.externalApplication);
-                          },
-                        );
-                      },
-                    ),
-                    _premiumShareBtn(
-                      label: 'SMS',
-                      color: c.info,
-                      icon: Icons.chat_bubble_rounded,
-                      onTap: () async {
-                        final body = buildThankYouMessage(
-                          donorName:     donorName,
-                          receiptNo:     receiptNo,
-                          category:      DonationCategory.values.firstWhereOrNull((c) => c.name == (donationData['categoryId'] as String? ?? '')) ?? DonationCategory.gmwf,
-                          amount:        amount,
-                          unit:          donationData['unit'] as String? ?? 'PKR',
-                          branchName:    donationData['branchName'] as String? ?? '',
-                          paymentMethod: donationData['paymentMethod'] as String? ?? 'Cash',
-                          isGoods:       isGoods,
-                          date:          date,
-                          goodsItem:     goodsItem,
-                          branchId:      donationData['branchId'] as String? ?? '',
-                        );
-                        final smsUri = Uri(scheme: 'sms', path: phone, queryParameters: {'body': body});
-                        if (await canLaunchUrl(smsUri)) await launchUrl(smsUri, mode: LaunchMode.externalApplication);
-                      },
-                    ),
-                    _premiumShareBtn(
-                      label: 'Print',
-                      color: c.brand,
-                      icon: Icons.print_rounded,
-                      onTap: printPdf,
-                      isLoading: generating,
-                    ),
-                    _premiumShareBtn(
-                      label: 'Copy',
-                      color: c.textSecondary,
-                      icon: Icons.content_copy_rounded,
-                      onTap: () async {
-                        final msg = buildThankYouMessage(
-                          donorName:     donorName,
-                          receiptNo:     receiptNo,
-                          category:      DonationCategory.values.firstWhereOrNull((c) => c.name == (donationData['categoryId'] as String? ?? '')) ?? DonationCategory.gmwf,
-                          amount:        amount,
-                          unit:          donationData['unit'] as String? ?? 'PKR',
-                          branchName:    donationData['branchName'] as String? ?? '',
-                          paymentMethod: donationData['paymentMethod'] as String? ?? 'Cash',
-                          isGoods:       isGoods,
-                          date:          date,
-                          goodsItem:     goodsItem,
-                        );
-                        await Clipboard.setData(ClipboardData(text: msg));
-                        if (context.mounted) {
-                          AppToast.showSnackBar(context, SnackBar(content: const Text('Copied to clipboard'), backgroundColor: context.comfort.brand));
-                        }
-                      },
-                    ),
-                  ],
-                ),
-              ),
-              if (phone.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: 20),
-                  child: Text('Add a phone number to enable messaging',
-                      style: TextStyle(fontSize: 11, color: c.textMuted, fontWeight: FontWeight.w600)),
-                ),
+          final tabular = GoogleFonts.inter(fontFeatures: const [FontFeature.tabularFigures()]);
+          return GmwfDialog(
+            icon: Icons.receipt_long_rounded,
+            title: 'Share receipt',
+            subtitle: 'Receipt #$receiptNo',
+            maxWidth: 460,
+            actions: [
+              TextButton(onPressed: () => Navigator.of(dialogCtx).pop(), child: const Text('Close')),
             ],
-          ),
-        );
-      }
-    ),
+            body: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // Summary: donor, amount (or goods), receipt number.
+                Container(
+                  padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 14),
+                  decoration: BoxDecoration(
+                    color: c.surfaceSunken,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: c.border),
+                  ),
+                  child: Row(
+                    children: [
+                      Image.asset('assets/logo/gmwf-1.webp', height: 36),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(donorName, style: GText.caption(c.textSecondary), maxLines: 1, overflow: TextOverflow.ellipsis),
+                            const SizedBox(height: 2),
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: AlignmentDirectional.centerStart,
+                              child: Text(
+                                isGoods
+                                    ? (goodsItem.isNotEmpty ? goodsItem : 'Goods donation')
+                                    : 'PKR ${NumberFormat('#,##0').format(amount)}',
+                                style: tabular.copyWith(fontSize: 24, fontWeight: FontWeight.w800, color: c.textPrimary),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 14),
+                GmwfOptionCard(
+                  leading: Image.asset('assets/icons/WA.webp', width: 20, height: 20),
+                  tone: c.success,
+                  title: 'Send on WhatsApp',
+                  subtitle: hasPhone
+                      ? 'To ${WhatsAppSendConfirm.readable(phone)}, with the receipt PDF'
+                      : 'No phone number on this receipt',
+                  primary: hasPhone,
+                  // No donor phone on record: WhatsApp disabled (user, 2026-12-03).
+                  onTap: hasPhone ? run(sendWhatsApp) : null,
+                ),
+                GmwfOptionCard(
+                  leading: Icon(Icons.print_rounded, size: 20, color: c.brand),
+                  tone: c.brand,
+                  title: 'Print',
+                  subtitle: 'Normal or receipt printer',
+                  busy: printing,
+                  onTap: printPdf,
+                ),
+                GmwfOptionCard(
+                  leading: Icon(Icons.sms_rounded, size: 20, color: c.info),
+                  tone: c.info,
+                  title: 'Send by SMS',
+                  subtitle: phone.isNotEmpty ? 'Thank-you message to ${WhatsAppSendConfirm.readable(phone)}' : 'No phone number on this receipt',
+                  onTap: phone.isNotEmpty ? run(sendSms) : null,
+                ),
+                GmwfOptionCard(
+                  leading: Icon(Icons.content_copy_rounded, size: 20, color: c.textSecondary),
+                  tone: c.textSecondary,
+                  title: 'Copy message',
+                  subtitle: 'The thank-you text, to paste anywhere',
+                  onTap: copyText,
+                ),
+              ],
+            ),
+          );
+        },
+      );
+    },
   ).whenComplete(() => _shareSheetOpen = false);
 }
 
@@ -3141,60 +3072,6 @@ void _showLoading(BuildContext context, String title) {
   );
 }
 
-/// One share choice in the Share Receipt sheet: equal-width tile, icon in a
-/// soft circle, label under it (redesigned 2026-12-03: the old tiles had uneven
-/// widths and tinted borders). Must sit directly in a Row.
-Widget _premiumShareBtn({
-  required String label,
-  required Color color,
-  IconData? icon,
-  String? asset,
-  required VoidCallback? onTap,
-  bool isLoading = false,
-}) {
-  return Expanded(
-    child: Builder(builder: (context) {
-      final c = context.comfort;
-      final enabled = onTap != null && !isLoading;
-      return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4),
-        child: Material(
-          color: c.surface,
-          borderRadius: BorderRadius.circular(14),
-          child: InkWell(
-            onTap: enabled ? onTap : null,
-            borderRadius: BorderRadius.circular(14),
-            child: Opacity(
-              opacity: onTap == null ? 0.45 : 1.0,
-              child: Container(
-                padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 6),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: c.border),
-                ),
-                child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  Container(
-                    width: 44,
-                    height: 44,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(color: color.withValues(alpha: 0.12), shape: BoxShape.circle),
-                    child: isLoading
-                        ? SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: color))
-                        : asset != null
-                            ? Image.asset(asset, height: 22, width: 22, color: color)
-                            : Icon(icon, color: color, size: 22),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: GText.label(c.textPrimary)),
-                ]),
-              ),
-            ),
-          ),
-        ),
-      );
-    }),
-  );
-}
 // Keep old _ShareOption for compatibility if needed elsewhere, though usually internal
 class _ShareOption extends StatelessWidget {
   final IconData? icon;

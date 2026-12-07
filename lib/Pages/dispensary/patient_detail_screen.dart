@@ -12,6 +12,7 @@ import 'package:flutter/services.dart';
 import 'package:gmwf/pages/dispensary/doctor/patient_history.dart';
 import 'dart:async';
 import 'package:gmwf/services/local_storage_service.dart';
+import 'package:gmwf/services/family_name_rules.dart';
 import 'package:gmwf/services/patient_fields.dart';
 import 'package:gmwf/theme/role_theme_provider.dart';
 import 'package:gmwf/theme/app_theme.dart';
@@ -430,6 +431,16 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
     }
 
     final trimmedName = _nameController.text.trim();
+    // One name per family (user, 2026-12-07): no two people with the same name on one CNIC.
+    final clash = await FamilyNameRules.findClashLocal(
+      name: trimmedName,
+      familyCnic: isAdult ? newCnic : newGuardianCnic,
+      selfId: _currentPatientId,
+    );
+    if (clash != null) {
+      _snack(clash.message(trimmedName), error: true);
+      return;
+    }
     final parsedAge = int.tryParse(_ageController.text.trim()) ?? 0;
     // Every alias of a field gets the same value (PatientFields); keys kept as before.
     final updates = <String, dynamic>{

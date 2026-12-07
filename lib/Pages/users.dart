@@ -29,6 +29,10 @@ import 'dart:async';
 import '../theme/role_theme_provider.dart';
 import '../theme/app_theme.dart';
 import '../services/local_storage_service.dart';
+import '../services/family_name_rules.dart';
+import '../services/patient_insights.dart';
+import 'patients/patient_panel_sections.dart';
+import 'patients/patient_manage_dialogs.dart';
 import '../services/offline_auth_service.dart';
 import '../services/auth_service.dart';
 import '../services/image_upload_service.dart';
@@ -49,6 +53,7 @@ import '../services/staff_patient_link_service.dart';
 import '../services/sync_service.dart';
 import '../realtime/realtime_manager.dart';
 import '../widgets/gmwf_loading.dart';
+import '../widgets/gmwf_pickers.dart';
 
 class UsersScreen extends StatefulWidget {
   final bool isPatientMode;
@@ -3062,10 +3067,16 @@ class _UsersScreenState extends State<UsersScreen>
       });
     }
 
-    return ValueListenableBuilder<Box>(
+    // Visits come from a background index of this PC's tokens; the screen redraws when it is ready.
+    PatientVisitIndex.ensureFresh();
+    return ValueListenableBuilder<int>(
+      valueListenable: PatientVisitIndex.revision,
+      builder: (context, _, _) => ValueListenableBuilder<Box>(
       valueListenable: DebouncedBoxListenable.shared(Hive.box(LocalStorageService.patientsBox)), // batched: a sync writes hundreds of patients
       builder: (context, box, _) {
         final allLocal = _onePerPatient(LocalStorageService.getAllLocalPatients(branchId: branchId));
+        final insights = _patientInsights = PatientInsights.build(allLocal);
+        int visitsOf(Map<String, dynamic> p) => PatientVisitIndex.of(_patientIdOf(p)).count;
 
         final hiddenStatuses = _hiddenPatientStatuses ??= OfficeErpPickFilter.loadHidden('patients_status');
         final statusCounts = <String, int>{};
@@ -3090,6 +3101,9 @@ class _UsersScreenState extends State<UsersScreen>
 
         final filtered = allLocal.where((p) {
           if (hiddenStatuses.isNotEmpty && hiddenStatuses.contains(_patientStatusKey(p))) return false;
+          final pf = _problemFilter ?? '';
+          if (pf == 'any' && insights.problemsOf(p).isEmpty) return false;
+          if (pf.isNotEmpty && pf != 'any' && !insights.has(p, pf)) return false;
           if (_genderFilter != null && p['gender']?.toString().toLowerCase() != _genderFilter!.toLowerCase()) {
             return false;
           }
@@ -3125,6 +3139,24 @@ class _UsersScreenState extends State<UsersScreen>
           OfficeErpStat(label: 'Female', value: '${countWhere((p) => p['gender']?.toString().toLowerCase() == 'female')}', icon: GIcons.users, color: c.info),
           OfficeErpStat(label: 'Children (0–18)', value: '${countWhere((p) => ((p['age'] as num?)?.toInt() ?? 0) <= 18)}', icon: GIcons.guardian, color: c.warning),
           OfficeErpStat(label: 'Seniors (61+)', value: '${countWhere((p) => ((p['age'] as num?)?.toInt() ?? 0) >= 61)}', icon: GIcons.profile, color: c.textSecondary),
+          OfficeErpStat(
+            label: 'Visited in 30 days',
+            value: PatientVisitIndex.ready
+                ? '${countWhere((p) {
+                    final last = PatientVisitIndex.of(_patientIdOf(p)).last;
+                    return last != null && DateTime.now().difference(last).inDays <= 30;
+                  })}'
+                : '…',
+            icon: GIcons.history,
+            color: c.success,
+          ),
+          OfficeErpStat(
+            label: 'Need a check',
+            value: '${countWhere((p) => insights.problemsOf(p).isNotEmpty)}',
+            icon: GIcons.warning,
+            color: c.danger,
+            onTap: () => setState(() => _problemFilter = _problemFilter == 'any' ? null : 'any'),
+          ),
         ]);
 
         void openPanel(Map<String, dynamic> p) {
@@ -3174,8 +3206,37 @@ class _UsersScreenState extends State<UsersScreen>
               options: const {'': 'All', 'child': '0–18', 'adult': '19–60', 'senior': '61+'},
               onChanged: (v) => setState(() => _ageFilter = v.isEmpty ? null : v),
             ),
+            OfficeErpFilter<String>(
+              label: 'Record health',
+              value: _problemFilter ?? '',
+              width: 230,
+              options: {
+                '': 'All patients',
+                'any': 'Any problem (${allLocal.where((p) => insights.problemsOf(p).isNotEmpty).length})',
+                for (final e in PatientProblem.labels.entries) e.key: '${e.value} (${insights.count(e.key)})',
+              },
+              onChanged: (v) => setState(() {
+                _problemFilter = v.isEmpty ? null : v;
+                _selectedPatientKey = null;
+              }),
+            ),
           ],
           trailing: [
+            if (_canEditPatients)
+              OutlinedButton.icon(
+                onPressed: filtered.isEmpty
+                    ? null
+                    : () => exportPatientsExcel(
+                          context,
+                          rows: filtered,
+                          nameOf: _patientName,
+                          branchOf: branchName,
+                          categoryOf: _patientCategoryLabel,
+                          insights: insights,
+                        ),
+                icon: const Icon(GIcons.download, size: 16),
+                label: const Text('Export'),
+              ),
             SegmentedButton<bool>(
               showSelectedIcon: false,
               style: const ButtonStyle(visualDensity: VisualDensity.compact),
@@ -3206,7 +3267,7 @@ class _UsersScreenState extends State<UsersScreen>
             rows: filtered,
             rowKey: _patientKey,
             selectedKey: selected == null ? null : _patientKey(selected),
-            minWidth: 760,
+            minWidth: 900,
             pageSizes: const [50, 100, 200],
             onRowTap: openPanel,
             empty: stillLoading ?? const AppEmptyState(icon: GIcons.searchOff, title: 'No patients found', subtitle: 'Try adjusting your search or filters', compact: true),
@@ -3275,6 +3336,56 @@ class _UsersScreenState extends State<UsersScreen>
                 cell: (p) => OfficeErpCell.mono(context, _clean(p['phone'])),
               ),
               OfficeErpColumn(
+                label: 'Registered',
+                width: 100,
+                hideBelow: 980,
+                sortValue: (p) => _patientRegisteredAt(p)?.millisecondsSinceEpoch ?? 0,
+                cell: (p) => OfficeErpCell.mono(context, _patientRegisteredOn(p)),
+              ),
+              OfficeErpColumn(
+                label: 'Visits',
+                width: 60,
+                numeric: true,
+                sortValue: visitsOf,
+                cell: (p) => OfficeErpCell.mono(context, PatientVisitIndex.ready ? '${visitsOf(p)}' : '…'),
+              ),
+              OfficeErpColumn(
+                label: 'Last visit',
+                width: 100,
+                hideBelow: 1100,
+                sortValue: (p) => PatientVisitIndex.of(_patientIdOf(p)).last?.millisecondsSinceEpoch ?? 0,
+                cell: (p) {
+                  final last = PatientVisitIndex.of(_patientIdOf(p)).last;
+                  return OfficeErpCell.mono(context, last == null ? '' : GmwfDates.dmy(last));
+                },
+              ),
+              OfficeErpColumn(
+                label: 'Family',
+                width: 64,
+                numeric: true,
+                hideBelow: 1250,
+                sortValue: (p) => insights.familyOf(p)?.size ?? 0,
+                cell: (p) => OfficeErpCell.mono(context, '${insights.familyOf(p)?.size ?? ''}'),
+              ),
+              OfficeErpColumn(
+                label: 'Check',
+                width: 70,
+                sortValue: (p) => insights.problemsOf(p).length,
+                cell: (p) {
+                  final probs = insights.problemsOf(p);
+                  if (probs.isEmpty) return Icon(GIcons.checkCircle, size: 16, color: c.success.withValues(alpha: 0.6));
+                  final worst = probs.first.key;
+                  return Tooltip(
+                    message: probs.map((x) => x.label).join('\n'),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      Icon(GIcons.warning, size: 16, color: PatientProblemsSection.problemTone(context, worst)),
+                      const SizedBox(width: 2),
+                      Text('${probs.length}', style: GText.caption(c.textPrimary)),
+                    ]),
+                  );
+                },
+              ),
+              OfficeErpColumn(
                 label: 'Category',
                 flex: 2,
                 sortValue: (p) => _patientStatusKey(p),
@@ -3311,7 +3422,11 @@ class _UsersScreenState extends State<UsersScreen>
           child: OfficeErpMasterDetail(
             master: OfficeErpCard(
               toolbar: _canEditPatients
-                  ? Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [toolbar, _patientBulkBar(filtered, branchOf)])
+                  ? Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                      toolbar,
+                      if (_problemFilter == PatientProblem.sameName) _sameNameCleanupBar(insights.count(PatientProblem.sameName)),
+                      _patientBulkBar(filtered, branchOf, visitsOf),
+                    ])
                   : toolbar,
               child: content,
             ),
@@ -3321,6 +3436,39 @@ class _UsersScreenState extends State<UsersScreen>
           ),
         );
       },
+      ),
+    );
+  }
+
+  /// Under the toolbar when the "Same name in family" problem list is open: the one-name-per-
+  /// family clean-up (option A, user 2026-12-07).
+  Widget _sameNameCleanupBar(int count) {
+    final c = context.comfort;
+    return Container(
+      margin: const EdgeInsets.only(top: Gsp.sp2),
+      padding: const EdgeInsets.symmetric(horizontal: Gsp.sp3, vertical: Gsp.sp2),
+      decoration: BoxDecoration(
+        color: c.warning.withValues(alpha: 0.08),
+        borderRadius: OfficeErp.radius,
+        border: Border.all(color: c.warning.withValues(alpha: 0.3)),
+      ),
+      child: Row(children: [
+        Icon(GIcons.warning, size: 18, color: c.warning),
+        const SizedBox(width: Gsp.sp2),
+        Expanded(
+          child: Text(
+            '$count patient${count == 1 ? '' : 's'} repeat a name in their family. Each one can be merged into the person it repeats '
+            '(removed on every PC, visits kept).',
+            style: GText.body2(c.textPrimary),
+          ),
+        ),
+        const SizedBox(width: Gsp.sp2),
+        FilledButton.icon(
+          onPressed: _patientBusy || count == 0 ? null : () => showSameNameCleanupDialog(context),
+          icon: const Icon(Icons.merge_rounded, size: 16),
+          label: const Text('Clean up'),
+        ),
+      ]),
     );
   }
 
@@ -3329,6 +3477,10 @@ class _UsersScreenState extends State<UsersScreen>
     final name = _patientName(p);
     final raw = _patientCategoryLabel(p);
     final badge = _patientStaffBadge(p);
+    final insights = _patientInsights;
+    final family = insights?.familyOf(p);
+    final problems = insights?.problemsOf(p) ?? const <PatientProblem>[];
+    final visits = PatientVisitIndex.of(_patientIdOf(p));
     return OfficeErpDetailPanel(
       title: name,
       subtitle: [
@@ -3361,6 +3513,29 @@ class _UsersScreenState extends State<UsersScreen>
               icon: const Icon(GIcons.add, size: 16),
               label: const Text('Add child'),
             ),
+          if (family != null && family.size > 1)
+            OutlinedButton.icon(
+              onPressed: _patientBusy
+                  ? null
+                  : () async {
+                      final other = await pickFamilyMember(context, p, family.members);
+                      if (other == null || !mounted) return;
+                      final ok = await showMergePatientsDialog(context, a: p, b: other, visitsOf: (x) => PatientVisitIndex.of(_patientIdOf(x)).count);
+                      if (ok && mounted) setState(() => _selectedPatientKey = null);
+                    },
+              icon: const Icon(Icons.merge_rounded, size: 16),
+              label: const Text('Merge with…'),
+            ),
+          OutlinedButton.icon(
+            onPressed: _patientBusy
+                ? null
+                : () async {
+                    final newId = await showMoveToFamilyDialog(context, p);
+                    if (newId != null && mounted) setState(() => _selectedPatientKey = newId);
+                  },
+            icon: const Icon(GIcons.guardian, size: 16),
+            label: const Text('Move to a family'),
+          ),
           OutlinedButton.icon(
             style: OutlinedButton.styleFrom(foregroundColor: c.danger),
             onPressed: _patientBusy ? null : () => _deletePatients([p], (_) => branchId),
@@ -3370,20 +3545,44 @@ class _UsersScreenState extends State<UsersScreen>
         ],
       ],
       children: [
+        PatientProblemsSection(problems: problems),
+        PatientVisitsSection(
+          key: ValueKey('visits_${_patientIdOf(p)}'),
+          summary: visits,
+          ready: PatientVisitIndex.ready,
+          onExport: _canEditPatients ? () => exportVisitsExcel(context, p, visits) : null,
+        ),
+        PatientFamilySection(
+          family: family,
+          current: p,
+          visitsOf: (x) => PatientVisitIndex.of(_patientIdOf(x)).count,
+          onOpen: (x) => setState(() => _selectedPatientKey = _patientKey(x)),
+        ),
         OfficeErpFacts(title: 'Patient', facts: [
           ('Patient ID', _clean(p['patientId'])),
           ('Gender', _clean(p['gender'])),
           ('Age', p['age'] == null ? '' : '${p['age']} yrs'),
           ('Blood group', _patientBlood(p)),
           ('Category', raw),
+          ('Registered', _patientRegisteredOn(p)),
         ]),
         OfficeErpFacts(title: 'Contact & ID', facts: [
           ('Phone', _clean(p['phone'])),
           ('CNIC', _clean(p['cnic'])),
           ('Guardian CNIC', _clean(p['guardianCnic'])),
+          if (FamilyNameRules.isChild(p)) ('Guardian', family?.adults.isNotEmpty == true ? FamilyNameRules.nameOf(family!.adults.first) : ''),
         ]),
+        PatientWhoSection(patient: p, branchName: _branchDisplayName(branchId)),
       ],
     );
+  }
+
+  String _branchDisplayName(String id) {
+    final key = LocalStorageService.patientBranchKey(id);
+    for (final b in _branches) {
+      if (LocalStorageService.patientBranchKey(b['id']?.toString()) == key) return (b['name'] ?? b['id']).toString();
+    }
+    return id;
   }
 
   // ── Patient management for senior roles (user, 2026-12-03): edit details, delete
@@ -3401,9 +3600,25 @@ class _UsersScreenState extends State<UsersScreen>
   final Set<String> _checkedPatients = <String>{};
   bool _patientBusy = false;
 
+  /// Families, problems and visits of the list on screen (built with the list).
+  PatientInsights? _patientInsights;
+
+  /// Problems filter ('' / null = all patients; else a PatientProblem key, or 'any').
+  String? _problemFilter;
+
   static const Map<String, String> _patientCategories = {'zakat': 'Zakat', 'non-zakat': 'Non-Zakat', 'gmwf': 'GMWF'};
 
   String _patientIdOf(Map<String, dynamic> p) => (p['patientId'] ?? p['id'] ?? _patientKey(p)).toString();
+
+  /// When the patient was registered: `registeredAt`, else `createdAt` (records rebuilt by
+  /// the old repair carry their first visit's time there). Null when none is stored.
+  DateTime? _patientRegisteredAt(Map<String, dynamic> p) => patientRegisteredAt(p);
+
+  /// Registration date as dd-mm-yyyy, or '' (shown as "—").
+  String _patientRegisteredOn(Map<String, dynamic> p) {
+    final d = _patientRegisteredAt(p);
+    return d == null ? '' : GmwfDates.dmy(d);
+  }
 
   Future<void> _editPatient(Map<String, dynamic> p, String branchId, {Map<String, dynamic>? newChildOf}) async {
     final c = context.comfort;
@@ -3420,6 +3635,9 @@ class _UsersScreenState extends State<UsersScreen>
     final catBranch = (isNew ? (newChildOf['branchId'] ?? branchId) : (p['branchId'] ?? branchId)).toString();
     final reasonC = TextEditingController();
     String? error;
+    final familyPatients =
+        (await LocalStorageService.ensureBoxOpen(LocalStorageService.patientsBox)).values.toList();
+    if (!mounted) return;
 
     final ok = await showDialog<bool>(
       context: context,
@@ -3479,6 +3697,15 @@ class _UsersScreenState extends State<UsersScreen>
                 if (reasonC.text.trim().length < 3) return setS(() => error = 'Please write the reason.');
                 final cn = (isChild ? gCnicC.text : cnicC.text).replaceAll(RegExp(r'\D'), '');
                 if (cn.isNotEmpty && cn.length != 13) return setS(() => error = 'A CNIC has 13 digits.');
+                // One name per family (user, 2026-12-07): no two children, and no child and
+                // the adult, with the same name on one CNIC.
+                final clash = FamilyNameRules.findClash(
+                  name: nameC.text.trim(),
+                  familyCnic: cn,
+                  patients: familyPatients,
+                  selfId: isNew ? null : _patientIdOf(p),
+                );
+                if (clash != null) return setS(() => error = clash.message(nameC.text.trim()));
                 Navigator.pop(ctx, true);
               },
               icon: const Icon(GIcons.save, size: 16),
@@ -3602,7 +3829,8 @@ class _UsersScreenState extends State<UsersScreen>
     AppToast.showSnackBar(context, SnackBar(content: Text('Deleted: $done${failed > 0 ? ' · failed: $failed' : ''}'), backgroundColor: failed > 0 ? c.warning : c.success));
   }
 
-  Widget _patientBulkBar(List<Map<String, dynamic>> rows, String Function(Map<String, dynamic>) branchOf) {
+  Widget _patientBulkBar(List<Map<String, dynamic>> rows, String Function(Map<String, dynamic>) branchOf,
+      int Function(Map<String, dynamic>) visitsOf) {
     final c = context.comfort;
     final picked = rows.where((p) => _checkedPatients.contains(_patientKey(p))).toList();
     final all = rows.isNotEmpty && picked.length == rows.length;
@@ -3631,6 +3859,22 @@ class _UsersScreenState extends State<UsersScreen>
           ),
           Text(picked.isEmpty ? 'Select all ${rows.length}' : '${picked.length} selected', style: GText.label(c.textPrimary)),
         ]),
+        if (picked.length == 2)
+          OutlinedButton.icon(
+            onPressed: _patientBusy
+                ? null
+                : () async {
+                    final ok = await showMergePatientsDialog(context, a: picked[0], b: picked[1], visitsOf: visitsOf);
+                    if (ok && mounted) {
+                      setState(() {
+                        _checkedPatients.clear();
+                        _selectedPatientKey = null;
+                      });
+                    }
+                  },
+            icon: const Icon(Icons.merge_rounded, size: 16),
+            label: const Text('Merge these 2'),
+          ),
         if (picked.isNotEmpty) ...[
           OutlinedButton.icon(
             style: OutlinedButton.styleFrom(foregroundColor: c.danger),

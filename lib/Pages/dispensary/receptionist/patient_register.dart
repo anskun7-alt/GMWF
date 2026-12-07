@@ -2,8 +2,10 @@
 
 import 'package:flutter/material.dart';
 import 'package:gmwf/widgets/gmwf_pickers.dart';
+import 'package:gmwf/widgets/gmwf_dialog.dart' show GmwfIconTile;
 import 'package:flutter/services.dart';
 import 'package:dropdown_button2/dropdown_button2.dart';
+import 'package:hive_flutter/hive_flutter.dart';
 
 import 'dart:async';
 import 'dart:math' as math;
@@ -11,6 +13,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:gmwf/services/firestore_service.dart';
 import 'package:gmwf/services/cloud/lan_firestore_gate.dart';
 import 'package:gmwf/services/local_storage_service.dart';
+import 'package:gmwf/services/family_name_rules.dart';
 import 'package:gmwf/services/sync_service.dart';
 import 'package:gmwf/utils/formatters.dart';
 import 'package:gmwf/design/design_system.dart';
@@ -62,6 +65,11 @@ class PatientRegisterPageState extends State<PatientRegisterPage> {
   bool    _noAdultFoundForChild = false;
   // Bumped to replay the guardian/missing-adult notice's attention shake.
   int     _guardianNoticePulse = 0;
+  // The typed name is already a person on this CNIC (user, 2026-12-07: a warning in the
+  // form, never a jump to the token screen). Checked while typing and on Register.
+  FamilyNameClash? _nameClash;
+  int _nameClashPulse = 0;
+  Timer? _nameCheckTimer;
 
   bool get _isKarachi => BranchLabels.isKarachiBranch(widget.branchId);
 
@@ -112,6 +120,8 @@ class PatientRegisterPageState extends State<PatientRegisterPage> {
     }
     _addFocusListeners();
     _cnicController.addListener(_handleCnicChanged);
+    _cnicController.addListener(_scheduleNameCheck);
+    _nameController.addListener(_scheduleNameCheck);
     if (widget.initialCnic != null && widget.initialCnic!.isNotEmpty) {
       _cnicController.text = _formatCnic(widget.initialCnic!);
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -158,6 +168,7 @@ class PatientRegisterPageState extends State<PatientRegisterPage> {
   @override
   void dispose() {
     _cnicDebounceTimer?.cancel();
+    _nameCheckTimer?.cancel();
     _formScopeNode.dispose();
     _scrollController.dispose();
     for (var c in [_nameController, _cnicController, _phoneController, _dobController, _ageController]) {
@@ -170,6 +181,84 @@ class PatientRegisterPageState extends State<PatientRegisterPage> {
       n.dispose();
     }
     super.dispose();
+  }
+
+  String _lastNameCheck = '';
+
+  void _scheduleNameCheck() {
+    final key = '${_cnicController.text.trim()}|${_nameController.text.trim()}';
+    if (key == _lastNameCheck) return;
+    _lastNameCheck = key;
+    _nameCheckTimer?.cancel();
+    _nameCheckTimer = Timer(const Duration(milliseconds: 250), _checkNameClash);
+  }
+
+  /// Is the typed name already someone on this CNIC? Shows / hides the warning card.
+  Future<void> _checkNameClash() async {
+    final cnic = _cnicController.text.trim();
+    final name = _nameController.text.trim();
+    FamilyNameClash? clash;
+    if (cnic.replaceAll(RegExp(r'\D'), '').length == 13 && name.isNotEmpty) {
+      try {
+        clash = await FamilyNameRules.findClashLocal(name: name, familyCnic: cnic);
+        // The same tests Register makes, so the card shows on the spot whenever Register
+        // would stop (user, 2026-12-07) — also on placeholder CNICs (00000-0000000-0),
+        // which the family rule skips: (1) the CNIC's adult has this name, (2) this exact
+        // record (adult or `<cnic>_child_<name>`) is already stored.
+        clash ??= _sameRecordClash(cnic, name);
+      } catch (_) {}
+    }
+    // Stale answer (the fields changed meanwhile): the newer check decides.
+    if (!mounted || cnic != _cnicController.text.trim() || name != _nameController.text.trim()) return;
+    if (clash?.patientId != _nameClash?.patientId) setState(() => _nameClash = clash);
+  }
+
+  FamilyNameClash? _sameRecordClash(String cnic, String name) {
+    final want = FamilyNameRules.nameKey(name);
+    if (want.isEmpty) return null;
+    final adult = _findLocalAdult(cnic);
+    if (adult != null && !LocalStorageService.isChildPatientRecord(adult)) {
+      if (FamilyNameRules.nameKey(LocalStorageService.resolveCanonicalPatientName(adult)) == want) {
+        return FamilyNameClash.of({...adult, 'patientId': LocalStorageService.getPatientKey(adult)}, fallbackName: name);
+      }
+    }
+    if (!Hive.isBoxOpen(LocalStorageService.patientsBox)) return null;
+    final box = Hive.box(LocalStorageService.patientsBox);
+    final asChild = adult != null || _isChild;
+    final key = LocalStorageService.getPatientKey(<String, dynamic>{
+      'name': name,
+      'patientName': name,
+      'isAdult': !asChild,
+      'guardianCnic': asChild ? cnic : null,
+      'cnic': asChild ? null : cnic,
+    });
+    final existing = box.get(key);
+    if (existing is Map) {
+      final exName = FamilyNameRules.nameOf(Map<String, dynamic>.from(existing.map((k, v) => MapEntry(k.toString(), v))));
+      if (exName.isEmpty || FamilyNameRules.nameKey(exName) == want) {
+        return FamilyNameClash.of({...existing, 'patientId': key}, fallbackName: name);
+      }
+    }
+    return null;
+  }
+
+  /// Shows the warning card for [clash] (shake + scroll to it) instead of saving.
+  void _showNameClash(FamilyNameClash clash) {
+    if (!mounted) return;
+    setState(() {
+      _nameClash = clash;
+      _nameClashPulse++;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ctx = _nameKey.currentContext;
+      if (ctx != null && _scrollController.hasClients) {
+        final ro = ctx.findRenderObject();
+        if (ro != null) {
+          _scrollController.position.ensureVisible(ro,
+              duration: const Duration(milliseconds: 300), curve: Curves.easeInOut, alignment: 0.2);
+        }
+      }
+    });
   }
 
   void prefillCnic(String cnic) {
@@ -285,6 +374,7 @@ class PatientRegisterPageState extends State<PatientRegisterPage> {
         _autoSwitchedToChild     = false;
         _noAdultFoundForChild    = false;
         _calculatedAge           = 0;
+        _nameClash               = null;
       });
     }
   }
@@ -383,18 +473,13 @@ class PatientRegisterPageState extends State<PatientRegisterPage> {
         final normAdult = adultGuardianName.toLowerCase().replaceAll(LocalStorageService.nonNameChars, '');
 
         if (normEntered.isNotEmpty && normAdult.isNotEmpty && normEntered == normAdult) {
-          // Rule: 1 adult per CNIC — this exact adult is already registered.
-          // Never create a duplicate self-child record (<CNIC>_child_<adultName>); open them on Token Screen.
-          final existingAdultId = LocalStorageService.getPatientKey(localAdult);
-          if (mounted) {
-            AppFeedback.showInfo(
-              context,
-              'Adult patient already registered',
-              subtitle: 'Only 1 adult is allowed per CNIC. Navigating to token screen for $adultGuardianName.',
-            );
-          }
-          _cleanupFormFields();
-          widget.onPatientRegistered?.call(existingAdultId);
+          // Rule: 1 adult per CNIC — this exact adult is already registered. Never a
+          // duplicate; the warning card in the form says so and offers "Use this patient"
+          // (user, 2026-12-07: no automatic jump to the token screen).
+          _showNameClash(FamilyNameClash.of(
+            {...localAdult, 'patientId': LocalStorageService.getPatientKey(localAdult)},
+            fallbackName: adultGuardianName,
+          ));
           return;
         }
 
@@ -429,6 +514,15 @@ class PatientRegisterPageState extends State<PatientRegisterPage> {
             subtitle: 'No adult (guardian) is registered on this CNIC. Please register the adult first.',
           );
         }
+        return;
+      }
+
+      // One name per family (user, 2026-12-07): never a second person with the same name
+      // on one CNIC (two children, or a child and the adult). The form stays filled so the
+      // name can be corrected.
+      final clash = await FamilyNameRules.findClashLocal(name: enteredName, familyCnic: formattedCnic);
+      if (clash != null) {
+        _showNameClash(clash);
         return;
       }
 
@@ -508,31 +602,12 @@ class PatientRegisterPageState extends State<PatientRegisterPage> {
           return;
         }
 
-        // Same person coming back for a visit
-        final merged = (existingRaw is Map)
-            ? (Map<String, dynamic>.from(existingRaw)..addAll(patientMap))
-            : patientMap;
-        await LocalStorageService.saveLocalPatient(merged, recordAudit: true);
-        try {
-          await FirestoreService().savePatient(
-            branchId: cleanBranch,
-            patientId: patientId,
-            patientData: merged,
-          );
-        } catch (e) {
-          debugPrint('[PatientRegister] Firestore update notice: $e');
-        }
-        SyncService().triggerUpload();
-
-        if (mounted) {
-          AppFeedback.showInfo(
-            context,
-            'Patient already registered',
-            subtitle: 'Navigating to token screen to issue token.',
-          );
-        }
-        _cleanupFormFields();
-        widget.onPatientRegistered?.call(patientId);
+        // The same person is already registered: warn in the form (user, 2026-12-07), and
+        // do not overwrite their record with this form's values.
+        _showNameClash(FamilyNameClash.of(
+          {...(existingRaw is Map ? existingRaw : const {}), 'patientId': patientId},
+          fallbackName: enteredName,
+        ));
         return;
       }
 
@@ -704,84 +779,86 @@ class PatientRegisterPageState extends State<PatientRegisterPage> {
     }
   }
 
-  /// Inline notice under the CNIC field. When Child mode was forced by an existing adult it
-  /// is an amber "attention" card (with a shake), so the receptionist actually reads it;
-  /// otherwise it is a calm green guardian confirmation.
-  Widget _buildGuardianNotice(bool isMobile) {
-    final forced = _autoSwitchedToChild;
+  /// One look for the form's notices (user, 2026-12-07: match the app's newer screens):
+  /// soft tinted card, thin border, icon tile, short title, one or two plain lines, small
+  /// fact chips and labelled buttons. A short shake each time [pulse] changes.
+  Widget _registerNotice({
+    required int pulse,
+    required Color tone,
+    required Color toneBg,
+    required IconData icon,
+    required String title,
+    String? body,
+    List<(IconData, String)> facts = const [],
+    List<Widget> actions = const [],
+    required bool isMobile,
+  }) {
     final c = context.comfort;
-    final accent = forced ? c.warning : c.success;
-    final bg = forced ? c.warningBg : c.successBg;
-    final titleColor = c.textPrimary;
-    final bodyColor = c.textSecondary;
-
-    final card = ClipRRect(
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        padding: const EdgeInsetsDirectional.fromSTEB(12, 12, 8, 12),
-        decoration: BoxDecoration(
-          color: bg,
-          border: BorderDirectional(
-            start: BorderSide(color: accent, width: 5),
-            top: BorderSide(color: accent.withValues(alpha: 0.5)),
-            end: BorderSide(color: accent.withValues(alpha: 0.5)),
-            bottom: BorderSide(color: accent.withValues(alpha: 0.5)),
+    final card = Container(
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
+      decoration: BoxDecoration(
+        color: toneBg,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: tone.withValues(alpha: 0.35)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              GmwfIconTile(icon: icon, tone: tone, size: 36),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(title,
+                        style: TextStyle(fontWeight: FontWeight.w700, fontSize: isMobile ? 13.5 : 14.5, color: c.textPrimary)),
+                    if (body != null && body.isNotEmpty) ...[
+                      const SizedBox(height: 3),
+                      Text(body, style: TextStyle(fontSize: isMobile ? 12 : 12.5, height: 1.35, color: c.textSecondary)),
+                    ],
+                    if (facts.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          for (final f in facts)
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: c.surface,
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(color: c.border),
+                              ),
+                              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                                Icon(f.$1, size: 13, color: c.textMuted),
+                                const SizedBox(width: 4),
+                                Text(f.$2, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: c.textSecondary)),
+                              ]),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
           ),
-        ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(color: accent.withValues(alpha: 0.15), shape: BoxShape.circle),
-              child: Icon(forced ? Icons.family_restroom_rounded : Icons.verified_user_rounded, color: accent, size: 22),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    forced ? 'Registering a CHILD of $_guardianName' : 'Guardian: $_guardianName',
-                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: isMobile ? 13.5 : 15, color: titleColor),
-                  ),
-                  if (forced) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      'Only 1 adult is allowed per CNIC. $_guardianName is already registered as the adult on this '
-                      'CNIC — you can add multiple children under it. For another adult, use their own CNIC.',
-                      style: TextStyle(fontSize: isMobile ? 12 : 13, height: 1.35, color: bodyColor),
-                    ),
-                  ],
-                  if (_guardianPhone != null && _guardianPhone!.isNotEmpty) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      'Parent contact $_guardianPhone auto-filled',
-                      style: TextStyle(fontSize: isMobile ? 11 : 12, color: bodyColor),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            if (forced)
-              TextButton(
-                onPressed: () {
-                  _cnicController.clear();
-                  _handleCnicChanged('');
-                  _cnicNode.requestFocus();
-                },
-                style: TextButton.styleFrom(foregroundColor: accent, visualDensity: VisualDensity.compact),
-                child: const Text('Change CNIC', style: TextStyle(fontWeight: FontWeight.w700)),
-              ),
+          if (actions.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Wrap(alignment: WrapAlignment.end, spacing: 8, runSpacing: 6, children: actions),
           ],
-        ),
+        ],
       ),
     );
 
-    // Short horizontal shake each time the pulse counter changes.
     return TweenAnimationBuilder<double>(
-      key: ValueKey(_guardianNoticePulse),
+      key: ValueKey('$title#$pulse'),
       tween: Tween(begin: 0, end: 1),
       duration: const Duration(milliseconds: 450),
       builder: (context, t, child) => Transform.translate(
@@ -792,79 +869,126 @@ class PatientRegisterPageState extends State<PatientRegisterPage> {
     );
   }
 
-  /// Inline warning shown when Child mode is selected for a 13-digit CNIC that has
-  /// no registered adult (guardian) yet.
+  /// Small labelled buttons for the notices: [filled] = the main choice.
+  Widget _noticeButton(String label, IconData icon, Color tone, VoidCallback onTap, {bool filled = false}) {
+    final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(8));
+    const pad = EdgeInsets.symmetric(horizontal: 12, vertical: 8);
+    final text = Text(label, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5));
+    return filled
+        ? FilledButton.icon(
+            onPressed: onTap,
+            style: FilledButton.styleFrom(
+              backgroundColor: tone,
+              foregroundColor: context.comfort.onBrand,
+              padding: pad,
+              shape: shape,
+              visualDensity: VisualDensity.compact,
+            ),
+            icon: Icon(icon, size: 16),
+            label: text,
+          )
+        : OutlinedButton.icon(
+            onPressed: onTap,
+            style: OutlinedButton.styleFrom(
+              foregroundColor: tone,
+              side: BorderSide(color: tone.withValues(alpha: 0.5)),
+              padding: pad,
+              shape: shape,
+              visualDensity: VisualDensity.compact,
+            ),
+            icon: Icon(icon, size: 16),
+            label: text,
+          );
+  }
+
+  /// Under the CNIC field. When Child mode was forced by an existing adult it is an amber
+  /// "attention" card (with a shake); otherwise a calm green guardian confirmation.
+  Widget _buildGuardianNotice(bool isMobile) {
+    final forced = _autoSwitchedToChild;
+    final c = context.comfort;
+    final tone = forced ? c.warning : c.success;
+    return _registerNotice(
+      pulse: _guardianNoticePulse,
+      tone: tone,
+      toneBg: forced ? c.warningBg : c.successBg,
+      icon: forced ? Icons.family_restroom_rounded : Icons.verified_user_rounded,
+      title: forced ? 'Adding a child of $_guardianName' : 'Guardian: $_guardianName',
+      body: forced
+          ? '$_guardianName is the adult on this CNIC (one adult per CNIC). '
+              'Children can be added here. Another adult needs their own CNIC.'
+          : null,
+      facts: [
+        if (_guardianPhone != null && _guardianPhone!.isNotEmpty)
+          (Icons.phone_rounded, 'Contact $_guardianPhone filled in'),
+      ],
+      actions: [
+        if (forced)
+          _noticeButton('Change CNIC', Icons.edit_rounded, tone, () {
+            _cnicController.clear();
+            _handleCnicChanged('');
+            _cnicNode.requestFocus();
+          }),
+      ],
+      isMobile: isMobile,
+    );
+  }
+
+  /// Child mode for a 13-digit CNIC that has no registered adult (guardian) yet.
   Widget _buildMissingAdultNotice(bool isMobile) {
     final c = context.comfort;
-    final accent = c.danger;
-    final bg = c.dangerBg;
-    final titleColor = c.textPrimary;
-    final bodyColor = c.textSecondary;
-
-    final card = ClipRRect(
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        padding: const EdgeInsetsDirectional.fromSTEB(12, 12, 8, 12),
-        decoration: BoxDecoration(
-          color: bg,
-          border: BorderDirectional(
-            start: BorderSide(color: accent, width: 5),
-            top: BorderSide(color: accent.withValues(alpha: 0.5)),
-            end: BorderSide(color: accent.withValues(alpha: 0.5)),
-            bottom: BorderSide(color: accent.withValues(alpha: 0.5)),
-          ),
-        ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(color: accent.withValues(alpha: 0.15), shape: BoxShape.circle),
-              child: Icon(Icons.person_off_rounded, color: accent, size: 22),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    'No adult registered on this CNIC',
-                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: isMobile ? 13.5 : 15, color: titleColor),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'A child cannot be registered until an adult (guardian) is registered on this CNIC first.',
-                    style: TextStyle(fontSize: isMobile ? 12 : 13, height: 1.35, color: bodyColor),
-                  ),
-                ],
-              ),
-            ),
-            TextButton(
-              onPressed: () {
-                setState(() {
-                  _isChild = false;
-                  _autoSwitchedToChild = false;
-                  _noAdultFoundForChild = false;
-                });
-              },
-              style: TextButton.styleFrom(foregroundColor: accent, visualDensity: VisualDensity.compact),
-              child: const Text('Register Adult', style: TextStyle(fontWeight: FontWeight.w700)),
-            ),
-          ],
-        ),
-      ),
+    return _registerNotice(
+      pulse: _guardianNoticePulse,
+      tone: c.danger,
+      toneBg: c.dangerBg,
+      icon: Icons.person_off_rounded,
+      title: 'No adult registered on this CNIC',
+      body: 'Register the adult (guardian) on this CNIC first, then add the child.',
+      actions: [
+        _noticeButton('Register the adult', Icons.person_add_alt_1_rounded, c.danger, () {
+          setState(() {
+            _isChild = false;
+            _autoSwitchedToChild = false;
+            _noAdultFoundForChild = false;
+          });
+        }, filled: true),
+      ],
+      isMobile: isMobile,
     );
+  }
 
-    return TweenAnimationBuilder<double>(
-      key: ValueKey(_guardianNoticePulse),
-      tween: Tween(begin: 0, end: 1),
-      duration: const Duration(milliseconds: 450),
-      builder: (context, t, child) => Transform.translate(
-        offset: Offset(math.sin(t * math.pi * 6) * (1 - t) * 8, 0),
-        child: child,
-      ),
-      child: card,
+  /// Under the name field: this name is already a person on this CNIC (user, 2026-12-07:
+  /// a warning here instead of jumping to the token screen).
+  Widget _buildNameClashNotice(bool isMobile) {
+    final clash = _nameClash!;
+    final c = context.comfort;
+    final reg = clash.registeredAt;
+    return _registerNotice(
+      pulse: _nameClashPulse,
+      tone: c.warning,
+      toneBg: c.warningBg,
+      icon: Icons.person_search_rounded,
+      title: '${clash.name} is already registered on this CNIC',
+      body: 'Same person? Use the existing record. A different person? '
+          'Write the full name (for example with the father\'s name).',
+      facts: [
+        (clash.isAdult ? Icons.person_rounded : Icons.child_care_rounded, clash.isAdult ? 'Adult (CNIC holder)' : 'Child'),
+        if (clash.age > 0) (Icons.hourglass_bottom_rounded, '${clash.age} yrs'),
+        if (clash.phone.isNotEmpty) (Icons.phone_rounded, clash.phone),
+        if (reg != null) (Icons.event_rounded, 'Registered ${GmwfDates.dmy(reg)}'),
+      ],
+      actions: [
+        _noticeButton('Change name', Icons.edit_rounded, c.warning, () {
+          _nameController.selection = TextSelection(baseOffset: 0, extentOffset: _nameController.text.length);
+          _nameNode.requestFocus();
+        }),
+        if (widget.onPatientRegistered != null && clash.patientId.isNotEmpty)
+          _noticeButton('Use this patient', Icons.confirmation_number_rounded, c.brand, () {
+            final id = clash.patientId;
+            _cleanupFormFields();
+            widget.onPatientRegistered?.call(id);
+          }, filled: true),
+      ],
+      isMobile: isMobile,
     );
   }
 
@@ -1069,6 +1193,8 @@ class PatientRegisterPageState extends State<PatientRegisterPage> {
                                     _phoneController.text.trim() == _autoFilledGuardianPhone) {
                                   _phoneController.clear();
                                 }
+                                _lastNameCheck = '';
+                                _scheduleNameCheck();
                                 setState(() {
                                   _isChild = false;
                                   _autoSwitchedToChild = false;
@@ -1090,7 +1216,7 @@ class PatientRegisterPageState extends State<PatientRegisterPage> {
                               groupValue: _isChild,
                               activeColor: c.brand,
                               onChanged: (v) {
-                                setState(() => _isChild = v!);
+                                setState(() => _isChild = v!); _lastNameCheck = ''; _scheduleNameCheck();
                                 final clean = _cnicController.text.replaceAll(RegExp(r'[^0-9]'), '');
                                 if (clean.length == 13) {
                                   _executeCnicCheck(clean);
@@ -1163,6 +1289,10 @@ class PatientRegisterPageState extends State<PatientRegisterPage> {
                       validator: (v) =>
                           v?.isEmpty ?? true ? 'Enter name' : null,
                     ),
+                    if (_nameClash != null) ...[
+                      const SizedBox(height: 10),
+                      _buildNameClashNotice(isMobile),
+                    ],
                     const SizedBox(height: 12),
 
                     // Age & DOB row

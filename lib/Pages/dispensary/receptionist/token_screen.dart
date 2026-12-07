@@ -16,6 +16,7 @@ import 'package:intl/intl.dart';
 import 'package:gmwf/services/local_storage_service.dart';
 import 'package:gmwf/services/today_tokens_cache.dart';
 import 'package:gmwf/services/patient_record_rules.dart';
+import 'package:gmwf/services/family_name_rules.dart';
 import 'package:gmwf/services/branch_desk_settings.dart';
 import 'package:gmwf/services/camp_session_service.dart';
 import 'package:gmwf/services/network_health_service.dart';
@@ -728,8 +729,11 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
         }
       }
 
-      // Rule 4: Phone matching (non-dummy) + EXACT name match
-      if (!isMatch && pPhoneNorm.length >= 7 && !isDummy(pPhoneNorm) && pPhoneNorm == ePhoneNorm) {
+      // Rule 4: Phone matching (non-dummy) + EXACT name match — only when the two do not
+      // carry different CNICs (same name + same phone on two CNICs = two people; one
+      // token used to show on every one of them).
+      if (!isMatch && pPhoneNorm.length >= 7 && !isDummy(pPhoneNorm) && pPhoneNorm == ePhoneNorm &&
+          !FamilyNameRules.familiesDiffer(patient, e)) {
         if (pNameNorm.isNotEmpty && eNameNorm.isNotEmpty && pNameNorm == eNameNorm) {
           isMatch = true;
         }
@@ -963,7 +967,7 @@ class TokenScreenState extends State<TokenScreen> with WidgetsBindingObserver {
     if (familyResults.length > 1) {
       if (mounted) {
         setState(() {
-          _patientsList = familyResults.map(_healPatient).toList();
+          _patientsList = _deduplicateAndHealPatientList(familyResults);
           _patientData = null;
           _errorMessage = null;
         });

@@ -17,6 +17,7 @@ import 'package:rxdart/rxdart.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import '../services/sync_service.dart';
 import '../services/local_storage_service.dart';
+import '../services/family_name_rules.dart';
 import '../services/patient_record_rules.dart';
 import '../services/request_cloud_feed.dart';
 import '../services/request_approval_rules.dart';
@@ -2761,6 +2762,18 @@ class _StableRequestTabState extends State<_StableRequestTab>
           .collection('branches')
           .doc(peBranch)
           .collection('patients');
+
+      // One name per family (user, 2026-12-07): an edit that gives someone the name of
+      // another person on the same CNIC is not applied (the request stays pending).
+      final current = LocalStorageService.getLocalPatient(patientId) ?? const <String, dynamic>{};
+      final merged = <String, dynamic>{...current, ...toApply};
+      final newName = FamilyNameRules.nameOf(merged);
+      final clash = await FamilyNameRules.findClashLocal(
+        name: newName,
+        familyCnic: FamilyNameRules.familyCnicOf(merged, patientId),
+        selfId: patientId,
+      );
+      if (clash != null) throw StateError(clash.message(newName));
 
       String migratedKey = patientId;
       Map<String, dynamic> appliedPatient = {

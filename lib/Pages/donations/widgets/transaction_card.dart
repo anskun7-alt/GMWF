@@ -13,6 +13,8 @@ import 'package:flutter/material.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
 import 'package:gmwf/design/components/app_toast.dart';
 import 'package:gmwf/widgets/erp/office_erp.dart';
+import 'package:gmwf/widgets/gmwf_dialog.dart' show GmwfIconTile;
+import 'package:gmwf/widgets/gmwf_menu_button.dart';
 import 'package:intl/intl.dart';
 import '../../../models/donation_models.dart';
 import '../../../services/donations_local_storage.dart';
@@ -306,39 +308,37 @@ class _DonationDetailPanelState extends State<DonationDetailPanel> {
       title: title,
       subtitle: 'Receipt: ${cleanReceiptNumber(d.receiptNo)}',
       onClose: widget.onClose,
-      leading: Container(
-        width: 36,
-        height: 36,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(color: c.surface, borderRadius: OfficeErp.radius, border: Border.all(color: c.border)),
-        child: Icon(d.subtype?.icon ?? d.category.icon, size: 18, color: c.textSecondary),
-      ),
+      // Shared look (user, 2026-12-07): icon tile, buttons of one height and shape, and a
+      // labelled "More ▾" menu instead of a bare ⋮. Same actions and rules as before.
+      leading: GmwfIconTile(icon: d.subtype?.icon ?? d.category.icon, tone: c.brand, size: 36),
       chips: [
         OfficeErpChip(d.isGoods ? 'Goods' : 'Cash', color: d.isGoods ? c.info : c.brand),
         donationStatusChip(context, d),
         if (d.isEdited) const EditedBadge(),
       ],
       actions: [
-        FilledButton.tonalIcon(
+        FilledButton.icon(
           onPressed: () => showReceiptShareSheet(context, d.toMap()),
+          style: _btnStyle(FilledButton.styleFrom(backgroundColor: c.brand, foregroundColor: c.onBrand)),
           icon: const Icon(Icons.share_rounded, size: 16),
           label: const Text('Share'),
         ),
         OutlinedButton.icon(
           onPressed: () => downloadReceiptPdf(d, context),
+          style: _btnStyle(OutlinedButton.styleFrom(foregroundColor: c.textPrimary, side: BorderSide(color: c.borderStrong))),
           icon: const Icon(Icons.picture_as_pdf_rounded, size: 16),
           label: const Text('PDF'),
         ),
         if (d.status == DonationStatus.pending && role.canMarkReceived)
           OutlinedButton.icon(
             onPressed: _markReceived,
-            icon: Icon(Icons.check_circle_rounded, size: 16, color: c.success),
-            label: const Text('Mark Received'),
+            style: _btnStyle(OutlinedButton.styleFrom(
+                foregroundColor: c.success, side: BorderSide(color: c.success.withValues(alpha: 0.5)))),
+            icon: const Icon(Icons.check_circle_rounded, size: 16),
+            label: const Text('Mark received'),
           ),
         if (canEditDonor || role.canApprove || role.isChairman || role.isHqManager)
-          PopupMenuButton<String>(
-            tooltip: 'More actions',
-            icon: Icon(Icons.more_vert_rounded, color: c.textSecondary),
+          GmwfMenuButton<String>(
             onSelected: (value) {
               switch (value) {
                 case 'edit_donor':
@@ -352,13 +352,11 @@ class _DonationDetailPanelState extends State<DonationDetailPanel> {
                   break;
               }
             },
-            itemBuilder: (ctx) => [
-              if (canEditDonor)
-                _menuItem(ctx, 'edit_donor', Icons.person_rounded, 'Edit Donor'),
-              if (role.canApprove)
-                _menuItem(ctx, 'edit', Icons.edit_rounded, 'Edit Donation'),
+            items: [
+              if (canEditDonor) const GmwfMenuItem('edit_donor', 'Edit donor', icon: Icons.person_rounded),
+              if (role.canApprove) const GmwfMenuItem('edit', 'Edit donation', icon: Icons.edit_rounded),
               if (role.isChairman || role.isHqManager)
-                _menuItem(ctx, 'delete', Icons.delete_forever_rounded, 'Delete', danger: true),
+                GmwfMenuItem('delete', 'Delete', icon: Icons.delete_forever_rounded, tone: c.danger),
             ],
           ),
       ],
@@ -395,7 +393,7 @@ class _DonationDetailPanelState extends State<DonationDetailPanel> {
         ],
         OfficeErpFacts(title: 'Donation', facts: [
           ('Donor Name', d.donorName),
-          ('Phone', d.phone.isEmpty ? 'N/A' : d.phone),
+          ('Phone', d.phone.isEmpty ? '—' : d.phone),
           ('Category', donationCategoryLabel(d)),
           ('Date', dateStr),
           if (!d.isGoods) ('Method', d.paymentMethod),
@@ -421,17 +419,14 @@ class _DonationDetailPanelState extends State<DonationDetailPanel> {
     );
   }
 
-  PopupMenuItem<String> _menuItem(BuildContext ctx, String value, IconData icon, String label, {bool danger = false}) {
-    final c = ctx.comfort;
-    return PopupMenuItem(
-      value: value,
-      child: Row(children: [
-        Icon(icon, size: 16, color: danger ? c.danger : c.textSecondary),
-        const SizedBox(width: Gsp.sp3),
-        Text(label, style: GText.body2(danger ? c.danger : c.textPrimary)),
-      ]),
-    );
-  }
+  /// One height (36) and shape (radius 8) for the panel's buttons, like [GmwfMenuButton].
+  ButtonStyle _btnStyle(ButtonStyle base) => base.copyWith(
+        minimumSize: const WidgetStatePropertyAll(Size(0, 36)),
+        padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 14)),
+        shape: WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius: BorderRadius.circular(8))),
+        visualDensity: VisualDensity.compact,
+        textStyle: const WidgetStatePropertyAll(TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+      );
 }
 
 /// "Delete Donation?" — asks for the reason (required). Returns the reason, or

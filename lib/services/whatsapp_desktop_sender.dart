@@ -126,10 +126,10 @@ class WhatsAppDesktopSender {
         return WhatsAppSendResult.pasted;
       case 'NOPREVIEW':
         AppToast.show(
-          message: 'Almost done — the message is typed in the WhatsApp chat.\n'
-              '1. Click in the WhatsApp chat and press Ctrl+V (the PDF is copied).\n'
-              '2. Press Enter to send the PDF.\n'
-              '3. If the message text is still in the box, press Enter again.',
+          message: 'Almost done — look at the WhatsApp chat.\n'
+              '• PDF already there: press Enter to send it.\n'
+              '• PDF not there: click in the chat, press Ctrl+V (the PDF is copied), then Enter.\n'
+              'If the message text is still in the box afterwards, press Enter again.',
           kind: GToastKind.warning,
           duration: const Duration(seconds: 20),
         );
@@ -215,8 +215,6 @@ class WhatsAppDesktopSender {
       r"$ErrorActionPreference = 'Stop'",
       'Add-Type -AssemblyName System.Windows.Forms',
       'Add-Type -AssemblyName System.Drawing',
-      'Add-Type -AssemblyName UIAutomationClient',
-      'Add-Type -AssemblyName UIAutomationTypes',
       // The note (shown before WhatsApp opens, so WhatsApp gets the keyboard afterwards).
       r'$note = $null; $lbl = $null',
       // Keeps the note above every window, also after the user switches app or tab, without
@@ -231,6 +229,10 @@ class WhatsAppDesktopSender {
       // The note: a rounded GMWF card (emerald, gold edge) at the top centre of the screen.
       r'$stp = $null',
       r'try { $W = 560; $H = 92; $note = New-Object System.Windows.Forms.Form; $note.FormBorderStyle = "None"; $note.TopMost = $true; $note.ShowInTaskbar = $false; $note.StartPosition = "Manual"; $note.Size = New-Object System.Drawing.Size($W, $H); $wa0 = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea; $note.Location = New-Object System.Drawing.Point([int]($wa0.Left + ($wa0.Width - $W) / 2), ($wa0.Top + 16)); $note.BackColor = [System.Drawing.Color]::FromArgb(17, 77, 55); $gp = New-Object System.Drawing.Drawing2D.GraphicsPath; $r = 18; $gp.AddArc(0, 0, $r, $r, 180, 90); $gp.AddArc($W - $r, 0, $r, $r, 270, 90); $gp.AddArc($W - $r, $H - $r, $r, $r, 0, 90); $gp.AddArc(0, $H - $r, $r, $r, 90, 90); $gp.CloseFigure(); $note.Region = New-Object System.Drawing.Region($gp); $edge = New-Object System.Windows.Forms.Panel; $edge.BackColor = [System.Drawing.Color]::FromArgb(201, 162, 39); $edge.Dock = "Left"; $edge.Width = 7; $ttl = New-Object System.Windows.Forms.Label; $ttl.AutoSize = $false; $ttl.Location = New-Object System.Drawing.Point(24, 12); $ttl.Size = New-Object System.Drawing.Size(300, 20); $ttl.ForeColor = [System.Drawing.Color]::FromArgb(201, 226, 212); $ttl.Font = New-Object System.Drawing.Font("Segoe UI", 9, [System.Drawing.FontStyle]::Bold); $ttl.Text = "GMWF  -  sending on WhatsApp"; $stp = New-Object System.Windows.Forms.Label; $stp.AutoSize = $false; $stp.TextAlign = "MiddleRight"; $stp.Location = New-Object System.Drawing.Point(($W - 190), 12); $stp.Size = New-Object System.Drawing.Size(170, 20); $stp.ForeColor = [System.Drawing.Color]::FromArgb(233, 205, 120); $stp.Font = New-Object System.Drawing.Font("Segoe UI", 9, [System.Drawing.FontStyle]::Bold); $stp.Text = "Step 1 of 3"; $lbl = New-Object System.Windows.Forms.Label; $lbl.AutoSize = $false; $lbl.Location = New-Object System.Drawing.Point(24, 34); $lbl.Size = New-Object System.Drawing.Size(($W - 44), 50); $lbl.ForeColor = [System.Drawing.Color]::White; $lbl.Font = New-Object System.Drawing.Font("Segoe UI Semibold", 12); $lbl.Text = "Opening the WhatsApp chat..."; $note.Controls.Add($lbl); $note.Controls.Add($stp); $note.Controls.Add($ttl); $note.Controls.Add($edge); $note.Show(); Pump } catch {}',
+      // Loaded AFTER the note is on screen (it takes a moment; the note showed late).
+      'Add-Type -AssemblyName UIAutomationClient',
+      'Add-Type -AssemblyName UIAutomationTypes',
+      r'Pump',
       // Does a WhatsApp message box hold the greeting?
       r'function BoxHas($h, $p) { try { $r = [System.Windows.Automation.AutomationElement]::FromHandle($h); $c = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Edit); foreach ($e in $r.FindAll([System.Windows.Automation.TreeScope]::Descendants, $c)) { $t = ""; try { $t = $e.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value } catch {}; if (-not $t) { try { $t = $e.GetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern).DocumentRange.GetText(400) } catch {} }; if ($t -like $p) { return $true } } } catch {}; return $false }',
       '\$hint = ${q(hint.isEmpty ? '' : '*$hint*')}',
@@ -247,7 +249,9 @@ class WhatsAppDesktopSender {
       r'$wa = $null',
       r'for ($i = 0; $i -lt 50; $i++) { Nap 200; $wa = Get-Process | Where-Object { $_.ProcessName -like "WhatsApp*" -and $_.MainWindowHandle -ne 0 } | Select-Object -First 1; if ($wa -and $ws.AppActivate($wa.Id)) { $ok = $true; break } }',
       r'if (-not $ok) { Done "NOWINDOW" 0 }',
-      r'Step 2; Say "Attaching the PDF - please wait, do not click or type" $false',
+      // The note says what is really happening at each moment (user, 2026-12-07: it fell
+      // behind the real work): the chat is still opening here; "Attaching" only at Ctrl+V.
+      r'Say "Opening the chat - please wait, do not click or type" $false',
       // Let the chat open: until its message box holds the greeting, else the fixed time
       // (longer when WhatsApp was just started).
       r'$max = 5000; if ($was) { $max = 2500 }',
@@ -260,12 +264,18 @@ class WhatsAppDesktopSender {
       // "message", else the last text box.
       r'try { $root = [System.Windows.Automation.AutomationElement]::FromHandle($wa.MainWindowHandle); $ec = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Edit); $eds = @($root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $ec)); $box = @($eds | Where-Object { $_.Current.Name -like "*message*" }) | Select-Object -Last 1; if (-not $box) { $box = $eds | Select-Object -Last 1 }; if ($box) { $box.SetFocus(); Nap 250 } } catch {}',
       r'if (-not $ws.AppActivate($wa.Id)) { Say "Click in the WhatsApp chat and press Ctrl+V, then Enter" $true; Done "NOWINDOW" 7000 }',
+      r'Step 2; Say "Attaching the PDF - please wait, do not click or type" $false',
       r'[System.Windows.Forms.SendKeys]::SendWait("^v")',
-      // Wait (up to ~8 s) until this PDF's preview is on screen.
+      // Wait until this PDF's preview is on screen: at most 6 s by the CLOCK. It used to be
+      // 32 rounds of a full window scan (each can take seconds), so the note stayed on
+      // "Attaching" long after the PDF was in the chat.
       '\$pat = ${q('*$stem*')}',
-      r'$seen = $false',
-      r'for ($i = 0; $i -lt 32; $i++) { Nap 250; try { $root = [System.Windows.Automation.AutomationElement]::FromHandle($wa.MainWindowHandle); $all = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition); foreach ($e in $all) { if ($e.Current.Name -like $pat) { $seen = $true; break } } } catch {}; if ($seen) { break } }',
-      r'if (-not $seen) { Say "Click in the WhatsApp chat, press Ctrl+V, then Enter (Enter again if text is left)" $true; Done "NOPREVIEW" 8000 }',
+      r'$seen = $false; $t1 = Get-Date',
+      r'Nap 300',
+      r'while (((Get-Date) - $t1).TotalMilliseconds -lt 6000) { try { $root = [System.Windows.Automation.AutomationElement]::FromHandle($wa.MainWindowHandle); $all = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition); $k = 0; foreach ($e in $all) { if ($e.Current.Name -like $pat) { $seen = $true; break }; $k++; if ($k % 40 -eq 0) { Pump } } } catch {}; if ($seen) { break }; Nap 200 }',
+      // Not seen: the PDF may well be in the chat already (the check could not read it), so
+      // never tell the user to paste it blindly (that attached it twice).
+      r'if (-not $seen) { Say "Check the WhatsApp chat: PDF there? Press Enter. Not there? Ctrl+V, then Enter." $true; Done "NOPREVIEW" 8000 }',
       if (!autoSend) r'Say "PDF attached - press Send in WhatsApp" $false; Done "PASTED" 2500',
       // Auto-send: Enter sends the PDF. If WhatsApp left the pre-filled text in the box,
       // a second Enter sends it; on an empty box Enter does nothing.
