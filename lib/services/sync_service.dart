@@ -202,7 +202,7 @@ class SyncService {
   Future<void> broadcastUniversalForceUpload({String? branchId}) async {
     if (LanFirestoreGate.isLanDesk) return; // a dispensary desk on the LAN leaves Firestore to the LAN server
     QuotaService.clearDailyResetPause();
-    final effectiveBranch = branchId ?? _currentBranchId ?? 'karachi';
+    final effectiveBranch = broadcastBranch(branchId, BranchScope.homeBranch());
     final user = LocalStorageService.getActiveUsername();
     
     // 1. Force sweep & upload on this machine immediately
@@ -1074,6 +1074,23 @@ class SyncService {
     return (now ?? DateTime.now()).difference(dt) > const Duration(days: 2);
   }
 
+  /// A token stored as the second copy of a serial (`<branch>-<serial>-COLLISION-<uid>`).
+  static bool isCollisionCopyKey(Object? key) => (key ?? '').toString().contains('-COLLISION-');
+
+  /// The branch a force-upload broadcast names: this PC's own branch, else "all". Never a
+  /// made-up branch: it used to say "karachi" when the PC had none (an HQ account). The upload
+  /// pass's own _currentBranchId is not used here because it falls back to "karachi" too.
+  static String broadcastBranch(String? asked, String? home) {
+    for (final b in [asked, home]) {
+      final v = (b ?? '').toLowerCase().trim();
+      if (v.isNotEmpty && v != 'null') return v;
+    }
+    return 'all';
+  }
+
+  @visibleForTesting
+  Future<void> enqueueMissingEntriesForTests(String branchId) => _enqueueMissingEntries(branchId);
+
   Future<void> _enqueueMissingEntries(String branchId, {bool force = false}) async {
     UiStallMonitor.mark('sync: _enqueueMissingEntries');
     try {
@@ -1114,6 +1131,13 @@ class SyncService {
         if (processed % 10 == 0) {
           await Future.delayed(const Duration(milliseconds: 2));
         }
+
+        // A "-COLLISION-" copy is the second record kept beside a token with the same serial
+        // (usually this PC's copy next to the one downloaded from the cloud). The cloud holds
+        // one document per serial, so uploading the copy would overwrite the real token, and
+        // the copy is marked pending for ever: every sweep queued ~1,500 of them on an HQ PC
+        // (2026-12-07). It stays on this PC for review and is never queued by a sweep.
+        if (isCollisionCopyKey(key)) continue;
 
         final raw = entriesBox.get(key);
         if (raw == null || raw is! Map) continue;
