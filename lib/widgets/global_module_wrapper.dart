@@ -20,6 +20,7 @@ import '../theme/app_theme.dart';
 import '../services/sync_service.dart';
 import 'package:hive/hive.dart';
 import '../services/local_storage_service.dart';
+import '../services/branch_desk_settings.dart';
 import 'app_back_button.dart';
 import '../services/user_module_access_service.dart';
 import '../services/auto_update_service.dart';
@@ -199,12 +200,13 @@ class _GlobalModuleWrapperState extends State<GlobalModuleWrapper>
             .doc(myBranchId)
             .get();
         final name = (doc.data()?['name'] as String?) ?? myBranchId;
-        final kept = localBranchesBox.get('branch:$myBranchId'); // merge, never a stub over a record
-        await localBranchesBox.put('branch:$myBranchId', {
-          if (kept is Map) ...Map<String, dynamic>.from(kept),
-          'id': myBranchId,
-          'name': name,
-        });
+        // Merged into every stored copy of the record (never a replacement).
+        final cloud = doc.data();
+        if (cloud != null) {
+          await BranchDeskSettings.mergeCloudRecord(myBranchId, cloud);
+        } else {
+          await BranchDeskSettings.rememberBranchName(myBranchId, name);
+        }
 
         if (mounted) {
           setState(() {
@@ -277,10 +279,8 @@ class _GlobalModuleWrapperState extends State<GlobalModuleWrapper>
         final idLower = id.toLowerCase();
         final isOffboarded = data['isOffboarded'] == true || data['status'] == 'offboarded';
         
-        final kept = localBranchesBox.get('branch:$id'); // merge, never a stub over a record
-        await localBranchesBox.put('branch:$id', {
-          if (kept is Map) ...Map<String, dynamic>.from(kept),
-          'id': id,
+        await BranchDeskSettings.mergeCloudRecord(id, {
+          ...data,
           'name': name,
           'isOffboarded': isOffboarded,
           'status': data['status'] ?? (isOffboarded ? 'offboarded' : 'active'),
@@ -370,13 +370,10 @@ class _GlobalModuleWrapperState extends State<GlobalModuleWrapper>
         final data = doc.data() ?? {};
         final name = (data['name'] as String?) ?? myBranchId;
         final isOffboarded = data['isOffboarded'] == true || data['status'] == 'offboarded';
-        final localBranchesBox = Hive.box(LocalStorageService.branchesBox);
-        // Keep the branch's settings (dual tokens, sessions, facilities): this used to
-        // replace the whole record with these four fields every six hours.
-        final kept = localBranchesBox.get('branch:$myBranchId');
-        await localBranchesBox.put('branch:$myBranchId', {
-          if (kept is Map) ...Map<String, dynamic>.from(kept),
-          'id': myBranchId,
+        // Merged into every stored copy of the record (settings, sessions and facilities
+        // stay; the newest dated desk setting wins).
+        await BranchDeskSettings.mergeCloudRecord(myBranchId, {
+          ...data,
           'name': name,
           'isOffboarded': isOffboarded,
           'status': data['status'] ?? (isOffboarded ? 'offboarded' : 'active'),
@@ -394,16 +391,13 @@ class _GlobalModuleWrapperState extends State<GlobalModuleWrapper>
 
     try {
       final snap = await FirebaseFirestore.instance.collection('branches').get();
-      final localBranchesBox = Hive.box(LocalStorageService.branchesBox);
       for (final d in snap.docs) {
         final data = d.data();
         final id = d.id;
         final name = data['name'] as String? ?? id;
         final isOffboarded = data['isOffboarded'] == true || data['status'] == 'offboarded';
-        final kept = localBranchesBox.get('branch:$id'); // keep the branch's settings
-        await localBranchesBox.put('branch:$id', {
-          if (kept is Map) ...Map<String, dynamic>.from(kept),
-          'id': id,
+        await BranchDeskSettings.mergeCloudRecord(id, {
+          ...data,
           'name': name,
           'isOffboarded': isOffboarded,
           'status': data['status'] ?? (isOffboarded ? 'offboarded' : 'active'),

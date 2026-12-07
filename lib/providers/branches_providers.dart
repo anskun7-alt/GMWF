@@ -4,6 +4,7 @@
 // Each provider is intentionally narrow: it manages one piece of state so that
 // only the widgets that depend on it rebuild when it changes.
 
+import 'package:gmwf/services/branch_desk_settings.dart';
 import 'dart:async';
 import 'dart:io';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -104,7 +105,8 @@ Future<void> _discoverCloudBranchesOnce() async {
       // Known under any of the keys in use: never overwrite its config.
       if (box.containsKey('branch:$rawId') || box.containsKey(rawId) || box.containsKey('branch_$rawId')) continue;
       final name = (data['name'] ?? data['title'] ?? rawId).toString();
-      await box.put('branch:$rawId', {'id': rawId, 'name': name});
+      // The whole cloud record, not an {id, name} stub (a stub read as "all settings default").
+      await BranchDeskSettings.mergeCloudRecord(rawId, {...data, 'name': name});
     }
   } catch (_) {
     _cloudBranchDiscoveryDone = false; // offline: try again on the next rebuild
