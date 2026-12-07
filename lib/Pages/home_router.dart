@@ -1,4 +1,5 @@
 // lib/pages/home_router.dart
+import 'package:gmwf/services/branch_records.dart';
 import '../utils/ui_stall_monitor.dart';
 import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'dart:async';
@@ -125,9 +126,8 @@ class _HomeRouterState extends State<HomeRouter> {
           if (branchId.isEmpty || branchId == 'all' || branchId == 'global') {
             try {
               if (Hive.isBoxOpen(LocalStorageService.branchesBox)) {
-                final box = Hive.box(LocalStorageService.branchesBox);
-                for (final val in box.values) {
-                  if (val is Map) {
+                for (final val in BranchRecords.all()) {
+                  {
                     final id = (val['id'] ?? '').toString().trim().toLowerCase();
                     final isOff = val['isOffboarded'] == true || val['status'] == 'offboarded';
                     if (id.isNotEmpty && id != 'all' && id != 'global' && !isOff) {

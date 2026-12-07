@@ -275,7 +275,8 @@ class ServerSyncManager {
         // Expire entries older than 24 h
         final tsStr = (item['createdAt'] ?? item['_failedAt'])?.toString();
         final ts    = tsStr != null ? DateTime.tryParse(tsStr) : null;
-        if (ts != null && ts.isBefore(cutoff)) {
+        // (never a request or decision: it goes back into the queue however old it is)
+        if (ts != null && ts.isBefore(cutoff) && !SyncService.isRequestQueueItem(item)) {
           failed.delete(key);
           debugPrint('[SSM] Expired failed entry: ${item['type']}');
           continue;
@@ -348,11 +349,14 @@ class ServerSyncManager {
             if (raw is! Map) { failed.delete(key); continue; }
             final item = Map<String, dynamic>.from(raw);
 
-            if (item['permanentlyFailed'] == true) continue;
+            // A request or decision always goes back into the queue (never set aside for good).
+            final isRequestOp = SyncService.isRequestQueueItem(item);
+            if (item['permanentlyFailed'] == true && !isRequestOp) continue;
 
             final tsStr = (item['createdAt'] ?? item['_failedAt'])?.toString();
             final ts = tsStr != null ? DateTime.tryParse(tsStr) : null;
-            if (ts != null && now.difference(ts) > recoverableWindow) continue;
+            if (ts != null && now.difference(ts) > recoverableWindow && !isRequestOp) continue;
+            if (isRequestOp) item.remove('permanentlyFailed');
 
             item.remove('_attempts');
             item.remove('_err');
@@ -1635,7 +1639,9 @@ class ServerSyncManager {
 
         // Token and prescription writes are durable until Firestore accepts
         // them. Quota exhaustion must never remove a LAN-delivered record.
-        if (attempts >= 5) {
+        // A request or decision is never quarantined: it stays queued on an hourly retry.
+        final isRequestOp = SyncService.isRequestQueueItem(op);
+        if (attempts >= 5 && !isRequestOp) {
           debugPrint('[ServerSyncManager] ⚠️ Quarantining failed op $key after 5 attempts: ${op['_err']}');
           _moveToFailedBox(key, op, reason: op['_err']?.toString() ?? 'max attempts (5)');
           box.delete(key);
@@ -1670,6 +1676,16 @@ class ServerSyncManager {
               stop = true;
               break;
             }
+            continue;
+          }
+          if (isRequestOp && attempts + 1 >= 5) {
+            // Someone is waiting on it: kept in the queue, tried again every hour.
+            op['_attempts'] = 5;
+            op['_nextRetryAt'] = DateTime.now().add(SyncService.requestSlowRetry).toIso8601String();
+            await box.put(key, queueShape(op));
+            SyncLog.write('[Server] ⚠️ Request upload ${op['type']} $key still failing — kept in the queue, '
+                'next try in ${SyncService.requestSlowRetry.inMinutes} min. Reason: $err');
+            await Future.delayed(const Duration(milliseconds: 10));
             continue;
           }
           op['_attempts'] = attempts + 1;
@@ -1718,12 +1734,21 @@ class ServerSyncManager {
   /// Set when the cloud cannot be reached; upload passes wait until then.
   DateTime? _stalledUntil;
 
-  static bool _isTransientCloudError(Object e) {
+  static bool _isTransientCloudError(Object e) => isTransientCloudError(e);
+
+  /// No internet, the daily limit / a rate limit, or a timeout: never counted as a try.
+  @visibleForTesting
+  static bool isTransientCloudError(Object e) {
     if (e is TimeoutException || e is SocketException || e is HandshakeException || e is HttpException) return true;
+    // A quota refusal that did not set the pause (or whose pause just ended) is still not
+    // the record's fault.
+    if (QuotaService.isQuotaError(e)) return true;
     final s = e.toString().toLowerCase();
     return s.contains('unavailable') || s.contains('deadline') || s.contains('network') ||
         s.contains('failed to connect') || s.contains('connection') || s.contains('aborted') ||
-        s.contains('[cloud_firestore/internal]') || s.contains('unauthenticated');
+        s.contains('[cloud_firestore/internal]') || s.contains('unauthenticated') ||
+        s.contains('socket') || s.contains('timeout') || s.contains('timed out') ||
+        s.contains('failed host lookup') || s.contains('too many requests');
   }
 
   // ── [FAIL-BOX] Move op to dead-letter box ─────────────────────────────────

@@ -4,6 +4,7 @@
 // Each provider is intentionally narrow: it manages one piece of state so that
 // only the widgets that depend on it rebuild when it changes.
 
+import 'package:gmwf/services/branch_records.dart';
 import 'package:gmwf/services/branch_desk_settings.dart';
 import 'dart:async';
 import 'dart:io';
@@ -79,16 +80,10 @@ Future<void> _discoverCloudBranchesOnce() async {
   _cloudBranchDiscoveryDone = true;
   try {
     if (!Hive.isBoxOpen(LocalStorageService.branchesBox)) return;
-    final box = Hive.box(LocalStorageService.branchesBox);
 
-    // Remove stubs the old code left under plain ids.
-    final stubKeys = box.keys.where((k) {
-      final s = k.toString();
-      if (s.contains(':')) return false;
-      final v = box.get(k);
-      return v is Map && v.keys.every((f) => f == 'id' || f == 'name');
-    }).toList();
-    if (stubKeys.isNotEmpty) await box.deleteAll(stubKeys);
+    // Copies the old code left under plain ids ({id, name} stubs included) are joined
+    // into the one record per branch and moved to `local_branches_merged` — not erased.
+    await BranchRecords.migrate();
 
     final snap = await FirebaseFirestore.instance.collection('branches').get().timeout(const Duration(seconds: 8));
     for (final doc in snap.docs) {
@@ -103,7 +98,7 @@ Future<void> _discoverCloudBranchesOnce() async {
         continue;
       }
       // Known under any of the keys in use: never overwrite its config.
-      if (box.containsKey('branch:$rawId') || box.containsKey(rawId) || box.containsKey('branch_$rawId')) continue;
+      if (BranchRecords.has(rawId)) continue;
       final name = (data['name'] ?? data['title'] ?? rawId).toString();
       // The whole cloud record, not an {id, name} stub (a stub read as "all settings default").
       await BranchDeskSettings.mergeCloudRecord(rawId, {...data, 'name': name});
@@ -863,8 +858,13 @@ class DispensaryNotifier
     try {
       if (Hive.isBoxOpen(LocalStorageService.entriesBox)) {
         // + visits of that day moved to the archive (dispensary_archive.dart).
-        for (final k in [...entriesIdx.keysForOrAll(dayKey, ready: ready[0]), ...DispensaryArchive.archivedKeysForDay(LocalStorageService.entriesBox, dayKey)]) {
-          final val = DispensaryArchive.historyGet(LocalStorageService.entriesBox, k);
+        // The archive keeps keys only in memory: just that day's records are read from disk.
+        if (DispensaryArchive.mayBeArchived(dayKey)) await DispensaryArchive.ensureIndexed();
+        final archived = await DispensaryArchive.readArchived(
+            LocalStorageService.entriesBox, DispensaryArchive.archivedKeysForDay(LocalStorageService.entriesBox, dayKey));
+        final eBoxMain = Hive.box(LocalStorageService.entriesBox);
+        for (final k in [...entriesIdx.keysForOrAll(dayKey, ready: ready[0]), ...archived.keys]) {
+          final val = eBoxMain.get(k) ?? archived[k];
           if (val is Map) {
             final d = Map<String, dynamic>.from(val);
             final b = (d['branchId'] ?? '').toString().toLowerCase().trim();
@@ -904,8 +904,12 @@ class DispensaryNotifier
     // 4. Local prescriptionsBox (clinical consultation records & vitals)
     try {
       if (Hive.isBoxOpen(LocalStorageService.prescriptionsBox)) {
-        for (final k in [...presIdx.keysForOrAll(dayKey, ready: ready[2], includeEmptyDay: true), ...DispensaryArchive.archivedKeysForDay(LocalStorageService.prescriptionsBox, dayKey)]) {
-          final val = DispensaryArchive.historyGet(LocalStorageService.prescriptionsBox, k);
+        if (DispensaryArchive.mayBeArchived(dayKey)) await DispensaryArchive.ensureIndexed();
+        final archived = await DispensaryArchive.readArchived(
+            LocalStorageService.prescriptionsBox, DispensaryArchive.archivedKeysForDay(LocalStorageService.prescriptionsBox, dayKey));
+        final pBoxMain = Hive.box(LocalStorageService.prescriptionsBox);
+        for (final k in [...presIdx.keysForOrAll(dayKey, ready: ready[2], includeEmptyDay: true), ...archived.keys]) {
+          final val = pBoxMain.get(k) ?? archived[k];
           if (val is Map) {
             final d = Map<String, dynamic>.from(val);
             final b = (d['branchId'] ?? '').toString().toLowerCase().trim();

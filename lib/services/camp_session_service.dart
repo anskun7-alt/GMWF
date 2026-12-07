@@ -12,6 +12,7 @@ import 'package:gmwf/services/finance_local_storage.dart';
 import 'package:gmwf/services/cloud/lan_firestore_gate.dart';
 import 'package:gmwf/services/branch_create_permission.dart';
 import 'package:gmwf/services/branch_desk_settings.dart';
+import 'package:gmwf/services/branch_records.dart';
 
 class CampSessionService {
   static const String _activeCampKey = 'active_camp_id';
@@ -54,10 +55,8 @@ class CampSessionService {
     // Try all open branches in local cache
     try {
       if (Hive.isBoxOpen('local_branches')) {
-        final box = Hive.box('local_branches');
-        for (final bKey in box.keys) {
-          final bVal = box.get(bKey);
-          if (bVal is Map && bVal['camps'] is List) {
+        for (final bVal in BranchRecords.all()) {
+          if (bVal['camps'] is List) {
             for (final c in bVal['camps']) {
               if (c is Map && (c['id'] ?? '').toString().toLowerCase().trim() == key) {
                 final name = (c['name'] ?? '').toString().trim();
@@ -80,8 +79,7 @@ class CampSessionService {
 
     try {
       if (Hive.isBoxOpen('local_branches')) {
-        final box = Hive.box('local_branches');
-        final raw = box.get('branch:$b') ?? box.get(b);
+        final raw = BranchRecords.get(b);
         if (raw is Map) {
           if (raw['camps'] is List && (raw['camps'] as List).isNotEmpty) {
             for (final item in raw['camps'] as List) {
@@ -211,11 +209,10 @@ class CampSessionService {
     // Dynamic camp check across any branch from local branches box
     try {
       if (Hive.isBoxOpen('local_branches')) {
-        final box = Hive.box('local_branches');
-        for (final key in box.keys) {
-          final val = box.get(key);
-          if (val is Map) {
-            final parentId = (val['id'] ?? key.toString().replaceAll('branch:', '')).toString().toLowerCase().trim();
+        for (final rec in BranchRecords.allById().entries) {
+          final val = rec.value;
+          {
+            final parentId = (val['id'] ?? rec.key).toString().toLowerCase().trim();
             final camps = val['camps'] is List ? (val['camps'] as List) : [];
             final campIds = <String>{};
             for (final c in camps) {
@@ -249,8 +246,7 @@ class CampSessionService {
     if (!BranchCreatePermission.canCreate()) {
       try {
         if (Hive.isBoxOpen('local_branches')) {
-          final box = Hive.box('local_branches');
-          final raw = box.get('branch:$b') ?? box.get(b);
+          final raw = BranchRecords.get(b);
           if (raw is Map && raw['camps'] is List) {
             final known = (raw['camps'] as List)
                 .whereType<Map>()
@@ -267,12 +263,8 @@ class CampSessionService {
 
     try {
       if (Hive.isBoxOpen('local_branches')) {
-        final box = Hive.box('local_branches');
-        final raw = box.get('branch:$b') ?? box.get(b);
-        final Map<String, dynamic> map = raw is Map ? Map<String, dynamic>.from(raw) : <String, dynamic>{'id': branchId};
-        map['camps'] = camps;
-        map['campsCount'] = camps.length;
-        await box.put('branch:$b', map);
+        // Merged into the one branch record (BranchRecords); the camps list is replaced.
+        await BranchRecords.update(branchId, {'camps': camps, 'campsCount': camps.length});
       }
     } catch (e) {
       debugPrint('[CampSessionService] Error saving camps to local Hive: $e');
@@ -879,7 +871,7 @@ class CampSessionService {
       final b = branchId.toLowerCase().trim();
       try {
         if (Hive.isBoxOpen('local_branches')) {
-          final raw = Hive.box('local_branches').get('branch:$b') ?? Hive.box('local_branches').get(b);
+          final raw = BranchRecords.get(b);
           if (raw is Map && raw['sessionsConfig'] is Map) {
             final conf = Map<String, dynamic>.from(raw['sessionsConfig'] as Map);
             if (dep.isNotEmpty && conf[dep] is Map) {
@@ -1055,7 +1047,7 @@ class CampSessionService {
     final b = branchId.toLowerCase().trim();
     try {
       if (Hive.isBoxOpen('local_branches')) {
-        final raw = Hive.box('local_branches').get('branch:$b') ?? Hive.box('local_branches').get(b);
+        final raw = BranchRecords.get(b);
         if (raw is Map) {
           if (raw['isNazraOnly'] == true || raw['madrassaMode'] == 'nazra_only') return true;
           if (raw['sessionsConfig'] is Map) {
@@ -1107,7 +1099,7 @@ class CampSessionService {
       if (branchId != null) {
         try {
           if (Hive.isBoxOpen('local_branches')) {
-            final raw = Hive.box('local_branches').get('branch:${branchId.toLowerCase().trim()}');
+            final raw = BranchRecords.get(branchId);
             if (raw is Map) {
               final facCategories = ['dispensaries', 'dasterkhwaans', 'madrassas', 'schools'];
               for (final cat in facCategories) {

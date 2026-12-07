@@ -7,6 +7,7 @@
 // Yesterday's data is historical/immutable, so — unlike the 5-minute TTL
 // cache used for "today" — we cache it indefinitely per branch+date.
 
+import 'package:gmwf/services/branch_records.dart';
 import 'dart:async';
 import 'package:intl/intl.dart';
 import 'package:hive_flutter/hive_flutter.dart';
@@ -207,7 +208,8 @@ Future<BranchStats> _computeLocalBranchStats(String branchId, String bId, DateTi
     if (Hive.isBoxOpen(LocalStorageService.entriesBox)) {
       final Map<String, Map> entryMap = {};
 
-      for (final e in DispensaryArchive.historyValues(LocalStorageService.entriesBox).toList()) {
+      // Main box + only the archived tokens of that day (read from disk; none for a recent day).
+      for (final e in await DispensaryArchive.historyValuesInRange(LocalStorageService.entriesBox, date, date)) {
         if (++scanned % _scanSlice == 0) await _breathe();
         if (e is Map) {
           final status = e['status']?.toString().toLowerCase();
@@ -1481,7 +1483,8 @@ Future<KarachiCampBreakdown> fetchKarachiCampBreakdown([DateTime? date, bool all
   try {
     if (Hive.isBoxOpen(LocalStorageService.entriesBox)) {
       var scanned = 0;
-      for (final val in DispensaryArchive.historyValues(LocalStorageService.entriesBox).toList()) {
+      // Main box + only the archived tokens of that day (read from disk; none for a recent day).
+      for (final val in await DispensaryArchive.historyValuesInRange(LocalStorageService.entriesBox, targetDate, targetDate)) {
         if (++scanned % _scanSlice == 0) await _breathe();
         if (val is Map) {
           final b = (val['branchId'] ?? '').toString().toLowerCase().trim();
@@ -1727,11 +1730,7 @@ class RecentActivityService {
   static String resolveBranchName(String branchId) {
     final cleanId = branchId.toLowerCase().trim();
     if (Hive.isBoxOpen(LocalStorageService.branchesBox)) {
-      final box = Hive.box(LocalStorageService.branchesBox);
-      final cached = box.get('branch:$cleanId') ??
-          box.get('branch:${cleanId.replaceAll('_', '')}') ??
-          box.get(cleanId) ??
-          box.get(cleanId.replaceAll('_', ''));
+      final cached = BranchRecords.get(cleanId) ?? BranchRecords.get(cleanId.replaceAll('_', ''));
       if (cached is Map) {
         return (cached['name'] as String?) ?? branchId;
       }
@@ -1949,9 +1948,8 @@ class RecentActivityService {
 
     try {
       if (Hive.isBoxOpen(LocalStorageService.branchesBox)) {
-        final box = Hive.box(LocalStorageService.branchesBox);
-        for (final k in box.keys) {
-          addBranchId(k.toString().replaceFirst('branch:', ''));
+        for (final id in BranchRecords.ids()) {
+          addBranchId(id);
         }
       }
     } catch (_) {}

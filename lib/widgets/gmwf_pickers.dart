@@ -731,6 +731,297 @@ class GmwfMonthGrid extends StatelessWidget {
   }
 }
 
+// ── Month and year only ───────────────────────────────────────────────────────
+
+/// Typing digits only gives MM-yyyy ("082027" → "08-2027").
+class MonthYearInputFormatter extends TextInputFormatter {
+  const MonthYearInputFormatter();
+
+  @override
+  TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
+    final digits = newValue.text.replaceAll(RegExp(r'[^0-9]'), '');
+    final limited = digits.length > 6 ? digits.substring(0, 6) : digits;
+    final t = limited.length > 2 ? '${limited.substring(0, 2)}-${limited.substring(2)}' : limited;
+    return TextEditingValue(text: t, selection: TextSelection.collapsed(offset: t.length));
+  }
+}
+
+/// Month names used by the month picker (fixed, so they never depend on the device locale).
+const List<String> gmwfMonthShortNames = [
+  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+];
+const List<String> _monthLongNames = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+
+/// The app's month-and-year picker (user, 2026-12-07: "remove the day picker, we only select
+/// the month and year"). Used wherever only a month matters, e.g. a medicine batch's expiry.
+///
+/// Returns the FIRST day of the picked month, or null when cancelled. Months before [first]
+/// or after [last] cannot be picked (typed or tapped). The month can also be typed as
+/// MM-yyyy; the dash is added while typing.
+Future<DateTime?> showGmwfMonthPicker(
+  BuildContext context, {
+  DateTime? initial,
+  DateTime? first,
+  DateTime? last,
+  String? title,
+  DateTime? today,
+  String confirmText = 'Select',
+  bool useRootNavigator = true,
+}) {
+  final now = today ?? DateTime.now();
+  return showDialog<DateTime>(
+    context: context,
+    useRootNavigator: useRootNavigator,
+    builder: (_) => _GmwfMonthDialog(
+      initial: initial == null ? null : DateTime(initial.year, initial.month),
+      first: first == null ? DateTime(2000, 1) : DateTime(first.year, first.month),
+      last: last == null ? DateTime(now.year + 15, 12) : DateTime(last.year, last.month),
+      today: DateTime(now.year, now.month),
+      title: title ?? 'Select month',
+      confirmText: confirmText,
+    ),
+  );
+}
+
+class _GmwfMonthDialog extends StatefulWidget {
+  const _GmwfMonthDialog({
+    required this.initial,
+    required this.first,
+    required this.last,
+    required this.today,
+    required this.title,
+    required this.confirmText,
+  });
+
+  final DateTime? initial;
+  final DateTime first, last, today;
+  final String title, confirmText;
+
+  @override
+  State<_GmwfMonthDialog> createState() => _GmwfMonthDialogState();
+}
+
+class _GmwfMonthDialogState extends State<_GmwfMonthDialog> {
+  DateTime? _picked;
+  late int _year;
+  final _text = TextEditingController();
+  String? _error;
+
+  static int _idx(DateTime d) => d.year * 12 + d.month;
+
+  bool _allowed(DateTime m) => _idx(m) >= _idx(widget.first) && _idx(m) <= _idx(widget.last);
+
+  static String _typed(DateTime m) => '${m.month.toString().padLeft(2, '0')}-${m.year.toString().padLeft(4, '0')}';
+
+  @override
+  void initState() {
+    super.initState();
+    final i = widget.initial;
+    _picked = (i != null && _allowed(i)) ? i : null;
+    final show = _picked ?? i ?? widget.today;
+    _year = show.year.clamp(widget.first.year, widget.last.year);
+    _text.text = _picked == null ? '' : _typed(_picked!);
+  }
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  void _tap(DateTime m) => setState(() {
+        _picked = m;
+        _text.text = _typed(m);
+        _error = null;
+      });
+
+  void _onTyped(String text) {
+    if (text.length < 7) {
+      setState(() {
+        _error = null;
+        if (text.isEmpty) _picked = null;
+      });
+      return;
+    }
+    final mo = int.tryParse(text.substring(0, 2));
+    final y = int.tryParse(text.substring(3));
+    setState(() {
+      if (mo == null || y == null || mo < 1 || mo > 12) {
+        _error = 'Not a month (MM-yyyy)';
+        _picked = null;
+        return;
+      }
+      final m = DateTime(y, mo);
+      if (!_allowed(m)) {
+        _error = 'Outside the allowed months';
+        _picked = null;
+        return;
+      }
+      _error = null;
+      _picked = m;
+      _year = y;
+    });
+  }
+
+  void _clear() => setState(() {
+        _picked = null;
+        _text.clear();
+        _error = null;
+      });
+
+  void _confirm() {
+    if (_picked == null || _error != null) return;
+    Navigator.of(context).pop(DateTime(_picked!.year, _picked!.month, 1));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.comfort;
+    final canPrev = _year > widget.first.year;
+    final canNext = _year < widget.last.year;
+    final summary = _picked == null
+        ? 'No month picked'
+        : '${_monthLongNames[_picked!.month - 1]} ${_picked!.year}';
+
+    Widget yearButton(String label, IconData icon, bool enabled, VoidCallback onTap, {required bool iconFirst}) {
+      final text = Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis));
+      final ic = Icon(icon, size: 16);
+      return TextButton(
+        onPressed: enabled ? onTap : null,
+        style: TextButton.styleFrom(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+          minimumSize: const Size(0, 34),
+          visualDensity: VisualDensity.compact,
+        ),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          if (iconFirst) ...[ic, const SizedBox(width: 4), text] else ...[text, const SizedBox(width: 4), ic],
+        ]),
+      );
+    }
+
+    return Dialog(
+      backgroundColor: c.surface,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 380),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 18, 20, 14),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(children: [
+                Icon(GIcons.calendar, size: 18, color: c.brand),
+                const SizedBox(width: 8),
+                Expanded(child: Text(widget.title, style: GText.h3(c.textPrimary))),
+              ]),
+              const SizedBox(height: 12),
+              TextField(
+                key: const ValueKey('gmwf-month-typed'),
+                controller: _text,
+                keyboardType: TextInputType.number,
+                inputFormatters: const [MonthYearInputFormatter()],
+                onChanged: _onTyped,
+                onSubmitted: (_) => _confirm(),
+                style: GText.body1Bold(c.textPrimary).copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+                decoration: InputDecoration(
+                  isDense: true,
+                  labelText: 'Month and year',
+                  hintText: 'MM-yyyy',
+                  errorText: _error,
+                  errorMaxLines: 2,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(summary, style: GText.caption(c.textMuted)),
+              const SizedBox(height: 10),
+              // Year row: labelled buttons, no hover-only arrows.
+              Row(children: [
+                Expanded(
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: yearButton('Previous year', GIcons.back, canPrev, () => setState(() => _year--), iconFirst: true),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  child: Text('$_year',
+                      style: GText.body1Bold(c.textPrimary).copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
+                ),
+                Expanded(
+                  child: Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: yearButton('Next year', GIcons.forward, canNext, () => setState(() => _year++), iconFirst: false),
+                  ),
+                ),
+              ]),
+              const SizedBox(height: 6),
+              GridView.count(
+                crossAxisCount: 4,
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                mainAxisSpacing: 6,
+                crossAxisSpacing: 6,
+                childAspectRatio: 1.7,
+                children: [
+                  for (var mo = 1; mo <= 12; mo++) _monthCell(c, DateTime(_year, mo)),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Row(children: [
+                TextButton(onPressed: _picked == null && _text.text.isEmpty ? null : _clear, child: const Text('Clear')),
+                const Spacer(),
+                TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
+                const SizedBox(width: 8),
+                FilledButton(
+                  onPressed: _picked != null && _error == null ? _confirm : null,
+                  child: Text(widget.confirmText),
+                ),
+              ]),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _monthCell(GComfortColors c, DateTime m) {
+    final enabled = _allowed(m);
+    final picked = _picked != null && _idx(_picked!) == _idx(m);
+    final isToday = _idx(widget.today) == _idx(m);
+    final fg = !enabled ? c.textMuted.withValues(alpha: 0.45) : (picked ? c.onBrand : c.textPrimary);
+    return Semantics(
+      button: enabled,
+      selected: picked,
+      label: '${_monthLongNames[m.month - 1]} ${m.year}',
+      child: InkWell(
+        key: ValueKey('gmwf-month-${m.year}-${m.month}'),
+        onTap: enabled ? () => _tap(m) : null,
+        borderRadius: BorderRadius.circular(8),
+        child: Container(
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: picked ? c.brand : (enabled ? c.surfaceSunken : null),
+            borderRadius: BorderRadius.circular(8),
+            border: isToday && !picked ? Border.all(color: c.brand, width: 1.2) : null,
+          ),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              gmwfMonthShortNames[m.month - 1],
+              style: GText.body2(fg).copyWith(fontWeight: picked || isToday ? FontWeight.w700 : FontWeight.w500),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 // ── Time ──────────────────────────────────────────────────────────────────────
 
 /// The app's clock (same arguments as [showTimePicker]): hour and minute typed or stepped,

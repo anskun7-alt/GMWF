@@ -324,9 +324,110 @@ class BranchRecordService {
     // e.g. Gujrat showed 592 for one day.
     final Map<String, int> seriesMax = {}; // 'dk|session|tag' -> highest seq
     final Map<String, Set<String>> looseSerials = {}; // dk -> serials not in that shape
-    final serialShape = RegExp(r'^(\d{6})([A-Za-z]?)-([^-]+)-(\d+)$');
 
-    for (final val in DispensaryArchive.historyValues(LocalStorageService.entriesBox)) {
+    // Tokens older than ~6 months live in the archive, which keeps only keys in memory.
+    // Their share of the counts is read from disk once per run, in the background
+    // (_loadArchivedCounts); until then this counts the main box, and the stored peak —
+    // which is never lowered — covers the old days.
+    final cacheKey = '$normBranch|${normCamp ?? 'all'}';
+    final archived = _archivedCounts[cacheKey];
+    if (archived != null) {
+      seriesMax.addAll(archived.seriesMax);
+      archived.looseSerials.forEach((dk, s) => looseSerials[dk] = {...s});
+    } else {
+      _loadArchivedCounts(cacheKey, normBranch, normCamp);
+    }
+
+    final mainBox = Hive.box(LocalStorageService.entriesBox);
+    for (final val in mainBox.values) {
+      _countToken(val, normBranch, normCamp, seriesMax, looseSerials);
+    }
+
+    final Map<String, int> dailyCounts = {};
+    seriesMax.forEach((k, seq) {
+      final dk = k.split('|').first;
+      dailyCounts[dk] = (dailyCounts[dk] ?? 0) + seq;
+    });
+    looseSerials.forEach((dk, s) => dailyCounts[dk] = (dailyCounts[dk] ?? 0) + s.length);
+
+    int peakMax = 0;
+    String peakDk = '';
+    for (final entry in dailyCounts.entries) {
+      if (entry.value > peakMax) {
+        peakMax = entry.value;
+        peakDk = entry.key;
+      }
+    }
+
+    final todayCount = dailyCounts[todayDk] ?? 0;
+    final isNewRecord = todayCount > 0 && todayCount >= peakMax && peakMax > 0;
+
+    final peakRecord = SingleRecord(
+      count: peakMax,
+      dateKey: peakDk,
+      dateFormatted: peakDk == todayDk ? '$todayFormatted (Today)' : formatDateKey(peakDk),
+      isToday: peakDk == todayDk,
+    );
+
+    return BranchRecordData(
+      branchId: normBranch,
+      peakRecord: peakRecord,
+      todayTotal: todayCount,
+      isNewRecordToday: isNewRecord,
+    );
+  }
+
+  static final RegExp _serialShape = RegExp(r'^(\d{6})([A-Za-z]?)-([^-]+)-(\d+)$');
+  static final Map<String, ({Map<String, int> seriesMax, Map<String, Set<String>> looseSerials})> _archivedCounts = {};
+  static final Set<String> _archivedCountsLoading = {};
+
+  /// Reads the archived tokens of this branch / camp once (only those whose index line can
+  /// match the branch), adds them up with the same rule, and lets the next
+  /// [getBranchRecords] recount with them.
+  static void _loadArchivedCounts(String cacheKey, String normBranch, String? normCamp) {
+    if (!_archivedCountsLoading.add(cacheKey)) return;
+    unawaited(() async {
+      try {
+        final seriesMax = <String, int>{};
+        final looseSerials = <String, Set<String>>{};
+        await DispensaryArchive.ensureOpen();
+        if (DispensaryArchive.archivedCount(LocalStorageService.entriesBox) > 0) {
+          await DispensaryArchive.forEachArchived(
+            LocalStorageService.entriesBox,
+            (key, val) {
+              _countToken(val, normBranch, normCamp, seriesMax, looseSerials);
+              return true;
+            },
+            where: (row) {
+              final b = row.branchId.toLowerCase();
+              return _isMatchingBranch(b, normBranch, row.serial) || _isMatchingBranch(b, normBranch, row.id);
+            },
+          );
+        }
+        _archivedCounts[cacheKey] = (seriesMax: seriesMax, looseSerials: looseSerials);
+        if (seriesMax.isNotEmpty || looseSerials.isNotEmpty) {
+          _rescannedThisSession.remove(cacheKey);
+          _memoryCache.remove(cacheKey);
+        }
+      } catch (e) {
+        debugPrint('[BranchRecordService] archived counts note: $e');
+      } finally {
+        _archivedCountsLoading.remove(cacheKey);
+      }
+    }());
+  }
+
+  /// Adds one token record to the per-day counts (same rule for main box and archive).
+  static void _countToken(
+    dynamic val,
+    String normBranch,
+    String? normCamp,
+    Map<String, int> seriesMax,
+    Map<String, Set<String>> looseSerials,
+  ) {
+    final serialShape = _serialShape;
+    // One pass; the body is the old per-record loop body, unchanged (`continue` = skip record).
+    for (final _ in const [0]) {
       if (val is! Map) continue;
       final status = (val['status'] ?? '').toString().toLowerCase().trim();
       final syncStatus = (val['syncStatus'] ?? '').toString().toLowerCase().trim();
@@ -368,39 +469,6 @@ class BranchRecordService {
 
       (looseSerials[dk] ??= <String>{}).add(serial.toUpperCase());
     }
-
-    final Map<String, int> dailyCounts = {};
-    seriesMax.forEach((k, seq) {
-      final dk = k.split('|').first;
-      dailyCounts[dk] = (dailyCounts[dk] ?? 0) + seq;
-    });
-    looseSerials.forEach((dk, s) => dailyCounts[dk] = (dailyCounts[dk] ?? 0) + s.length);
-
-    int peakMax = 0;
-    String peakDk = '';
-    for (final entry in dailyCounts.entries) {
-      if (entry.value > peakMax) {
-        peakMax = entry.value;
-        peakDk = entry.key;
-      }
-    }
-
-    final todayCount = dailyCounts[todayDk] ?? 0;
-    final isNewRecord = todayCount > 0 && todayCount >= peakMax && peakMax > 0;
-
-    final peakRecord = SingleRecord(
-      count: peakMax,
-      dateKey: peakDk,
-      dateFormatted: peakDk == todayDk ? '$todayFormatted (Today)' : formatDateKey(peakDk),
-      isToday: peakDk == todayDk,
-    );
-
-    return BranchRecordData(
-      branchId: normBranch,
-      peakRecord: peakRecord,
-      todayTotal: todayCount,
-      isNewRecordToday: isNewRecord,
-    );
   }
 
   static void _triggerAsyncCompute(

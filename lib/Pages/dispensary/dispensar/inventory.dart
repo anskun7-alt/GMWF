@@ -1,7 +1,7 @@
 // lib/pages/dispensary/dispensar/inventory.dart
 
+import 'package:gmwf/services/branch_records.dart';
 import 'package:gmwf/services/branch_lock.dart';
-import 'package:gmwf/utils/formatters.dart' show ExpiryInputFormatter;
 import 'package:gmwf/utils/debounced_box_listenable.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
@@ -19,6 +19,9 @@ import 'medicine_ledger.dart';
 import 'add_medicine_page.dart';
 import 'stock_check_report.dart';
 import '../widgets/medicine_icon_badge.dart';
+import '../widgets/batch_tools_dialogs.dart';
+import '../widgets/expiry_month_picker.dart';
+import 'package:gmwf/services/stock/batch_merge.dart';
 import 'package:gmwf/services/stock/nebulization_kit.dart';
 import 'package:gmwf/pages/request.dart';
 import 'package:gmwf/services/local_storage_service.dart';
@@ -27,6 +30,7 @@ import 'package:gmwf/services/request_decision_recorder.dart';
 import 'package:gmwf/services/camp_session_service.dart';
 import 'package:gmwf/services/master_proforma_service.dart';
 import 'package:gmwf/services/stock/stock_actions.dart';
+import 'package:gmwf/services/stock/expiry_format.dart';
 import 'package:gmwf/services/stock/expiry_rules.dart';
 import 'package:gmwf/services/stock/expiry_service.dart';
 import 'package:gmwf/services/stock/inventory_entry_checks.dart';
@@ -228,7 +232,7 @@ class _InventoryPageState extends State<InventoryPage>
     return false;
   }
 
-  static const _editRequestTypes = {'edit_medicine', 'delete_medicine'};
+  static const _editRequestTypes = {'edit_medicine', 'delete_medicine', BatchMerge.requestType};
 
   late final TabController _tabCtrl;
   final _searchCtrl = TextEditingController();
@@ -1079,10 +1083,8 @@ class _InventoryPageState extends State<InventoryPage>
 
   String _formatDate(String? raw) {
     if (raw == null || raw.isEmpty) return '—';
-    if (raw.length == 7 && raw[2] == '-') return raw;
-    final p = raw.split('-');
-    if (p.length != 3) return raw;
-    return '${p[0].padLeft(2, '0')}-${p[1].padLeft(2, '0')}-${p[2]}';
+    // Every stored form reads as one date: 01-MM-yyyy (an expiry is a month).
+    return ExpiryFormat.display(raw);
   }
 
   bool _isExpiringSoon(String? exp) {
@@ -1136,12 +1138,9 @@ class _InventoryPageState extends State<InventoryPage>
       final itemCode = (data['code'] ?? data['itemCode'] ?? '').toString().trim();
       final packBarcode = (data['packBarcode'] ?? '').toString().trim();
 
-      String monthYear = '';
-      if (expiry.length == 10 && expiry[2] == '-' && expiry[5] == '-') {
-        monthYear = expiry.substring(3);
-      } else {
-        monthYear = expiry;
-      }
+      // Shown the same way however the batch's expiry is stored: 01-MM-yyyy (the stored
+      // form). Unreadable text is shown as it is.
+      final String monthYear = ExpiryFormat.display(expiry);
 
       String doseDisplay = dose;
       if (type == 'Nebulization' && dose.isEmpty) doseDisplay = 'per session';
@@ -1291,7 +1290,7 @@ class _InventoryPageState extends State<InventoryPage>
     final effBranch = _effectiveBranchId;
     String bName = LocalStorageService.getBranchName(effBranch);
     if (Hive.isBoxOpen(LocalStorageService.branchesBox)) {
-      final cached = Hive.box(LocalStorageService.branchesBox).get('branch:$effBranch');
+      final cached = BranchRecords.get(effBranch);
       if (cached is Map && (cached['name'] ?? '').toString().trim().isNotEmpty) {
         bName = cached['name'].toString().trim();
       }
@@ -2544,6 +2543,10 @@ class _InventoryPageState extends State<InventoryPage>
             tip: '$records stock records of this medicine with the same expiry month are added together in this row. '
                 'Click to see each one and when it was added.',
             onTap: open),
+      if (b['_noExpiry'] == true)
+        _rowTag('No expiry', c.info, c.infoBg,
+            tip: 'This batch has no expiry date. Click to add one, merge it into another batch, or ask to remove it.',
+            onTap: () => _openNoExpiry(b)),
       if (b['_emptyBatch'] == true)
         _rowTag('Empty batch', c.danger, c.dangerBg,
             tip: 'This batch holds 0, and another batch of the same medicine has stock. '
@@ -2567,12 +2570,16 @@ class _InventoryPageState extends State<InventoryPage>
   }
 
   Widget _needsLookChip() {
-    final c = context.comfort;
     final n = _groupedBatches.where(InventoryEntryChecks.needsLook).length;
     if (n == 0 && !_filterNeedsLookOnly) return const SizedBox.shrink();
     final on = _filterNeedsLookOnly;
+    return Row(mainAxisSize: MainAxisSize.min, children: [_needsLookFilter(n, on), _tagsHelpButton()]);
+  }
+
+  Widget _needsLookFilter(int n, bool on) {
+    final c = context.comfort;
     return Tooltip(
-      message: 'Show only rows entered twice, or empty batches next to a stocked one',
+      message: 'Show only rows entered twice, empty batches next to a stocked one, and batches with no expiry',
       child: InkWell(
         onTap: () => setState(() {
           _filterNeedsLookOnly = !_filterNeedsLookOnly;
@@ -2699,7 +2706,15 @@ class _InventoryPageState extends State<InventoryPage>
 
     final next = batches.where((b) => StockReader.qty(b) > 0).firstOrNull;
 
-    await showDialog<void>(
+    // Merge batches (user, 2026-12-07): offered when two or more live batches of this one
+    // medicine sit in one pool. Not in the "merge by formula" view (different medicines).
+    final mergePool = pools.length == 1 ? refs.first.$1 : null;
+    final mergeable = mergePool == null || _mergeByFormula
+        ? const <Map<String, dynamic>>[]
+        : BatchTools.liveBatches(mergePool, ids);
+    final canMerge = mergeable.length >= 2;
+
+    final action = await showDialog<String>(
       context: context,
       builder: (ctx) {
         final c = ctx.comfort;
@@ -2755,6 +2770,11 @@ class _InventoryPageState extends State<InventoryPage>
             );
 
         (String, IconData, Color) kindLabel(StockMovement m) => switch (m.kind) {
+              _ when StockMonthBook.isMergeMove(m) => (
+                  m.delta >= 0 ? 'Merged in (from another batch)' : 'Merged out (into another batch)',
+                  GIcons.layers,
+                  c.textSecondary
+                ),
               StockMoveKind.restock => ('Stock added', Icons.add_box_rounded, c.success),
               StockMoveKind.dispense => ('Given to patient', Icons.medication_rounded, c.info),
               StockMoveKind.returned => ('Returned', Icons.undo_rounded, c.success),
@@ -2768,7 +2788,16 @@ class _InventoryPageState extends State<InventoryPage>
           icon: GIcons.inventory,
           title: title,
           maxWidth: 860,
-          actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close'))],
+          actions: [
+            if (canMerge)
+              OutlinedButton.icon(
+                key: const ValueKey('batches-merge'),
+                onPressed: () => Navigator.pop(ctx, 'merge'),
+                icon: const Icon(GIcons.layers, size: 16),
+                label: const Text('Merge batches'),
+              ),
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
+          ],
           body: SizedBox(
             width: 820,
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
@@ -2901,6 +2930,54 @@ class _InventoryPageState extends State<InventoryPage>
           ),
         );
       },
+    );
+    if (action == 'merge' && mergePool != null && mounted) {
+      final done = await showMergeBatchesDialog(context,
+          pool: mergePool, batches: mergeable, branchId: _effectiveBranchId);
+      if (done && mounted) _loadDataFromHive();
+    }
+  }
+
+  /// A batch with no expiry (user, 2026-12-07): add the month, merge it into a dated batch,
+  /// or ask to remove it. Nobody deletes it directly from here.
+  Future<void> _openNoExpiry(Map<String, dynamic> row) async {
+    final refs = _batchRefs(row);
+    if (refs.isEmpty) return;
+    // The record behind this row that really has no expiry (a row can be several records).
+    (StockPool, String)? hit;
+    for (final r in refs) {
+      final it = StockLedger.item(r.$1.key, r.$2);
+      if (it != null && it['deleted'] != true && InventoryEntryChecks.hasNoExpiry(it['expiryDate'] ?? it['expiry'])) {
+        hit = r;
+        break;
+      }
+    }
+    hit ??= refs.first;
+    final live = BatchTools.liveBatches(hit.$1, [hit.$2]);
+    if (live.isEmpty) return;
+    final changed = await showNoExpiryDialog(context,
+        pool: hit.$1,
+        batch: live.first,
+        needsApproval: widget.isDispenser && !widget.isAdmin,
+        branchId: _effectiveBranchId);
+    if (changed && mounted) _loadDataFromHive();
+  }
+
+  /// "What do these tags mean?" next to the "To check" chip: a visible, labelled button.
+  Widget _tagsHelpButton() {
+    final c = context.comfort;
+    return TextButton.icon(
+      key: const ValueKey('stock-tags-help'),
+      onPressed: () => showStockTagsHelp(context),
+      style: TextButton.styleFrom(
+        foregroundColor: c.textSecondary,
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        minimumSize: const Size(0, 34),
+        textStyle: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
+      ),
+      icon: const Icon(GIcons.info, size: 14),
+      // Short label: the desktop toolbar is one row. The dialog's title is the full question.
+      label: const Text('Tag meanings'),
     );
   }
 
@@ -6312,16 +6389,19 @@ class _InventoryPageState extends State<InventoryPage>
     Color badgeBg = switch (requestType) {
       'edit_medicine' => c.infoBg,
       'delete_medicine' => c.dangerBg,
+      BatchMerge.requestType => c.warningBg,
       _ => c.surfaceSunken,
     };
     Color badgeFg = switch (requestType) {
       'edit_medicine' => c.info,
       'delete_medicine' => c.danger,
+      BatchMerge.requestType => c.warning,
       _ => c.textSecondary,
     };
     String typeLabel = switch (requestType) {
       'edit_medicine' => 'EDIT MEDICINE',
       'delete_medicine' => 'DELETE MEDICINE',
+      BatchMerge.requestType => 'MERGE BATCHES',
       _ => requestType.replaceAll('_', ' ').toUpperCase(),
     };
 
@@ -6348,6 +6428,7 @@ class _InventoryPageState extends State<InventoryPage>
                 switch (requestType) {
                   'edit_medicine' => 'Edit Medicine Request',
                   'delete_medicine' => 'Delete Medicine Request',
+                  BatchMerge.requestType => 'Merge Batches Request',
                   _ => 'Inventory Request',
                 },
                 style: TextStyle(
@@ -6529,7 +6610,20 @@ class _InventoryPageState extends State<InventoryPage>
   Future<void> _handleApproval(
       String docId, Map<String, dynamic> data, String newStatus) async {
     // The request's own branch (not the screen's, which may differ or be 'all').
-    final reqBranch = RequestApprovalRules.requestBranchOf(data, _effectiveBranchId);
+    // Never a guess (it used to fall back to Gujrat): no certain branch, no decision.
+    final certainBranch = RequestApprovalRules.certainBranchOf(data, screenBranch: _effectiveBranchId);
+    if (certainBranch == null) {
+      if (mounted) {
+        AppToast.showSnackBar(context, SnackBar(
+          content: const Text(RequestApprovalRules.noBranchMessage),
+          backgroundColor: context.comfort.warning,
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 8),
+        ));
+      }
+      return;
+    }
+    final reqBranch = certainBranch;
     final db = FirebaseFirestore.instance;
     final branchRef = db.collection('branches').doc(reqBranch);
 
@@ -6563,6 +6657,11 @@ class _InventoryPageState extends State<InventoryPage>
               ? _safeItemList(data['draftItems'])
               : _safeItemList(data['items']);
           await _applyDeleteMedicine(data, itemsToUse);
+        } else if (requestType == BatchMerge.requestType) {
+          // Two once-only movements made from the request id (approving twice, or on the
+          // Requests screen too, moves the stock once). Throws when it cannot be done.
+          await BatchMerge.applyRequest({...data, 'requestId': docId}, approvedBy: reviewerName);
+          _loadDataFromHive();
         } else if (requestType == 'register_medicine') {
           final itemsToUse = _safeItemList(data['draftItems']).isNotEmpty
               ? _safeItemList(data['draftItems'])
@@ -6810,7 +6909,8 @@ class _InventoryPageState extends State<InventoryPage>
   /// Pool of an edit/registration request: its camp, else this PC's active camp.
   StockPool? _requestPool(Map requestData) {
     final camp = (requestData['dispensaryId'] ?? requestData['campId'])?.toString();
-    final branch = RequestApprovalRules.requestBranchOf(requestData, _effectiveBranchId);
+    final branch = RequestApprovalRules.certainBranchOf(requestData, screenBranch: _effectiveBranchId);
+    if (branch == null) return null; // no certain branch: no pool (never Gujrat by default)
     return StockPool.of(branch, camp, fallbackCamp: CampSessionService.getActiveCamp(branch));
   }
 
@@ -6838,6 +6938,14 @@ class _InventoryPageState extends State<InventoryPage>
       final name = item['name']?.toString();
       final type = item['type']?.toString();
       if (name == null || type == null) continue;
+      // The batch the requester picked (2026-12-07). Without it (an old request) every
+      // batch of that name and type is hidden, as before. Matching by name alone hid ALL
+      // batches of a medicine when one batch (e.g. one with no expiry) was to be removed.
+      final picked = RequestApprovalRules.deleteBatchIdOf(item);
+      if (picked != null) {
+        await StockActions.deleteBatch(pool, picked);
+        continue;
+      }
       for (final rec in StockLedger.items(pool: pool.key)) {
         final rName = (rec['name'] ?? '').toString().toLowerCase();
         final rType = (rec['type'] ?? '').toString();
@@ -7481,7 +7589,7 @@ class _EditMedicineSheetState extends State<_EditMedicineSheet> {
     _priceCtrl =
         TextEditingController(text: _fmtPrice(initialPrice));
     _expiryCtrl = TextEditingController(
-        text: widget.initial['expiryDate']?.toString() ?? '');
+        text: ExpiryFormat.display(widget.initial['expiryDate']));
     _barcodeCtrl = TextEditingController(
         text: widget.initial['barcode']?.toString() ?? '');
     _packBarcodeCtrl = TextEditingController(
@@ -7538,7 +7646,8 @@ class _EditMedicineSheetState extends State<_EditMedicineSheet> {
           'rollNo': barcode,
           if (existingCode.isNotEmpty) 'code': existingCode,
           'packBarcode': packBarcode,
-          'expiryDate': _expiryCtrl.text.trim(),
+          // One stored form (01-MM-yyyy), whatever was typed (MM-yyyy / dd-MM-yyyy).
+          'expiryDate': ExpiryFormat.storedOrAsWritten(_expiryCtrl.text),
         });
       }
 
@@ -7586,7 +7695,7 @@ class _EditMedicineSheetState extends State<_EditMedicineSheet> {
         'medicineId': widget.docIds.isNotEmpty ? widget.docIds.first : '',
         'pool': widget.docPools.isNotEmpty ? widget.docPools.first.key : '',
         'expiryBefore': widget.initial['expiryDate'],
-        'expiryDate': _expiryCtrl.text.trim(),
+        'expiryDate': ExpiryFormat.storedOrAsWritten(_expiryCtrl.text),
         'quantityBefore': shownQty,
         'quantityAfter': qty,
         'quantityChange': diff,
@@ -7753,13 +7862,16 @@ class _EditMedicineSheetState extends State<_EditMedicineSheet> {
               const SizedBox(height: 12),
               _field(
                 controller: _expiryCtrl,
-                label: 'Expiry (MM-YYYY or DD-MM-YYYY)',
+                label: 'Expiry month (click to choose)',
                 icon: Icons.calendar_today_rounded,
-                // Type digits only; the dashes are added automatically.
-                inputFormatters: const [ExpiryInputFormatter()],
+                // Month and year only, from the app's month picker (user, 2026-12-07).
+                onTap: () async {
+                  final picked = await pickExpiryMonth(context, current: _expiryCtrl.text);
+                  if (picked != null && mounted) setState(() => _expiryCtrl.text = picked);
+                },
                 // Only a CHANGED expiry is checked, so fixing the price of a batch that
                 // already expires soon is still possible.
-                validator: (v) => (v ?? '').trim() == (widget.initial['expiryDate'] ?? '').toString().trim()
+                validator: (v) => ExpiryFormat.sameMonth(v, widget.initial['expiryDate'])
                     ? null
                     : expiryInputError(v ?? '', allowEmpty: true),
               ),
@@ -7808,6 +7920,7 @@ class _EditMedicineSheetState extends State<_EditMedicineSheet> {
     String? Function(String?)? validator,
     bool enabled = true,
     String? helperText,
+    VoidCallback? onTap,
   }) {
     final c = context.comfort;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -7823,7 +7936,8 @@ class _EditMedicineSheetState extends State<_EditMedicineSheet> {
         inputFormatters: inputFormatters,
         validator: validator,
         enabled: enabled,
-        readOnly: !enabled,
+        readOnly: !enabled || onTap != null,
+        onTap: onTap,
         cursorColor: c.brand,
         style: TextStyle(
             color: enabled ? c.textPrimary : c.textMuted,

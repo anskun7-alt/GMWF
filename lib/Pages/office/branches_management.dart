@@ -16,6 +16,7 @@ import '../admin/branch_facility_editor.dart';
 import '../branches_register.dart';
 import '../../services/local_storage_service.dart';
 import '../../services/branch_desk_settings.dart';
+import '../../services/branch_records.dart';
 import '../../services/branch_create_permission.dart';
 import '../../services/offline_auth_service.dart';
 import '../../services/finance_local_storage.dart';
@@ -1268,12 +1269,14 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
       }
 
       if (Hive.isBoxOpen(LocalStorageService.branchesBox)) {
-        final bBox = Hive.box(LocalStorageService.branchesBox);
-        final current = Map<String, dynamic>.from(bBox.get('branch_$branchId') ?? bBox.get(branchId) ?? branch);
-        current.addAll(updateMap);
-        await bBox.put('branch_$branchId', current);
-        await bBox.put(branchId, current);
-        await bBox.flush();
+        // Merged into the one branch record (`branch:<id>`), the same record offboarding,
+        // facilities and the desks use. A branch with no stored record starts from the
+        // row shown on screen, as before.
+        await BranchRecords.update(branchId, {
+          if (!BranchRecords.has(branchId)) ...branch,
+          ...updateMap,
+        });
+        await Hive.box(LocalStorageService.branchesBox).flush();
       }
 
       branch.addAll(updateMap);
@@ -1357,9 +1360,8 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
     try {
       // 1. OFFLINE FIRST: Update local Hive box immediately
       if (Hive.isBoxOpen(LocalStorageService.branchesBox)) {
-        final box = Hive.box(LocalStorageService.branchesBox);
-        final existing = box.get('branch:$branchId');
-        final map = existing is Map ? Map<String, dynamic>.from(existing) : {'id': branchId, 'name': branchName};
+        // Merged into the one branch record (BranchRecords); nothing else in it changes.
+        final map = BranchRecords.has(branchId) ? <String, dynamic>{} : <String, dynamic>{'id': branchId, 'name': branchName};
         map['isOffboarded'] = !isCurrentlyOffboarded;
         map['status'] = isCurrentlyOffboarded ? 'active' : 'offboarded';
         if (isCurrentlyOffboarded) {
@@ -1371,7 +1373,7 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
           map['offboardedBy'] = currentUser;
           map['offboardingReason'] = reason;
         }
-        await box.put('branch:$branchId', map);
+        await BranchRecords.update(branchId, map);
       }
 
       // 2. Log Audit Trail
@@ -1460,12 +1462,11 @@ class _BranchesManagementPageState extends State<BranchesManagementPage> {
 
     // Load from Hive baseline
     try {
-      for (final key in box.keys) {
-        final val = box.get(key);
-        if (val is Map) {
-          final bId = (val['id'] ?? key.toString().replaceAll('branch:', '')).toString().toLowerCase().trim();
-          branchMap[bId] = Map<String, dynamic>.from(val);
-        }
+      // One record per branch (BranchRecords): copies an older build left under other
+      // keys are joined, never listed as a second row or laid over the full record.
+      for (final e in BranchRecords.allById().entries) {
+        final bId = (e.value['id'] ?? e.key).toString().toLowerCase().trim();
+        branchMap[bId] = e.value;
       }
     } catch (_) {}
 

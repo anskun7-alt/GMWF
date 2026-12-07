@@ -2,7 +2,8 @@
 
 import 'package:gmwf/services/branch_lock.dart';
 import 'package:gmwf/widgets/gmwf_pickers.dart';
-import 'package:gmwf/utils/formatters.dart' show ExpiryInputFormatter;
+import 'package:gmwf/pages/dispensary/widgets/expiry_month_picker.dart';
+import 'package:gmwf/pages/dispensary/widgets/batch_tools_dialogs.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -17,6 +18,7 @@ import 'package:gmwf/services/camp_session_service.dart';
 import 'package:gmwf/services/master_proforma_service.dart';
 import 'package:gmwf/services/stock/proforma_branch_access.dart';
 import 'package:gmwf/pages/dispensary/proforma_access/proforma_add_medicine_wizard.dart';
+import 'package:gmwf/services/stock/expiry_format.dart';
 import 'package:gmwf/services/stock/expiry_rules.dart';
 import 'package:gmwf/services/stock/stock_log.dart';
 import 'package:gmwf/services/stock/stock_actions.dart';
@@ -886,12 +888,9 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
   bool _isExpiringSoon(String? exp) {
     if (exp == null || exp.isEmpty) return false;
     try {
-      final parts = exp.split('-');
-      if (parts.length != 3) return false;
-      final day = int.parse(parts[0]);
-      final month = int.parse(parts[1]);
-      final year = int.parse(parts[2]);
-      final date = DateTime(year, month, day);
+      // Any stored form; a batch expires on the first day of its expiry month.
+      final date = ExpiryFormat.parseMonth(exp);
+      if (date == null) return false;
       final diff = date.difference(DateTime.now()).inDays;
       return diff <= 30 && diff >= 0;
     } catch (_) {
@@ -2831,7 +2830,8 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
     if (parts.length == 3) {
       return DateFormat('dd-MM-yyyy').format(dt);
     }
-    return DateFormat('MM-yyyy').format(dt);
+    // A month-only value ("08-2027") is shown like every other expiry: 01-08-2027.
+    return ExpiryFormat.display(str);
   }
 
   int _expiryDaysRemaining(String? raw) {
@@ -3004,7 +3004,7 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
           final bId = (b['medicineId'] ?? b['id'] ?? b['_docId'])?.toString();
           if (clickedDocId != null && clickedDocId.isNotEmpty && bId == clickedDocId) return true;
           final bExp = (b['expiryDate'] ?? '').toString().trim();
-          if (clickedExpiry.isNotEmpty && bExp == clickedExpiry) return true;
+          if (clickedExpiry.isNotEmpty && bExp.isNotEmpty && ExpiryFormat.sameMonth(bExp, clickedExpiry)) return true;
           return false;
         },
         orElse: () => existingBatches.first,
@@ -3547,30 +3547,20 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
                                   Expanded(
                                     child: InkWell(
                                       onTap: () async {
-                                        final picked = await showGmwfDatePicker(
-                                          context: ctx,
-                                          initialDate: newExpiryDate,
-                                          firstDate: DateTime(DateTime.now().year, DateTime.now().month + 1, 1),
-                                          lastDate: DateTime.now().add(const Duration(days: 365 * 15)),
-                                          initialDatePickerMode: DatePickerMode.year,
-                                          builder: (context, child) {
-                                            return Theme(
-                                              data: Theme.of(context).copyWith(
-                                                colorScheme: ColorScheme.light(
-                                                  primary: c.brand,
-                                                  onPrimary: c.onBrand,
-                                                  surface: c.surface,
-                                                  onSurface: c.textPrimary,
-                                                ),
-                                              ),
-                                              child: child!,
-                                            );
-                                          },
+                                        // Month and year only (user, 2026-12-07): the app's month
+                                        // picker, months after this one (the same rule as before).
+                                        final now = DateTime.now();
+                                        final picked = await showGmwfMonthPicker(
+                                          ctx,
+                                          initial: newExpiryDate,
+                                          first: DateTime(now.year, now.month + 1),
+                                          last: DateTime(now.year + 15, 12),
+                                          title: 'Expiry month',
                                         );
                                         if (picked != null) {
                                           setDialogState(() {
                                             newExpiryDate = DateTime(picked.year, picked.month, 1);
-                                            newExpiryCtrl.text = DateFormat('01-MM-yyyy').format(picked);
+                                            newExpiryCtrl.text = ExpiryFormat.toStored(picked);
                                           });
                                         }
                                       },
@@ -3934,6 +3924,9 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
     final medFormula = (med['formula'] ?? med['name'] ?? medName).toString();
     final medType = (med['type'] ?? 'Tablet').toString();
     final medDose = (med['dose'] ?? '').toString();
+    // One stored form for an expiry (01-MM-yyyy): the new batch's id and details are built
+    // from it, so this screen and Add Medicine can no longer open two batches for one month.
+    expiryDateStr = ExpiryFormat.storedOrAsWritten(expiryDateStr);
 
     try {
       final userInfo = await _getUserInfo();
@@ -3995,26 +3988,19 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
       // ── Option B: New Expiry Date ──────────────────────────────────────────
       // Check if an existing batch with the exact same expiry date already exists in this camp
       final existingBatches = _getExistingBatchesForMed(med, targetCamp);
-      final targetParsed = MasterProformaService.parseExpiryDate(expiryDateStr);
-      Map<String, dynamic>? matchExisting;
-      for (final b in existingBatches) {
-        final bExp = (b['expiryDate'] ?? '').toString().trim();
-        if (bExp.isNotEmpty && bExp == expiryDateStr.trim()) {
-          matchExisting = b;
-          break;
-        }
-        final bParsed = MasterProformaService.parseExpiryDate(bExp);
-        if (bParsed.year < 3000 && targetParsed.year < 3000) {
-          if (bParsed.year == targetParsed.year && bParsed.month == targetParsed.month) {
-            matchExisting = b;
-            break;
-          }
-        }
-      }
+      // The same rule as Add Medicine: the batch of the same expiry MONTH (however its expiry
+      // is written), else a batch that has no expiry yet (it then gets this one).
+      Map<String, dynamic>? matchExisting = ExpiryFormat.parseMonth(expiryDateStr) == null
+          ? null
+          : ExpiryFormat.batchToJoin(existingBatches, expiryDateStr);
 
       if (matchExisting != null) {
         final medId = (matchExisting['medicineId'] ?? matchExisting['id'] ?? matchExisting['_docId'])?.toString() ?? '';
-        await StockActions.restock(pool, medId, qty.toDouble(), ref: 'add stock', month: _bookMonth);
+        final hadNoExpiry = ExpiryFormat.parseMonth(matchExisting['expiryDate']) == null;
+        await StockActions.restock(pool, medId, qty.toDouble(),
+            details: hadNoExpiry ? {'expiryDate': expiryDateStr} : null,
+            ref: 'add stock', month: _bookMonth);
+        if (hadNoExpiry) matchExisting = {...matchExisting, 'expiryDate': expiryDateStr};
 
         final logData = {
           'action': 'add_stock',
@@ -4152,11 +4138,25 @@ class _InventoryUpdatePageState extends State<InventoryUpdatePage>
   // ── Edit Request Sheet ─────────────────────────────────────────────────────
   void _showEditRequestSheet(Map<String, dynamic> med) {
     final batches = _batchesOf(med);
+    // Merge batches (user, 2026-12-07): two or more live stock records of this medicine in
+    // one pool. A supervisor / manager merges at once; a dispenser sends a request.
+    final mergePool = _poolFor(med, (med['campId'] ?? med['dispensaryId'])?.toString());
+    final mergeable = mergePool == null
+        ? const <Map<String, dynamic>>[]
+        : BatchTools.liveBatches(mergePool, [for (final b in batches) (b['_docId'] ?? b['id'] ?? '').toString()]);
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => _EditRequestSheet(
+      builder: (sheetCtx) => _EditRequestSheet(
+        onMerge: mergeable.length < 2
+            ? null
+            : () async {
+                Navigator.pop(sheetCtx);
+                final done = await showMergeBatchesDialog(context,
+                    pool: mergePool!, batches: mergeable, branchId: _effectiveBranchId);
+                if (done && mounted) _loadAllMedicines();
+              },
         branchId: widget.branchId,
         medicine: med,
         batches: batches,
@@ -4621,9 +4621,12 @@ class _EditRequestSheet extends StatefulWidget {
   final Future<void> Function(Map<String, dynamic> batch, Map<String, dynamic> updatedFields) onSubmit;
   /// Removes the picked batch from this branch / camp (a request when [needsApproval]).
   final Future<bool> Function(Map<String, dynamic> batch, String reason)? onDelete;
+  /// Opens "Merge batches" for this medicine (only offered when it has several batches).
+  final VoidCallback? onMerge;
 
   const _EditRequestSheet({
     this.onDelete,
+    this.onMerge,
     required this.branchId,
     required this.medicine,
     required this.batches,
@@ -4697,7 +4700,8 @@ class _EditRequestSheetState extends State<_EditRequestSheet> {
     _doseCtrl.text = med['dose']?.toString() ?? '';
     _qtyCtrl.text = med['quantity']?.toString() ?? '0';
     _priceCtrl.text = _fmtPrice(_parsePrice(med['price']));
-    _expiryCtrl.text = med['expiryDate']?.toString() ?? '';
+    // Shown and typed as MM-YYYY whatever way the batch's expiry is stored.
+    _expiryCtrl.text = ExpiryFormat.display(med['expiryDate']);
     _codeCtrl.text = (med['code'] ?? med['itemCode'] ?? '').toString();
     _barcodeCtrl.text = (med['barcode'] ?? med['rollNo'] ?? '').toString();
     _packBarcodeCtrl.text = med['packBarcode']?.toString() ?? '';
@@ -4748,7 +4752,8 @@ class _EditRequestSheetState extends State<_EditRequestSheet> {
         if (b['packBarcode'] != null) 'packBarcode': b['packBarcode'],
         'price': (b['price'] ?? '').toString(),
         'quantity': int.tryParse(_qtyCtrl.text.trim()) ?? 0,
-        'expiryDate': _expiryCtrl.text.trim(),
+        // One stored form (01-MM-yyyy) in the direct save and in the request.
+        'expiryDate': ExpiryFormat.storedOrAsWritten(_expiryCtrl.text),
         'reason': _reasonCtrl.text.trim(),
       };
       try {
@@ -4830,21 +4835,9 @@ class _EditRequestSheetState extends State<_EditRequestSheet> {
   ];
 
   Future<void> _pickExpiry() async {
-    final now = DateTime.now();
-    final first = DateTime(now.year, now.month + 1, 1);
-    final current = parseExpiryMonth(_expiryCtrl.text);
-    final initial = (current != null && !current.isBefore(first)) ? current : first;
-    final picked = await showGmwfDatePicker(
-      context: context,
-      initialDate: initial,
-      firstDate: first,
-      lastDate: DateTime(now.year + 10, 12, 31),
-      initialDatePickerMode: DatePickerMode.year,
-      helpText: 'Expiry month',
-    );
-    if (picked != null && mounted) {
-      setState(() => _expiryCtrl.text = DateFormat('MM-yyyy').format(picked));
-    }
+    // Month and year only (user, 2026-12-07); the answer is the stored form 01-MM-yyyy.
+    final picked = await pickExpiryMonth(context, current: _expiryCtrl.text);
+    if (picked != null && mounted) setState(() => _expiryCtrl.text = picked);
   }
 
   /// One card per batch: expiry + quantity. Tapping a card edits that batch only.
@@ -4852,8 +4845,25 @@ class _EditRequestSheetState extends State<_EditRequestSheet> {
     final c = context.comfort;
     final selectedId = (_batch['_docId'] ?? _batch['id']).toString();
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text('${widget.batches.length} batches · pick the one to edit',
-          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: c.textSecondary)),
+      Row(children: [
+        Expanded(
+          child: Text('${widget.batches.length} batches · pick the one to edit',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: c.textSecondary)),
+        ),
+        if (widget.onMerge != null)
+          TextButton.icon(
+            key: const ValueKey('edit-sheet-merge'),
+            onPressed: _submitting ? null : widget.onMerge,
+            style: TextButton.styleFrom(
+              foregroundColor: c.brand,
+              minimumSize: const Size(0, 30),
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+            ),
+            icon: const Icon(GIcons.layers, size: 15),
+            label: const Text('Merge batches'),
+          ),
+      ]),
       const SizedBox(height: 6),
       SizedBox(
         height: 58,
@@ -4992,7 +5002,7 @@ class _EditRequestSheetState extends State<_EditRequestSheet> {
               alignment: AlignmentDirectional.centerStart,
               child: Wrap(spacing: 6, runSpacing: 6, children: [
                 _currentChip('Now', '${med['quantity'] ?? 0}'),
-                _currentChip('Expiry', originalExpiry),
+                _currentChip('Expiry', ExpiryFormat.display(originalExpiry)),
                 _currentChip('Barcode', MasterProformaService.displayBarcodeFor((med['barcode'] ?? med['rollNo'] ?? '').toString(), type: med['type']?.toString())),
                 _currentChip('Type', (med['type'] ?? '').toString()),
                 if ((med['dose'] ?? '').toString().trim().isNotEmpty) _currentChip('Dose', med['dose'].toString()),
@@ -5048,12 +5058,12 @@ class _EditRequestSheetState extends State<_EditRequestSheet> {
                         Expanded(
                           child: _field(
                             controller: _expiryCtrl,
-                            label: 'Expiry (MM-YYYY)',
+                            label: 'Expiry month',
                             icon: GIcons.calendar,
-                            // Type digits only; the dash is added automatically.
-                            inputFormatters: const [ExpiryInputFormatter(allowDay: false)],
+                            // Chosen in the month picker only: no day, no other format.
+                            onTap: _submitting ? null : _pickExpiry,
                             // Only a changed expiry is checked against "after this month".
-                            validator: (v) => (v ?? '').trim() == originalExpiry
+                            validator: (v) => ExpiryFormat.sameMonth(v, originalExpiry)
                                 ? null
                                 : expiryInputError(v ?? ''),
                           ),
@@ -5061,10 +5071,10 @@ class _EditRequestSheetState extends State<_EditRequestSheet> {
                         const SizedBox(width: 6),
                         Padding(
                           padding: const EdgeInsets.only(bottom: 4),
-                          child: IconButton.filledTonal(
-                            tooltip: 'Pick month',
-                            onPressed: _pickExpiry,
-                            icon: const Icon(GIcons.calendar, size: 18),
+                          child: FilledButton.tonalIcon(
+                            onPressed: _submitting ? null : _pickExpiry,
+                            icon: const Icon(GIcons.calendar, size: 16),
+                            label: const Text('Choose month'),
                           ),
                         ),
                       ]),
@@ -5146,6 +5156,7 @@ class _EditRequestSheetState extends State<_EditRequestSheet> {
     int maxLines = 1,
     bool enabled = true,
     String? helperText,
+    VoidCallback? onTap,
   }) {
     final c = context.comfort;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -5162,7 +5173,8 @@ class _EditRequestSheetState extends State<_EditRequestSheet> {
         validator: validator,
         maxLines: maxLines,
         enabled: enabled,
-        readOnly: !enabled,
+        readOnly: !enabled || onTap != null,
+        onTap: onTap,
         cursorColor: c.brand,
         style: TextStyle(color: enabled ? c.textPrimary : c.textMuted, fontSize: 14),
         decoration: InputDecoration(

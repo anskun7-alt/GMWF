@@ -30,6 +30,7 @@ import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 
+import 'branch_records.dart';
 import 'cloud/cloud_db.dart';
 import 'local_storage_service.dart';
 
@@ -293,32 +294,13 @@ class BranchDeskSettings {
 
   // ── Local record ───────────────────────────────────────────────────────────
 
-  /// Keys a branch record is stored under (all three are in use).
-  static List<String> _keys(String b) => ['branch:$b', b, 'branch_$b'];
-
-  /// The stored record of a branch (the same lookup the desks always used), or null.
+  /// The stored record of a branch, or null. One record per branch, under
+  /// `branch:<id>` (see [BranchRecords]; copies an older build left under other keys
+  /// are joined in until they are moved).
   static Map? recordOf(String branchId) {
     final b = _clean(branchId);
-    if (!_isRealBranch(b) || !Hive.isBoxOpen(LocalStorageService.branchesBox)) return null;
-    final box = Hive.box(LocalStorageService.branchesBox);
-    final direct = box.get('branch:$b') ?? box.get(b);
-    if (direct is Map) return direct;
-    for (final val in box.values) {
-      if (val is Map && _clean((val['id'] ?? val['branchId'] ?? '').toString()) == b) return val;
-    }
-    return null;
-  }
-
-  /// Keys holding a copy of the branch record on this PC: the usual three, or else any
-  /// record whose id is this branch.
-  static List<dynamic> _storedKeys(Box box, String b) {
-    final keys = <dynamic>[for (final k in _keys(b)) if (box.get(k) is Map) k];
-    if (keys.isNotEmpty) return keys;
-    for (final k in box.keys) {
-      final val = box.get(k);
-      if (val is Map && _clean((val['id'] ?? val['branchId'] ?? '').toString()) == b) keys.add(k);
-    }
-    return keys;
+    if (!_isRealBranch(b)) return null;
+    return BranchRecords.get(b);
   }
 
   /// [record] with the switch set everywhere it is read from. Nothing else changes.
@@ -452,46 +434,34 @@ class BranchDeskSettings {
     return map;
   }
 
-  /// Writes the changes into every stored copy of the branch record (merged, never a
-  /// stub over a full record).
+  /// Writes the changes into the branch record (merged, never a stub over a full
+  /// record). One record per branch: see [BranchRecords.write].
   static Future<void> _writeLocal(String b, Map<DeskSetting, (Object, String)> changes) async {
     if (!Hive.isBoxOpen(LocalStorageService.branchesBox)) return;
-    final box = Hive.box(LocalStorageService.branchesBox);
-    final keys = _storedKeys(box, b);
-    for (final key in keys) {
-      final raw = box.get(key);
-      if (raw is Map) await box.put(key, _withChanges(raw, changes));
-    }
-    if (keys.isEmpty) {
-      await box.put('branch:$b', _withChanges({'id': b}, changes));
-    }
+    await BranchRecords.write(b, (current) => _withChanges(current ?? {'id': b}, changes));
     revision.value++;
   }
 
-  /// Saves the facilities editor's fields into every stored copy of the branch record:
-  /// merged into what is there (`sessionsConfig` one level deep), so fields the editor
-  /// does not hold (donation box, times of other changes …) are kept. Then open screens
-  /// and, on the LAN server, the desks are told.
+  /// Saves the facilities editor's fields into the branch record: merged into what is
+  /// there (`sessionsConfig` one level deep), so fields the editor does not hold
+  /// (donation box, times of other changes …) are kept. Then open screens and, on the
+  /// LAN server, the desks are told.
   static Future<void> saveRecordFields(String branchId, Map<String, dynamic> fields) async {
     final b = _clean(branchId);
     if (!_isRealBranch(b) || !Hive.isBoxOpen(LocalStorageService.branchesBox)) return;
-    final box = Hive.box(LocalStorageService.branchesBox);
-    final keys = <dynamic>{'branch:$b', b, ..._storedKeys(box, b)};
-    final base = recordOf(b); // a key that holds no copy yet starts from the record this PC has
-    for (final key in keys) {
-      final raw = box.get(key) ?? base;
-      final map = raw is Map ? Map<String, dynamic>.from(raw) : <String, dynamic>{};
+    await BranchRecords.write(b, (current) {
+      final map = current ?? <String, dynamic>{};
       final oldSessions = map['sessionsConfig'];
-      map.addAll(fields);
+      map.addAll(Map<String, dynamic>.from(_plain(fields) as Map));
       if (oldSessions is Map && fields['sessionsConfig'] is Map) {
         map['sessionsConfig'] = {
           ...Map<String, dynamic>.from(oldSessions),
-          ...Map<String, dynamic>.from(fields['sessionsConfig'] as Map),
+          ...Map<String, dynamic>.from(_plain(fields['sessionsConfig']) as Map),
         };
       }
       map['id'] ??= b;
-      await box.put(key, map);
-    }
+      return map;
+    });
     revision.value++;
     _tellDesks(b);
   }
@@ -756,52 +726,21 @@ class BranchDeskSettings {
     return out;
   }
 
-  /// The copies of a branch record on this PC joined into one (they can differ: some
-  /// writers touch only one key). The copy the desks read (`branch:<id>`) has the last word.
-  static Map<String, dynamic>? _joinedLocal(Box box, String b, List<dynamic> keys) {
-    final order = <dynamic>[
-      for (final k in keys) if (k != 'branch:$b') k,
-      if (keys.contains('branch:$b')) 'branch:$b',
-    ];
-    Map<String, dynamic>? full;
-    Map<String, dynamic>? stub;
-    for (final k in order) {
-      final raw = box.get(k);
-      if (raw is! Map) continue;
-      final plain = Map<String, dynamic>.from(_plain(raw) as Map);
-      if (isStub(raw)) {
-        stub = stub == null ? plain : _overlay(stub, plain);
-      } else {
-        full = full == null ? plain : _overlay(full, plain);
-      }
-    }
-    if (full == null) return stub;
-    if (stub == null) return full;
-    // A stub only fills blanks; it never has the last word over a fuller copy.
-    return _overlay(stub, full)..remove(stubMark);
-  }
-
   /// Takes the whole cloud document of a branch (Branches management › Refresh, any
-  /// download of branch records): merged by [mergedWithCloud], and the result written to
-  /// every stored copy of the record (`branch:<id>`, `<id>`, `branch_<id>`), so they end
-  /// the same. A copy that already equals the result is not written again. Returns true
-  /// when something on this PC changed.
+  /// download of branch records): merged by [mergedWithCloud] into the one stored record
+  /// (`branch:<id>`; copies an older build left under `<id>` / `branch_<id>` are joined
+  /// in and moved away, see [BranchRecords]). A record that already equals the result is
+  /// not written again. Returns true when something on this PC changed.
   static Future<bool> mergeCloudRecord(String branchId, Map cloud) async {
     final b = _clean(branchId);
     if (!_isRealBranch(b) || !Hive.isBoxOpen(LocalStorageService.branchesBox)) return false;
-    final box = Hive.box(LocalStorageService.branchesBox);
-    final stored = _storedKeys(box, b);
-    final local = _joinedLocal(box, b, stored);
-    final merged = mergedWithCloud(local, {'id': branchId.trim(), ...cloud}, b);
-    final keys = <dynamic>{'branch:$b', ...stored};
-    var changed = false;
-    for (final key in keys) {
-      final raw = box.get(key);
-      if (raw is Map && _same(_plain(raw), merged)) continue;
-      await box.put(key, Map<String, dynamic>.from(merged));
-      changed = true;
-    }
-    if (!changed) return false;
+    final res = await BranchRecords.write(
+      b,
+      (current) => mergedWithCloud(current, {'id': branchId.trim(), ...cloud}, b),
+    );
+    if (!res.changed) return false;
+    final local = res.before;
+    final merged = res.after;
     var settingsChanged = false;
     for (final s in DeskSetting.values) {
       if (!_same(explicitIn(s, local), explicitIn(s, merged)) || _stampOf(local, s.stamp) != _stampOf(merged, s.stamp)) {
@@ -822,18 +761,11 @@ class BranchDeskSettings {
   static Future<void> rememberBranchName(String branchId, String name) async {
     final b = _clean(branchId);
     if (!_isRealBranch(b) || !Hive.isBoxOpen(LocalStorageService.branchesBox)) return;
-    final box = Hive.box(LocalStorageService.branchesBox);
-    final stored = _storedKeys(box, b);
-    if (stored.isEmpty) {
-      await box.put('branch:$b', {'id': branchId.trim(), 'name': name, stubMark: true});
-      return;
-    }
-    if (name.trim().isEmpty) return;
-    for (final key in stored) {
-      final raw = box.get(key);
-      if (raw is! Map || (raw['name'] ?? '').toString() == name) continue;
-      await box.put(key, {...Map<String, dynamic>.from(raw), 'name': name});
-    }
+    await BranchRecords.write(b, (current) {
+      if (current == null) return {'id': branchId.trim(), 'name': name, stubMark: true};
+      if (name.trim().isEmpty || (current['name'] ?? '').toString() == name) return current;
+      return {...current, 'name': name};
+    });
   }
 
   static void _tellDesks(String b) {

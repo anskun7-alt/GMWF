@@ -1,5 +1,6 @@
 // lib/pages/user_detail_screen.dart — Role-Theme Aware
 
+import 'package:gmwf/services/branch_records.dart';
 import 'package:gmwf/utils/debounced_box_listenable.dart';
 import 'package:gmwf/widgets/gmwf_pickers.dart';
 import 'package:flutter/material.dart';
@@ -3448,9 +3449,8 @@ class _UserDetailScreenState extends State<UserDetailScreen>
       // Try Hive branches box first (fastest)
       final branchesBox = LocalStorageService.branchesBox;
       if (Hive.isBoxOpen(branchesBox)) {
-        final box = Hive.box(branchesBox);
-        for (final val in box.values) {
-          if (val is Map) {
+        for (final val in BranchRecords.all()) {
+          {
             final id = (val['id'] ?? '').toString().toLowerCase().trim();
             if (id.isNotEmpty && id != 'all' && id != 'global' && !seen.contains(id)) {
               seen.add(id);

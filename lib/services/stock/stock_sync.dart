@@ -30,6 +30,7 @@ import '../../realtime/realtime_manager.dart';
 import '../cloud/sync_log.dart';
 import '../local_storage_service.dart';
 import '../quota_service.dart';
+import 'expiry_format.dart';
 import 'stock_cloud.dart';
 import 'stock_ledger.dart';
 import 'stock_movement.dart';
@@ -481,6 +482,9 @@ class StockSync {
   /// Saves medicine details for a batch on this PC, the LAN and the cloud. Never changes
   /// the quantity.
   static Future<void> saveDetails(StockPool pool, String medicineId, Map<String, dynamic> details) async {
+    // One stored form for an expiry (01-MM-yyyy) on every details save made on this PC.
+    // Copies arriving from the LAN / cloud are stored as sent (no rewrite of old values).
+    details = ExpiryFormat.detailsForSave(details);
     await StockLedger.saveDetails(pool.key, medicineId, details);
     final clean = Map<String, dynamic>.from(details)
       ..removeWhere((k, v) => v is Timestamp || v is FieldValue);

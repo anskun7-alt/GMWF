@@ -87,14 +87,22 @@ void main() {
 
     // Now on Step 2: quantity starts blank, amber no-expiry note is visible, button disabled.
     expect(find.text('Quantity to add (optional)'), findsOneWidget);
-    expect(find.text('No expiry date set. Expiry alerts will not work for this batch.'), findsOneWidget);
+    // (2026-12-07) This medicine has no batch here, so the stock opens a NEW batch: an
+    // expiry month is required and the add button stays off until one is chosen.
+    expect(find.text('Choose the expiry month. A new batch cannot be added without one.'), findsOneWidget);
     expect(find.text('Enter quantity or expiry date'), findsOneWidget);
 
-    // Tap +100 quick-add chip -> live calculation + "(no expiry)" button label.
+    // Tap +100 quick-add chip -> live calculation; still no expiry, so the add is refused.
     await tester.tap(find.text('+100'));
     await tester.pumpAndSettle();
     expect(find.text('Stock after adding: 0 + 100 = 100'), findsOneWidget);
-    expect(find.text('Add 100 to Stock (no expiry)'), findsOneWidget);
+    expect(find.text('Add 100 to Stock (no expiry)'), findsNothing);
+    expect(find.text('Choose the expiry month first'), findsOneWidget);
+    expect(find.text('Choose the expiry month first. A new batch cannot be added without one.'), findsOneWidget);
+    await tester.ensureVisible(find.text('Choose the expiry month first'));
+    await tester.tap(find.text('Choose the expiry month first'), warnIfMissed: false);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(StockReader.batches(StockPool.of('gujrat', null)!), isEmpty);
 
     // Pick "1 year" expiry chip -> button label becomes "Add 100 to Stock".
     await tester.tap(find.text('1 year'));

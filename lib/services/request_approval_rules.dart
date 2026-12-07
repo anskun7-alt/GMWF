@@ -17,6 +17,8 @@ class RequestApprovalRules {
 
   /// The request's own branch. The screen's branch only when the request has none, and never
   /// 'all' / 'global' (a write to branches/all/... reaches no one).
+  /// Old rule, kept for callers that only need a label: it GUESSES [fallback] when nothing
+  /// is known. Anything that applies or uploads a decision uses [certainBranchOf] instead.
   static String requestBranchOf(Map data, String screenBranch, {String fallback = 'gujrat'}) {
     bool real(String s) => s.isNotEmpty && s != 'all' && s != 'global' && s != 'null';
     final own = (data['branchId'] ?? '').toString().trim();
@@ -24,6 +26,96 @@ class RequestApprovalRules {
     final screen = screenBranch.trim();
     if (real(screen.toLowerCase())) return screen;
     return fallback;
+  }
+
+  /// Shown to the approver when a request's branch cannot be known for certain.
+  static const String noBranchMessage =
+      'This request does not say which branch it belongs to, so nothing was changed. '
+      'Open the Requests screen for the right branch, or ask the requester to send it again.';
+
+  static bool _realBranch(String s) {
+    final b = s.toLowerCase().trim();
+    return b.isNotEmpty && b != 'all' && b != 'global' && b != 'null' && b != 'undefined';
+  }
+
+  /// The branch a decision on [data] applies to, or null when it cannot be known for
+  /// certain (2026-12-07; it used to fall back to Gujrat). In order:
+  ///  1. the request's own `branchId`;
+  ///  2. [cloudBranch]: the branch document the request was read from;
+  ///  3. the request's own batch / pool (`pool` = "branch/camp", or `branchId`, on the
+  ///     request, its items or its original record) when they all name one branch;
+  ///  4. the requester's user record ([requesterBranch], by `requestedBy`), when that
+  ///     user belongs to one real branch;
+  ///  5. the screen's branch, when the screen is open for one real branch (a branch PC
+  ///     only ever lists its own branch's requests).
+  /// Never a guess: with the screen on "all" and nothing above, the answer is null and
+  /// the caller refuses with [noBranchMessage].
+  static String? certainBranchOf(
+    Map data, {
+    String screenBranch = '',
+    String? cloudBranch,
+    String? Function(String requesterId)? requesterBranch,
+  }) {
+    final own = (data['branchId'] ?? '').toString().trim();
+    if (_realBranch(own)) return own;
+
+    final cloud = (cloudBranch ?? '').trim();
+    if (_realBranch(cloud)) return cloud;
+
+    final named = <String>{};
+    void take(Object? record) {
+      if (record is! Map) return;
+      final pool = (record['pool'] ?? '').toString().trim();
+      final fromPool = pool.split('/').first.trim().toLowerCase();
+      if (_realBranch(fromPool)) named.add(fromPool);
+      final b = (record['branchId'] ?? '').toString().trim().toLowerCase();
+      if (_realBranch(b)) named.add(b);
+    }
+
+    take({'pool': data['pool']});
+    for (final k in const ['draftItems', 'items']) {
+      final list = data[k];
+      if (list is List) list.forEach(take);
+    }
+    for (final k in const ['originalData', 'originalItem', 'draftData', 'proposedData', 'item']) {
+      take(data[k]);
+    }
+    if (named.length == 1) return named.single;
+    if (named.length > 1) return null; // the request's own records disagree: not certain
+
+    if (requesterBranch != null) {
+      for (final k in const ['requestedBy', 'requester', 'requesterId', 'createdBy']) {
+        final id = (data[k] ?? '').toString().trim();
+        if (id.isEmpty) continue;
+        final b = (requesterBranch(id) ?? '').trim();
+        // An HQ account works across branches: its record names no branch for certain.
+        if (_realBranch(b) && b.toLowerCase() != 'hq') return b;
+      }
+    }
+
+    final screen = screenBranch.trim();
+    if (_realBranch(screen)) return screen;
+    return null;
+  }
+
+  /// Ids of requests that have a decided copy (approved / rejected / acknowledged…) in
+  /// any of the stored [copies] (key → record, from both request boxes). The Pending tab
+  /// leaves these out even when another stored copy still says pending: the decided copy
+  /// wins. Display only; nothing is deleted.
+  static Set<String> decidedRequestIds(Iterable<MapEntry<dynamic, dynamic>> copies) {
+    final decided = <String>{};
+    for (final e in copies) {
+      final v = e.value;
+      if (v is! Map) continue;
+      final s = (v['status'] ?? '').toString().toLowerCase().trim();
+      if (s.isEmpty || s == 'pending') continue;
+      decided.add(e.key.toString());
+      for (final k in const ['requestId', 'id']) {
+        final id = (v[k] ?? '').toString().trim();
+        if (id.isNotEmpty) decided.add(id);
+      }
+    }
+    return decided;
   }
 
   /// A restock ALERT: a restock request that carries no medicines. There is nothing to

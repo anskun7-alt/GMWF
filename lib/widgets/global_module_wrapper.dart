@@ -10,6 +10,7 @@
 //    role theme's light surface.
 // ─────────────────────────────────────────────────────────────────────────────
 
+import 'package:gmwf/services/branch_records.dart';
 import 'package:gmwf/services/branch_scope.dart';
 import 'package:flutter/material.dart';
 // SoftPalette provided by design_system.dart
@@ -162,7 +163,7 @@ class _GlobalModuleWrapperState extends State<GlobalModuleWrapper>
   }
 
   Future<void> _loadBranches() async {
-    final localBranchesBox = Hive.box(LocalStorageService.branchesBox);
+    Hive.box(LocalStorageService.branchesBox); // throws when the box is not open, as before
 
     // ── Branch-scoped roles: never fetch all branches ──────────────────────
     if (_isBranchScoped) {
@@ -176,7 +177,7 @@ class _GlobalModuleWrapperState extends State<GlobalModuleWrapper>
       }
 
       // Check cache first
-      final cachedBranch = localBranchesBox.get('branch:$myBranchId');
+      final cachedBranch = BranchRecords.get(myBranchId);
       if (cachedBranch is Map) {
         final name = (cachedBranch['name'] as String?) ?? myBranchId;
         if (mounted) {
@@ -234,9 +235,8 @@ class _GlobalModuleWrapperState extends State<GlobalModuleWrapper>
 
     // ── Global / executive roles: check cache first ─────────────────────────
     final uniqueLocalBranches = <String, Map<String, String>>{};
-    for (final val in localBranchesBox.values) {
-      if (val is Map &&
-          val['id'] != null &&
+    for (final val in BranchRecords.all()) {
+      if (val['id'] != null &&
           val['isOffboarded'] != true &&
           val['status'] != 'offboarded') {
         final id = val['id'].toString().trim();
@@ -409,10 +409,10 @@ class _GlobalModuleWrapperState extends State<GlobalModuleWrapper>
   /// Start sync for executive roles that don't have a single branchId.
   void _startSyncForExecutive() {
     try {
-      final localBranchesBox = Hive.box(LocalStorageService.branchesBox);
+      Hive.box(LocalStorageService.branchesBox); // throws when the box is not open, as before
       final realBranchIds = <String>[];
-      for (final val in localBranchesBox.values) {
-        if (val is Map) {
+      for (final val in BranchRecords.all()) {
+        {
           final id = (val['id'] ?? '').toString().trim().toLowerCase();
           final isOff = val['isOffboarded'] == true || val['status'] == 'offboarded';
           if (id.isNotEmpty && id != 'all' && id != 'global' && !isOff) {

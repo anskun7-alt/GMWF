@@ -1,4 +1,5 @@
 // lib/services/auth_service.dart
+import 'package:gmwf/services/branch_records.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
@@ -609,9 +610,8 @@ class AuthService {
           if (connBranchId.isEmpty || connBranchId == 'all' || connBranchId == 'global') {
             try {
               if (Hive.isBoxOpen(LocalStorageService.branchesBox)) {
-                final box = Hive.box(LocalStorageService.branchesBox);
-                for (final val in box.values) {
-                  if (val is Map) {
+                for (final val in BranchRecords.all()) {
+                  {
                     final id = (val['id'] ?? '').toString().trim().toLowerCase();
                     final isOff = val['isOffboarded'] == true || val['status'] == 'offboarded';
                     if (id.isNotEmpty && id != 'all' && id != 'global' && !isOff) {

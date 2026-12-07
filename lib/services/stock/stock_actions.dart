@@ -4,6 +4,8 @@
 // applied here at once and sent on by StockSync. No screen writes the stock box directly.
 
 import '../local_storage_service.dart';
+import '../master_proforma_service.dart';
+import 'expiry_format.dart';
 import 'expiry_rules.dart';
 import 'nebulization_kit.dart';
 import 'stock_ledger.dart';
@@ -152,6 +154,181 @@ class StockActions {
 
   /// Hides a batch everywhere (kept for history).
   static Future<void> deleteBatch(StockPool pool, String medicineId) => StockSync.deleteBatch(pool, medicineId);
+
+  // ── Merge two batches of one medicine (user, 2026-12-07) ──────────────────────────────
+
+  /// The expiry the kept batch carries after a merge when the user picked none: the kept
+  /// batch's own; the other one's when the kept batch has none; the EARLIER month when the
+  /// two differ (safer: nothing is given out after its real expiry). '' when neither has one.
+  static String mergedExpiryDefault(Object? fromExpiry, Object? intoExpiry) {
+    final f = ExpiryFormat.parseMonth(fromExpiry);
+    final i = ExpiryFormat.parseMonth(intoExpiry);
+    if (i == null) return f == null ? '' : ExpiryFormat.toStored(f);
+    if (f == null) return ExpiryFormat.toStored(i);
+    return ExpiryFormat.toStored(f.isBefore(i) ? f : i);
+  }
+
+  /// True when the user has to choose the month (both batches have one and they differ).
+  static bool mergedExpiryNeedsChoice(Object? fromExpiry, Object? intoExpiry) {
+    final f = ExpiryFormat.parseMonth(fromExpiry);
+    final i = ExpiryFormat.parseMonth(intoExpiry);
+    return f != null && i != null && !ExpiryFormat.sameMonth(f, i);
+  }
+
+  static Map<String, dynamic> _asShown(Map<String, dynamic> item) {
+    final m = Map<String, dynamic>.from(item);
+    if (m['isCustomized'] != true && m['userEdited'] != true) {
+      try {
+        MasterProformaService.alignStockItemByCode(m);
+      } catch (_) {
+        // Compared as stored.
+      }
+    }
+    return m;
+  }
+
+  /// Merges batch [fromId] INTO batch [intoId] of the same medicine in the same [pool].
+  ///
+  /// Stock only moves through movements (§4d): one takes everything [fromId] holds now, one
+  /// puts the same amount into [intoId]. Both ids come from [mergeId] (a request id, or a
+  /// new id for a direct merge), so approving the same request twice, or on two PCs, moves
+  /// the stock once. The emptied batch is then marked (`mergedInto`, `mergedAt`, `mergedBy`,
+  /// `mergeReason`) and hidden exactly like a batch removed by an approved delete request
+  /// ([deleteBatch]): it stays stored with its history. The kept batch keeps its own name,
+  /// form, strength and codes. Its expiry becomes [expiry] when that is one of the two
+  /// batches' months, else [mergedExpiryDefault].
+  ///
+  /// Refused (nothing changes) when the batches are not in the same pool, are the same
+  /// batch, are missing / removed, or are not the same medicine (name + form + strength).
+  static Future<({bool ok, String? error, double moved, bool alreadyMerged, String expiry})> mergeBatches(
+    StockPool pool,
+    String fromId,
+    String intoId, {
+    StockPool? intoPool,
+    String? mergeId,
+    String? by,
+    String reason = '',
+    Object? expiry,
+  }) async {
+    ({bool ok, String? error, double moved, bool alreadyMerged, String expiry}) refuse(String why) =>
+        (ok: false, error: why, moved: 0.0, alreadyMerged: false, expiry: '');
+    fromId = fromId.trim();
+    intoId = intoId.trim();
+    if (fromId.isEmpty || intoId.isEmpty) return refuse('A batch has no id, so it cannot be merged.');
+    if (intoPool != null && intoPool.key != pool.key) {
+      return refuse('The two batches are in different stock places. Only batches of the same place can be merged.');
+    }
+    if (fromId == intoId) return refuse('Pick two different batches.');
+    await StockLedger.ensureOpen();
+    await StockLedger.sanitizeNegativesOnce();
+    final from = StockLedger.item(pool.key, fromId);
+    final into = StockLedger.item(pool.key, intoId);
+    if (from == null || into == null) {
+      return refuse('One of the batches is not in this stock place any more.');
+    }
+    if (into['deleted'] == true) return refuse('The batch to keep was removed. Nothing was merged.');
+    if (from['deleted'] == true) {
+      if ((from['mergedInto'] ?? '').toString() == intoId) {
+        return (
+          ok: true,
+          error: null,
+          moved: 0.0,
+          alreadyMerged: true,
+          expiry: ExpiryFormat.storedOrAsWritten(into['expiryDate'] ?? into['expiry']),
+        );
+      }
+      return refuse('That batch was already removed. Nothing was merged.');
+    }
+    if (StockReader.groupKey(_asShown(from)) != StockReader.groupKey(_asShown(into))) {
+      return refuse('These are not the same medicine (name, form and strength must match).');
+    }
+
+    final mid = (mergeId ?? '').trim().isEmpty ? StockMovement.newId('mrg') : mergeId!.trim();
+    final who = (by ?? '').trim().isEmpty ? _who : by!.trim();
+    final outId = StockMovement.deterministicId('mrg', [pool.key, mid, 'out', fromId]);
+    final inId = StockMovement.deterministicId('mrg', [pool.key, mid, 'in', intoId]);
+    final outKnown = StockLedger.movement(outId);
+    final inKnown = StockLedger.movement(inId);
+    final shown = StockReader.qty(from);
+    // A half-made merge (one movement known) is completed with the SAME amount.
+    final amount = outKnown != null
+        ? -outKnown.delta
+        : inKnown != null
+            ? inKnown.delta
+            : double.parse((shown > 0 ? shown : 0.0).toStringAsFixed(4));
+    final at = DateTime.now();
+    final moves = <StockMovement>[
+      if (amount > 0 && outKnown == null)
+        StockMovement(
+          opId: outId,
+          pool: pool.key,
+          medicineId: fromId,
+          delta: -amount,
+          kind: StockMoveKind.adjust,
+          at: at,
+          by: who,
+          ref: '${StockMonthBook.mergeRefPrefix}$mid|to|$intoId',
+          name: (from['name'] ?? '').toString(),
+        ),
+      if (amount > 0 && inKnown == null)
+        StockMovement(
+          opId: inId,
+          pool: pool.key,
+          medicineId: intoId,
+          delta: amount,
+          kind: StockMoveKind.adjust,
+          at: at,
+          by: who,
+          ref: '${StockMonthBook.mergeRefPrefix}$mid|from|$fromId',
+          name: (into['name'] ?? '').toString(),
+        ),
+    ];
+    final applied = moves.isEmpty ? const <StockMovement>[] : await StockLedger.recordAll(moves);
+    final moved = applied.any((m) => m.opId == inId) ? amount : 0.0;
+
+    // Expiry of the kept batch: one of the two months only.
+    final fromExp = from['expiryDate'] ?? from['expiry'];
+    final intoExp = into['expiryDate'] ?? into['expiry'];
+    var keepExpiry = mergedExpiryDefault(fromExp, intoExp);
+    final asked = ExpiryFormat.parseMonth(expiry);
+    if (asked != null && (ExpiryFormat.sameMonth(asked, fromExp) || ExpiryFormat.sameMonth(asked, intoExp))) {
+      keepExpiry = ExpiryFormat.toStored(asked);
+    }
+    if (keepExpiry.isNotEmpty && !ExpiryFormat.sameMonth(keepExpiry, intoExp)) {
+      await StockSync.saveDetails(pool, intoId, {'expiryDate': keepExpiry});
+    }
+
+    // Mark, then hide (the details save clears a hidden mark, so the order matters).
+    await StockSync.saveDetails(pool, fromId, {
+      'mergedInto': intoId,
+      'mergedAt': at.toIso8601String(),
+      'mergedBy': who,
+      'mergeReason': reason,
+      'mergeId': mid,
+    });
+    await StockSync.deleteBatch(pool, fromId);
+
+    await StockLog.record({
+      'id': 'log_merge_${StockMovement.deterministicId('m', [pool.key, mid, fromId, intoId])}',
+      'action': 'batches_merged',
+      'medicineName': (into['name'] ?? from['name'] ?? '').toString(),
+      'medicineType': (into['type'] ?? '').toString(),
+      'dose': (into['dose'] ?? '').toString(),
+      'medicineId': intoId,
+      'mergedFromId': fromId,
+      'mergedIntoId': intoId,
+      'quantityMoved': amount,
+      'expiryBefore': ExpiryFormat.storedOrAsWritten(intoExp),
+      'expiryDate': keepExpiry,
+      'mergedFromExpiry': ExpiryFormat.storedOrAsWritten(fromExp),
+      'pool': pool.key,
+      'branchId': pool.branch,
+      'reason': reason,
+      'mergeId': mid,
+      'performedByName': who,
+    });
+    return (ok: true, error: null, moved: moved, alreadyMerged: false, expiry: keepExpiry);
+  }
 
   /// Takes stock for one dispensed token. [lines] are the prescription lines; [days] the
   /// course length. Ids are derived from the token, so dispensing the same token again

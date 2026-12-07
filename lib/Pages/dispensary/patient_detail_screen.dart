@@ -1,5 +1,6 @@
 // lib/pages/patient_detail_screen.dart — Role-Theme Aware + Full Mobile Responsive
 
+import 'package:gmwf/services/branch_records.dart';
 import 'package:flutter/material.dart';
 
 import 'package:gmwf/design/tokens/comfort_colors.dart';
@@ -132,8 +133,7 @@ class _PatientDetailScreenState extends State<PatientDetailScreen>
   Future<void> _fetchBranchName() async {
     try {
       if (Hive.isBoxOpen(LocalStorageService.branchesBox)) {
-        final bBox = Hive.box(LocalStorageService.branchesBox);
-        final localB = bBox.get(widget.branchId) ?? bBox.get(widget.branchId.toLowerCase());
+        final localB = BranchRecords.get(widget.branchId);
         if (localB is Map && localB['name'] != null) {
           if (mounted) setState(() => branchName = localB['name'].toString());
           return;

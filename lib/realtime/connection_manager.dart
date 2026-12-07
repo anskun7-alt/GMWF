@@ -34,6 +34,7 @@
 //               between "no WiFi" and "server not found" to help diagnose
 //               AP isolation vs server-not-running issues.
 
+import 'package:gmwf/services/branch_records.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io' as io;
@@ -376,9 +377,8 @@ class ConnectionManager {
       // known branch document every few minutes cost ~1,000 reads a day per searching PC.
       try {
         if (candidates.isEmpty && Hive.isBoxOpen('local_branches')) {
-          final box = Hive.box('local_branches');
-          for (final val in box.values) {
-            if (val is Map) {
+          for (final val in BranchRecords.all()) {
+            {
               final id = (val['id'] ?? '').toString().trim().toLowerCase();
               if (id.isNotEmpty && id != 'all' && id != 'global' && !candidates.contains(id)) {
                 candidates.add(id);

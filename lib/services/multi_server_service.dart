@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'auto_update_service.dart';
+import 'branch_records.dart';
 import 'local_storage_service.dart';
 import '../utils/network_utils.dart';
 import '../config/constants.dart';
@@ -118,19 +119,18 @@ class MultiServerService {
 
       // 2. Also keep global branch active server record locally in Hive for client auto-discovery
       if (serverRole == 'primary' && Hive.isBoxOpen(LocalStorageService.branchesBox)) {
-        final branchesBox = Hive.box(LocalStorageService.branchesBox);
-        final branchKey = 'branch:$branchId';
-        final existing = branchesBox.get(branchKey);
-        final map = existing is Map ? Map<String, dynamic>.from(existing) : <String, dynamic>{'id': branchId};
+        final map = BranchRecords.get(branchId) ?? const <String, dynamic>{};
         // Write only when the address changed: this put ran every heartbeat and woke every
         // screen listening to the branches box.
         if (map['activeServerIp'] != ip ||
             map['activeServerPort'] != AppNetwork.websocketPort ||
             map['serverBranchId'] != branchId) {
-          map['activeServerIp'] = ip;
-          map['activeServerPort'] = AppNetwork.websocketPort;
-          map['serverBranchId'] = branchId;
-          await branchesBox.put(branchKey, map);
+          // Merged into the one branch record (BranchRecords).
+          await BranchRecords.update(branchId, {
+            'activeServerIp': ip,
+            'activeServerPort': AppNetwork.websocketPort,
+            'serverBranchId': branchId,
+          });
         }
       }
 
@@ -230,12 +230,7 @@ class MultiServerService {
 
       // Update primary branch active IP pointer locally in Hive
       if (Hive.isBoxOpen(LocalStorageService.branchesBox)) {
-        final branchesBox = Hive.box(LocalStorageService.branchesBox);
-        final branchKey = 'branch:$branchId';
-        final existing = branchesBox.get(branchKey);
-        final map = existing is Map ? Map<String, dynamic>.from(existing) : <String, dynamic>{'id': branchId};
-        map['activeServerIp'] = targetIp;
-        await branchesBox.put(branchKey, map);
+        await BranchRecords.update(branchId, {'activeServerIp': targetIp});
       }
 
       debugPrint('[MultiServerService] Promoted $targetServerId ($targetIp) to Primary Server locally');

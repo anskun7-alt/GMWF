@@ -32,9 +32,14 @@ class StockMonthRow {
   /// Packaging needed but not in stock.
   double short = 0;
 
+  /// Stock moved between two batches of this medicine by "Merge batches" (out of one, into
+  /// the other). Not added, not dispensed and not a correction: for the medicine as a whole
+  /// it is always 0; for one batch it is what came in (+) or went out (−).
+  double merged = 0;
+
   StockMonthRow(this.name);
 
-  double get net => added + returned + adjusted - dispensed;
+  double get net => added + returned + adjusted + merged - dispensed;
 }
 
 class StockMonthBook {
@@ -80,7 +85,13 @@ class StockMonthBook {
             rec['returned'] = _num(rec['returned']) + m.delta;
           case StockMoveKind.adjust:
           case StockMoveKind.count:
-            rec['adjusted'] = _num(rec['adjusted']) + m.delta;
+            // A merge of two batches is booked on its own line ("merged"), so it never
+            // shows as stock added, dispensed or corrected.
+            if (isMergeMove(m)) {
+              rec['merged'] = _num(rec['merged']) + m.delta;
+            } else {
+              rec['adjusted'] = _num(rec['adjusted']) + m.delta;
+            }
         }
         rec['lastAt'] = m.at.toIso8601String();
         changed[key] = rec;
@@ -90,6 +101,11 @@ class StockMonthBook {
       debugPrint('[StockMonthBook] onApplied failed: $e');
     }
   }
+
+  /// Reference prefix of the two movements of a batch merge (StockActions.mergeBatches).
+  static const String mergeRefPrefix = 'merge|';
+
+  static bool isMergeMove(StockMovement m) => m.ref.startsWith(mergeRefPrefix);
 
   /// Notes packaging (envelope / empty bottle) that a dispense needed but the shelf did not have.
   static Future<void> noteShort(String pool, String name, double units, {DateTime? at}) async {
@@ -163,6 +179,7 @@ class StockMonthBook {
       row.dispensed += _num(v['dispensed']);
       row.adjusted += _num(v['adjusted']);
       row.returned += _num(v['returned']);
+      row.merged += _num(v['merged']);
       row.short += _num(v['short']);
     }
     final keys = out.keys.toList()..sort((a, b) => b.compareTo(a));

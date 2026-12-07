@@ -342,7 +342,9 @@ class StockReader {
     for (final b in batches(pool)) {
       byKey.putIfAbsent(groupKey(b), () => []).add(b);
     }
-    final reservedById = withReserved ? reservedByMedicine(pool, excludeSerial: excludeSerial) : const <String, double>{};
+    final reservedById = withReserved
+        ? followMerges(pool, reservedByMedicine(pool, excludeSerial: excludeSerial))
+        : const <String, double>{};
     final out = <StockGroup>[];
     for (final e in byKey.entries) {
       final list = e.value;
@@ -363,6 +365,28 @@ class StockReader {
     }
     out.sort((a, b) => a.key.compareTo(b.key));
     return out;
+  }
+
+  /// Units held back for a batch that was since MERGED into another one count against the
+  /// kept batch (a prescription written before the merge still names the old batch id; without
+  /// this the doctor's "available" would rise by those units until the token is dispensed).
+  static Map<String, double> followMerges(StockPool pool, Map<String, double> reservedById) {
+    if (reservedById.isEmpty) return reservedById;
+    Map<String, double>? out;
+    for (final e in reservedById.entries) {
+      var id = e.key;
+      for (var hop = 0; hop < 5; hop++) {
+        final it = StockLedger.item(pool.key, id);
+        final next = (it?['mergedInto'] ?? '').toString().trim();
+        if (it == null || it['deleted'] != true || next.isEmpty || next == id) break;
+        id = next;
+      }
+      if (id == e.key) continue;
+      out ??= Map<String, double>.of(reservedById);
+      out.remove(e.key);
+      out[id] = (out[id] ?? 0) + e.value;
+    }
+    return out ?? reservedById;
   }
 
   /// The group a prescription line belongs to: by batch id first, then by name/form/strength.

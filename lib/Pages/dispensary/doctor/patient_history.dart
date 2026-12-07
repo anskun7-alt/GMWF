@@ -56,6 +56,35 @@ class _IdHelper {
   }
 }
 
+/// Test on an archived record's index line (DispensaryArchive): the same "may belong to this
+/// patient" checks the local scan makes on a record (id fields, name, key), so only this
+/// patient's archived visits are read from disk.
+bool Function(ArchiveRow row) _archivedRowMayBelong(Iterable<String> searchIds, String name) {
+  final expanded = _IdHelper.expand(searchIds).toSet();
+  final useName = name.isNotEmpty && name.length >= 3;
+  final myName = name.replaceAll(LocalStorageService.nonNameChars, '');
+  final sidsLower = [
+    for (final s in searchIds)
+      if (s.length >= 4) s.toLowerCase(),
+  ];
+  return (row) {
+    for (final v in row.ids) {
+      if (_IdHelper.variants(v).any(expanded.contains)) return true;
+    }
+    if (useName) {
+      final docName = row.name.toLowerCase().replaceAll(LocalStorageService.nonNameChars, '');
+      if (docName.isNotEmpty && (docName == myName || docName.contains(myName) || myName.contains(docName))) {
+        return true;
+      }
+    }
+    final kStr = row.key.toString().toLowerCase();
+    for (final sid in sidsLower) {
+      if (kStr.contains(sid)) return true;
+    }
+    return false;
+  };
+}
+
 // ═══════════════════════════════════════════════════════════════════════════════
 // PATIENT IDENTITY
 // A stable value object that captures everything we know about a patient.
@@ -388,12 +417,13 @@ class _PatientHistoryPanelState extends State<PatientHistoryPanel> {
     }
 
     // ── Step 1: Instant Comprehensive Local Hive Scan ─────────────────────────
-    void scanLocalBox(String boxName, String sourceLabel) {
+    // [records]: scan these (key -> record) instead of the box (archived visits, read from disk).
+    void scanLocalBox(String boxName, String sourceLabel, {Map<dynamic, dynamic>? records}) {
       try {
-        if (!Hive.isBoxOpen(boxName)) return;
-        final box = Hive.box(boxName);
-        for (final key in box.keys) {
-          final raw = box.get(key);
+        if (records == null && !Hive.isBoxOpen(boxName)) return;
+        final box = records == null ? Hive.box(boxName) : null;
+        for (final key in records?.keys ?? box!.keys) {
+          final raw = records != null ? records[key] : box!.get(key);
           if (raw is! Map) continue;
 
           // Fast shallow filtering: skip non-matching records with ZERO allocations
@@ -552,11 +582,18 @@ class _PatientHistoryPanelState extends State<PatientHistoryPanel> {
 
     // Scan all local Hive caches
     // Visits older than ~6 months live in the archive boxes (dispensary_archive.dart).
-    await DispensaryArchive.ensureOpen();
+    // Only this patient's archived records are read from disk (found through the archive's
+    // index lines: same id / name / key checks as the scan itself).
+    final archivedMayBelong = _archivedRowMayBelong(searchIds, identity.name);
+    final archivedRx = Map<dynamic, dynamic>.fromEntries(await DispensaryArchive.archivedEntriesWhere(
+        LocalStorageService.prescriptionsBox, archivedMayBelong, skipMainKeys: false));
+    final archivedTokens = Map<dynamic, dynamic>.fromEntries(await DispensaryArchive.archivedEntriesWhere(
+        LocalStorageService.entriesBox, archivedMayBelong, skipMainKeys: false));
+    if (!mounted || _loadToken != token) return;
     scanLocalBox(LocalStorageService.prescriptionsBox, 'Prescriptions');
     scanLocalBox(LocalStorageService.entriesBox, 'Token History');
-    scanLocalBox(DispensaryArchive.prescriptionsArchiveBox, 'Prescriptions');
-    scanLocalBox(DispensaryArchive.entriesArchiveBox, 'Token History');
+    scanLocalBox(DispensaryArchive.prescriptionsArchiveBox, 'Prescriptions', records: archivedRx);
+    scanLocalBox(DispensaryArchive.entriesArchiveBox, 'Token History', records: archivedTokens);
     scanLocalBox(LocalStorageService.dispensaryBox, 'Dispensary');
     scanLocalBox(LocalStorageService.reportsCacheBox, 'Reports Cache');
 
@@ -602,6 +639,12 @@ class _PatientHistoryPanelState extends State<PatientHistoryPanel> {
             // Today's tokens are part of current consultation, NOT history!
             if (isTodayVisit(data, canonicalSerial)) continue;
 
+            // An older visit: its archived records are read first, so the lookups by serial
+            // inside fromMap find them on this first pass.
+            if (DispensaryArchive.mayBeArchived(canonicalSerial)) {
+              await DispensaryArchive.preloadForSerial(canonicalSerial);
+              if (_loadToken != token) return;
+            }
             final entry = _HistoryEntry.fromMap(data, source: 'Prescriptions');
             if (entry != null && seen.add(entry.serial)) {
               found.add(entry);
@@ -1261,12 +1304,13 @@ class _PatientHistoryPageState extends State<PatientHistoryPage> {
     }
 
     // ── Instant Local Hive Scan (prescriptions, entries, dispensary, reportsCache) ──
-    void scanLocalBox(String boxName, String sourceLabel) {
+    // [records]: scan these (key -> record) instead of the box (archived visits, read from disk).
+    void scanLocalBox(String boxName, String sourceLabel, {Map<dynamic, dynamic>? records}) {
       try {
-        if (!Hive.isBoxOpen(boxName)) return;
-        final box = Hive.box(boxName);
-        for (final key in box.keys) {
-          final raw = box.get(key);
+        if (records == null && !Hive.isBoxOpen(boxName)) return;
+        final box = records == null ? Hive.box(boxName) : null;
+        for (final key in records?.keys ?? box!.keys) {
+          final raw = records != null ? records[key] : box!.get(key);
           if (raw is! Map) continue;
 
           // Fast shallow filtering: skip non-matching records with ZERO allocations
@@ -1420,11 +1464,18 @@ class _PatientHistoryPageState extends State<PatientHistoryPage> {
     }
 
     // Visits older than ~6 months live in the archive boxes (dispensary_archive.dart).
-    await DispensaryArchive.ensureOpen();
+    // Only this patient's archived records are read from disk (found through the archive's
+    // index lines: same id / name / key checks as the scan itself).
+    final archivedMayBelong = _archivedRowMayBelong(searchIds, enriched.name);
+    final archivedRx = Map<dynamic, dynamic>.fromEntries(await DispensaryArchive.archivedEntriesWhere(
+        LocalStorageService.prescriptionsBox, archivedMayBelong, skipMainKeys: false));
+    final archivedTokens = Map<dynamic, dynamic>.fromEntries(await DispensaryArchive.archivedEntriesWhere(
+        LocalStorageService.entriesBox, archivedMayBelong, skipMainKeys: false));
+    if (!mounted || _loadToken != token) return;
     scanLocalBox(LocalStorageService.prescriptionsBox, 'Prescriptions');
     scanLocalBox(LocalStorageService.entriesBox, 'Token History');
-    scanLocalBox(DispensaryArchive.prescriptionsArchiveBox, 'Prescriptions');
-    scanLocalBox(DispensaryArchive.entriesArchiveBox, 'Token History');
+    scanLocalBox(DispensaryArchive.prescriptionsArchiveBox, 'Prescriptions', records: archivedRx);
+    scanLocalBox(DispensaryArchive.entriesArchiveBox, 'Token History', records: archivedTokens);
     scanLocalBox(LocalStorageService.dispensaryBox, 'Dispensary');
     scanLocalBox(LocalStorageService.reportsCacheBox, 'Reports Cache');
 
@@ -1467,6 +1518,12 @@ class _PatientHistoryPageState extends State<PatientHistoryPage> {
             // Today's tokens are part of current consultation, NOT history!
             if (isTodayVisit(data, canonicalSerial)) continue;
 
+            // An older visit: its archived records are read first, so the lookups by serial
+            // inside fromMap find them on this first pass.
+            if (DispensaryArchive.mayBeArchived(canonicalSerial)) {
+              await DispensaryArchive.preloadForSerial(canonicalSerial);
+              if (_loadToken != token) return;
+            }
             final entry = _HistoryEntry.fromMap(data, source: 'Prescriptions');
             if (entry != null && seen.add(entry.serial)) {
               found.add(entry);
@@ -3452,7 +3509,8 @@ class _HistoryEntry {
           if (extractedDoctor.isEmpty) extractedDoctor = (ulp['doctorName'] ?? ulp['prescribedBy'] ?? '').toString().trim();
         }
 
-        dynamic lookupSerialInBox(Box box, String s) {
+        // [box]: a Hive box, or the archive's reader (DispensaryArchive.readerFor).
+        dynamic lookupSerialInBox(dynamic box, String s) {
           final sLow = s.toLowerCase();
           final sUp = s.toUpperCase();
           dynamic raw = box.get(s) ??
@@ -3490,7 +3548,8 @@ class _HistoryEntry {
         }
         if ((meds.isEmpty || extractedDiagnosis.isEmpty) && Hive.isBoxOpen(LocalStorageService.prescriptionsBox)) {
           final prBox = Hive.box(LocalStorageService.prescriptionsBox);
-          final prRaw = lookupSerialInBox(prBox, serial) ?? (Hive.isBoxOpen(DispensaryArchive.prescriptionsArchiveBox) ? lookupSerialInBox(Hive.box(DispensaryArchive.prescriptionsArchiveBox), serial) : null);
+          final prArch = DispensaryArchive.readerFor(DispensaryArchive.prescriptionsArchiveBox);
+          final prRaw = lookupSerialInBox(prBox, serial) ?? (prArch != null ? lookupSerialInBox(prArch, serial) : null);
           if (prRaw is Map) {
             final uprRaw = PatientHistoryPanel.unwrapPrescriptionData(Map<String, dynamic>.from(prRaw));
             addMedList(uprRaw['medicines']);
@@ -3506,7 +3565,8 @@ class _HistoryEntry {
         }
         if ((meds.isEmpty || extractedDiagnosis.isEmpty) && Hive.isBoxOpen(LocalStorageService.entriesBox)) {
           final eBox = Hive.box(LocalStorageService.entriesBox);
-          final eRaw = lookupSerialInBox(eBox, serial) ?? (Hive.isBoxOpen(DispensaryArchive.entriesArchiveBox) ? lookupSerialInBox(Hive.box(DispensaryArchive.entriesArchiveBox), serial) : null);
+          final eArch = DispensaryArchive.readerFor(DispensaryArchive.entriesArchiveBox);
+          final eRaw = lookupSerialInBox(eBox, serial) ?? (eArch != null ? lookupSerialInBox(eArch, serial) : null);
           if (eRaw is Map) {
             final ueRaw = PatientHistoryPanel.unwrapPrescriptionData(Map<String, dynamic>.from(eRaw));
             addMedList(ueRaw['medicines']);
@@ -3598,10 +3658,10 @@ class _HistoryEntry {
       try {
         if (Hive.isBoxOpen(LocalStorageService.entriesBox)) {
           // Main box first, then the archive (visits older than ~6 months).
-          for (final kv in DispensaryArchive.historyEntries(LocalStorageService.entriesBox)) {
-            final k = kv.key;
+          // Keys only; an archived record comes from the ones the history scan just read.
+          for (final k in DispensaryArchive.historyKeys(LocalStorageService.entriesBox)) {
             if (k.toString().toLowerCase().contains(serial.toLowerCase())) {
-              final entryMap = kv.value;
+              final entryMap = DispensaryArchive.historyGet(LocalStorageService.entriesBox, k);
               if (entryMap is Map) {
                 final ev = entryMap['vitals'] ?? entryMap['receptionistVitals'];
                 if (ev is Map && ev.isNotEmpty) {

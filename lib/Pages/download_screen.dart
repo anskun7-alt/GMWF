@@ -519,10 +519,23 @@ class _DownloadScreenState extends State<DownloadScreen>
 
         // C. Prescriptions: Local Hive first
         // + prescriptions older than ~6 months, kept in the archive (dispensary_archive.dart).
+        // The archive keeps keys only in memory; its records are read from disk here, a piece
+        // at a time (same key rule as _getHiveData).
         await DispensaryArchive.ensureOpen();
+        final archivedPrefix = '${bid.toLowerCase()}__';
+        final archivedRx = await DispensaryArchive.readArchived(
+          LocalStorageService.prescriptionsBox,
+          [
+            for (final k in DispensaryArchive.archivedKeys(LocalStorageService.prescriptionsBox, includeMainKeys: true))
+              if (bid == 'all' || k.toString().toLowerCase().startsWith(archivedPrefix)) k,
+          ],
+          skipMainKeys: false,
+          remember: false,
+        );
         final localPrescriptions = [
           ..._getHiveData(LocalStorageService.prescriptionsBox, bid),
-          ..._getHiveData(DispensaryArchive.prescriptionsArchiveBox, bid),
+          for (final e in archivedRx.entries)
+            if (e.value is Map) _sanitizeForJson(Map<String, dynamic>.from(e.value as Map)..['key'] = e.key.toString()),
         ];
         for (final p in localPrescriptions) {
           final sanitized = _sanitizeForJson(p);

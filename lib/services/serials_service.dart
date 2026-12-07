@@ -1,3 +1,4 @@
+import 'package:gmwf/services/branch_records.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 import 'package:intl/intl.dart';
@@ -324,8 +325,17 @@ Future<Map<String, int>> _getDailySerialsSummary(String branchId, String ds, Str
   try {
     if (Hive.isBoxOpen(LocalStorageService.entriesBox)) {
       final eBox = Hive.box(LocalStorageService.entriesBox);
-      for (final k in DispensaryArchive.historyKeys(LocalStorageService.entriesBox).toList()) {
-        final val = DispensaryArchive.historyGet(LocalStorageService.entriesBox, k);
+      // Main box + only the archived tokens of that day (read from disk; none for a recent day).
+      DateTime? dsDay;
+      try {
+        if (RegExp(r'^\d{6}$').hasMatch(ds)) dsDay = LocalStorageService.parseDdMMyy(ds);
+      } catch (_) {}
+      final dayRows = dsDay != null
+          ? await DispensaryArchive.historyEntriesInRange(LocalStorageService.entriesBox, dsDay, dsDay)
+          : await DispensaryArchive.historyEntriesAll(LocalStorageService.entriesBox);
+      for (final kv in dayRows) {
+        final k = kv.key;
+        final val = kv.value;
         if (val is! Map) continue;
         final d = Map<String, dynamic>.from(val);
         final b = (d['branchId'] ?? '').toString().toLowerCase().trim();
@@ -676,9 +686,8 @@ Stream<Map<String, int>> serialsCountStream(String branchId, DateTime start, Dat
     }
     try {
       if (Hive.isBoxOpen(LocalStorageService.branchesBox)) {
-        final box = Hive.box(LocalStorageService.branchesBox);
-        for (final val in box.values) {
-          if (val is Map) {
+        for (final val in BranchRecords.all()) {
+          {
             final id = (val['id'] ?? '').toString().trim();
             final name = (val['name'] ?? id).toString().trim();
             if (id.isNotEmpty && id.toLowerCase() != 'all' && id.toLowerCase() != 'global') {
@@ -819,7 +828,8 @@ Stream<Map<String, Map<String, int>>> facilityShiftBreakdownStream(String branch
   // OPTIMIZATION: Instead of launching 9 distinct streams (which spawned 27
   // concurrent Firestore listeners), we run a single unified stream for the
   // branch and compute the 9 sub-totals in memory!
-  return serialsCountStream(branchId, start, end, subDispensary: 'all', shift: 'all').map((summary) {
+  // asyncMap: archived tokens of the range (if any) are read from disk on demand.
+  return serialsCountStream(branchId, start, end, subDispensary: 'all', shift: 'all').asyncMap((summary) async {
     // If the branch stream already contains the breakdown or local cached counts
     final total = summary['total'] ?? 0;
 
@@ -833,7 +843,10 @@ Stream<Map<String, Map<String, int>>> facilityShiftBreakdownStream(String branch
 
     try {
       if (Hive.isBoxOpen(LocalStorageService.entriesBox)) {
-        for (final val in DispensaryArchive.historyValues(LocalStorageService.entriesBox)) {
+        final rangeValues = dateSet.isEmpty
+            ? [for (final e in await DispensaryArchive.historyEntriesAll(LocalStorageService.entriesBox)) e.value]
+            : await DispensaryArchive.historyValuesInRange(LocalStorageService.entriesBox, start, end);
+        for (final val in rangeValues) {
           if (val is! Map) continue;
           final b = (val['branchId'] ?? '').toString().toLowerCase().trim();
           if (normBranchId != 'all' && b.isNotEmpty && !b.contains(normBranchId) && !normBranchId.contains(b)) {

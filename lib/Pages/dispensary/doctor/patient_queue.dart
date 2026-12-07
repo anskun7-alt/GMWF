@@ -2656,7 +2656,8 @@ class _PatientQueueState extends State<PatientQueue> {
 
     // 3. Check getLocalPrescription with patient credentials & direct prescriptionsBox lookup
     if (prescData.isEmpty) {
-      final localPresc = LocalStorageService.getLocalPrescription(
+      // Waits for the archive only when the token is older than ~6 months (never for the queue).
+      final localPresc = await LocalStorageService.getLocalPrescriptionAsync(
         serial,
         cnic: patientCnic,
         patientName: patientName,

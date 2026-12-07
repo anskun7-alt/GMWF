@@ -9,6 +9,7 @@
 // Why: the Gujrat LAN server queue held 2,357 save_entry items (jalalpurjattan 540, karachi 292)
 // because the periodic sweep queued every local token of any branch that had no upload proof.
 
+import 'package:gmwf/services/branch_records.dart';
 import 'dart:async';
 
 import 'package:hive_flutter/hive_flutter.dart';
@@ -81,11 +82,9 @@ class BranchScope {
     if (home == 'gujrat') out.addAll(const ['grt', 'gjt']);
     try {
       if (Hive.isBoxOpen('local_branches')) {
-        final box = Hive.box('local_branches');
-        for (final key in box.keys) {
-          final val = box.get(key);
-          if (val is! Map) continue;
-          final id = (val['id'] ?? key.toString().replaceAll('branch:', '').replaceAll('branch_', ''))
+        for (final rec in BranchRecords.allById().entries) {
+          final val = rec.value;
+          final id = (val['id'] ?? rec.key)
               .toString()
               .toLowerCase()
               .trim();

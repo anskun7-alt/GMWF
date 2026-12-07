@@ -10,7 +10,7 @@
 //     shown to people is cleaned.)
 //   • Offboarded / deleted branches do not show.
 
-import 'package:hive_flutter/hive_flutter.dart';
+import 'package:gmwf/services/branch_records.dart';
 
 import 'local_storage_service.dart';
 
@@ -70,11 +70,12 @@ class BranchDirectory {
     final byId = <String, String>{};
     final off = <String>{};
 
-    void addFrom(Box box) {
-      for (final key in box.keys) {
-        final v = box.get(key);
-        if (v is! Map) continue;
-        final rawId = (v['id'] ?? key.toString().replaceAll('branch:', '').replaceAll('branch_', '')).toString();
+    // One record per branch (BranchRecords): copies an older build left under other keys
+    // are joined, so a short copy never decides a branch's name or status.
+    void addStored() {
+      for (final e in BranchRecords.allById().entries) {
+        final v = e.value;
+        final rawId = (v['id'] ?? e.key).toString();
         final id = canonical(rawId);
         if (id == null) continue;
         // A camp record (e.g. "Haji Camp KHI") folds into its branch; it never names it.
@@ -91,10 +92,7 @@ class BranchDirectory {
     }
 
     try {
-      if (Hive.isBoxOpen(LocalStorageService.branchesBox)) addFrom(Hive.box(LocalStorageService.branchesBox));
-    } catch (_) {}
-    try {
-      if (Hive.isBoxOpen('local_branches')) addFrom(Hive.box('local_branches'));
+      addStored();
     } catch (_) {}
     for (final id in _defaultNames.keys) {
       if (!off.contains(id)) byId.putIfAbsent(id, () => '');

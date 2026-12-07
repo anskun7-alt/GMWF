@@ -10,6 +10,8 @@ import 'package:hive_flutter/hive_flutter.dart';
 import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
 
+import 'branch_desk_settings.dart';
+import 'branch_records.dart';
 import 'local_storage_service.dart';
 import 'attendance_day_index.dart';
 import 'deleted_records.dart';
@@ -505,8 +507,7 @@ class FinanceLocalStorage {
 
     if (branchId.isEmpty || branchId == 'all') return 'All Branches';
     if (Hive.isBoxOpen(LocalStorageService.branchesBox)) {
-      final box = Hive.box(LocalStorageService.branchesBox);
-      final raw = box.get(branchId) ?? box.get('branch:$branchId');
+      final raw = BranchRecords.get(branchId);
       if (raw is Map) {
         final name = (raw['name'] ?? raw['branchName'] ?? raw['label'])?.toString();
         if (name != null && name.isNotEmpty) return name;
@@ -1841,9 +1842,8 @@ class FinanceLocalStorage {
     final list = getAllBranches(fallback ?? []);
     try {
       if (Hive.isBoxOpen(LocalStorageService.branchesBox)) {
-        final box = Hive.box(LocalStorageService.branchesBox);
-        for (final val in box.values) {
-          if (val is Map) {
+        for (final val in BranchRecords.all()) {
+          {
             final id = (val['id'] ?? '').toString().trim();
             final name = (val['name'] ?? id).toString().trim();
             if (id.isNotEmpty && id.toLowerCase() != 'all' && id.toLowerCase() != 'global') {
@@ -2972,9 +2972,9 @@ class FinanceLocalStorage {
 
     List<String> targetBranches = [];
     if (branches.contains('all')) {
-      final branchesBox = Hive.box(LocalStorageService.branchesBox);
-      targetBranches = branchesBox.values
-          .map((v) => Map<String, dynamic>.from(v as Map)['id']?.toString() ?? '')
+      Hive.box(LocalStorageService.branchesBox); // throws when the box is not open, as before
+      targetBranches = BranchRecords.all()
+          .map((v) => v['id']?.toString() ?? '')
           .where((id) => id.isNotEmpty)
           .toList();
       if (targetBranches.isEmpty) targetBranches = ['karachi', 'all'];
@@ -3040,9 +3040,9 @@ class FinanceLocalStorage {
   }) async {
     List<String> targetBranches = [];
     if (branches.contains('all')) {
-      final branchesBox = Hive.box(LocalStorageService.branchesBox);
-      targetBranches = branchesBox.values
-          .map((v) => Map<String, dynamic>.from(v as Map)['id']?.toString() ?? '')
+      Hive.box(LocalStorageService.branchesBox); // throws when the box is not open, as before
+      targetBranches = BranchRecords.all()
+          .map((v) => v['id']?.toString() ?? '')
           .where((id) => id.isNotEmpty)
           .toList();
     } else {
@@ -4415,9 +4415,12 @@ class FinanceLocalStorage {
       await settingsBox.flush();
     }
     
-    final box = Hive.box(LocalStorageService.branchesBox);
-    await box.put(id, {'id': id, 'name': name});
-    await box.flush();
+    // Noted in the branch record (one record per branch): a record this PC already holds
+    // is kept whole, only its name is brought up to date — never a short record over it.
+    await BranchDeskSettings.rememberBranchName(id, name);
+    if (Hive.isBoxOpen(LocalStorageService.branchesBox)) {
+      await Hive.box(LocalStorageService.branchesBox).flush();
+    }
   }
 
   static List<Map<String, dynamic>> getAllBranches(List<Map<String, dynamic>> originalBranches) {

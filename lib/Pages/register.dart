@@ -15,6 +15,8 @@ import 'package:hive/hive.dart';
 
 import '../theme/role_theme_provider.dart';
 import '../services/auth_service.dart';
+import '../services/branch_desk_settings.dart';
+import '../services/branch_records.dart';
 import '../services/camp_session_service.dart';
 import '../services/finance_local_storage.dart';
 import '../services/local_storage_service.dart';
@@ -208,29 +210,11 @@ class _RegisterState extends State<Register>
     }
 
     try {
-      if (Hive.isBoxOpen('local_branches')) {
-        final box = Hive.box('local_branches');
-        for (final val in box.values) {
-          if (val is Map) {
-            final isOffboarded = val['isOffboarded'] == true || val['status'] == 'offboarded';
-            if (!isOffboarded) {
-              addBranchIfNew(val['id']?.toString() ?? '', val['name']?.toString() ?? '');
-            }
-          }
-        }
-      }
-    } catch (_) {}
-
-    try {
-      if (Hive.isBoxOpen(LocalStorageService.branchesBox)) {
-        final box = Hive.box(LocalStorageService.branchesBox);
-        for (final val in box.values) {
-          if (val is Map) {
-            final isOffboarded = val['isOffboarded'] == true || val['status'] == 'offboarded';
-            if (!isOffboarded) {
-              addBranchIfNew(val['id']?.toString() ?? '', val['name']?.toString() ?? '');
-            }
-          }
+      // One record per branch (BranchRecords; the box is LocalStorageService.branchesBox).
+      for (final val in BranchRecords.all()) {
+        final isOffboarded = val['isOffboarded'] == true || val['status'] == 'offboarded';
+        if (!isOffboarded) {
+          addBranchIfNew(val['id']?.toString() ?? '', val['name']?.toString() ?? '');
         }
       }
     } catch (_) {}
@@ -320,11 +304,10 @@ class _RegisterState extends State<Register>
 
         if (remoteList.isNotEmpty) {
           try {
-            if (Hive.isBoxOpen('local_branches')) {
-              final box = Hive.box('local_branches');
-              for (final b in remoteList) {
-                await box.put(b['id'], b);
-              }
+            // Noted in the one branch record: a record this PC holds is kept whole (only
+            // its name is updated); an unknown branch gets a marked {id, name} stub.
+            for (final b in remoteList) {
+              await BranchDeskSettings.rememberBranchName(b['id'].toString(), b['name'].toString());
             }
           } catch (_) {}
 

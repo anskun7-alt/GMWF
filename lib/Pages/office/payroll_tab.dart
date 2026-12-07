@@ -11,6 +11,7 @@
 // the same expressions as before (the per-row values were moved unchanged into
 // _payRowsFor; the totals loop is unchanged). Colours come from context.comfort.
 
+import 'package:gmwf/services/branch_records.dart';
 import 'package:gmwf/utils/debounced_box_listenable.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
@@ -464,7 +465,7 @@ class _PayrollTabState extends State<PayrollTab> {
     for (final branchId in sortedBranches) {
       final depts = grouped[branchId]!;
       final sortedDepts = FinanceLedgerStorage.sortDepartmentsCanonical(depts.keys);
-      final branchName = (Hive.box(LocalStorageService.branchesBox).get(branchId)?['name'] ?? branchId).toString();
+      final branchName = (BranchRecords.get(branchId)?['name'] ?? branchId).toString();
 
       for (final deptName in sortedDepts) {
         final deptItems = depts[deptName]!;
@@ -506,7 +507,7 @@ class _PayrollTabState extends State<PayrollTab> {
             final unpaid = _asNumDouble(item['unpaidLeaves']);
             final paidDaysCalc = totalEmployed - absent - unpaid;
 
-            final branchLabel = (Hive.box(LocalStorageService.branchesBox).get(emp['branchId']?.toString() ?? '')?['name'] ??
+            final branchLabel = (BranchRecords.get(emp['branchId']?.toString())?['name'] ??
                     emp['branchId']?.toString() ??
                     '')
                 .toString();

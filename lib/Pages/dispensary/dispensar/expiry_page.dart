@@ -147,13 +147,14 @@ class _ExpiryPageState extends State<ExpiryPage> {
     if (_busy) return;
     final now = DateTime.now();
     final initial = r.month ?? DateTime(now.year + 1, now.month, 1);
-    final picked = await showGmwfDatePicker(
-      context: context,
-      initialDate: initial.isBefore(DateTime(2020)) ? DateTime(2020) : initial,
-      firstDate: DateTime(2020, 1, 1),
-      lastDate: DateTime(now.year + 10, 12, 31),
-      initialDatePickerMode: DatePickerMode.year,
-      helpText: 'Correct expiry month (day is set to 01)',
+    // Month and year only (user, 2026-12-07). Any month from 2020: this corrects a wrongly
+    // typed expiry, which may really be in the past.
+    final picked = await showGmwfMonthPicker(
+      context,
+      initial: initial.isBefore(DateTime(2020)) ? DateTime(2020) : initial,
+      first: DateTime(2020, 1),
+      last: DateTime(now.year + 15, 12),
+      title: 'Correct expiry month',
     );
     if (picked == null || !mounted) return;
     final month = DateTime(picked.year, picked.month, 1);

@@ -1,6 +1,7 @@
 // lib/pages/global_modular_dashboard.dart
 // ─────────────────────────────────────────────────────────────────────────────
 
+import 'package:gmwf/services/branch_records.dart';
 import 'package:gmwf/services/branch_scope.dart';
 import 'package:gmwf/services/cloud/cloud_db.dart';
 import 'package:flutter/material.dart';
@@ -456,10 +457,9 @@ class _GlobalModularDashboardState extends State<GlobalModularDashboard>
       if (!Hive.isBoxOpen(LocalStorageService.branchesBox)) {
         await LocalStorageService.openBoxSafe(LocalStorageService.branchesBox);
       }
-      final localBox = Hive.box(LocalStorageService.branchesBox);
       final realIds = <String>[];
-      for (final val in localBox.values) {
-        if (val is Map) {
+      for (final val in BranchRecords.all()) {
+        {
           final id = (val['id'] ?? '').toString().trim().toLowerCase();
           final isOff = val['isOffboarded'] == true || val['status'] == 'offboarded';
           if (id.isNotEmpty && id != 'all' && id != 'global' && !isOff) {

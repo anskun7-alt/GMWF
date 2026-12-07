@@ -1,3 +1,4 @@
+import 'package:gmwf/services/branch_records.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' as gui show GPalette;
 import 'package:gmwf_ui/gmwf_ui.dart' show GText;
@@ -289,12 +290,12 @@ List<String> branchPhonesFor(String branchId) {
   // Dynamic lookup from local_branches (configured in Branches Management)
   try {
     if (Hive.isBoxOpen(LocalStorageService.branchesBox)) {
-      final box = Hive.box(LocalStorageService.branchesBox);
-      dynamic branchData = box.get('branch_$id') ?? box.get(id);
+      // One record per branch (BranchRecords): contacts live in the same record as
+      // everything else about the branch.
+      dynamic branchData = BranchRecords.get(id);
       if (branchData == null) {
-        for (final k in box.keys) {
-          final v = box.get(k);
-          if (v is Map) {
+        for (final v in BranchRecords.all()) {
+          {
             final bId = (v['id'] ?? '').toString().toLowerCase().trim();
             if (bId == id || (id.isNotEmpty && bId.contains(id))) {
               branchData = v;

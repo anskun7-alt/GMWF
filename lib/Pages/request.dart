@@ -21,7 +21,9 @@ import '../services/patient_record_rules.dart';
 import '../services/request_cloud_feed.dart';
 import '../services/request_approval_rules.dart';
 import '../services/camp_session_service.dart';
+import '../services/stock/expiry_format.dart';
 import '../services/stock/expiry_service.dart';
+import '../services/stock/batch_merge.dart';
 import '../services/stock/stock_actions.dart';
 import '../services/stock/stock_ledger.dart';
 import '../services/stock/stock_log.dart';
@@ -69,6 +71,7 @@ class RequestUtils {
       'token_reversal'      => 'Token Reversal',
       'edit_medicine'       => 'Edit Medicine Request',
       'delete_medicine'     => 'Delete Medicine Request',
+      'merge_batches'       => 'Merge Batches Request',
       'patient_edit'        => 'Patient Edit: $patient',
       'token_exception'     => 'Token Exception: $patient',
       _                     => 'Request',
@@ -80,7 +83,7 @@ class RequestUtils {
   static Color _tone(String type, GComfortColors c) => switch (type) {
         'token_reversal' || 'delete_medicine' => c.danger,
         'patient_edit' || 'token_exception' => c.warning,
-        'dispense' || 'add_stock' || 'change_prescription' || 'edit_medicine' => c.brand,
+        'dispense' || 'add_stock' || 'change_prescription' || 'edit_medicine' || 'merge_batches' => c.brand,
         _ => c.textSecondary,
       };
 
@@ -170,13 +173,19 @@ class RequestUtils {
     int? distilledWater,
     int? drops,
     String? campId,
+
+    /// Only for finding a record whose id was built by an older build from the text as it
+    /// was typed. Ids of NEW batches always use the one stored form of the expiry.
+    bool expiryAsWritten = false,
   }) {
     String clean(String s) => s
         .trim()
         .toLowerCase()
         .replaceAll(RegExp(r'\s+'), '-')
         .replaceAll(RegExp(r'[^a-z0-9-]'), '');
-    final cleanExpiry = clean(expiry);
+    // One stored form of an expiry (01-MM-yyyy) inside every new id, so two screens can no
+    // longer open two batches for the same medicine + month. Existing ids are never rebuilt.
+    final cleanExpiry = clean(expiryAsWritten ? expiry : ExpiryFormat.storedOrAsWritten(expiry));
     // A camp saved as the text "null" (old requests) is no camp: it made ids like
     // "null--multivitamin--tablet--…" that no screen ever matched (2026-12-03).
     String? realCamp(String? c) {
@@ -1019,6 +1028,15 @@ class _StableRequestTabState extends State<_StableRequestTab>
 
     final allDocs = <LocalRequestDoc>[];
     final seenIds = <String>{};
+    final wantPending = widget.status.toLowerCase().trim() == 'pending';
+    // The decided copy wins: a request approved / rejected in one box is not listed as
+    // pending because the other box still holds its old pending copy (display only).
+    final decidedIds = wantPending
+        ? RequestApprovalRules.decidedRequestIds([
+            ...editBox.toMap().entries,
+            if (restockBox != null) ...restockBox.toMap().entries,
+          ])
+        : const <String>{};
 
     void processEntry(dynamic key, dynamic val, String defaultCol) {
       if (val is Map) {
@@ -1027,6 +1045,7 @@ class _StableRequestTabState extends State<_StableRequestTab>
         final status = (data['status']?.toString() ?? 'pending').toLowerCase().trim();
         if (status == widget.status.toLowerCase().trim()) {
           final id = data['requestId']?.toString() ?? data['id']?.toString() ?? key.toString();
+          if (wantPending && (decidedIds.contains(id) || decidedIds.contains(key.toString()))) return;
           if (seenIds.add(id)) {
             final col = data['collection']?.toString() ?? (data['type'] == 'dispense' ? 'dispense_edit_requests' : defaultCol);
             if (col == 'restock_requests' && data['type'] == null) {
@@ -1444,6 +1463,8 @@ class _StableRequestTabState extends State<_StableRequestTab>
             _buildTokenExceptionView(data)
           else if (data['items'] != null || data['draftItems'] != null)
             _buildItemsView(data, doc.id, requestType),
+          if (requestType == BatchMerge.requestType && (data['summary'] ?? '').toString().trim().isNotEmpty)
+            _noteBlock('What approving does:', data['summary'].toString(), c.brand),
           if (docReason.isNotEmpty) _noteBlock('Approval Reason:', docReason, c.brand),
           const SizedBox(height: Gsp.sp4),
           if (!r.canDecide)
@@ -2480,7 +2501,7 @@ class _StableRequestTabState extends State<_StableRequestTab>
           }
         }
         if (localStatus == 'approved' || localStatus == 'rejected') continue;
-        if (requestType == 'token_reversal' && _reversalBlockedReason(data) != null) {
+        if (requestType == 'token_reversal' && await _reversalBlockedReason(data) != null) {
           errorCount++;
           continue;
         }
@@ -2536,11 +2557,13 @@ class _StableRequestTabState extends State<_StableRequestTab>
 
   String? _localReviewerId() => _localReviewerName();
 
-  String? _reversalBlockedReason(Map<String, dynamic> data) {
+  // Async: a token older than ~6 months is read from the archive before deciding (a recent
+  // token is answered at once, the archive is not touched).
+  Future<String?> _reversalBlockedReason(Map<String, dynamic> data) async {
     final serial = (data['tokenSerial'] ?? data['tokenId'])?.toString() ?? '';
     if (serial.isEmpty) return null;
     final branch = (data['branchId']?.toString().isNotEmpty == true) ? data['branchId'].toString() : widget.branchId;
-    final entry = LocalStorageService.getLocalEntry(branch, serial);
+    final entry = await LocalStorageService.getLocalEntryAsync(branch, serial);
     if (entry == null) return null;
     final ds = (entry['dispenseStatus'] ?? '').toString().toLowerCase();
     final st = (entry['status'] ?? '').toString().toLowerCase();
@@ -2555,6 +2578,27 @@ class _StableRequestTabState extends State<_StableRequestTab>
     return null;
   }
 
+  /// The branch a decision on this request applies to, or null when it cannot be known for
+  /// certain (see [RequestApprovalRules.certainBranchOf]). The requester's branch comes
+  /// from this PC's copy of their account, by exact id, and never from an HQ-level account.
+  String? _branchForDecision(String docId, Map<String, dynamic> data) {
+    return RequestApprovalRules.certainBranchOf(
+      data,
+      screenBranch: widget.branchId,
+      cloudBranch: _cloudBranchOf[docId],
+      requesterBranch: (id) {
+        try {
+          final u = LocalStorageService.getLocalUserByUid(id);
+          if (u == null) return null;
+          if (RequestUtils.isHigherAuthorityRole((u['role'] ?? u['userRole'] ?? '').toString())) return null;
+          return (u['branchId'] ?? u['branch'])?.toString();
+        } catch (_) {
+          return null;
+        }
+      },
+    );
+  }
+
   Future<void> _processSingleDocApproval({
     required String docId,
     required Map<String, dynamic> data,
@@ -2564,8 +2608,10 @@ class _StableRequestTabState extends State<_StableRequestTab>
     required String? reviewerName,
     String? docReason,
   }) async {
-    // The request's own branch (this page can be open for "all" branches).
-    final targetBranch = requestBranchOf(data, widget.branchId);
+    // The request's own branch (this page can be open for "all" branches). Never a guess:
+    // without a branch nothing is applied and the approver is told why.
+    final targetBranch = _branchForDecision(docId, data);
+    if (targetBranch == null) throw StateError(RequestApprovalRules.noBranchMessage);
     final reqCampId = data['dispensaryId']?.toString() ??
         data['campId']?.toString() ??
         data['dispensaryTag']?.toString();
@@ -2783,7 +2829,7 @@ class _StableRequestTabState extends State<_StableRequestTab>
       // tokens under serials/{date}_{camp} in camp branches. Deleting serials/{201126M} hit no
       // document, so the server downloaded the reversed token back as "waiting".
       final dateKey = CampSessionService.getDateKeyFromSerial(tokenSerial);
-      final tokenEntry = LocalStorageService.getLocalEntry(branch, tokenSerial);
+      final tokenEntry = await LocalStorageService.getLocalEntryAsync(branch, tokenSerial);
       final campDocKey = CampSessionService.getCampDateDocId(
         branchId: branch,
         dateKey: dateKey,
@@ -2870,6 +2916,13 @@ class _StableRequestTabState extends State<_StableRequestTab>
       if (itemsToUse.isNotEmpty) {
         await _handleDeleteMedicine(itemsToUse, branch: branch, campId: reqCampId);
       }
+    }
+    else if (requestType == BatchMerge.requestType) {
+      // Merge two batches of one medicine (Med Inventory › Merge batches). The movement ids
+      // come from the request id, so approving twice moves the stock once. Throws a plain
+      // sentence when the merge cannot be made; the request then stays pending.
+      await BatchMerge.applyRequest({...data, 'requestId': docId},
+          approvedBy: reviewerName ?? LocalStorageService.getActiveUsername());
     }
     else if (requestType == ExpiryService.requestType) {
       // Expired-batch removal / expiry fix asked by a dispenser (Med Inventory › Expiry).
@@ -3025,7 +3078,7 @@ class _StableRequestTabState extends State<_StableRequestTab>
       return;
     }
     if (newStatus == 'approved' && requestType == 'token_reversal') {
-      final blocked = _reversalBlockedReason(data.isNotEmpty ? data : {});
+      final blocked = await _reversalBlockedReason(data.isNotEmpty ? data : {});
       if (blocked != null) {
         if (mounted) {
           AppToast.showSnackBar(context, SnackBar(content: Text(blocked), duration: const Duration(seconds: 5)));
@@ -3034,7 +3087,18 @@ class _StableRequestTabState extends State<_StableRequestTab>
       }
     }
 
-    final targetBranch = requestBranchOf(data, widget.branchId);
+    // Never a guess (it used to fall back to Gujrat): no certain branch, no decision.
+    final targetBranch = _branchForDecision(docId, data);
+    if (targetBranch == null) {
+      if (mounted) {
+        AppToast.showSnackBar(context, SnackBar(
+          content: const Text(RequestApprovalRules.noBranchMessage),
+          backgroundColor: context.comfort.warning,
+          duration: const Duration(seconds: 8),
+        ));
+      }
+      return;
+    }
 
     final ref = FirebaseFirestore.instance
         .collection('branches')
@@ -3259,6 +3323,7 @@ class _StableRequestTabState extends State<_StableRequestTab>
       final warehouseId = RequestUtils.generateDocId(
         name, type, variantForId, expiry,
         distilledWater: distilledWater, drops: drops, campId: campId,
+        expiryAsWritten: true, // old cloud 'warehouse' documents keep their ids
       );
 
       final warehouseSnap = await warehouse.doc(warehouseId).get().timeout(const Duration(seconds: 5));
@@ -3333,7 +3398,8 @@ class _StableRequestTabState extends State<_StableRequestTab>
         final sameName = (b['name'] ?? '').toString().toLowerCase().trim() == nameLower.trim();
         final sameType = (b['type'] ?? '').toString() == type;
         final sameDose = type == 'Nebulization' || dose.isEmpty || (b['dose'] ?? '').toString() == dose;
-        final sameExpiry = expiry.isEmpty || (b['expiryDate'] ?? '').toString() == expiry;
+        // By expiry MONTH, however each side wrote it ("2027-08-01" = "08-2027" = "01-08-2027").
+        final sameExpiry = expiry.isEmpty || ExpiryFormat.sameMonth(b['expiryDate'], expiry);
         if (sameName && sameType && sameDose && sameExpiry) {
           targetId = (b['medicineId'] ?? b['id']).toString();
           break;
@@ -3556,6 +3622,7 @@ class _StableRequestTabState extends State<_StableRequestTab>
           RequestUtils.generateDocId(
             name, type, dose, expiry,
             distilledWater: distilledWater, drops: drops, campId: campId,
+            expiryAsWritten: true, // an old request without the batch id: the id as it was built then
           );
       // Hidden everywhere (this PC, LAN, cloud) through the stock book; history is kept.
       final delPool = StockPool.of(branch, campId,
@@ -3721,7 +3788,7 @@ class _StableRequestTabState extends State<_StableRequestTab>
                 updatedItem['name']       = newName;
                 updatedItem['quantity']   = newQty;
                 updatedItem['price']      = newPrice;
-                updatedItem['expiryDate'] = expiryStr;
+                updatedItem['expiryDate'] = ExpiryFormat.storedOrAsWritten(expiryStr);
 
                 await _editItemInRequestAsDraft(
                     requestId, itemIndex, updatedItem);

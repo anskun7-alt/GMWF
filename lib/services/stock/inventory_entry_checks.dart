@@ -9,6 +9,7 @@
 //   • marks for rows that need a look (entered twice, empty batch);
 //   • "this was already added a moment ago" before stock is added again.
 
+import 'expiry_format.dart';
 import 'expiry_rules.dart';
 
 class InventoryEntryChecks {
@@ -93,11 +94,27 @@ class InventoryEntryChecks {
         r['_batchCount'] = list.length;
         r['_emptyBatch'] = !merged && list.length > 1 && _qty(r) <= 0 && anyStock;
         r['_twice'] = !merged && ((r['_mergedCount'] as int?) ?? 1) > 1;
+        r['_noExpiry'] = !merged && hasNoExpiry(r['expiryDate'] ?? r['expiry']);
       }
     }
   }
 
-  static bool needsLook(Map row) => row['_emptyBatch'] == true || row['_twice'] == true;
+  /// A batch with no readable expiry month (empty, or text that is not a date). Every batch
+  /// must get one (user, 2026-12-07): add it, merge the batch into a dated one, or ask to
+  /// remove it.
+  static bool hasNoExpiry(Object? raw) {
+    return ExpiryFormat.parseMonth(raw) == null;
+  }
+
+  static bool needsLook(Map row) =>
+      row['_emptyBatch'] == true || row['_twice'] == true || row['_noExpiry'] == true;
+
+  /// New stock may only open a NEW batch with an expiry month. A top-up into an existing
+  /// batch needs no new one. Returns the note to show, or null when the add may go ahead.
+  static String? newBatchExpiryError(Object? expiry, {required bool opensNewBatch}) {
+    if (!opensNewBatch) return null;
+    return hasNoExpiry(expiry) ? 'Choose the expiry month first. A new batch cannot be added without one.' : null;
+  }
 
   /// Moves the rows for which [isNeb] is true together, to where the word "Nebulization"
   /// belongs in a list sorted by name (user: it stays under N, whatever the products inside

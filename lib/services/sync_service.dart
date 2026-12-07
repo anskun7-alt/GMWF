@@ -1,3 +1,4 @@
+import 'package:gmwf/services/branch_records.dart';
 import '../utils/ui_stall_monitor.dart';
 import 'busy_status.dart';
 import 'lan_delivered_sigs.dart';
@@ -150,6 +151,16 @@ class SyncService {
       return true;
     }
     return false;
+  }
+
+  /// A request still waiting is uploaded with the status spelt exactly 'pending': the live
+  /// query of the Requests screen and the bell is `status == 'pending'`, so "Pending",
+  /// " pending " or no status at all would never reach HQ. A decided status is left alone.
+  @visibleForTesting
+  static void normalisePendingRequestStatus(Map<String, dynamic> data) {
+    if (data.isEmpty) return; // nothing to upload: never make a pending request out of nothing
+    final s = (data['status'] ?? '').toString().toLowerCase().trim();
+    if (s.isEmpty || s == 'null' || s == 'pending') data['status'] = 'pending';
   }
 
   /// Runs [applyDecidedRequestStatus] for an upload to [docRef], reading the local copy from
@@ -331,6 +342,8 @@ class SyncService {
     // One-time patient repair on this PC (names / ages / lost siblings), see patient_repair.dart.
     if (!suppressUploadsForTests) {
       unawaited(PatientRepair.runIfNeeded(branchId: branchId));
+      // One-time: each branch record under one key (branch_records.dart). Nothing is erased.
+      unawaited(BranchRecords.migrate());
       // One-time: tokens marked "synced" without an upload get uploaded again (token_sync_repair.dart).
       unawaited(TokenSyncRepair.runIfNeeded());
       // Old dispensary history (> ~6 months, uploaded) moves to archive boxes; once per PC,
@@ -690,11 +703,57 @@ class SyncService {
   /// token exception / access restore / loan approvals, and update_request_status). Someone
   /// is waiting on each one, and there are few, so they upload before everything else
   /// (2026-12-05: new requests sat behind thousands of tokens and never reached HQ that day).
-  @visibleForTesting
   static bool isRequestQueueItem(Map item) {
     final t = (item['type'] ?? '').toString();
-    return t == 'update_request_status' || t.endsWith('_request') || t.startsWith('request_');
+    return t == 'update_request_status' || t.endsWith('_request') || t.startsWith('request_') ||
+        t == 'approve_token_exception' || t == 'token_exception_approved';
   }
+
+  /// Failed tries (for a reason other than no internet / quota / timeout) before an item
+  /// leaves the fast retry: other items go to the dead-letter queue, a request or decision
+  /// stays queued and is retried every [requestSlowRetry].
+  static const int maxUploadTries = 15;
+  static const Duration requestSlowRetry = Duration(hours: 1);
+
+  /// What happens to a queue item after a failed upload try (2026-12-07).
+  ///  * no internet / daily limit / timeout: not a try at all, retried in 15 s;
+  ///  * another reason: one try, short backoff; after [maxUploadTries] a request or
+  ///    decision is retried hourly (never dead-lettered, never parked: a person is waiting
+  ///    on it), any other item goes to the dead-letter queue.
+  @visibleForTesting
+  static ({int attempts, Duration retryIn, bool deadLetter, bool slowRetry, bool countedAsTry})
+      planAfterFailedTry(Map action, Object error) {
+    final attempts = (action['attempts'] as num?)?.toInt() ?? 0;
+    if (isTransientUploadError(error)) {
+      return (attempts: attempts, retryIn: const Duration(seconds: 15), deadLetter: false, slowRetry: false, countedAsTry: false);
+    }
+    final next = attempts + 1;
+    if (next >= maxUploadTries) {
+      if (isRequestQueueItem(action)) {
+        return (attempts: maxUploadTries, retryIn: requestSlowRetry, deadLetter: false, slowRetry: true, countedAsTry: true);
+      }
+      return (attempts: next, retryIn: const Duration(seconds: 30), deadLetter: true, slowRetry: false, countedAsTry: true);
+    }
+    final backoffSeconds = min(30, pow(2, min(next + 1, 5)).toInt());
+    return (attempts: next, retryIn: Duration(seconds: backoffSeconds), deadLetter: false, slowRetry: false, countedAsTry: true);
+  }
+
+  /// What the automatic revival does with one dead-lettered item: 'skip' (stays there),
+  /// 'park' (set aside for good until a forced sync) or 'revive' (back into the queue).
+  /// A request or decision is always revived: it is never parked.
+  @visibleForTesting
+  static String deadLetterRevivalStep(Map val, {required bool force}) {
+    if (force) return 'revive';
+    final reason = (val['reason'] ?? val['deadLetterReason'] ?? val['lastError'] ?? '').toString();
+    if (reason.startsWith('PURGED:')) return 'skip';
+    if (isRequestQueueItem(val)) return 'revive';
+    if (val['parked'] == true) return 'skip';
+    final revived = (val['autoRevivals'] as num?)?.toInt() ?? 0;
+    return revived >= 3 ? 'park' : 'revive';
+  }
+
+  @visibleForTesting
+  Future<void> reviveDeadLetterQueueForTest({bool force = false}) => _reviveDeadLetterQueue(force: force);
 
   int _compareSyncActions(Map a, Map b) {
     // 0a. Requests and decisions first: a person is waiting on each.
@@ -731,14 +790,23 @@ class SyncService {
   }
 
   /// Errors worth retrying later without counting toward the dead-letter limit.
-  bool _isTransientError(Object e) {
+  bool _isTransientError(Object e) => isTransientUploadError(e);
+
+  /// No internet, the cloud's daily limit / rate limit (HTTP 429) or a timeout: the item
+  /// itself is fine, so the failure is never counted as a try.
+  @visibleForTesting
+  static bool isTransientUploadError(Object e) {
     if (e is TimeoutException || e is SocketException || e is HandshakeException || e is HttpException) return true;
     if (QuotaService.isQuotaError(e)) return true;
     final s = e.toString().toLowerCase();
     return s.contains('unavailable') || s.contains('deadline') || s.contains('network') ||
         s.contains('failed to connect') || s.contains('connection') || s.contains('aborted') ||
         s.contains('[cloud_firestore/internal]') || s.contains('unauthenticated') ||
-        s.contains('permission-denied') || s.contains('permission denied') || s.contains('status: 403');
+        s.contains('permission-denied') || s.contains('permission denied') || s.contains('status: 403') ||
+        // Words the retry step below already treated as "network" (no try counted), plus
+        // the plain spellings of a rate limit.
+        s.contains('socket') || s.contains('timeout') || s.contains('timed out') || s.contains('host') ||
+        s.contains('too many requests') || s.contains('status: 429') || s.contains('http 429');
   }
 
   /// Records that are typically edited several times in a row.
@@ -2501,16 +2569,13 @@ class SyncService {
             }
 
 
-            final reason = (val['reason'] ?? val['lastError'] ?? '').toString();
-            final isParked = val['parked'] == true;
-            // Items whose reason starts "PURGED:" or that are parked are skipped by automatic revival
-            if (!force && (isParked || reason.startsWith('PURGED:'))) {
-              continue;
-            }
-
-            final revived = (val['autoRevivals'] as int?) ?? 0;
-            // Never revive poison pill items more than 3 times: park instead of deleting
-            if (revived >= 3 && !force) {
+            // "PURGED:" items and parked ones stay; an item revived 3 times is parked instead
+            // of deleted. A request or decision is always revived (never parked): see
+            // deadLetterRevivalStep.
+            final step = deadLetterRevivalStep(val, force: force);
+            if (step == 'skip') continue;
+            final revived = (val['autoRevivals'] as num?)?.toInt() ?? 0;
+            if (step == 'park') {
               if (val['parked'] != true) {
                 final parkedItem = Map<String, dynamic>.from(val);
                 parkedItem['parked'] = true;
@@ -2523,6 +2588,7 @@ class SyncService {
               final action = Map<String, dynamic>.from(val);
               action['autoRevivals'] = revived + 1;
               action['attempts'] = 0;
+              action.remove('parked');
               action.remove('nextRetryAt');
               action.remove('lastError');
               if (asBacklog) action['backlog'] = true;
@@ -2921,7 +2987,8 @@ class SyncService {
         }
 
         // Bounded retry: Route to dead letter queue after 15 attempts (Pillar 2-C)
-        if (!force && attempts >= 15) {
+        // A request or decision is never dead-lettered: it stays queued on the hourly retry.
+        if (!force && attempts >= maxUploadTries && !isRequestQueueItem(action)) {
           action['lastFailureLoggedAt'] = DateTime.now().toIso8601String();
           await _flagPersistentSyncFailure(key, action, type);
           await LocalStorageService.moveToDeadLetterQueue(
@@ -3675,7 +3742,7 @@ class SyncService {
             // token_exception_request: forwarded by the LAN server for a client receptionist.
             final data = Map<String, dynamic>.from(action['data'] ?? {});
             final requestId = action['requestId']?.toString() ?? action['docId']?.toString() ?? data['id']?.toString() ?? data['requestId']?.toString() ?? action['syncId']?.toString() ?? const Uuid().v4();
-            data['status'] ??= 'pending';
+            normalisePendingRequestStatus(data);
             data['requestType'] ??= 'token_exception';
             // One spelling per branch (jalalpur_jattan → jalalpurjattan …): the HQ feed reads that.
             final bId = _cleanBranch(action['branchId'] ?? branchId, fallback: branchId);
@@ -5485,6 +5552,7 @@ class SyncService {
             final id = (action['id'] ?? data['id'])?.toString().trim() ?? '';
             if (id.isEmpty) throw Exception('save_restock_request without id');
             final docRef = _db.collection('branches').doc(bId).collection('restock_requests').doc(id);
+            normalisePendingRequestStatus(data);
             await _keepDecidedRequestStatus(docRef, data, localBox: LocalStorageService.restockRequestsBox, id: id);
             await docRef.set(LocalStorageService.sanitizeForCloudUpload(data), SetOptions(merge: true));
           }
@@ -5499,6 +5567,7 @@ class SyncService {
             if (requestId.isEmpty) throw Exception('$type without requestId');
             final col = (data['collection'] ?? action['collection'] ?? 'edit_requests').toString();
             final docRef = _db.collection('branches').doc(bId).collection(col).doc(requestId);
+            normalisePendingRequestStatus(data);
             await _keepDecidedRequestStatus(docRef, data, localBox: 'local_edit_requests', id: requestId);
             for (final f in ['requestedAt', 'reviewedAt', 'approvedAt']) {
               if (data[f] is String) {
@@ -5712,26 +5781,17 @@ class SyncService {
             }
             continue;
           }
-          final errStr = e.toString().toLowerCase();
-          final isNetworkError = errStr.contains('network') ||
-              errStr.contains('socket') ||
-              errStr.contains('timeout') ||
-              errStr.contains('unavailable') ||
-              errStr.contains('connection') ||
-              errStr.contains('deadline') ||
-              errStr.contains('host');
-
-          final nextAttempts = isNetworkError ? attempts : attempts + 1;
+          // A real failure of this item (network / quota / timeout never get here): one try.
+          final plan = planAfterFailedTry(action, e);
+          final nextAttempts = plan.attempts;
           action['attempts'] = nextAttempts;
           action['lastAttempt'] = DateTime.now().toIso8601String();
           action['lastError'] = e.toString();
-
-          final backoffSeconds = min(30, pow(2, min(nextAttempts + 1, 5)).toInt());
-          action['nextRetryAt'] = DateTime.now().add(Duration(seconds: backoffSeconds)).toIso8601String();
+          action['nextRetryAt'] = DateTime.now().add(plan.retryIn).toIso8601String();
 
           if (keepNewer) {
             // newer version queued — leave it alone
-          } else if (!isNetworkError && nextAttempts >= 15) {
+          } else if (plan.deadLetter) {
             await LocalStorageService.moveToDeadLetterQueue(
               LocalStorageService.syncBox,
               key,
@@ -5740,6 +5800,11 @@ class SyncService {
             );
           } else {
             await queueBox.put(key, action);
+            if (plan.slowRetry) {
+              // A request / decision is never set aside: it stays queued and is tried hourly.
+              SyncLog.write('⚠️ Request upload [$type] $key still failing after $maxUploadTries tries — '
+                  'kept in the queue, next try in ${requestSlowRetry.inMinutes} min. Reason: $e');
+            }
           }
 
           // One short line per failure. The old boxed Logger output plus a full stack trace for

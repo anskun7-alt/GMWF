@@ -10,6 +10,7 @@
 // (_loanFigures, moved unchanged out of the old detail view). Colours come
 // from context.comfort only.
 
+import 'package:gmwf/services/branch_records.dart';
 import 'package:gmwf/services/branch_lock.dart';
 import 'package:flutter/material.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' hide AppToast;
@@ -245,8 +246,7 @@ class _LoansTabState extends State<LoansTab> {
     final sortedDepts = FinanceLedgerStorage.sortDepartmentsCanonical(depts);
     final deptOptions = ['all', ...sortedDepts];
 
-    final branchesBox = Hive.box(LocalStorageService.branchesBox);
-    final branchesList = branchesBox.values.map((v) => Map<String, dynamic>.from(v as Map)).toList();
+    final branchesList = BranchRecords.all();
     final branchNames = {
       'all': 'All Branches',
       for (final b in branchesList)

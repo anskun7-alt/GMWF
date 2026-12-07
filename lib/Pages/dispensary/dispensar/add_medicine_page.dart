@@ -26,6 +26,8 @@ import 'package:intl/intl.dart';
 
 import 'package:gmwf/design/design_system.dart';
 import 'package:gmwf_ui/gmwf_ui.dart' show GEmptyIllustration, GEmptyIllustrationKind, GIcons;
+import 'package:gmwf/services/stock/expiry_format.dart';
+import 'package:gmwf/services/stock/inventory_entry_checks.dart';
 import 'package:gmwf/services/stock/expiry_rules.dart';
 import 'package:gmwf/services/stock/stock_log.dart';
 import 'package:gmwf/pages/dispensary/dispensar/inventory.dart';
@@ -141,6 +143,9 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
   /// Proforma medicines HQ hid for this branch (shown only as "Request from HQ").
   List<Map<String, dynamic>> _hiddenCatalogItems = [];
   final Map<String, int> _inStockQuantities = {};
+  // Catalogue items that already have a batch in this pool (even an empty one). Stock for
+  // any other item opens a NEW batch, which needs an expiry month (user, 2026-12-07).
+  final Set<String> _hasBatchKeys = {};
   List<String> _availableTypes = const [
     'All',
     'Tablet',
@@ -507,6 +512,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
     } catch (_) {}
 
     final nextStockMap = <String, int>{};
+    final nextHasBatch = <String>{};
     final presentTypes = <String>{};
 
     for (final item in list) {
@@ -540,6 +546,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
         }
 
         if (isMatch) {
+          nextHasBatch.add(code);
           final q = (stockItem['quantity'] as num?)?.toInt() ?? 0;
           if (q > 0) inStockQty += q;
         }
@@ -575,6 +582,9 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
       _inStockQuantities
         ..clear()
         ..addAll(nextStockMap);
+      _hasBatchKeys
+        ..clear()
+        ..addAll(nextHasBatch);
       _availableTypes = orderedTypes;
       if (!_availableTypes.contains(_selectedTypeFilter)) {
         _selectedTypeFilter = 'All';
@@ -608,6 +618,17 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
   }
 
   int _currentStockFor(Map<String, dynamic> item) => _inStockQuantities[_itemKey(item)] ?? 0;
+
+  /// The note to show when [qty] of [item] would open a NEW batch without an expiry month,
+  /// or null when the add may go ahead (an expiry is chosen, or the stock tops up a batch
+  /// that is already here).
+  String? _newBatchExpiryNote(Map<String, dynamic> item, int qty, DateTime? expiry) {
+    if (qty <= 0) return null;
+    return InventoryEntryChecks.newBatchExpiryError(
+      expiry,
+      opensNewBatch: !_hasBatchKeys.contains(_itemKey(item)),
+    );
+  }
 
   /// Exact barcode / packBarcode / legacy code match used when a barcode scanner hits Enter.
   Map<String, dynamic>? _findExactBarcodeMatch(String rawQuery) {
@@ -739,11 +760,12 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
 
   String _formatDisplayDate(DateTime d) => DateFormat('MMM yyyy').format(d);
 
-  String _formatStorageDate(DateTime d) => DateFormat('yyyy-MM-01').format(d);
+  /// The one stored form of an expiry: "01-MM-yyyy" (ExpiryFormat).
+  String _formatStorageDate(DateTime d) => ExpiryFormat.toStored(d);
 
-  /// Stored expiry ("yyyy-MM-01") shown as month + year ("Dec 2027"); anything else as is.
+  /// Stored expiry (any stored form) shown as month + year ("Dec 2027"); anything else as is.
   String _shownExpiry(String stored) {
-    final d = DateTime.tryParse(stored.trim());
+    final d = ExpiryFormat.parseMonth(stored);
     return d == null ? stored : _formatDisplayDate(d);
   }
 
@@ -754,14 +776,14 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
     if (init.isBefore(first)) init = first;
     // The app's own date picker (month + year lists, day-first). Only months after the
     // current one can be picked; the chosen day is replaced by 01.
-    final picked = await showGmwfDatePicker(
-      context: context,
-      initialDate: init,
-      firstDate: first,
-      lastDate: DateTime(now.year + 10, 12, 31),
-      helpText: 'Expiry month (day is set to 01)',
+    // Month and year only (user, 2026-12-07): the app's month picker; no day to pick.
+    return showGmwfMonthPicker(
+      context,
+      initial: init,
+      first: first,
+      last: DateTime(now.year + 15, 12),
+      title: 'Expiry month',
     );
-    return picked == null ? null : DateTime(picked.year, picked.month, 1);
   }
 
   // ── Mode Switching & Navigation ───────────────────────────────────────────
@@ -1018,6 +1040,7 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
     for (final d in _expressList) {
       if (d.quantity <= 0 && d.expiryDate == null) return false;
       if (_isPastDate(d.expiryDate)) return false;
+      if (_newBatchExpiryNote(d.catalogItem, d.quantity, d.expiryDate) != null) return false;
     }
     return true;
   }
@@ -1110,6 +1133,9 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
     // Expiry given without a quantity for a medicine that has no batch here: nothing to
     // update, and an empty batch must not be created.
     final skippedEmpty = <String>[];
+    // Quantity given without an expiry for a medicine that has no batch here: a new batch
+    // is never opened without an expiry month.
+    final skippedNoExpiry = <String>[];
 
     try {
       final String activeBranch = _resolvedBranch();
@@ -1200,6 +1226,9 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
         }
 
         Map<String, dynamic>? existingStockData;
+        // A batch of the same medicine that has no expiry yet: used only when no batch of
+        // the same expiry month exists (the same-month batch always wins).
+        Map<String, dynamic>? noExpiryMatch;
         for (final val in poolBatches) {
           final map = Map<String, dynamic>.from(val);
           final itemN = MasterProformaService.cleanBrandToFormula(
@@ -1227,10 +1256,15 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
           }
 
           if (isMatch && expiryFits(map)) {
+            if (qty > 0 && newExpMonth != null && parseExpiryMonth((map['expiryDate'] ?? '').toString()) == null) {
+              noExpiryMatch ??= val;
+              continue;
+            }
             existingStockData = val;
             break;
           }
         }
+        existingStockData ??= noExpiryMatch;
 
         if (existingStockData != null) {
           final oldQty = (existingStockData['quantity'] as num?)?.toInt() ?? 0;
@@ -1312,6 +1346,13 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
 
         if (qty <= 0) {
           skippedEmpty.add(name);
+          continue;
+        }
+
+        // A NEW batch always has an expiry month (user, 2026-12-07). The buttons already
+        // stop this; this is the last check before anything is written.
+        if (InventoryEntryChecks.newBatchExpiryError(exp, opensNewBatch: true) != null) {
+          skippedNoExpiry.add(name);
           continue;
         }
 
@@ -1431,6 +1472,20 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
             content: Text(
               'Not added — enter a quantity: ${skippedEmpty.join(', ')}. '
               '${skippedEmpty.length == 1 ? 'It has' : 'They have'} no stock here yet, so there is no batch to set an expiry on.',
+            ),
+            backgroundColor: context.comfort.warning,
+            duration: const Duration(seconds: 6),
+          ),
+        );
+        if (committed.isEmpty) return null;
+      }
+      if (skippedNoExpiry.isNotEmpty) {
+        AppToast.showSnackBar(
+          context,
+          SnackBar(
+            content: Text(
+              'Not added — choose the expiry month: ${skippedNoExpiry.join(', ')}. '
+              'A new batch cannot be added without one.',
             ),
             backgroundColor: context.comfort.warning,
             duration: const Duration(seconds: 6),
@@ -1897,7 +1952,10 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
       listCount = _expressList.length;
       units = _expressList.fold<int>(0, (s, d) => s + (d.quantity > 0 ? d.quantity : (_expressBulkQty ?? 0)));
       needs = _expressList
-          .where((d) => (d.quantity <= 0 && d.expiryDate == null) || _isPastDate(d.expiryDate))
+          .where((d) =>
+              (d.quantity <= 0 && d.expiryDate == null) ||
+              _isPastDate(d.expiryDate) ||
+              _newBatchExpiryNote(d.catalogItem, d.quantity, d.expiryDate) != null)
           .length;
     } else {
       listCount = _sessionAdded.length;
@@ -2379,14 +2437,18 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
     final qty = int.tryParse(_guidedQtyCtrl.text.trim()) ?? 0;
     final exp = _guidedExpiryDate;
     final expIsPast = _isPastDate(exp);
-    final hasValidInput = (qty > 0 || exp != null) && !expIsPast;
+    // A new batch needs an expiry month; a top-up into a batch already here does not.
+    final expiryNote = _newBatchExpiryNote(item, qty, exp);
+    final hasValidInput = (qty > 0 || exp != null) && !expIsPast && expiryNote == null;
     final newTotal = currentStock + qty;
 
     String primaryLabel;
     if (qty > 0 && exp != null) {
       primaryLabel = 'Add $qty to Stock';
+    } else if (qty > 0 && expiryNote != null) {
+      primaryLabel = 'Choose the expiry month first';
     } else if (qty > 0 && exp == null) {
-      primaryLabel = 'Add $qty to Stock (no expiry)';
+      primaryLabel = 'Add $qty to the batch already here';
     } else if (qty == 0 && exp != null) {
       primaryLabel = 'Save Expiry Date';
     } else {
@@ -2669,7 +2731,11 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      'No expiry date set. Expiry alerts will not work for this batch.',
+                      key: const ValueKey('guided-expiry-note'),
+                      expiryNote ??
+                          (_hasBatchKeys.contains(_itemKey(item))
+                              ? 'No expiry chosen: this stock joins the batch that is already here.'
+                              : 'Choose the expiry month. A new batch cannot be added without one.'),
                       style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: c.warning),
                     ),
                   ),
@@ -3189,7 +3255,12 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
   /// Pinned footer: the warning line and the one primary button (same rules as before).
   Widget _buildExpressFooter(GComfortColors c) {
     final count = _expressList.length;
-    final invalidCount = _expressList.where((d) => (d.quantity <= 0 && d.expiryDate == null) || _isPastDate(d.expiryDate)).length;
+    final invalidCount = _expressList
+        .where((d) =>
+            (d.quantity <= 0 && d.expiryDate == null) ||
+            _isPastDate(d.expiryDate) ||
+            _newBatchExpiryNote(d.catalogItem, d.quantity, d.expiryDate) != null)
+        .length;
     return Padding(
       padding: const EdgeInsets.fromLTRB(Gsp.sp3, Gsp.sp2 + 2, Gsp.sp3, Gsp.sp3),
       child: Column(
@@ -3465,10 +3536,12 @@ class _AddMedicinePageState extends State<AddMedicinePage> {
                 ? statusLine(GIcons.error, 'Expiry must be after this month.', c.danger)
                 : isMissingBoth
                     ? statusLine(GIcons.warning, 'Enter a quantity or pick an expiry date.', c.warning)
-                    : (qty > 0 && exp == null)
+                    : _newBatchExpiryNote(item, qty, exp) != null
+                        ? statusLine(GIcons.warning, 'Choose the expiry month first (new batch).', c.danger)
+                        : (qty > 0 && exp == null)
                         ? statusLine(
                             GIcons.warning,
-                            'Stock after adding: $currentStock + $qty = ${currentStock + qty} • No expiry set (alerts disabled).',
+                            'Stock after adding: $currentStock + $qty = ${currentStock + qty} • joins the batch already here.',
                             c.warning,
                             bold: false,
                           )

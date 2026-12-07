@@ -6,6 +6,7 @@
 // refuses "all"), so HQ picks the branch to work in; the choice is remembered
 // on the device.
 
+import 'package:gmwf/services/branch_records.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 
 import '../../../services/local_storage_service.dart';
@@ -20,11 +21,9 @@ abstract final class SchoolBranches {
     final out = <String>{};
     try {
       if (Hive.isBoxOpen(LocalStorageService.branchesBox)) {
-        final box = Hive.box(LocalStorageService.branchesBox);
-        for (final k in box.keys) {
-          final key = k.toString();
-          if (!key.startsWith('branch:')) continue;
-          final id = SchoolBranchId.normalize(key.substring(7));
+        // One record per branch, under `branch:<id>` (BranchRecords).
+        for (final key in BranchRecords.ids()) {
+          final id = SchoolBranchId.normalize(key);
           if (id == SchoolBranchId.all) continue;
           if (LocalStorageService.hasSchoolFacility(id)) out.add(id);
         }

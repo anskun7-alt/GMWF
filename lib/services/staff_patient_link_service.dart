@@ -1,5 +1,6 @@
 // lib/services/staff_patient_link_service.dart
 
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:gmwf/design/tokens/comfort_colors.dart';
 import 'package:hive_flutter/hive_flutter.dart';
@@ -196,33 +197,68 @@ class StaffPatientLinkService {
       }
     }
 
-    // 2. Check local_prescriptions for matching clinical history
+    // 2. Check local_prescriptions for matching clinical history (prescriptions older than
+    //    ~6 months are in the archive: see [getPatientForStaffAsync]).
     if (Hive.isBoxOpen(LocalStorageService.prescriptionsBox)) {
-      for (final key in DispensaryArchive.historyKeys(LocalStorageService.prescriptionsBox).toList()) {
-        final val = DispensaryArchive.historyGet(LocalStorageService.prescriptionsBox, key);
-        if (val is! Map) continue;
-        final pr = Map<String, dynamic>.from(val);
-        final prCnic = normalizeCnic(pr['patientCnic']?.toString() ?? pr['cnic']?.toString());
-        final prName = normalizeName(pr['patientName']?.toString() ?? pr['name']?.toString());
-
-        if ((cleanCnic.isNotEmpty && prCnic == cleanCnic) ||
-            (cleanName.isNotEmpty && prName == cleanName)) {
-          return {
-            'id': pr['patientId'] ?? 'staff_${cleanCnic.isNotEmpty ? cleanCnic : cleanName}',
-            'patientId': pr['patientId'] ?? 'staff_${cleanCnic.isNotEmpty ? cleanCnic : cleanName}',
-            'name': pr['patientName'] ?? pr['name'] ?? name ?? 'Staff Member',
-            'patientName': pr['patientName'] ?? pr['name'] ?? name ?? 'Staff Member',
-            'cnic': pr['patientCnic'] ?? pr['cnic'] ?? cnic ?? '',
-            'branchId': pr['branchId'] ?? 'all',
-            'age': pr['age'] ?? 30,
-            'gender': pr['gender'] ?? 'Male',
-            'isStaff': true,
-          };
-        }
+      final prBox = Hive.box(LocalStorageService.prescriptionsBox);
+      for (final key in prBox.keys.toList()) {
+        final hit = _staffPatientFromPrescription(prBox.get(key), cleanCnic, cleanName, cnic, name);
+        if (hit != null) return hit;
       }
     }
 
     return null;
+  }
+
+  static Map<String, dynamic>? _staffPatientFromPrescription(
+      dynamic val, String cleanCnic, String cleanName, String? cnic, String? name) {
+    if (val is! Map) return null;
+    final pr = Map<String, dynamic>.from(val);
+    final prCnic = normalizeCnic(pr['patientCnic']?.toString() ?? pr['cnic']?.toString());
+    final prName = normalizeName(pr['patientName']?.toString() ?? pr['name']?.toString());
+
+    if ((cleanCnic.isNotEmpty && prCnic == cleanCnic) ||
+        (cleanName.isNotEmpty && prName == cleanName)) {
+      return {
+        'id': pr['patientId'] ?? 'staff_${cleanCnic.isNotEmpty ? cleanCnic : cleanName}',
+        'patientId': pr['patientId'] ?? 'staff_${cleanCnic.isNotEmpty ? cleanCnic : cleanName}',
+        'name': pr['patientName'] ?? pr['name'] ?? name ?? 'Staff Member',
+        'patientName': pr['patientName'] ?? pr['name'] ?? name ?? 'Staff Member',
+        'cnic': pr['patientCnic'] ?? pr['cnic'] ?? cnic ?? '',
+        'branchId': pr['branchId'] ?? 'all',
+        'age': pr['age'] ?? 30,
+        'gender': pr['gender'] ?? 'Male',
+        'isStaff': true,
+      };
+    }
+    return null;
+  }
+
+  /// [getPatientForStaff], then the archived prescriptions (older than ~6 months). Only the
+  /// archived records whose index line carries the CNIC / name are read from disk.
+  static Future<Map<String, dynamic>?> getPatientForStaffAsync({
+    String? cnic,
+    String? name,
+    String? userId,
+  }) async {
+    final hit = getPatientForStaff(cnic: cnic, name: name, userId: userId);
+    if (hit != null) return hit;
+    final cleanCnic = normalizeCnic(cnic);
+    final cleanName = normalizeName(name);
+    if (cleanCnic.isEmpty && cleanName.isEmpty) return null;
+    if (!Hive.isBoxOpen(LocalStorageService.prescriptionsBox)) return null;
+    Map<String, dynamic>? found;
+    await DispensaryArchive.forEachArchived(
+      LocalStorageService.prescriptionsBox,
+      (key, val) {
+        found = _staffPatientFromPrescription(val, cleanCnic, cleanName, cnic, name);
+        return found == null;
+      },
+      where: (row) =>
+          (cleanCnic.isNotEmpty && row.ids.any((v) => normalizeCnic(v) == cleanCnic)) ||
+          (cleanName.isNotEmpty && normalizeName(row.name) == cleanName),
+    );
+    return found;
   }
 
   /// Opens the PatientHistoryPage for a staff member immediately.
@@ -237,7 +273,31 @@ class StaffPatientLinkService {
         ? branchId
         : 'karachi';
 
-    final patientRecord = getPatientForStaff(cnic: cnic, name: name) ?? {
+    final known = getPatientForStaff(cnic: cnic, name: name);
+    if (known == null) {
+      // Not in memory: look through the archived prescriptions (read from disk), then open.
+      unawaited(() async {
+        Map<String, dynamic>? archived;
+        try {
+          archived = await getPatientForStaffAsync(cnic: cnic, name: name);
+        } catch (_) {}
+        if (!context.mounted) return;
+        _pushStaffHistory(context, effectiveBranch, archived, name: name, cnic: cnic, role: role);
+      }());
+      return;
+    }
+    _pushStaffHistory(context, effectiveBranch, known, name: name, cnic: cnic, role: role);
+  }
+
+  static void _pushStaffHistory(
+    BuildContext context,
+    String effectiveBranch,
+    Map<String, dynamic>? found, {
+    required String name,
+    String? cnic,
+    String? role,
+  }) {
+    final patientRecord = found ?? {
       'id': 'staff_${normalizeCnic(cnic).isNotEmpty ? normalizeCnic(cnic) : normalizeName(name)}',
       'patientId': 'staff_${normalizeCnic(cnic).isNotEmpty ? normalizeCnic(cnic) : normalizeName(name)}',
       'name': name,

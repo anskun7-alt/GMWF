@@ -1,5 +1,6 @@
 // lib/pages/school/utils/school_sync_service.dart
 
+import 'package:gmwf/services/branch_records.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -191,11 +192,10 @@ class SchoolSyncService {
         // Always include default branch 'gujrat' for school data
         branchesToSync.add('gujrat');
         if (Hive.isBoxOpen(LocalStorageService.branchesBox)) {
-          final bBox = Hive.box(LocalStorageService.branchesBox);
-          for (final k in bBox.keys) {
-            final val = bBox.get(k);
-            if (val is Map) {
-              final bId = (val['id'] ?? k.toString().replaceFirst('branch:', '')).toString().trim().toLowerCase();
+          for (final rec in BranchRecords.allById().entries) {
+            final val = rec.value;
+            {
+              final bId = (val['id'] ?? rec.key).toString().trim().toLowerCase();
               if (bId.isNotEmpty && bId != 'all' && bId != 'global') {
                 branchesToSync.add(bId);
               }

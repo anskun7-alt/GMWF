@@ -288,11 +288,13 @@ Future<BranchStats> fetchBranchStats(String originalBranchId, {DashboardFilter? 
       final Map<String, Map<String, dynamic>> entryMap = {};
 
       int processedEntries = 0;
-      for (final k in DispensaryArchive.historyKeys(LocalStorageService.entriesBox).toList()) {
+      // Main box + only the archived tokens of the chosen days (read from disk; none for recent days).
+      for (final kv in await DispensaryArchive.historyEntriesInRange(LocalStorageService.entriesBox, start, end)) {
         if (++processedEntries % 120 == 0) {
           await Future.delayed(Duration.zero);
         }
-        final val = DispensaryArchive.historyGet(LocalStorageService.entriesBox, k);
+        final k = kv.key;
+        final val = kv.value;
         if (val is! Map) continue;
         final e = Map<String, dynamic>.from(val);
         final status = e['status']?.toString().toLowerCase();

@@ -1,4 +1,5 @@
 // lib/pages/login_page.dart
+import 'package:gmwf/services/branch_records.dart';
 import '../utils/ui_stall_monitor.dart';
 import 'dart:async';
 import 'dart:io';
@@ -1358,31 +1359,13 @@ class _LoginPageState extends State<LoginPage> {
       'main',
     };
     try {
-      if (Hive.isBoxOpen(LocalStorageService.branchesBox)) {
-        final box = Hive.box(LocalStorageService.branchesBox);
-        for (final k in box.keys) {
-          final s = k.toString().replaceFirst('branch:', '').trim().toLowerCase();
-          if (s.isNotEmpty && !s.contains(' ') && s != 'null' && s != 'all' && s != 'global') ids.add(s);
-        }
-        for (final v in box.values) {
-          if (v is Map) {
-            final id = (v['id'] ?? v['branchId'] ?? '').toString().trim().toLowerCase();
-            if (id.isNotEmpty && !id.contains(' ') && id != 'null' && id != 'all' && id != 'global') ids.add(id);
-          }
-        }
-      }
-      if (Hive.isBoxOpen('local_branches')) {
-        final box = Hive.box('local_branches');
-        for (final k in box.keys) {
-          final s = k.toString().replaceFirst('branch:', '').trim().toLowerCase();
-          if (s.isNotEmpty && !s.contains(' ') && s != 'null' && s != 'all' && s != 'global') ids.add(s);
-        }
-        for (final v in box.values) {
-          if (v is Map) {
-            final id = (v['id'] ?? v['branchId'] ?? '').toString().trim().toLowerCase();
-            if (id.isNotEmpty && !id.contains(' ') && id != 'null' && id != 'all' && id != 'global') ids.add(id);
-          }
-        }
+      // One record per branch (BranchRecords): the id of the key and the id in the record.
+      for (final e in BranchRecords.allById().entries) {
+        final s = e.key;
+        if (s.isNotEmpty && !s.contains(' ') && s != 'null' && s != 'all' && s != 'global') ids.add(s);
+        final v = e.value;
+        final id = (v['id'] ?? v['branchId'] ?? '').toString().trim().toLowerCase();
+        if (id.isNotEmpty && !id.contains(' ') && id != 'null' && id != 'all' && id != 'global') ids.add(id);
       }
     } catch (_) {}
     return ids.toList();

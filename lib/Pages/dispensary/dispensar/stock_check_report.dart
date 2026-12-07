@@ -18,6 +18,7 @@ import 'package:intl/intl.dart';
 
 import 'package:gmwf/services/camp_session_service.dart';
 import 'package:gmwf/services/local_storage_service.dart';
+import 'package:gmwf/services/stock/expiry_format.dart';
 import 'package:gmwf/services/stock/stock_actions.dart';
 import 'package:gmwf/services/stock/stock_log.dart';
 import 'package:gmwf/services/stock/stock_ledger.dart';
@@ -408,7 +409,7 @@ class _StockReportPageState extends State<StockReportPage> {
 
   Widget _negativeTile(GComfortColors c, Map<String, dynamic> it) {
     final name = (it['name'] ?? it['medicineId'] ?? '').toString();
-    final details = [it['type'], it['dose'], it['expiryDate']]
+    final details = [it['type'], it['dose'], ExpiryFormat.display(it['expiryDate'])]
         .where((v) => (v ?? '').toString().trim().isNotEmpty)
         .join(' · ');
     return Container(

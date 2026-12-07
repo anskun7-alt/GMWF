@@ -1,4 +1,5 @@
 // lib/main.dart
+import 'package:gmwf/services/branch_records.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:ui';
@@ -308,6 +309,12 @@ Future<void> main() async {
 
         // Which proforma medicines each branch sees (local copy + cloud follow).
         unawaited(ProformaBranchAccess.init());
+
+        // One-time per PC: each branch record under ONE key (`branch:<id>`); the copies
+        // older builds kept under other keys are joined in and moved to
+        // `local_branches_merged` (branch_records.dart). Runs again from SyncService.start
+        // if the branches box was not open yet.
+        unawaited(BranchRecords.migrate());
 
         await CampSessionService.clearServerOffset();
         CampSessionService.checkClockSkew();

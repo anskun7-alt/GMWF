@@ -10,6 +10,7 @@ import 'package:hive_flutter/hive_flutter.dart';
 
 import '../services/local_storage_service.dart';
 import '../services/branch_create_permission.dart';
+import '../services/branch_records.dart';
 import '../services/finance_local_storage.dart';
 import '../services/cloud_messaging_service.dart';
 import 'admin/branch_facility_editor.dart';
@@ -381,29 +382,24 @@ class _BranchesRegisterState extends State<BranchesRegister>
           .doc(branchId)
           .set(docData, SetOptions(merge: true));
 
-      // 5. Save immediately to Local Hive 'local_branches' (BOTH with prefix and raw id for maximum compatibility)
-      if (Hive.isBoxOpen('local_branches')) {
-        final box = Hive.box('local_branches');
-        final localData = Map<String, dynamic>.from(docData);
-        localData['createdAt'] = nowIso;
-        localData['updatedAt'] = nowIso;
-        await box.put('branch:$branchId', localData);
-        await box.put(branchId, localData);
-        await box.flush(); // Immediate disk commit and stream notification
-      }
+      // 5. Save immediately to the local branch record (one record per branch, under
+      //    `branch:<id>`: BranchRecords).
+      final localData = Map<String, dynamic>.from(docData);
+      localData['createdAt'] = nowIso;
+      localData['updatedAt'] = nowIso;
+      await BranchRecords.update(branchId, localData, full: true);
 
-      // 6. Save immediately to Finance Local Storage custom branches & branchesBox
+      // 6. Save immediately to Finance Local Storage custom branches & the branch record
       await FinanceLocalStorage.addCustomBranch(branchId, branchName);
+      await BranchRecords.update(branchId, {
+        'id': branchId,
+        'name': branchName,
+        'departments': selectedList,
+        'status': 'active',
+        'isOffboarded': false,
+      });
       if (Hive.isBoxOpen(LocalStorageService.branchesBox)) {
-        final box = Hive.box(LocalStorageService.branchesBox);
-        await box.put(branchId, {
-          'id': branchId,
-          'name': branchName,
-          'departments': selectedList,
-          'status': 'active',
-          'isOffboarded': false,
-        });
-        await box.flush();
+        await Hive.box(LocalStorageService.branchesBox).flush(); // Immediate disk commit
       }
 
       // 7. Dispatch High-Priority Notification to HQ Manager & Executives

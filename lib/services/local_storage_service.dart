@@ -3,6 +3,7 @@
 import '../utils/ui_stall_monitor.dart';
 import 'busy_status.dart';
 import 'branch_desk_settings.dart';
+import 'branch_records.dart';
 import 'branch_scope.dart';
 import 'pre_login_security_service.dart';
 import 'dart:async';
@@ -417,8 +418,7 @@ class LocalStorageService {
     if (b.isEmpty || b == 'all' || b == 'global') return true;
 
     if (Hive.isBoxOpen(branchesBox)) {
-      final box = Hive.box(branchesBox);
-      final raw = box.get('branch:$b') ?? box.get(b);
+      final raw = BranchRecords.get(b);
       if (raw is Map) {
         if (raw['madrassaFeeEnabled'] != null) {
           return raw['madrassaFeeEnabled'] == true;
@@ -499,8 +499,7 @@ class LocalStorageService {
     if (b == 'all' || b == 'global' || b.isEmpty) return true;
 
     if (Hive.isBoxOpen(branchesBox)) {
-      final box = Hive.box(branchesBox);
-      final raw = box.get('branch:$b');
+      final raw = BranchRecords.get(b);
       if (raw is Map) {
         final facs = raw['facilities'];
         if (facs is Map) {
@@ -536,7 +535,7 @@ class LocalStorageService {
       final campId = b == 'karachi_haji' ? 'haji_camp' : 'saddar';
       List? camps;
       if (Hive.isBoxOpen(branchesBox)) {
-        final raw = Hive.box(branchesBox).get('branch:karachi');
+        final raw = BranchRecords.get('karachi');
         if (raw is Map && raw['facilities'] is Map) {
           final c = (raw['facilities'] as Map)['camps'];
           if (c is List) camps = c;
@@ -557,7 +556,7 @@ class LocalStorageService {
     }
 
     if (Hive.isBoxOpen(branchesBox)) {
-      final raw = Hive.box(branchesBox).get('branch:$b');
+      final raw = BranchRecords.get(b);
       if (raw is Map && raw['facilities'] is Map) {
         final facs = raw['facilities'] as Map;
         if (facs.containsKey(facilityKey)) {
@@ -9300,12 +9299,25 @@ class LocalStorageService {
     // Visits older than ~6 months are in the archive (dispensary_archive.dart). Only looked
     // at for an old serial, so a live serial that is not saved yet never scans the archive.
     if (!DispensaryArchive.mayBeArchived(serial)) return null;
+    // An archived token is read from disk on demand: one not read yet in this run is missed
+    // here, read in the background, and found on the next call ([getLocalEntryAsync] waits).
+    return _getLocalEntryFrom(DispensaryArchive.entriesArchiveBox, branchId, serial);
+  }
+
+  /// [getLocalEntry] that waits for an archived token (older than ~6 months) to be read.
+  static Future<Map<String, dynamic>?> getLocalEntryAsync(String branchId, String serial) async {
+    final hit = _getLocalEntryFrom(entriesBox, branchId, serial);
+    if (hit != null) return hit;
+    if (!DispensaryArchive.mayBeArchived(serial)) return null;
+    await DispensaryArchive.preloadForSerial(serial);
     return _getLocalEntryFrom(DispensaryArchive.entriesArchiveBox, branchId, serial);
   }
 
   static Map<String, dynamic>? _getLocalEntryFrom(
       String boxName, String branchId, String serial) {
-    if (!Hive.isBoxOpen(boxName)) return null;
+    // Main box, or the archive (keys in memory, records read on demand).
+    final box = DispensaryArchive.readerFor(boxName);
+    if (box == null) return null;
     final normBranch = branchId.toLowerCase().trim();
     final normSerial = serial.trim();
     // (replaceFirst would insert a literal "$1"; the group needs replaceFirstMapped.)
@@ -9329,7 +9341,6 @@ class LocalStorageService {
       return data;
     }
 
-    final box = Hive.box(boxName);
     for (final v in variants) {
       final hit = accept(
           box.get('$normBranch-$v') ??
@@ -10754,7 +10765,31 @@ class LocalStorageService {
     // for an old serial / day, so live lookups never scan it.
     final dayHint = (dateKey != null && dateKey.trim().isNotEmpty) ? dateKey.trim() : serial.trim();
     if (!DispensaryArchive.mayBeArchived(dayHint)) return hit;
+    // Archived records are read from disk on demand (see getLocalEntry);
+    // [getLocalPrescriptionAsync] waits for them.
     return from(DispensaryArchive.entriesArchiveBox, DispensaryArchive.prescriptionsArchiveBox) ?? hit;
+  }
+
+  /// [getLocalPrescription] that waits for archived records (older than ~6 months) to be read.
+  static Future<Map<String, dynamic>?> getLocalPrescriptionAsync(
+    String serial, {
+    String? cnic,
+    String? patientName,
+    String? patientId,
+    String? branchId,
+    String? dateKey,
+    String? queueType,
+    String? campId,
+  }) async {
+    Map<String, dynamic>? look() => getLocalPrescription(serial,
+        cnic: cnic, patientName: patientName, patientId: patientId, branchId: branchId,
+        dateKey: dateKey, queueType: queueType, campId: campId);
+    final hit = look();
+    if (hit != null && _hasMedicines(hit)) return hit;
+    final dayHint = (dateKey != null && dateKey.trim().isNotEmpty) ? dateKey.trim() : serial.trim();
+    if (!DispensaryArchive.mayBeArchived(dayHint)) return hit;
+    await DispensaryArchive.preloadForSerial(serial);
+    return look();
   }
 
   static Map<String, dynamic>? _getLocalPrescriptionFrom(
@@ -10925,8 +10960,8 @@ class LocalStorageService {
 
     // 1. Check entriesBox strictly for this branch & scope (including archived date/queue keys)
     try {
-      if (Hive.isBoxOpen(eBoxName)) {
-        final eBox = Hive.box(eBoxName);
+      final eBox = DispensaryArchive.readerFor(eBoxName);
+      if (eBox != null) {
         final entryKeyCandidates = <String>[];
         for (final v in serialVariants) {
           if (normBranch.isNotEmpty) {
@@ -10964,8 +10999,8 @@ class LocalStorageService {
     } catch (_) {}
 
     // 2. Scoped & direct key lookups in prescriptionsBox with strict branch/date/patient validation
-    if (Hive.isBoxOpen(pBoxName)) {
-      final box = Hive.box(pBoxName);
+    final box = DispensaryArchive.readerFor(pBoxName);
+    if (box != null) {
       final keyCandidates = <String>[];
       final qNameSlug = (patientName != null && patientName.trim().isNotEmpty)
           ? _normalizeName(patientName).replaceAll(' ', '_')
@@ -11667,24 +11702,23 @@ class LocalStorageService {
   static Future<void> saveLocalBranch(Map<String, dynamic> branch) async {
     final id = branch['id']?.toString();
     if (id == null) return;
-    await Hive.box(branchesBox).put('branch:$id', sanitize(branch));
+    // Merged into the one branch record (BranchRecords), never put in its place.
+    Hive.box(branchesBox); // throws when the box is not open, as before
+    await BranchRecords.update(id, sanitize(branch));
   }
 
   static Future<void> deleteLocalBranch(String id) async =>
-      Hive.box(branchesBox).delete('branch:$id');
+      Hive.box(branchesBox).delete(BranchRecords.keyOf(id));
 
   static List<Map<String, dynamic>> getLocalBranches() => getLocalBranchesList();
 
   static List<Map<String, dynamic>> getLocalBranchesList() {
     if (!Hive.isBoxOpen(branchesBox)) return const <Map<String, dynamic>>[];
 
-    final box = Hive.box(branchesBox);
     final branches = <Map<String, dynamic>>[];
     final seen = <String>{};
 
-    for (final raw in box.values) {
-      if (raw is! Map) continue;
-      final data = Map<String, dynamic>.from(raw);
+    for (final data in BranchRecords.all()) {
       final id = (data['id'] ?? data['branchId'] ?? '').toString().trim();
       if (id.isEmpty) continue;
       final normalized = id.toLowerCase();

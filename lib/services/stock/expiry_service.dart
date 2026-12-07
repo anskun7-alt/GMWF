@@ -18,6 +18,7 @@ import 'package:intl/intl.dart';
 
 import '../../realtime/realtime_manager.dart';
 import '../local_storage_service.dart';
+import 'expiry_format.dart';
 import 'expiry_rules.dart';
 import 'stock_actions.dart';
 import 'stock_authority.dart';
@@ -134,8 +135,8 @@ class ExpiryService {
   static const String requestType = 'expiry_action';
   static const String requestsBox = 'local_edit_requests';
 
-  /// Stored form of an expiry month: day is always 01.
-  static String storeMonth(DateTime m) => DateFormat('yyyy-MM-01').format(DateTime(m.year, m.month, 1));
+  /// Stored form of an expiry month: "01-MM-yyyy" (day is always 01), see ExpiryFormat.
+  static String storeMonth(DateTime m) => ExpiryFormat.toStored(m);
 
   static int _monthIndex(DateTime d) => d.year * 12 + d.month;
 

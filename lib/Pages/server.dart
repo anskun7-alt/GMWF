@@ -24,6 +24,7 @@
 //   [FIX-0.3] Standardized attendance event mapping and Firestore ingestion
 //           to branches/{branchId}/employee_attendance/{dateKey}/records/{employeeId}.
 
+import 'package:gmwf/services/branch_records.dart';
 import '../utils/ui_stall_monitor.dart';
 import '../services/branch_scope.dart';
 import 'package:gmwf/design/tokens/comfort_colors.dart';
@@ -309,8 +310,7 @@ class _ServerDashboardWithSyncState
     final ids = <String>{'karachi', 'gujrat', 'sialkot', 'rawalpindi', 'jalalpurjattan'};
     try {
       if (Hive.isBoxOpen('local_branches')) {
-        for (final k in Hive.box('local_branches').keys) {
-          final id = k.toString().replaceAll('branch:', '').trim().toLowerCase();
+        for (final id in BranchRecords.ids()) {
           if (id.isNotEmpty && id != 'all' && !CampSessionService.isKarachiFamily(id)) ids.add(id);
         }
       }

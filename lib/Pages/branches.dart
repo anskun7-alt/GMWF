@@ -410,7 +410,9 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
     try {
       if (Hive.isBoxOpen(LocalStorageService.entriesBox)) {
         // Same records in the same order as before; a turn for the screen every ~6 ms.
-        final values = DispensaryArchive.historyValues(LocalStorageService.entriesBox).toList(growable: false);
+        // (The chart covers at most the last 31 days, so the archive of visits older than
+        // ~6 months is not read; a range reaching that far would read only its days.)
+        final values = await DispensaryArchive.historyValuesInRange(LocalStorageService.entriesBox, days.first, days.last);
         final slice = Stopwatch()..start();
         for (var i = 0; i < values.length; i++) {
           final val = values[i];
@@ -2144,10 +2146,20 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
       return;
     }
     if (mounted) setState(() => _deepSearching = true);
-    final keys = DispensaryArchive.historyKeys(LocalStorageService.entriesBox).toList(growable: false);
-    final values = DispensaryArchive.historyValues(LocalStorageService.entriesBox).toList(growable: false);
     final q = query.toLowerCase().trim();
     final qClean = q.replaceAll('-', '').replaceAll(' ', '');
+    // Main box (in memory), then the archived tokens whose index line (name, serial, CNIC,
+    // phone, key) holds the query: only those are read from disk. Same checks below.
+    final mainBox = Hive.box(LocalStorageService.entriesBox);
+    final keys = <dynamic>[...mainBox.keys];
+    final values = <dynamic>[for (final k in keys) mainBox.get(k)];
+    // Under 3 letters / digits only the recent (main box) records are searched; the screen says so.
+    final archivedHits = await DispensaryArchive.searchArchivedByText(LocalStorageService.entriesBox, query);
+    if (!mounted || gen != _deepSearchGen) return;
+    for (final e in archivedHits) {
+      keys.add(e.key);
+      values.add(e.value);
+    }
     final normBranch = branchId.toLowerCase().trim();
     final hits = <(String, Map<String, dynamic>)>[];
     final slice = Stopwatch()..start();
@@ -2546,6 +2558,9 @@ class _BranchesState extends ConsumerState<Branches> with AutomaticKeepAliveClie
               else if (dispState.isSyncing)
                 OfficeErpChip('Syncing', color: c.brand, icon: GIcons.sync),
               if (_deepSearching) OfficeErpChip('Searching all history…', color: c.info, icon: GIcons.history),
+              // Short queries search recent records only (the archive of older visits is not read).
+              if (_searchQuery.trim().isNotEmpty && !DispensaryArchive.searchReachesArchive(_searchQuery))
+                OfficeErpChip('Type 3 or more letters to also search older history', color: c.info, icon: GIcons.history),
             ],
           ),
         ),

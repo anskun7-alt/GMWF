@@ -1441,8 +1441,14 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
       if (Hive.isBoxOpen(LocalStorageService.entriesBox)) {
         final eBox = Hive.box(LocalStorageService.entriesBox);
         // Archived visits too (dispensary_archive.dart); a repointed one is written back to the main box.
-        await DispensaryArchive.ensureOpen();
-        for (final ekv in DispensaryArchive.historyEntries(LocalStorageService.entriesBox).toList()) {
+        // Only archived records that carry one of the old ids are read from disk.
+        final oldIdSet = {for (final o in oldIds) o.trim()};
+        bool carriesOldId(ArchiveRow r) => oldIdSet.contains('') || r.ids.any(oldIdSet.contains);
+        final entryRows = <MapEntry<dynamic, dynamic>>[
+          for (final k in eBox.keys.toList()) MapEntry(k, eBox.get(k)),
+          ...await DispensaryArchive.archivedEntriesWhere(LocalStorageService.entriesBox, carriesOldId, remember: false),
+        ];
+        for (final ekv in entryRows) {
           final ek = ekv.key;
           final ev = ekv.value;
           if (ev is Map) {
@@ -1469,7 +1475,13 @@ class _DataCleanupScreenState extends State<DataCleanupScreen> {
       // Repoint in local prescriptionsBox
       if (Hive.isBoxOpen(LocalStorageService.prescriptionsBox)) {
         final prBox = Hive.box(LocalStorageService.prescriptionsBox);
-        for (final pkv in DispensaryArchive.historyEntries(LocalStorageService.prescriptionsBox).toList()) {
+        final oldIdSet = {for (final o in oldIds) o.trim()};
+        bool carriesOldId(ArchiveRow r) => oldIdSet.contains('') || r.ids.any(oldIdSet.contains);
+        final rxRows = <MapEntry<dynamic, dynamic>>[
+          for (final k in prBox.keys.toList()) MapEntry(k, prBox.get(k)),
+          ...await DispensaryArchive.archivedEntriesWhere(LocalStorageService.prescriptionsBox, carriesOldId, remember: false),
+        ];
+        for (final pkv in rxRows) {
           final pk = pkv.key;
           final pv = pkv.value;
           if (pv is Map) {

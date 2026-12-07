@@ -20,6 +20,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../design/components/app_toast.dart';
+import 'branch_records.dart';
 import 'local_storage_service.dart';
 
 enum WhatsAppSendResult {
@@ -59,15 +60,8 @@ class WhatsAppDesktopSender {
   static String? branchReportPhone(String? branchId) {
     final id = (branchId ?? '').trim();
     if (id.isEmpty || !Hive.isBoxOpen(LocalStorageService.branchesBox)) return null;
-    final box = Hive.box(LocalStorageService.branchesBox);
-    for (final key in ['branch_$id', id, 'branch_${id.toLowerCase()}', id.toLowerCase()]) {
-      final b = box.get(key);
-      if (b is Map) {
-        final v = normalizePhone(b[branchFieldKey]?.toString());
-        if (v != null) return v;
-      }
-    }
-    return null;
+    // One record per branch (BranchRecords), the record the contacts dialog saves into.
+    return normalizePhone(BranchRecords.get(id)?[branchFieldKey]?.toString());
   }
 
   /// Opens the chat (record number, else the branch number, else the chat list) with the
