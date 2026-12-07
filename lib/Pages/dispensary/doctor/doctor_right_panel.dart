@@ -753,16 +753,6 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
     return '$prefix$name ×$qty${timing.isNotEmpty ? " ($timing)" : ""}';
   }
 
-  /// Text for the "Added (...)" badge on a medicine row: the timing for timed medicines,
-  /// otherwise the real quantity (never a hard-coded "1 unit").
-  String _medAddedText(Map<String, dynamic>? m) {
-    if (m == null) return 'Added';
-    final timing = (m['timing'] ?? '').toString().trim();
-    if (timing.isNotEmpty) return 'Added ($timing)';
-    final q = m['quantity'] ?? 1;
-    return 'Added ($q ${q == 1 ? "unit" : "units"})';
-  }
-
   String _getFormattedMedicine(Map<String, dynamic> m) {
     final name = (m['name'] ?? '').toString().trim();
     final dose = m['dose'] != null && m['dose'].toString().isNotEmpty ? ' ${m['dose']}' : '';
@@ -1515,45 +1505,9 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                           ),
                           if (stockWarningNotice != null) ...[
                             const SizedBox(height: 10),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                              decoration: BoxDecoration(
-                                color: stockWarningNotice!.contains('Out of Stock')
-                                    ? context.comfort.dangerBg
-                                    : context.comfort.warningBg,
-                                borderRadius: BorderRadius.circular(10),
-                                border: Border.all(
-                                  color: stockWarningNotice!.contains('Out of Stock')
-                                      ? context.comfort.danger
-                                      : context.comfort.warning.withValues(alpha: 0.35),
-                                ),
-                              ),
-                              child: Row(
-                                children: [
-                                  Icon(
-                                    stockWarningNotice!.contains('Out of Stock')
-                                        ? Icons.cancel_outlined
-                                        : Icons.warning_amber_rounded,
-                                    color: stockWarningNotice!.contains('Out of Stock') ? context.comfort.danger : context.comfort.warning,
-                                    size: 18,
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      stockWarningNotice!,
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.bold,
-                                        color: stockWarningNotice!.contains('Out of Stock') ? context.comfort.danger : context.comfort.warning,
-                                      ),
-                                    ),
-                                  ),
-                                  InkWell(
-                                    onTap: () => setDialogState(() => stockWarningNotice = null),
-                                    child: Icon(Icons.close, size: 16, color: context.comfort.textMuted),
-                                  ),
-                                ],
-                              ),
+                            MedicineSearchNotice(
+                              text: stockWarningNotice!,
+                              onClose: () => setDialogState(() => stockWarningNotice = null),
                             ),
                           ],
                         ],
@@ -1648,47 +1602,14 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                     // ── Medicine Results List ─────────────────────────
                     Flexible(
                       child: filteredMeds.isEmpty
-                          ? Center(
-                              child: Padding(
-                                padding: const EdgeInsets.all(36),
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(Icons.search_off_rounded, size: 54, color: context.comfort.textMuted),
-                                    const SizedBox(height: 14),
-                                    Text(
-                                      queryCtrl.text.isNotEmpty
-                                          ? 'No formulary medicines found matching "${queryCtrl.text}"'
-                                          : 'No medicines in this category',
-                                      style: TextStyle(
-                                        fontSize: 14.5,
-                                        fontWeight: FontWeight.w600,
-                                        color: context.comfort.textSecondary,
-                                      ),
-                                      textAlign: TextAlign.center,
-                                    ),
-                                    const SizedBox(height: 16),
-                                    ElevatedButton.icon(
-                                      onPressed: () async {
-                                        await _addMedicineDialog(callerContext: dialogCtx);
-                                        if (dialogCtx.mounted) {
-                                          setDialogState(() {});
-                                        }
-                                      },
-                                      icon: const Icon(Icons.add, size: 18),
-                                      label: const Text('Add as Custom Medicine'),
-                                      style: ElevatedButton.styleFrom(
-                                        backgroundColor: context.comfort.brand,
-                                        foregroundColor: context.comfort.onBrand,
-                                        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
-                                        shape: RoundedRectangleBorder(
-                                          borderRadius: BorderRadius.circular(12),
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
+                          ? MedicineSearchEmpty(
+                              query: queryCtrl.text,
+                              onAddCustom: () async {
+                                await _addMedicineDialog(callerContext: dialogCtx);
+                                if (dialogCtx.mounted) {
+                                  setDialogState(() {});
+                                }
+                              },
                             )
                           : ListView.separated(
                               padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 6),
@@ -1704,7 +1625,6 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                                 final m = filteredMeds[i];
                                 final availableStock = _getAvailableStock(m);
                                 final isOutOfStock = availableStock <= 0;
-                                final isLowStock = availableStock > 0 && availableStock <= 10;
                                 // Nebulization: the line under the name says what is on the
                                 // shelf of Ventolin and saline.
                                 final formula = (m['kitStock'] ?? m['formula'] ?? '').toString().trim();
@@ -1732,14 +1652,17 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                                 final isAlreadyPrescribed = existingPrescriptionIdx != -1;
                                 final existingMed = isAlreadyPrescribed ? widget.prescriptions[existingPrescriptionIdx] : null;
 
-                                final c = context.comfort;
-                                final itemBg = isAlreadyPrescribed
-                                    ? c.brandSoft.withValues(alpha: 0.45)
-                                    : (isOutOfStock ? c.surfaceSunken : c.surface);
-
-                                // Dense row: the list's dividers separate the medicines.
-                                return InkWell(
+                                // The row itself is shared with edit prescription
+                                // (`doctor_medicine_fields.dart`), so both searches look the same.
+                                return DoctorMedicineSearchRow(
                                   key: ValueKey('med_item_${m['id'] ?? ''}_${medicineName}_${medType}_$dose'),
+                                  name: medicineName,
+                                  type: medType,
+                                  dose: dose,
+                                  formula: formula,
+                                  available: availableStock,
+                                  reserved: reservedCount,
+                                  addedText: isAlreadyPrescribed ? DoctorMedicineWords.addedText(existingMed) : null,
                                   onTap: () async {
                                     // No stock: not selectable (a medicine already on this
                                     // prescription can still be opened to edit or remove it).
@@ -1764,329 +1687,25 @@ class _DoctorRightPanelState extends State<DoctorRightPanel> {
                                       setDialogState(() {});
                                     }
                                   },
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 9),
-                                    color: itemBg,
-                                    child: Row(
-                                      children: [
-                                        // Medicine Info with unified single-bubble Icon+Type before name
-                                        // Long names and long / combined doses ("250 mg + 62.5 mg / 5 ml")
-                                        // used to share one line with fixed chips and were cut off.
-                                        // Now: name on its own line (up to 2 lines), chips wrap below.
-                                        MedicineIconBadge(
-                                          name: medicineName,
-                                          type: medType,
-                                          size: 26,
-                                          iconSize: 14,
-                                          borderRadius: 7,
-                                        ),
-                                        const SizedBox(width: 10),
-                                        Expanded(
-                                          child: Column(
-                                            crossAxisAlignment: CrossAxisAlignment.start,
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              Tooltip(
-                                                message: [medicineName, if (dose.isNotEmpty) dose, medType].join(' · '),
-                                                waitDuration: const Duration(milliseconds: 500),
-                                                child: Text(
-                                                  medicineName,
-                                                  maxLines: 2,
-                                                  overflow: TextOverflow.ellipsis,
-                                                  style: TextStyle(
-                                                    fontSize: 14,
-                                                    height: 1.25,
-                                                    fontWeight: FontWeight.w700,
-                                                    color: isOutOfStock ? c.textSecondary : c.textPrimary,
-                                                  ),
-                                                ),
-                                              ),
-                                              const SizedBox(height: 4),
-                                              Wrap(
-                                                spacing: 6,
-                                                runSpacing: 4,
-                                                crossAxisAlignment: WrapCrossAlignment.center,
-                                                children: [
-                                                  Container(
-                                                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                                                    decoration: BoxDecoration(
-                                                      color: c.surfaceSunken,
-                                                      border: Border.all(color: c.border, width: 0.8),
-                                                      borderRadius: BorderRadius.circular(6),
-                                                    ),
-                                                    child: Text(
-                                                      medType,
-                                                      style: TextStyle(
-                                                        fontSize: 10.5,
-                                                        fontWeight: FontWeight.w700,
-                                                        color: MedicineIconBadge.typeColor(medType,
-                                                            name: medicineName,
-                                                            dark: Theme.of(dctx).brightness == Brightness.dark),
-                                                      ),
-                                                    ),
-                                                  ),
-                                                  if (dose.isNotEmpty)
-                                                    ConstrainedBox(
-                                                      constraints: const BoxConstraints(maxWidth: 260),
-                                                      child: Container(
-                                                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                                                        decoration: BoxDecoration(
-                                                          color: c.brandSoft,
-                                                          borderRadius: BorderRadius.circular(6),
-                                                        ),
-                                                        child: Text(
-                                                          dose,
-                                                          maxLines: 2,
-                                                          overflow: TextOverflow.ellipsis,
-                                                          style: TextStyle(
-                                                            fontSize: 11,
-                                                            fontWeight: FontWeight.w600,
-                                                            color: c.brandStrong,
-                                                          ),
-                                                        ),
-                                                      ),
-                                                    ),
-                                                ],
-                                              ),
-                                              if (formula.isNotEmpty && formula.toLowerCase() != medicineName.toLowerCase()) ...[
-                                                const SizedBox(height: 4),
-                                                Row(
-                                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                                  children: [
-                                                    Padding(
-                                                      padding: const EdgeInsets.only(top: 1),
-                                                      child: Icon(Icons.biotech_rounded, size: 13, color: dctx.comfort.brand),
-                                                    ),
-                                                    const SizedBox(width: 4),
-                                                    Expanded(
-                                                      child: Text(
-                                                        formula,
-                                                        maxLines: 2,
-                                                        style: TextStyle(
-                                                          fontSize: 11.5,
-                                                          color: dctx.comfort.textSecondary,
-                                                          fontStyle: FontStyle.italic,
-                                                        ),
-                                                        overflow: TextOverflow.ellipsis,
-                                                      ),
-                                                    ),
-                                                  ],
-                                                ),
-                                              ],
-                                            ],
-                                          ),
-                                        ),
-                                        const SizedBox(width: 10),
-
-                                        // Stock Badges & Prescribe Button
-                                        Column(
-                                          mainAxisSize: MainAxisSize.min,
-                                          crossAxisAlignment: CrossAxisAlignment.end,
-                                          children: [
-                                            if (isOutOfStock) ...[
-                                              Container(
-                                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                                decoration: BoxDecoration(
-                                                  color: dctx.comfort.dangerBg,
-                                                  borderRadius: BorderRadius.circular(8),
-                                                  border: Border.all(color: dctx.comfort.danger, width: 0.8),
-                                                ),
-                                                child: Row(
-                                                  mainAxisSize: MainAxisSize.min,
-                                                  children: [
-                                                    Icon(Icons.cancel_outlined, size: 12, color: dctx.comfort.danger),
-                                                    const SizedBox(width: 4),
-                                                    Text(
-                                                      'Avail: 0',
-                                                      style: TextStyle(
-                                                        color: dctx.comfort.danger,
-                                                        fontWeight: FontWeight.bold,
-                                                        fontSize: 11,
-                                                      ),
-                                                    ),
-                                                  ],
-                                                ),
-                                              ),
-                                            ] else if (isLowStock) ...[
-                                              Container(
-                                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                                decoration: BoxDecoration(
-                                                  color: dctx.comfort.warningBg,
-                                                  borderRadius: BorderRadius.circular(8),
-                                                  border: Border.all(color: dctx.comfort.warning, width: 0.8),
-                                                ),
-                                                child: Row(
-                                                  mainAxisSize: MainAxisSize.min,
-                                                  children: [
-                                                    Icon(Icons.warning_amber_rounded, size: 13, color: dctx.comfort.warning),
-                                                    const SizedBox(width: 3),
-                                                    Text(
-                                                      'Avail: $availableStock',
-                                                      style: TextStyle(
-                                                        color: dctx.comfort.warning,
-                                                        fontWeight: FontWeight.bold,
-                                                        fontSize: 11,
-                                                      ),
-                                                    ),
-                                                  ],
-                                                ),
-                                              ),
-                                            ] else ...[
-                                              Container(
-                                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                                decoration: BoxDecoration(
-                                                  color: dctx.comfort.successBg,
-                                                  borderRadius: BorderRadius.circular(8),
-                                                  border: Border.all(color: dctx.comfort.success, width: 0.8),
-                                                ),
-                                                child: Text(
-                                                  'Avail: $availableStock',
-                                                  style: TextStyle(
-                                                    color: dctx.comfort.success,
-                                                    fontWeight: FontWeight.bold,
-                                                    fontSize: 11,
-                                                  ),
-                                                ),
-                                              ),
-                                            ],
-                                            if (reservedCount > 0)
-                                              Padding(
-                                                padding: const EdgeInsets.only(top: 2),
-                                                child: Text(
-                                                  '$reservedCount reserved',
-                                                  style: TextStyle(
-                                                    fontSize: 9.5,
-                                                    color: dctx.comfort.warning,
-                                                    fontStyle: FontStyle.italic,
-                                                  ),
-                                                ),
-                                              ),
-                                          ],
-                                        ),
-                                        const SizedBox(width: 10),
-
-                                        // Action Buttons: One-Tap Add OR Added (Edit / Remove)
-                                        if (isAlreadyPrescribed) ...[
-                                          Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              Container(
-                                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-                                                decoration: BoxDecoration(
-                                                  color: dctx.comfort.brand.withValues(alpha: 0.15),
-                                                  borderRadius: BorderRadius.circular(8),
-                                                  border: Border.all(color: dctx.comfort.brand, width: 1),
-                                                ),
-                                                child: Row(
-                                                  mainAxisSize: MainAxisSize.min,
-                                                  children: [
-                                                    Icon(Icons.check_circle, color: dctx.comfort.brand, size: 14),
-                                                    const SizedBox(width: 4),
-                                                    Text(
-                                                      _medAddedText(existingMed),
-                                                      style: TextStyle(
-                                                        color: dctx.comfort.brand,
-                                                        fontWeight: FontWeight.bold,
-                                                        fontSize: 11,
-                                                      ),
-                                                    ),
-                                                  ],
-                                                ),
-                                              ),
-                                              const SizedBox(width: 5),
-                                              InkWell(
-                                                onTap: () async {
-                                                  final res = await _addMedicineDialog(
-                                                    inventoryMed: m,
-                                                    existingPrescriptionMed: existingMed,
-                                                    callerContext: dialogCtx,
-                                                  );
-                                                  if (res == true && dialogCtx.mounted) {
-                                                    await Future.delayed(const Duration(milliseconds: 100));
-                                                    closeSelectionDialog();
-                                                  } else if (dialogCtx.mounted) {
-                                                    setDialogState(() {});
-                                                  }
-                                                },
-                                                borderRadius: BorderRadius.circular(6),
-                                                child: Container(
-                                                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
-                                                  decoration: BoxDecoration(
-                                                    color: dctx.comfort.surfaceSunken,
-                                                    borderRadius: BorderRadius.circular(6),
-                                                  ),
-                                                  child: Row(
-                                                    mainAxisSize: MainAxisSize.min,
-                                                    children: [
-                                                      Icon(Icons.edit, size: 12, color: dctx.comfort.textPrimary),
-                                                      const SizedBox(width: 3),
-                                                      Text(
-                                                        'Edit',
-                                                        style: TextStyle(
-                                                          fontSize: 11,
-                                                          fontWeight: FontWeight.w600,
-                                                          color: dctx.comfort.textPrimary,
-                                                        ),
-                                                      ),
-                                                    ],
-                                                  ),
-                                                ),
-                                              ),
-                                              const SizedBox(width: 4),
-                                              InkWell(
-                                                onTap: () {
-                                                  setState(() {
-                                                    widget.prescriptions.remove(existingMed);
-                                                  });
-                                                  setDialogState(() {});
-                                                },
-                                                borderRadius: BorderRadius.circular(6),
-                                                child: Container(
-                                                  padding: const EdgeInsets.all(5),
-                                                  decoration: BoxDecoration(
-                                                    color: dctx.comfort.danger.withValues(alpha: 0.12),
-                                                    borderRadius: BorderRadius.circular(6),
-                                                  ),
-                                                  child: Icon(Icons.close, size: 13, color: dctx.comfort.danger),
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ] else ...[
-                                          Container(
-                                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                                            decoration: BoxDecoration(
-                                              color: isOutOfStock
-                                                  ? dctx.comfort.surfaceSunken
-                                                  : (isLowStock ? dctx.comfort.warning : dctx.comfort.brand),
-                                              borderRadius: BorderRadius.circular(8),
-                                            ),
-                                            child: Row(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                if (isOutOfStock) ...[
-                                                  Icon(
-                                                    Icons.block,
-                                                    color: dctx.comfort.textMuted,
-                                                    size: 14,
-                                                  ),
-                                                  const SizedBox(width: 4),
-                                                ],
-                                                Text(
-                                                  isOutOfStock ? 'Out of Stock' : '+ Select',
-                                                  style: TextStyle(
-                                                    color: isOutOfStock ? dctx.comfort.textMuted : dctx.comfort.onBrand,
-                                                    fontWeight: FontWeight.bold,
-                                                    fontSize: 11.5,
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                        ],
-                                      ],
-                                    ),
-                                  ),
+                                  onEdit: () async {
+                                    final res = await _addMedicineDialog(
+                                      inventoryMed: m,
+                                      existingPrescriptionMed: existingMed,
+                                      callerContext: dialogCtx,
+                                    );
+                                    if (res == true && dialogCtx.mounted) {
+                                      await Future.delayed(const Duration(milliseconds: 100));
+                                      closeSelectionDialog();
+                                    } else if (dialogCtx.mounted) {
+                                      setDialogState(() {});
+                                    }
+                                  },
+                                  onRemove: () {
+                                    setState(() {
+                                      widget.prescriptions.remove(existingMed);
+                                    });
+                                    setDialogState(() {});
+                                  },
                                 );
                               },
                             ),

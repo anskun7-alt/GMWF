@@ -1808,6 +1808,7 @@ class _PatientQueueState extends State<PatientQueue> {
     }
 
     Timer? searchDebounce;
+    String? stockNotice;
 
     await showDialog(
       context: parentContext,
@@ -2146,6 +2147,13 @@ class _PatientQueueState extends State<PatientQueue> {
                             }).toList(),
                           ),
                         ),
+                        if (stockNotice != null) ...[
+                          const SizedBox(height: 10),
+                          MedicineSearchNotice(
+                            text: stockNotice!,
+                            onClose: () => setModalState(() => stockNotice = null),
+                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -2244,312 +2252,134 @@ class _PatientQueueState extends State<PatientQueue> {
                   // Results list
                   Flexible(
                     child: filteredMeds.isEmpty
-                        ? Center(
-                            child: Padding(
-                              padding: const EdgeInsets.all(32),
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(Icons.search_off_rounded, size: 48, color: ctx.comfort.textMuted),
-                                  const SizedBox(height: 12),
-                                  Text(
-                                    queryCtrl.text.isNotEmpty
-                                        ? 'No medicines matching "${queryCtrl.text}"'
-                                        : 'No medicines in this category',
-                                    style: TextStyle(fontSize: 14, color: ctx.comfort.textSecondary),
-                                  ),
-                                ],
-                              ),
-                            ),
+                        ? MedicineSearchEmpty(
+                            query: queryCtrl.text,
+                            onAddCustom: () async {
+                              final newMed = await _showAddMedicineSubDialog(
+                                branchId: branchId,
+                                currentMeds: currentMeds,
+                                daysOfMedicine: daysOfMedicine,
+                                excludeSerial: excludeSerial,
+                                patientCamp: patientCamp,
+                                inventoryMed: null,
+                              );
+                              if (newMed != null) onMedicineAdded(newMed);
+                              if (dialogCtx.mounted) setModalState(() {});
+                            },
                           )
                         : ListView.separated(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                            padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 6),
                             itemCount: filteredMeds.length,
                             separatorBuilder: (dctx, __) => Divider(
                               height: 1,
+                              thickness: 0.8,
                               color: dctx.comfort.border,
+                              indent: 14,
+                              endIndent: 14,
                             ),
                             itemBuilder: (ctx, i) {
                               final m = filteredMeds[i];
-                              final abbrev = _getMedAbbrev(m);
-                              final namePart = (m['name'] ?? '').toString().trim();
-                              final medType = (m['type'] ?? m['dosageForm'] ?? m['form'] ?? '').toString().trim();
+                              final medicineName = (m['name'] ?? '').toString().trim();
+                              final medType = DoctorMedicineWords.typeOf(m);
                               final dose = (m['dose'] ?? '').toString().trim();
-                              final formula = (m['formula'] ?? '').toString().trim();
-                              final availableStock = _getAvailableStock(
-                                m,
-                                branchId: branchId,
-                                currentMeds: currentMeds,
-                                excludeSerial: excludeSerial,
-                                patientCamp: patientCamp,
-                                daysOfMedicine: daysOfMedicine,
-                                within: modalGroups,
-                              );
+                              // Nebulization: the line under the name says what is on the
+                              // shelf of Ventolin and saline.
+                              final formula = (m['kitStock'] ?? m['formula'] ?? '').toString().trim();
+                              final availableStock = availOf[m] ?? 0;
                               final isOutOfStock = availableStock <= 0;
-                              final isLowStock = availableStock > 0 && availableStock <= 10;
-                              final existingIdx = currentMeds.indexWhere((cm) {
-                                if (m['id'] != null && cm['inventoryId'] != null) {
-                                  return cm['inventoryId'].toString() == m['id'].toString();
-                                }
-                                final cmName = (cm['name'] ?? '').toString().trim().toLowerCase();
-                                final cmType = (cm['type'] ?? '').toString().toLowerCase().trim();
-                                final cmDose = (cm['dose'] ?? cm['dosage'] ?? '').toString().toLowerCase().trim();
-                                final nName = namePart.toLowerCase();
-                                final nType = medType.toLowerCase();
+
+                              // The line of this prescription that is this medicine, if any:
+                              // by stock id (any batch of the medicine), else by name + form + strength.
+                              int findExistingIndex() {
+                                final ids = <String>{
+                                  ...((m['_batchIds'] as List?)?.map((e) => e.toString().trim()) ?? const <String>[]),
+                                  (m['id'] ?? m['medicineId'] ?? '').toString().trim(),
+                                }..removeWhere((e) => e.isEmpty || e == 'unknown' || e == 'null');
+                                final nName = medicineName.toLowerCase();
+                                final nType = (m['type'] ?? m['dosageForm'] ?? m['form'] ?? '').toString().trim().toLowerCase();
                                 final nDose = dose.toLowerCase();
-                                return cmName == nName &&
-                                    (cmType.isEmpty || nType.isEmpty || cmType == nType) &&
-                                    (cmDose.isEmpty || nDose.isEmpty || cmDose == nDose);
-                              });
+                                return currentMeds.indexWhere((cm) {
+                                  final cmId = (cm['inventoryId'] ?? cm['medicineId'])?.toString().trim();
+                                  if (ids.isNotEmpty && cmId != null && cmId.isNotEmpty && cmId != 'unknown' && cmId != 'null') {
+                                    return ids.contains(cmId);
+                                  }
+                                  final cmName = (cm['name'] ?? '').toString().trim().toLowerCase();
+                                  if (cmName.isEmpty || nName.isEmpty || cmName != nName) return false;
+                                  final cmType = (cm['type'] ?? '').toString().toLowerCase().trim();
+                                  final cmDose = (cm['dose'] ?? cm['dosage'] ?? '').toString().toLowerCase().trim();
+                                  if (cmType.isNotEmpty && nType.isNotEmpty && cmType != nType) return false;
+                                  if (cmDose.isNotEmpty && nDose.isNotEmpty && cmDose != nDose) return false;
+                                  return true;
+                                });
+                              }
+
+                              final existingIdx = findExistingIndex();
                               final isAlreadyPrescribed = existingIdx != -1;
+                              final existingMed = isAlreadyPrescribed ? currentMeds[existingIdx] : null;
 
-                              final label = abbrev.isNotEmpty &&
-                                      !namePart.toLowerCase().startsWith(abbrev.toLowerCase())
-                                  ? '$abbrev $namePart'
-                                  : namePart;
+                              Future<void> openMedicine() async {
+                                final res = await _showAddMedicineSubDialog(
+                                  branchId: branchId,
+                                  currentMeds: currentMeds,
+                                  daysOfMedicine: daysOfMedicine,
+                                  excludeSerial: excludeSerial,
+                                  patientCamp: patientCamp,
+                                  inventoryMed: m,
+                                  existingMed: existingMed,
+                                );
+                                if (res != null) {
+                                  if (res['_deleted'] == true) {
+                                    if (existingMed != null) currentMeds.remove(existingMed);
+                                  } else if (existingMed != null) {
+                                    final idx = currentMeds.indexOf(existingMed);
+                                    if (idx != -1) currentMeds[idx] = res;
+                                  } else {
+                                    onMedicineAdded(res);
+                                  }
+                                }
+                                if (dialogCtx.mounted) setModalState(() {});
+                              }
 
-                              return ListTile(
-                                dense: true,
-                                tileColor: isAlreadyPrescribed ? ctx.comfort.brand.withValues(alpha: 0.08) : null,
-                                contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                                leading: MedicineIconBadge(name: namePart, type: medType, size: 26, iconSize: 14),
-                                minLeadingWidth: 26,
-                                title: Row(
-                                  children: [
-                                    Flexible(
-                                      child: Text(
-                                        label,
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.bold,
-                                          fontSize: 14,
-                                          color: isOutOfStock
-                                              ? ctx.comfort.danger
-                                              : ctx.comfort.textPrimary,
-                                        ),
-                                      ),
-                                    ),
-                                    if (medType.isNotEmpty) ...[
-                                      const SizedBox(width: 6),
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
-                                        decoration: BoxDecoration(
-                                          color: ctx.comfort.brand.withValues(alpha: 0.1),
-                                          borderRadius: BorderRadius.circular(6),
-                                          border: Border.all(color: ctx.comfort.brand.withValues(alpha: 0.3), width: 0.5),
-                                        ),
-                                        child: Text(
-                                          medType,
-                                          style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: ctx.comfort.brand),
-                                        ),
-                                      ),
-                                    ],
-                                    if (dose.isNotEmpty) ...[
-                                      const SizedBox(width: 4),
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
-                                        decoration: BoxDecoration(
-                                          color: ctx.comfort.surfaceSunken,
-                                          borderRadius: BorderRadius.circular(6),
-                                        ),
-                                        child: Text(
-                                          dose,
-                                          style: TextStyle(
-                                            fontSize: 10,
-                                            color: ctx.comfort.textSecondary,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                                subtitle: formula.isNotEmpty
-                                    ? Row(
-                                        children: [
-                                          Icon(Icons.biotech_rounded, size: 13, color: ctx.comfort.brand),
-                                          const SizedBox(width: 4),
-                                          Flexible(
-                                            child: Text(
-                                              formula,
-                                              style: TextStyle(
-                                                fontSize: 11,
-                                                fontStyle: FontStyle.italic,
-                                                color: ctx.comfort.textSecondary,
-                                              ),
-                                              overflow: TextOverflow.ellipsis,
-                                            ),
-                                          ),
-                                        ],
-                                      )
-                                    : null,
-                                trailing: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                      decoration: BoxDecoration(
-                                        color: isOutOfStock
-                                            ? context.comfort.dangerBg
-                                            : (isLowStock ? ctx.comfort.warningBg : ctx.comfort.successBg),
-                                        borderRadius: BorderRadius.circular(8),
-                                        border: Border.all(
-                                          color: isOutOfStock
-                                              ? ctx.comfort.danger
-                                              : (isLowStock ? ctx.comfort.warning : ctx.comfort.success),
-                                          width: 0.8,
-                                        ),
-                                      ),
-                                      child: Text(
-                                        'Stock: $availableStock',
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.bold,
-                                          color: isOutOfStock
-                                              ? ctx.comfort.danger
-                                              : (isLowStock ? ctx.comfort.warning : ctx.comfort.success),
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Builder(
-                                      builder: (context) {
-                                         int findExistingIndex() {
-                                           final mId = (m['id'] ?? m['medicineId'])?.toString().trim();
-                                           final nName = (m['name'] ?? '').toString().trim().toLowerCase();
-                                           final nType = (m['type'] ?? m['dosageForm'] ?? m['form'] ?? '').toString().trim().toLowerCase();
-                                           final nDose = (m['dose'] ?? '').toString().trim().toLowerCase();
-
-                                           return currentMeds.indexWhere((cm) {
-                                             final cmId = (cm['inventoryId'] ?? cm['medicineId'])?.toString().trim();
-                                             if (mId != null && mId.isNotEmpty && mId != 'unknown' &&
-                                                 cmId != null && cmId.isNotEmpty && cmId != 'unknown') {
-                                               return cmId == mId;
-                                             }
-                                             final cmName = (cm['name'] ?? '').toString().trim().toLowerCase();
-                                             if (cmName.isEmpty || nName.isEmpty || cmName != nName) return false;
-                                             final cmType = (cm['type'] ?? '').toString().toLowerCase().trim();
-                                             final cmDose = (cm['dose'] ?? cm['dosage'] ?? '').toString().toLowerCase().trim();
-                                             if (cmType.isNotEmpty && nType.isNotEmpty && cmType != nType) return false;
-                                             if (cmDose.isNotEmpty && nDose.isNotEmpty && cmDose != nDose) return false;
-                                             return true;
-                                           });
-                                         }
-
-                                         final existingIdx = findExistingIndex();
-                                         final isAlreadyPrescribed = existingIdx != -1;
-                                         final existingMed = isAlreadyPrescribed ? currentMeds[existingIdx] : null;
-
-                                         return ElevatedButton(
-                                           style: ElevatedButton.styleFrom(
-                                             backgroundColor: isAlreadyPrescribed
-                                                 ? context.comfort.success
-                                                 : (isOutOfStock
-                                                     ? context.comfort.surfaceSunken
-                                                     : (isLowStock ? context.comfort.warning : context.comfort.brand)),
-                                             foregroundColor: context.comfort.onBrand,
-                                             disabledBackgroundColor: context.comfort.surfaceSunken,
-                                             disabledForegroundColor: context.comfort.textMuted,
-                                             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                             minimumSize: Size.zero,
-                                             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
-                                           ),
-                                           // No stock: not selectable (a medicine already on
-                                           // this prescription can still be edited/removed).
-                                           onPressed: (isOutOfStock && !isAlreadyPrescribed) ? null : () async {
-                                                   final res = await _showAddMedicineSubDialog(
-                                                     branchId: branchId,
-                                                     currentMeds: currentMeds,
-                                                     daysOfMedicine: daysOfMedicine,
-                                                     excludeSerial: excludeSerial,
-                                                     patientCamp: patientCamp,
-                                                     inventoryMed: m,
-                                                     existingMed: existingMed,
-                                                   );
-                                                   if (res != null) {
-                                                     if (res['_deleted'] == true) {
-                                                       if (existingMed != null) currentMeds.remove(existingMed);
-                                                     } else if (existingIdx != -1) {
-                                                       currentMeds[existingIdx] = res;
-                                                     } else {
-                                                       onMedicineAdded(res);
-                                                     }
-                                                     if (dialogCtx.mounted) {
-                                                       setModalState(() {});
-                                                     }
-                                                   }
-                                                 },
-                                           child: Text(
-                                             isAlreadyPrescribed ? 'Added (Edit)' : (isOutOfStock ? 'Out of Stock' : 'Select'),
-                                             style: TextStyle(
-                                               fontSize: 11.5,
-                                               fontWeight: FontWeight.bold,
-                                               color: (isOutOfStock && !isAlreadyPrescribed)
-                                                   ? context.comfort.textMuted
-                                                   : context.comfort.onBrand,
-                                             ),
-                                           ),
-                                         );
-                                       },
-                                     ),
-                                   ],
-                                 ),
-                                 onTap: (isOutOfStock && !isAlreadyPrescribed) ? null : () async {
-                                         int findExistingIndex() {
-                                           final mId = (m['id'] ?? m['medicineId'])?.toString().trim();
-                                           final nName = (m['name'] ?? '').toString().trim().toLowerCase();
-                                           final nType = (m['type'] ?? m['dosageForm'] ?? m['form'] ?? '').toString().trim().toLowerCase();
-                                           final nDose = (m['dose'] ?? '').toString().trim().toLowerCase();
-
-                                           return currentMeds.indexWhere((cm) {
-                                             final cmId = (cm['inventoryId'] ?? cm['medicineId'])?.toString().trim();
-                                             if (mId != null && mId.isNotEmpty && mId != 'unknown' &&
-                                                 cmId != null && cmId.isNotEmpty && cmId != 'unknown') {
-                                               return cmId == mId;
-                                             }
-                                             final cmName = (cm['name'] ?? '').toString().trim().toLowerCase();
-                                             if (cmName.isEmpty || nName.isEmpty || cmName != nName) return false;
-                                             final cmType = (cm['type'] ?? '').toString().toLowerCase().trim();
-                                             final cmDose = (cm['dose'] ?? cm['dosage'] ?? '').toString().toLowerCase().trim();
-                                             if (cmType.isNotEmpty && nType.isNotEmpty && cmType != nType) return false;
-                                             if (cmDose.isNotEmpty && nDose.isNotEmpty && cmDose != nDose) return false;
-                                             return true;
-                                           });
-                                         }
-
-                                         final existingIdx = findExistingIndex();
-                                         final existingMed = existingIdx != -1 ? currentMeds[existingIdx] : null;
-
-                                         final res = await _showAddMedicineSubDialog(
-                                           branchId: branchId,
-                                           currentMeds: currentMeds,
-                                           daysOfMedicine: daysOfMedicine,
-                                           excludeSerial: excludeSerial,
-                                           patientCamp: patientCamp,
-                                           inventoryMed: m,
-                                           existingMed: existingMed,
-                                         );
-                                         if (res != null) {
-                                           if (res['_deleted'] == true) {
-                                             if (existingMed != null) currentMeds.remove(existingMed);
-                                           } else if (existingIdx != -1) {
-                                             currentMeds[existingIdx] = res;
-                                           } else {
-                                             onMedicineAdded(res);
-                                           }
-                                           if (dialogCtx.mounted) {
-                                             setModalState(() {});
-                                           }
-                                         }
-                                       },
+                              // The row itself is shared with the doctor panel's search
+                              // (`doctor_medicine_fields.dart`), so both look the same.
+                              return DoctorMedicineSearchRow(
+                                key: ValueKey('med_item_${m['id'] ?? ''}_${medicineName}_${medType}_$dose'),
+                                name: medicineName,
+                                type: medType,
+                                dose: dose,
+                                formula: formula,
+                                available: availableStock,
+                                addedText: isAlreadyPrescribed ? DoctorMedicineWords.addedText(existingMed) : null,
+                                onTap: () async {
+                                  // No stock: not selectable (a medicine already on this
+                                  // prescription can still be opened to edit or remove it).
+                                  if (isOutOfStock && !isAlreadyPrescribed) {
+                                    setModalState(() {
+                                      stockNotice = m['kitMissing'] != null
+                                          ? 'Nebulization cannot be prescribed: ${m['kitMissing']}.'
+                                          : 'Out of Stock: "$medicineName" has none available and cannot be selected.';
+                                    });
+                                    return;
+                                  }
+                                  setModalState(() => stockNotice = null);
+                                  await openMedicine();
+                                },
+                                onEdit: openMedicine,
+                                onRemove: () {
+                                  currentMeds.remove(existingMed);
+                                  if (dialogCtx.mounted) setModalState(() {});
+                                },
                               );
                             },
                           ),
                   ),
 
                   // Modal Footer
-                  Divider(height: 1, color: ctx.comfort.border),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                    decoration: BoxDecoration(
+                      border: Border(top: BorderSide(color: ctx.comfort.border)),
+                    ),
                     child: Row(
                       children: [
                         OutlinedButton(
@@ -2570,7 +2400,7 @@ class _PatientQueueState extends State<PatientQueue> {
                             }
                           },
                           style: OutlinedButton.styleFrom(
-                            backgroundColor: ctx.comfort.brand.withValues(alpha: 0.06),
+                            backgroundColor: ctx.comfort.surface,
                             foregroundColor: ctx.comfort.brand,
                             side: BorderSide(
                               color: ctx.comfort.brand.withValues(alpha: 0.35),
@@ -2587,7 +2417,7 @@ class _PatientQueueState extends State<PatientQueue> {
                               Container(
                                 padding: const EdgeInsets.all(2),
                                 decoration: BoxDecoration(
-                                  color: ctx.comfort.brand.withValues(alpha: 0.16),
+                                  color: ctx.comfort.brandSoft,
                                   shape: BoxShape.circle,
                                 ),
                                 child: Icon(
