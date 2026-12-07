@@ -435,7 +435,7 @@ class _DispensarScreenState extends State<DispensarScreen> with AutomaticKeepAli
             behavior: SnackBarBehavior.floating,
             duration: const Duration(seconds: 8),
             action: SnackBarAction(
-              label: 'OPEN INVENTORY',
+              label: 'OPEN THIS MEDICINE',
               textColor: context.comfort.onBrand,
               onPressed: () {
                 Navigator.push(
@@ -444,6 +444,7 @@ class _DispensarScreenState extends State<DispensarScreen> with AutomaticKeepAli
                     builder: (_) => InventoryPage(
                       branchId: widget.branchId,
                       isDispenser: true,
+                      initialSearch: medName,
                     ),
                   ),
                 );
@@ -1274,6 +1275,7 @@ class _DispensarScreenState extends State<DispensarScreen> with AutomaticKeepAli
                   builder: (_) => InventoryPage(
                     branchId: widget.branchId,
                     isDispenser: true,
+                    initialSearch: medName.toString(),
                   ),
                 ),
               );
@@ -1284,7 +1286,7 @@ class _DispensarScreenState extends State<DispensarScreen> with AutomaticKeepAli
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
             ),
-            child: const Text('Open Inventory', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+            child: const Text('Open this medicine', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
           ),
           const SizedBox(width: 4),
           IconButton(

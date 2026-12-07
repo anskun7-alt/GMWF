@@ -71,6 +71,9 @@ class InventoryPage extends StatefulWidget {
   final bool isReadOnly;
   final String? initialTabKey;
 
+  /// Opens the list already searched for this medicine (a restock message leads here).
+  final String? initialSearch;
+
   const InventoryPage({
     super.key,
     required this.branchId,
@@ -81,6 +84,7 @@ class InventoryPage extends StatefulWidget {
     this.isDoctor = false,
     this.isReadOnly = false,
     this.initialTabKey,
+    this.initialSearch,
   });
 
   static bool isHigherAuthorityRole(Map<dynamic, dynamic>? userData) {
@@ -357,6 +361,8 @@ class _InventoryPageState extends State<InventoryPage>
   @override
   void initState() {
     super.initState();
+    final firstSearch = (widget.initialSearch ?? '').trim();
+    if (firstSearch.isNotEmpty) _searchCtrl.text = firstSearch;
     // One list drives the sidebar, the phone tab strip and the tab views, so they can never
     // disagree (the Supervisor's sidebar listed tabs the view did not build).
     final keys = _tabKeys;
