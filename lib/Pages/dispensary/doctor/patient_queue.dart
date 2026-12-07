@@ -1197,6 +1197,8 @@ class _PatientQueueState extends State<PatientQueue> {
       row['quantity'] = q.toInt() == q ? q.toInt() : q;
       row['_batches'] = g.batches;
       row['_batchIds'] = g.batchIds;
+      // Held for other patients' prescriptions not given out yet (shown as "n reserved").
+      row['_reserved'] = g.reserved;
       row['id'] = (first['medicineId'] ?? first['id']).toString();
       out.add(row);
     }
@@ -1349,7 +1351,11 @@ class _PatientQueueState extends State<PatientQueue> {
                   ),
                   if (isInventory) ...[
                     const SizedBox(height: 8),
-                    MedicineStockNote(available: availableStock, med: inventoryMed ?? existingMed),
+                    MedicineStockNote(
+                      available: availableStock,
+                      reserved: ((inventoryMed?['_reserved'] as num?) ?? 0).round(),
+                      med: inventoryMed ?? existingMed,
+                    ),
                     if (formula.isNotEmpty) ...[
                       const SizedBox(height: 6),
                       MedicineFormulaLine(formula: formula),
@@ -2349,6 +2355,7 @@ class _PatientQueueState extends State<PatientQueue> {
                                 dose: dose,
                                 formula: formula,
                                 available: availableStock,
+                                reserved: ((m['_reserved'] as num?) ?? 0).round(),
                                 addedText: isAlreadyPrescribed ? DoctorMedicineWords.addedText(existingMed) : null,
                                 onTap: () async {
                                   // No stock: not selectable (a medicine already on this
