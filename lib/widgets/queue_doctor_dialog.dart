@@ -449,25 +449,38 @@ class _QueueDoctorDialogState extends State<QueueDoctorDialog> {
                       ),
                     ),
                   ],
-                  Wrap(
-                    alignment: WrapAlignment.end,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: 12,
-                    runSpacing: 8,
-                    children: [
-                      OutlinedButton.icon(
+                  // Two equal halves across the whole footer; stacked full width when narrow.
+                  LayoutBuilder(
+                    builder: (context, box) {
+                      const minHeight = Size.fromHeight(44);
+                      final broadcast = OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(minimumSize: minHeight),
                         onPressed: _isHealing ? null : _runBroadcast,
                         icon: const Icon(Icons.broadcast_on_personal_rounded, size: 18),
-                        label: const Text('Universal Force Broadcast'),
-                      ),
-                      FilledButton.icon(
+                        label: const Text('Universal Force Broadcast', overflow: TextOverflow.ellipsis),
+                      );
+                      final heal = FilledButton.icon(
+                        style: FilledButton.styleFrom(minimumSize: minHeight),
                         onPressed: _isHealing ? null : _runHealing,
                         icon: _isHealing
                             ? SizedBox(width: 14, height: 14, child: CircularProgressIndicator(color: c.onBrand, strokeWidth: 2))
                             : const Icon(Icons.auto_fix_high_rounded, size: 18),
-                        label: Text(_isHealing ? 'Healing & Syncing...' : 'Auto-Heal & Flush Now'),
-                      ),
-                    ],
+                        label: Text(_isHealing ? 'Healing & Syncing...' : 'Auto-Heal & Flush Now', overflow: TextOverflow.ellipsis),
+                      );
+                      if (box.maxWidth < 440) {
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [heal, const SizedBox(height: 8), broadcast],
+                        );
+                      }
+                      return Row(
+                        children: [
+                          Expanded(child: broadcast),
+                          const SizedBox(width: 12),
+                          Expanded(child: heal),
+                        ],
+                      );
+                    },
                   ),
                 ],
               ),
