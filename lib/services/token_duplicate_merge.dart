@@ -153,7 +153,8 @@ class TokenDuplicateMerge {
   /// (user, 2026-12-07, after a dry run: 432 of 1,271 copies on one PC). Same name (or blank
   /// in one), same medicines (or none in one), the same CNIC digits (or none in one), and no
   /// clash in the dispense state. The patient id and time fields may differ: they are what
-  /// the re-sends changed. A different CNIC or name is never merged here.
+  /// the re-sends changed. A different name is never merged here; a different CNIC only
+  /// when the name and the medicines are written in both and equal (see below).
   static bool sameVisitAsMain(Map copy, Map main) {
     final xn = _name(copy), pn = _name(main);
     if (xn.isNotEmpty && pn.isNotEmpty && xn != pn) return false;
@@ -163,7 +164,13 @@ class TokenDuplicateMerge {
     bool notYet(String s) => s.isEmpty || _notYet.contains(s);
     if (xd != pd && !notYet(xd) && !notYet(pd)) return false;
     final xc = _digits(copy['patientCnic'] ?? copy['cnic']), pc = _digits(main['patientCnic'] ?? main['cnic']);
-    if (xc.isNotEmpty && pc.isNotEmpty && xc != pc) return false;
+    if (xc.isNotEmpty && pc.isNotEmpty && xc != pc) {
+      // Another CNIC (user, 2026-12-07: "also move the 744 with different cnic"): the same
+      // visit with its CNIC corrected. Only with proof on both sides: the name AND the
+      // medicines are written in both and equal. A blank name or no medicines in one of
+      // them could be another patient, so that copy stays.
+      return xn.isNotEmpty && pn.isNotEmpty && xm.isNotEmpty && pm.isNotEmpty;
+    }
     return true;
   }
 
