@@ -51,7 +51,7 @@
 
 **1. دوا کی تلاش میں ڈھونڈیں**
 
-📷 **اسکرین شاٹ d10:** Formulary Inventory Search کی ونڈو: "nebu" لکھیں۔
+📷 **اسکرین شاٹ d10:** Select Prescription Medicine کی ونڈو: "nebu" لکھیں۔
 **نشان:** (1) تلاش کا خانہ، (2) Nebulization، ایک ہی چیز: Ventolin 0.5 ml + Saline 1 ml، (3) Stock: ابھی کتنی دی جا سکتی ہیں، (4) Added (Edit): نسخے میں شامل ہے۔
 
 **2. تعداد لکھیں**

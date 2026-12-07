@@ -49,7 +49,7 @@
 
 **1. Find it in the medicine search**
 
-📷 **SCREENSHOT d10:** the Formulary Inventory Search window: type "nebu".
+📷 **SCREENSHOT d10:** the Select Prescription Medicine window: type "nebu".
 **Mark:** (1) the search box, (2) Nebulization, one item: Ventolin 0.5 ml + Saline 1 ml, (3) Stock: how many can be given now, (4) Added (Edit): it is on the prescription.
 
 **2. Set how many**

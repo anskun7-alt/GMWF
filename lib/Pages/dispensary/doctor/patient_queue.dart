@@ -801,24 +801,32 @@ class _PatientQueueState extends State<PatientQueue> {
     final reasonCtrl = TextEditingController();
     final approved = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: ctx.comfort.surface,
-        shape: _dialogShape(ctx),
-        title: _dialogTitle(ctx, Icons.check_circle_outline_rounded, ctx.comfort.success, 'Approve Exception'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text('Why are you allowing this patient (${data['patientName']}) to get a token again today?'),
-            const SizedBox(height: 12),
-            TextField(
-              controller: reasonCtrl,
-              decoration: const InputDecoration(
-                hintText: 'Enter reason (e.g. emergency, correction)',
-                border: OutlineInputBorder(),
+      builder: (ctx) => DoctorDeskDialog(
+        icon: Icons.check_circle_outline_rounded,
+        tone: ctx.comfort.success,
+        title: 'Approve Exception',
+        subtitle: 'A second token today for ${data['patientName']}',
+        content: SizedBox(
+          width: 420,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Why may this patient get a token again today?'),
+              const SizedBox(height: 12),
+              TextField(
+                controller: reasonCtrl,
+                autofocus: true,
+                decoration: const InputDecoration(
+                  labelText: 'Reason',
+                  hintText: 'For example: emergency, correction',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+                maxLines: 2,
               ),
-              maxLines: 2,
-            ),
-          ],
+            ],
+          ),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
@@ -916,7 +924,7 @@ class _PatientQueueState extends State<PatientQueue> {
           _localExceptionRequests = _loadLocalExceptionRequests();
         });
         AppToast.showSnackBar(context, SnackBar(
-          content: Text('✅ Exception approved. Restriction cleared.'),
+          content: Text('Exception approved. The patient can get a token again today.'),
           backgroundColor: context.comfort.success,
         ));
       }
@@ -933,13 +941,23 @@ class _PatientQueueState extends State<PatientQueue> {
 
     final rejected = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: ctx.comfort.surface,
-        shape: _dialogShape(ctx),
-        title: _dialogTitle(ctx, Icons.cancel_outlined, ctx.comfort.danger, 'Reject Exception'),
-        content: TextField(
-          controller: reasonCtrl,
-          decoration: const InputDecoration(hintText: 'Reason for rejection'),
+      builder: (ctx) => DoctorDeskDialog(
+        icon: Icons.cancel_outlined,
+        tone: ctx.comfort.danger,
+        title: 'Reject Exception',
+        subtitle: 'No second token today for ${data['patientName'] ?? 'this patient'}',
+        content: SizedBox(
+          width: 420,
+          child: TextField(
+            controller: reasonCtrl,
+            autofocus: true,
+            decoration: const InputDecoration(
+              labelText: 'Reason for rejection',
+              border: OutlineInputBorder(),
+              isDense: true,
+            ),
+            maxLines: 2,
+          ),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
@@ -997,7 +1015,7 @@ class _PatientQueueState extends State<PatientQueue> {
           _localExceptionRequests = _loadLocalExceptionRequests();
         });
         AppToast.showSnackBar(context, SnackBar(
-          content: Text('❌ Exception request rejected.'),
+          content: Text('Exception request rejected.'),
           backgroundColor: context.comfort.danger,
         ));
       }
@@ -1769,25 +1787,63 @@ class _PatientQueueState extends State<PatientQueue> {
         : StockReader.groups(modalPool, excludeSerial: excludeSerial, forPrescribing: true);
     final fallbackStock = _stockRowsFor(modalGroups);
 
+    // Same quick words, groups and wording as the doctor panel's medicine search
+    // (`doctor_right_panel.dart` `_showMedicineSelectionDialog`): one window for the doctor.
     const quickSearchKeywords = [
-      'Paracetamol', 'Amoxicillin', 'Cipro', 'Omeprazole',
-      'Metformin', 'Diclofenac', 'Panadol', 'Flagyl'
+      'Panadol', 'Amoxil', 'Flagyl', 'Augmentin', 'Brufen', 'Ponstan', 'Piriton', 'Disprin',
+      'Risek', 'Avil', 'No-Spa', 'Gravinate', 'Cefspan', 'Ceftriaxone', 'Mucaine', 'Surbex',
     ];
 
-    const categoryTabs = [
-      {'id': 'all', 'label': 'All', 'icon': Icons.apps},
-      {'id': 'tablet', 'label': 'Tablets', 'icon': FontAwesomeIcons.tablets},
-      {'id': 'syrup', 'label': 'Syrups', 'icon': Icons.medication_liquid},
-      {'id': 'injection', 'label': 'Injections', 'icon': FontAwesomeIcons.syringe},
-      {'id': 'capsule', 'label': 'Capsules', 'icon': FontAwesomeIcons.capsules},
-      {'id': 'drop', 'label': 'Drops', 'icon': Icons.water_drop_outlined},
-    ];
+    // One group per medicine, checked in the same order as the doctor panel counts them.
+    String groupOf(Map<String, dynamic> m) {
+      final type = (m['type'] ?? m['dosageForm'] ?? m['form'] ?? '').toString().toLowerCase();
+      final name = (m['name'] ?? '').toString().toLowerCase();
+      if (type.contains('tab') || name.contains('tab')) return 'Tablets';
+      if (type.contains('cap') || name.contains('cap')) return 'Capsules';
+      if (type.contains('syp') || type.contains('syrup') || type.contains('susp') ||
+          name.contains('syp') || name.contains('syrup')) return 'Syrups';
+      if (_isInjectionOrDrip(m)) return 'Injectables';
+      if (type.contains('drop') || name.contains('drop')) return 'Drops';
+      return 'Others';
+    }
+
+    Timer? searchDebounce;
 
     await showDialog(
       context: parentContext,
       builder: (dialogCtx) => StatefulBuilder(
         builder: (ctx, setModalState) {
           final query = queryCtrl.text.trim().toLowerCase();
+
+          // What can still be given, worked out once per rebuild for every medicine.
+          final availOf = Map<Map<String, dynamic>, int>.identity();
+          final groupCount = <String, int>{};
+          int inStockCount = 0;
+          for (final m in fallbackStock) {
+            final avail = _getAvailableStock(
+              m,
+              branchId: branchId,
+              currentMeds: currentMeds,
+              excludeSerial: excludeSerial,
+              patientCamp: patientCamp,
+              daysOfMedicine: daysOfMedicine,
+              within: modalGroups,
+            );
+            availOf[m] = avail;
+            if (avail > 0) inStockCount++;
+            final g = groupOf(m);
+            groupCount[g] = (groupCount[g] ?? 0) + 1;
+          }
+
+          final categoryTabs = [
+            {'id': 'all', 'label': 'All', 'icon': Icons.medical_services_outlined, 'count': fallbackStock.length},
+            {'id': 'Tablets', 'label': 'Tablets', 'icon': Icons.medication_rounded, 'count': groupCount['Tablets'] ?? 0},
+            {'id': 'Capsules', 'label': 'Capsules', 'icon': Icons.medication_liquid_rounded, 'count': groupCount['Capsules'] ?? 0},
+            {'id': 'Syrups', 'label': 'Syrups', 'icon': Icons.science_rounded, 'count': groupCount['Syrups'] ?? 0},
+            {'id': 'Injectables', 'label': 'Injectables & Drips', 'icon': Icons.vaccines_rounded, 'count': groupCount['Injectables'] ?? 0},
+            {'id': 'Drops', 'label': 'Drops', 'icon': Icons.water_drop_rounded, 'count': groupCount['Drops'] ?? 0},
+            {'id': 'Others', 'label': 'Others & Topicals', 'icon': Icons.healing_rounded, 'count': groupCount['Others'] ?? 0},
+          ];
 
           final filteredMeds = fallbackStock.where((m) {
             final name = (m['name'] ?? '').toString().toLowerCase();
@@ -1797,13 +1853,7 @@ class _PatientQueueState extends State<PatientQueue> {
             final packBarcode = (m['packBarcode'] ?? '').toString().toLowerCase();
             final type = (m['type'] ?? m['dosageForm'] ?? '').toString().toLowerCase();
 
-            if (selectedCategory != 'all') {
-              if (selectedCategory == 'injection') {
-                if (!_isInjectionOrDrip(m)) return false;
-              } else if (!type.contains(selectedCategory) && !name.contains(selectedCategory)) {
-                return false;
-              }
-            }
+            if (selectedCategory != 'all' && groupOf(m) != selectedCategory) return false;
 
             if (query.isNotEmpty) {
               final qNum = int.tryParse(query);
@@ -1828,16 +1878,7 @@ class _PatientQueueState extends State<PatientQueue> {
             final inStock = <Map<String, dynamic>>[];
             final outOfStock = <Map<String, dynamic>>[];
             for (final m in filteredMeds) {
-              final avail = _getAvailableStock(
-                m,
-                branchId: branchId,
-                currentMeds: currentMeds,
-                excludeSerial: excludeSerial,
-                patientCamp: patientCamp,
-                daysOfMedicine: daysOfMedicine,
-                within: modalGroups,
-              );
-              (avail > 0 ? inStock : outOfStock).add(m);
+              ((availOf[m] ?? 0) > 0 ? inStock : outOfStock).add(m);
             }
             filteredMeds
               ..clear()
@@ -1849,17 +1890,21 @@ class _PatientQueueState extends State<PatientQueue> {
             insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
             clipBehavior: Clip.antiAlias,
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 750, maxHeight: 680),
+              constraints: BoxConstraints(
+                maxWidth: 860,
+                maxHeight: MediaQuery.of(ctx).size.height * 0.88,
+              ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   // Dialog Header
                   Container(
-                    padding: const EdgeInsets.fromLTRB(20, 14, 12, 12),
+                    padding: const EdgeInsets.fromLTRB(20, 16, 12, 14),
                     decoration: BoxDecoration(
                       border: Border(bottom: BorderSide(color: ctx.comfort.border)),
                     ),
                     child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Container(
                           width: 32,
@@ -1872,11 +1917,55 @@ class _PatientQueueState extends State<PatientQueue> {
                           child: FaIcon(FontAwesomeIcons.pills, color: ctx.comfort.brand, size: 16),
                         ),
                         const SizedBox(width: 12),
-                        Text(
-                          'Formulary Inventory Search',
-                          style: Theme.of(ctx).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: ctx.comfort.textPrimary),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                'Select Prescription Medicine',
+                                style: Theme.of(ctx).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: ctx.comfort.textPrimary),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              const SizedBox(height: 3),
+                              Row(
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1.5),
+                                    decoration: BoxDecoration(
+                                      color: ctx.comfort.surfaceSunken,
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: Text(
+                                      '${fallbackStock.length} Stock Items',
+                                      style: TextStyle(color: ctx.comfort.textPrimary, fontSize: 10.5, fontWeight: FontWeight.w600),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1.5),
+                                    decoration: BoxDecoration(
+                                      color: ctx.comfort.successBg,
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: Text(
+                                      '$inStockCount In-Stock',
+                                      style: TextStyle(color: ctx.comfort.success, fontSize: 10.5, fontWeight: FontWeight.bold),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Flexible(
+                                    child: Text(
+                                      'Editing a saved prescription',
+                                      style: TextStyle(fontSize: 11, color: ctx.comfort.textSecondary),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
                         ),
-                        const Spacer(),
                         IconButton(
                           icon: Icon(Icons.close, color: ctx.comfort.textSecondary),
                           onPressed: () => Navigator.pop(dialogCtx),
@@ -1899,13 +1988,21 @@ class _PatientQueueState extends State<PatientQueue> {
                         TextField(
                           controller: queryCtrl,
                           autofocus: true,
-                          onChanged: (_) => setModalState(() {}),
+                          // Short wait after the last key: each rebuild re-counts the whole list.
+                          onChanged: (_) {
+                            searchDebounce?.cancel();
+                            searchDebounce = Timer(const Duration(milliseconds: 150), () {
+                              if (ctx.mounted) setModalState(() {});
+                            });
+                          },
+                          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: ctx.comfort.textPrimary),
                           decoration: InputDecoration(
-                            hintText: 'Search formulary by name, formula, roll no, or type...',
-                            prefixIcon: Icon(Icons.search, color: ctx.comfort.brand),
+                            hintText: 'Search by generic formula, name, dosage, form...',
+                            hintStyle: TextStyle(fontSize: 13.5, color: ctx.comfort.textMuted),
+                            prefixIcon: Icon(Icons.search, color: ctx.comfort.brand, size: 22),
                             suffixIcon: queryCtrl.text.isNotEmpty
                                 ? IconButton(
-                                    icon: const Icon(Icons.clear),
+                                    icon: Icon(Icons.clear, size: 18, color: ctx.comfort.textMuted),
                                     onPressed: () {
                                       queryCtrl.clear();
                                       setModalState(() {});
@@ -1914,10 +2011,18 @@ class _PatientQueueState extends State<PatientQueue> {
                                 : null,
                             filled: true,
                             fillColor: ctx.comfort.surface,
-                            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+                            isDense: true,
+                            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              borderSide: BorderSide(color: ctx.comfort.border),
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              borderSide: BorderSide(color: ctx.comfort.border),
+                            ),
                             focusedBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(12),
+                              borderRadius: BorderRadius.circular(14),
                               borderSide: BorderSide(color: ctx.comfort.brand, width: 2),
                             ),
                           ),
@@ -1995,21 +2100,44 @@ class _PatientQueueState extends State<PatientQueue> {
                                     size: 13,
                                     color: isSelected ? ctx.comfort.onBrand : ctx.comfort.brand,
                                   ),
-                                  label: Text(label),
+                                  label: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(label),
+                                      const SizedBox(width: 5),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                                        decoration: BoxDecoration(
+                                          color: isSelected
+                                              ? ctx.comfort.onBrand.withValues(alpha: 0.25)
+                                              : ctx.comfort.surfaceSunken,
+                                          borderRadius: BorderRadius.circular(8),
+                                        ),
+                                        child: Text(
+                                          '${cat['count']}',
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.bold,
+                                            color: isSelected ? ctx.comfort.onBrand : ctx.comfort.textPrimary,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                   selected: isSelected,
                                   selectedColor: ctx.comfort.brand,
                                   backgroundColor: ctx.comfort.surface,
                                   labelStyle: TextStyle(
                                     color: isSelected ? ctx.comfort.onBrand : ctx.comfort.textPrimary,
-                                    fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-                                    fontSize: 11.5,
+                                    fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
+                                    fontSize: 12,
                                   ),
                                   padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
                                   shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(10),
+                                    borderRadius: BorderRadius.circular(12),
                                     side: BorderSide(
                                       color: isSelected ? ctx.comfort.brand : ctx.comfort.border,
-                                      width: isSelected ? 1.2 : 0.8,
+                                      width: isSelected ? 1.5 : 0.8,
                                     ),
                                   ),
                                   onSelected: (_) => setModalState(() => selectedCategory = id),
@@ -2775,43 +2903,17 @@ class _PatientQueueState extends State<PatientQueue> {
           final muted = context.comfort.textSecondary;
           final borderColor = context.comfort.border;
 
-          return AlertDialog(
-            backgroundColor: context.comfort.surface,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-              side: BorderSide(color: borderColor),
-            ),
-            titlePadding: const EdgeInsets.fromLTRB(20, 16, 16, 12),
-            title: Row(children: [
-              Container(
-                width: 30,
-                height: 30,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: brand.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Icon(Icons.assignment_outlined, color: brand, size: 17),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  'Edit Prescription – $resolvedName ($serial)',
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w800,
-                    color: context.comfort.textPrimary,
-                  ),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
+          return DoctorDeskDialog(
+            icon: Icons.assignment_outlined,
+            title: 'Edit Prescription',
+            subtitle: '$resolvedName · Token $serial',
+            headerActions: [
               IconButton(
                 icon: Icon(Icons.close_rounded, color: muted, size: 20),
+                tooltip: 'Close',
                 onPressed: () => Navigator.pop(dialogContext),
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(),
               ),
-            ]),
+            ],
             content: SizedBox(
               width: 760,
               child: SingleChildScrollView(
@@ -3245,16 +3347,20 @@ class _PatientQueueState extends State<PatientQueue> {
                             final testNameCtrl = TextEditingController();
                             final customName = await showDialog<String>(
                               context: dialogContext,
-                              builder: (tCtx) => AlertDialog(
-                                backgroundColor: tCtx.comfort.surface,
-                                shape: _dialogShape(tCtx),
-                                title: _dialogTitle(tCtx, Icons.biotech_outlined, tCtx.comfort.brand, 'Add Custom Lab Test'),
-                                content: TextField(
-                                  controller: testNameCtrl,
-                                  autofocus: true,
-                                  decoration: InputDecoration(
-                                    labelText: 'Test Name',
-                                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                              builder: (tCtx) => DoctorDeskDialog(
+                                icon: Icons.biotech_outlined,
+                                title: 'Add Custom Lab Test',
+                                content: SizedBox(
+                                  width: 360,
+                                  child: TextField(
+                                    controller: testNameCtrl,
+                                    autofocus: true,
+                                    decoration: const InputDecoration(
+                                      labelText: 'Test name',
+                                      border: OutlineInputBorder(),
+                                      isDense: true,
+                                    ),
+                                    onSubmitted: (v) => Navigator.pop(tCtx, v.trim()),
                                   ),
                                 ),
                                 actions: [
@@ -4591,36 +4697,6 @@ class _PatientQueueState extends State<PatientQueue> {
         ],
       ),
     );
-  }
-
-  /// Dialog shell shared by this file's dialogs (as in offboard_dialog.dart):
-  /// surface background, thin border, icon tile + title.
-  ShapeBorder _dialogShape(BuildContext ctx) => RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(color: ctx.comfort.border),
-      );
-
-  Widget _dialogTitle(BuildContext ctx, IconData icon, Color tone, String text) {
-    return Row(children: [
-      Container(
-        width: 30,
-        height: 30,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: tone.withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Icon(icon, color: tone, size: 17),
-      ),
-      const SizedBox(width: 10),
-      Expanded(
-        child: Text(
-          text,
-          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: ctx.comfort.textPrimary),
-          overflow: TextOverflow.ellipsis,
-        ),
-      ),
-    ]);
   }
 
   /// Small status tag on a queue card (VITALS / SKIPPED / ×n d): soft tint of
